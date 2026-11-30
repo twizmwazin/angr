@@ -655,8 +655,6 @@ class ConditionProcessor:
 
         Peephole rules are applied bottom-up as nodes are built: children are already optimized when their parent is
         converted, so only the new node needs checking, and the subtree is re-walked only when a rule rewrites it.
-
-        The conversion itself is implemented natively.
         """
 
         if not isinstance(cond, claripy.ast.Base):
