@@ -85,7 +85,7 @@ impl OpRef {
     /// labels.
     fn label(&self) -> String {
         match self {
-            OpRef::Int(i) => op_label(*i),
+            OpRef::Int(i) => vexop::op_name(*i).unwrap_or("Iop_INVALID").to_string(),
             OpRef::Named { name, .. } => name.clone(),
         }
     }
@@ -1324,7 +1324,15 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             let one = self.make_const(ConstValue::Float(1.0), bits)?;
             return Ok(Some(self.fp_binop("Sub", exp2, one, bits)));
         }
-        if let Some((count, size)) = cmpun_vector_shape(label) {
+        // `Iop_CmpUN<bits>F[0]x<count>`: unordered lane compare
+        let cmpun_shape = label
+            .strip_prefix("Iop_CmpUN")
+            .and_then(|shape| shape.split_once('F'))
+            .and_then(|(size, lanes)| {
+                let count = lanes.trim_start_matches('0').strip_prefix('x')?;
+                Some((count.parse::<i64>().ok()?, size.parse::<i64>().ok()?))
+            });
+        if let Some((count, size)) = cmpun_shape {
             let lhs = self.convert_expr(a1)?;
             let rhs = self.convert_expr(a2)?;
             let idx = self.next_atom();
@@ -2291,13 +2299,6 @@ fn suffix_rounding_mode(name: &str) -> Option<RoundingModeOrExpr> {
     Some(RoundingModeOrExpr::Mode(mode))
 }
 
-/// `(lane count, lane bits)` of an `Iop_CmpUN<bits>F[0]x<count>` unordered lane compare.
-fn cmpun_vector_shape(label: &str) -> Option<(i64, i64)> {
-    let (size, lanes) = label.strip_prefix("Iop_CmpUN")?.split_once('F')?;
-    let count = lanes.trim_start_matches('0').strip_prefix('x')?;
-    Some((count.parse().ok()?, size.parse().ok()?))
-}
-
 /// `_new_dirty_expression` with no operands: depth is a constant 1.
 fn new_dirty_expr(idx: i64, callee: String, bits: u32, tags: Tags) -> AilExpression {
     new_dirty_expr_with_operands(idx, callee, Vec::new(), bits, tags)
@@ -2360,10 +2361,6 @@ fn loadg_sizes(cvt: &str) -> PyResult<(u32, u32, bool)> {
         "ILGop_16Sto32" => (16, 32, true),
         other => return Err(PyValueError::new_err(format!("unknown LoadG cvt {other}"))),
     })
-}
-
-fn op_label(op: u32) -> String {
-    vexop::op_name(op).unwrap_or("Iop_INVALID").to_string()
 }
 
 // ---------------------------------------------------------------------------
