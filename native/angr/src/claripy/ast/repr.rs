@@ -108,6 +108,7 @@ fn float_repr(value: &Float) -> String {
     let (plain, exponential) = match value {
         Float::F32(value) => (format!("{value}"), format!("{value:e}")),
         Float::F64(value) => (format!("{value}"), format!("{value:e}")),
+        Float::F80(_) | Float::F128(_) => wide_float_repr(value),
     };
     if plain == "NaN" {
         return "nan".to_string();
@@ -130,6 +131,36 @@ fn float_repr(value: &Float) -> String {
     } else {
         plain + ".0"
     }
+}
+
+/// A float wider than a host float, as Rust's `{}` and `{:e}` would format
+/// it: the shortest digits that identify the value in its own format.
+fn wide_float_repr(value: &Float) -> (String, String) {
+    let sign = if value.sign() { "-" } else { "" };
+    if value.is_nan() {
+        return ("NaN".to_string(), "NaNe0".to_string());
+    }
+    if value.is_infinity() {
+        return (format!("{sign}inf"), format!("{sign}infe0"));
+    }
+    let Some((digits, exp10)) = value.shortest_decimal() else {
+        return (format!("{sign}0"), format!("{sign}0e0"));
+    };
+    let len = digits.len() as i64;
+    let plain = if exp10 <= 0 {
+        format!("0.{}{digits}", "0".repeat(-exp10 as usize))
+    } else if exp10 >= len {
+        format!("{digits}{}", "0".repeat((exp10 - len) as usize))
+    } else {
+        let (int, frac) = digits.split_at(exp10 as usize);
+        format!("{int}.{frac}")
+    };
+    let (first, rest) = digits.split_at(1);
+    let point = if rest.is_empty() { "" } else { "." };
+    (
+        format!("{sign}{plain}"),
+        format!("{sign}{first}{point}{rest}e{}", exp10 - 1),
+    )
 }
 
 /// A bitvector value: decimal below 10 bits wide, hexadecimal above.

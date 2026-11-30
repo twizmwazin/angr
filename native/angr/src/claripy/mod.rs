@@ -268,6 +268,8 @@ pub fn claripy(py: Python, m: &Bound<'_, PyModule>) -> PyResult<()> {
 
     m.add("FSORT_FLOAT", ast::fp::fsort_float())?;
     m.add("FSORT_DOUBLE", ast::fp::fsort_double())?;
+    m.add("FSORT_X87", ast::fp::fsort_x87())?;
+    m.add("FSORT_QUAD", ast::fp::fsort_quad())?;
 
     m.add_function(wrap_pyfunction!(py_simplify, m)?)?;
     m.add_function(wrap_pyfunction!(py_replace, m)?)?;
@@ -295,6 +297,8 @@ pub fn claripy(py: Python, m: &Bound<'_, PyModule>) -> PyResult<()> {
         fp.add_class::<ast::fp::PyFSort>()?;
         fp.add("FSORT_FLOAT", ast::fp::fsort_float())?;
         fp.add("FSORT_DOUBLE", ast::fp::fsort_double())?;
+        fp.add("FSORT_X87", ast::fp::fsort_x87())?;
+        fp.add("FSORT_QUAD", ast::fp::fsort_quad())?;
         register_module(py, "clarirs.fp", fp)
     })?;
 

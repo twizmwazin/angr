@@ -66,7 +66,9 @@ Currently, Claripy supports the following types of ASTs:
      - Create a ``claripy.fp.FSORT_DOUBLE`` symbolic floating point "b":
        ``claripy.FPS('b', claripy.fp.FSORT_DOUBLE)``. Create a
        ``claripy.fp.FSORT_FLOAT`` floating point with value ``3.2``:
-       ``claripy.FPV(3.2, claripy.fp.FSORT_FLOAT)``.
+       ``claripy.FPV(3.2, claripy.fp.FSORT_FLOAT)``. The 80-bit x87
+       (``claripy.fp.FSORT_X87``) and 128-bit IEEE
+       (``claripy.fp.FSORT_QUAD``) formats are available as well.
    * - Bool
      - This is a boolean operation (True or False).
      - BackendConcrete, BackendVSA, BackendZ3

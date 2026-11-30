@@ -159,6 +159,11 @@ pub(crate) fn simplify_float<'c>(
                         )));
                     }
 
+                    // The 80-bit x87 encoding has an integer bit between the two fields
+                    if *fsort == FSort::f80() {
+                        return Ok(ctx.fpv(Float::from_ieee_bits(bv_val, *fsort)?)?);
+                    }
+
                     // Extract components: sign (1 bit) | exponent (exp_bits) | mantissa (man_bits)
                     let sign_bit = bv_val.extract(total_bits - 1, total_bits - 1)?;
                     let exponent = bv_val.extract(man_bits, total_bits - 2)?;

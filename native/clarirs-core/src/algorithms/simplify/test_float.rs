@@ -73,3 +73,47 @@ fn test_min_max_fma_round_fold_constants() -> Result<(), ClarirsError> {
     assert!(matches!(zeros.op(), AstOp::FPV(f) if f.is_zero() && f.sign()));
     Ok(())
 }
+
+#[test]
+fn test_wide_float_bitvector_conversions_fold() -> Result<(), ClarirsError> {
+    let ctx = Context::new();
+    let rne = FPRM::NearestTiesToEven;
+    let bvv = |value: u128, width| ctx.bvv(BitVec::try_from((value.to_string(), width)).unwrap());
+
+    // 1.0, in the 80-bit x87 encoding (explicit integer bit) and in binary128
+    for (fsort, one) in [
+        (FSort::f80(), bvv(0x3fff_8000_0000_0000_0000, 80)?),
+        (FSort::f128(), bvv(0x3fff << 112, 128)?),
+    ] {
+        let x = ctx.fps("x", fsort)?;
+        assert_eq!(ctx.fp_to_ieeebv(&x)?.size(), fsort.size());
+        assert_eq!(ctx.bv_to_fp(ctx.fp_to_ieeebv(&x)?, fsort)?.simplify()?, x);
+
+        let value = ctx.bv_to_fp(&one, fsort)?.simplify()?;
+        assert_eq!(value, ctx.fpv(Float::F64(1.0).to_fsort(fsort, rne)?)?);
+        assert_eq!(ctx.fp_to_ieeebv(&value)?.simplify()?, one);
+        assert_eq!(
+            ctx.fp_to_fp(&value, FSort::f64(), rne)?.simplify()?,
+            ctx.fpv(1.0f64)?
+        );
+        assert_eq!(
+            ctx.bv_to_fp_unsigned(&bvv(1, 8)?, fsort, rne)?.simplify()?,
+            value
+        );
+        assert_eq!(
+            ctx.fp_to_ubv(&ctx.fp_add(&value, &value, rne)?, 8, rne)?
+                .simplify()?,
+            bvv(2, 8)?
+        );
+    }
+
+    // An x87 encoding without its integer bit reads as the same value
+    let unnormal = ctx.bv_to_fp(bvv(0x3fff_0000_0000_0000_0000, 80)?, FSort::f80())?;
+    assert_eq!(
+        ctx.fp_to_ieeebv(unnormal)?.simplify()?,
+        bvv(0x3fff_8000_0000_0000_0000, 80)?
+    );
+    // A bitvector of the 79 interchange bits is not an x87 float
+    assert!(ctx.bv_to_fp(bvv(0, 79)?, FSort::f80())?.simplify().is_err());
+    Ok(())
+}

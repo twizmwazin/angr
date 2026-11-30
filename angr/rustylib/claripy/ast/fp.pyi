@@ -38,6 +38,8 @@ class FSort:
 
 FSORT_FLOAT: FSort
 FSORT_DOUBLE: FSort
+FSORT_X87: FSort
+FSORT_QUAD: FSort
 
 class FP(Bits):
     def __init__(self, op: str, args: Sequence[Any], annotations: Sequence[Annotation] | None = None) -> None: ...
@@ -110,6 +112,8 @@ __all__ = [
     "FPV",
     "FSORT_DOUBLE",
     "FSORT_FLOAT",
+    "FSORT_QUAD",
+    "FSORT_X87",
     "RM",
     "FSort",
     "fpAbs",

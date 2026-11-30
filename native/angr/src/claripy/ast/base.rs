@@ -184,10 +184,12 @@ impl Base {
             .iter()
             .map(|annotation| PyAnnotation::from_annotation(py, annotation))
             .collect::<Result<_, _>>()?;
-        Ok((
-            slf.get_type(),
-            (inner.to_opstring(), inner.extract_py_args(py)?, annotations),
-        ))
+        let mut args = inner.extract_py_args(py)?;
+        if let AstOp::FPV(value) = inner.op() {
+            // A Python float cannot hold every constant: pickle the bits
+            args[0] = value.to_ieee_bits().to_biguint().into_bound_py_any(py)?;
+        }
+        Ok((slf.get_type(), (inner.to_opstring(), args, annotations)))
     }
 
     pub fn __repr__(&self) -> String {

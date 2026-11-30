@@ -2,6 +2,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use num_bigint::BigUint;
 use pyo3::types::PyTuple;
 
 use crate::claripy::prelude::*;
@@ -104,15 +105,11 @@ impl PyFSort {
 
     #[staticmethod]
     pub fn from_size(size: u32) -> Result<Self, ClaripyError> {
-        Ok(PyFSort(match size {
-            32 => FSort::f32(),
-            64 => FSort::f64(),
-            _ => {
-                return Err(ClaripyError::InvalidOperation(
-                    "Unsuported float size".to_string(),
-                ));
-            }
-        }))
+        FSort::from_size(size).map(PyFSort).ok_or_else(|| {
+            ClaripyError::InvalidOperation(format!(
+                "Unsupported float size {size}: expected 32, 64, 80 or 128"
+            ))
+        })
     }
 
     pub fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (u32,))> {
@@ -178,6 +175,16 @@ pub fn fsort_double() -> PyFSort {
     PyFSort(FSort::f64())
 }
 
+/// The 80-bit x87 double-extended format.
+pub fn fsort_x87() -> PyFSort {
+    PyFSort(FSort::f80())
+}
+
+/// IEEE 754 binary128.
+pub fn fsort_quad() -> PyFSort {
+    PyFSort(FSort::f128())
+}
+
 #[pyclass(extends=Bits, subclass, frozen, weakref, module="angr.rustylib.claripy.ast.fp")]
 pub struct FP {
     pub(crate) inner: AstRef<'static>,
@@ -212,7 +219,18 @@ impl FP {
                 GLOBAL_CONTEXT.fps(&name, sort)?
             }
             "FPV" => {
-                let float_value = Float::from(args[0].extract::<f64>(py)?);
+                // (value, sort), as `args` has it; or (bits, sort), with the
+                // value as the integer `raw_to_bv` gives, as pickling has it,
+                // which is exact where a Python float is not.
+                let sort: FSort = match args.get(1) {
+                    Some(sort) => sort.extract::<PyFSort>(py)?.into(),
+                    None => FSort::f64(),
+                };
+                let float_value = if let Ok(bits) = args[0].extract::<BigUint>(py) {
+                    Float::from_ieee_bits(&BitVec::from((bits, sort.size())), sort)?
+                } else {
+                    Float::from(args[0].extract::<f64>(py)?).to_fsort(sort, FPRM::default())?
+                };
                 GLOBAL_CONTEXT.fpv(float_value)?
             }
             "fpFP" => GLOBAL_CONTEXT.fp_fp(
@@ -989,6 +1007,8 @@ pub(crate) fn import(_: Python, m: &Bound<PyModule>) -> PyResult<()> {
 
     m.add("FSORT_FLOAT", fsort_float())?;
     m.add("FSORT_DOUBLE", fsort_double())?;
+    m.add("FSORT_X87", fsort_x87())?;
+    m.add("FSORT_QUAD", fsort_quad())?;
 
     Ok(())
 }

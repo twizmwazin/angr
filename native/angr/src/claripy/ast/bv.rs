@@ -229,16 +229,12 @@ impl BV {
 
     pub fn raw_to_fp(self_: Bound<'_, BV>) -> Result<Bound<'_, FP>, ClaripyError> {
         let ctx = self_.get().inner.context();
-        match self_.get().size() {
-            32 => Ok(FP::new(
+        match FSort::from_size(self_.get().size() as u32) {
+            Some(sort) => Ok(FP::new(
                 self_.py(),
-                &ctx.bv_to_fp(&self_.get().inner, FSort::f32())?,
+                &ctx.bv_to_fp(&self_.get().inner, sort)?,
             )?),
-            64 => Ok(FP::new(
-                self_.py(),
-                &ctx.bv_to_fp(&self_.get().inner, FSort::f64())?,
-            )?),
-            _ => Err(ClaripyError::InvalidOperation(
+            None => Err(ClaripyError::InvalidOperation(
                 "Cannot convert BV to FP".to_string(),
             )),
         }

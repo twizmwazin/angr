@@ -71,7 +71,11 @@ impl ExtractPyArgs for AstRef<'static> {
                 name.as_str().into_bound_py_any(py)?,
                 Bound::new(py, PyFSort::from(fsort))?.into_any(),
             ],
-            AstOp::FPV(value) => vec![value.to_f64().into_bound_py_any(py)?],
+            // The nearest Python float: exact unless the sort is wider than a double
+            AstOp::FPV(value) => vec![
+                value.to_f64().into_bound_py_any(py)?,
+                Bound::new(py, PyFSort::from(value.fsort()))?.into_any(),
+            ],
             AstOp::StringS(name) => vec![name.as_str().into_bound_py_any(py)?],
             AstOp::StringV(value) => vec![value.into_bound_py_any(py)?],
 

@@ -70,6 +70,66 @@ fn fsort_to_z3(sort: FSort) -> Z3_sort {
     })
 }
 
+/// The clarirs sort of a Z3 floating-point sort.
+unsafe fn fsort_from_z3(z3_ctx: Z3_context, sort: Z3_sort) -> FSort {
+    unsafe {
+        FSort::new(
+            Z3_fpa_get_ebits(z3_ctx, sort),
+            Z3_fpa_get_sbits(z3_ctx, sort) - 1,
+        )
+    }
+}
+
+/// Whether constants of `fsort` are too wide for the host floats that Z3's
+/// numeral accessors work in.
+fn is_wide(fsort: FSort) -> bool {
+    fsort == FSort::f80() || fsort == FSort::f128()
+}
+
+/// The 79 interchange bits Z3 has for an x87 float, as the 80-bit x87
+/// encoding clarirs has: with a place for the integer bit, which carries no
+/// information.
+fn x87_bits_from_z3<'c>(
+    ctx: &'c Context<'c>,
+    ieee: AstRef<'c>,
+) -> Result<AstRef<'c>, ClarirsError> {
+    ctx.concat(vec![
+        ctx.extract(&ieee, 78, 63)?,
+        ctx.bvv(BitVec::zeros(1))?,
+        ctx.extract(&ieee, 62, 0)?,
+    ])
+}
+
+/// The value of a Z3 float numeral that is neither a NaN, a zero nor an
+/// infinity, read exactly through its interchange encoding.
+unsafe fn wide_numeral_from_z3(
+    z3_ctx: Z3_context,
+    ast: Z3_ast,
+    fsort: FSort,
+) -> Result<Float, ClarirsError> {
+    unsafe {
+        let ieee = RcAst::try_from(Z3_mk_fpa_to_ieee_bv(z3_ctx, ast))?;
+        let ieee = RcAst::try_from(Z3_simplify(z3_ctx, *ieee))?;
+        if Z3_get_ast_kind(z3_ctx, *ieee) != AstKind::Numeral {
+            return Err(ClarirsError::ConversionError(
+                "expected a float numeral".to_string(),
+            ));
+        }
+        let numeral = CStr::from_ptr(Z3_get_numeral_string(z3_ctx, *ieee))
+            .to_str()
+            .unwrap()
+            .to_string();
+        let mut bits = BitVec::try_from((numeral, fsort.exponent + fsort.mantissa + 1))?;
+        if fsort == FSort::f80() {
+            bits = bits
+                .extract(63, 78)?
+                .concat(&BitVec::zeros(1))?
+                .concat(&bits.extract(0, 62)?)?;
+        }
+        Ok(Float::from_ieee_bits(&bits, fsort)?)
+    }
+}
+
 fn parse_fprm_from_z3(z3_ctx: Z3_context, ast: Z3_ast) -> Result<FPRM, ClarirsError> {
     unsafe {
         let app = require(Z3_to_app(z3_ctx, ast))?;
@@ -317,10 +377,43 @@ impl<'c> AstExtZ3<'c> for AstRef<'c> {
                                 }
                                 result
                             }
-                            AstOp::FpToIEEEBV(..) => RcAst::try_from(Z3_mk_fpa_to_ieee_bv(
-                                z3_ctx,
-                                **child(children, 0)?,
-                            ))?,
+                            AstOp::FpToIEEEBV(a) => {
+                                let ieee = RcAst::try_from(Z3_mk_fpa_to_ieee_bv(
+                                    z3_ctx,
+                                    **child(children, 0)?,
+                                ))?;
+                                if a.sort() == FSort::f80() {
+                                    // Z3's float is the 79 interchange bits; the x87
+                                    // encoding has an integer bit between the fields,
+                                    // set unless the exponent field is zero.
+                                    let extract = |high, low| {
+                                        RcAst::try_from(Z3_mk_extract(z3_ctx, high, low, *ieee))
+                                    };
+                                    let numeral = |width, value: &CStr| {
+                                        let sort = require(Z3_mk_bv_sort(z3_ctx, width))?;
+                                        RcAst::try_from(Z3_mk_numeral(z3_ctx, value.as_ptr(), sort))
+                                    };
+                                    let no_exponent = RcAst::try_from(Z3_mk_eq(
+                                        z3_ctx,
+                                        *extract(77, 63)?,
+                                        *numeral(15, c"0")?,
+                                    ))?;
+                                    let integer = RcAst::try_from(Z3_mk_ite(
+                                        z3_ctx,
+                                        *no_exponent,
+                                        *numeral(1, c"0")?,
+                                        *numeral(1, c"1")?,
+                                    ))?;
+                                    let low = RcAst::try_from(Z3_mk_concat(
+                                        z3_ctx,
+                                        *integer,
+                                        *extract(62, 0)?,
+                                    ))?;
+                                    RcAst::try_from(Z3_mk_concat(z3_ctx, *extract(78, 63)?, *low))?
+                                } else {
+                                    ieee
+                                }
+                            }
                             AstOp::FpToUBV(_, size, rm) => {
                                 let rm_ast = fprm_to_z3(*rm)?;
                                 RcAst::try_from(Z3_mk_fpa_to_ubv(
@@ -389,6 +482,26 @@ impl<'c> AstExtZ3<'c> for AstRef<'c> {
                                     Float::F64(val) => RcAst::try_from(Z3_mk_fpa_numeral_double(
                                         z3_ctx, *val, sort,
                                     ))?,
+                                    // Wider than any host float Z3 takes: built from
+                                    // its fields, which Z3 folds into a numeral.
+                                    Float::F80(_) | Float::F128(_) => {
+                                        let field = |value: BitVec| {
+                                            let sort = require(Z3_mk_bv_sort(z3_ctx, value.len()))?;
+                                            let numeral = std::ffi::CString::new(
+                                                value.to_biguint().to_string(),
+                                            )
+                                            .unwrap();
+                                            RcAst::try_from(Z3_mk_numeral(
+                                                z3_ctx,
+                                                numeral.as_ptr(),
+                                                sort,
+                                            ))
+                                        };
+                                        let sign = field(BitVec::from((u64::from(f.sign()), 1)))?;
+                                        let exp = field(f.exponent())?;
+                                        let sig = field(f.mantissa())?;
+                                        RcAst::try_from(Z3_mk_fpa_fp(z3_ctx, *sign, *exp, *sig))?
+                                    }
                                 }
                             }
                             AstOp::FpNeg(..) => unop!(z3_ctx, children, Z3_mk_fpa_neg),
@@ -457,11 +570,21 @@ impl<'c> AstExtZ3<'c> for AstRef<'c> {
                                 let sig = child(children, 2)?;
                                 RcAst::try_from(Z3_mk_fpa_fp(z3_ctx, **sign, **exp, **sig))?
                             }
-                            AstOp::BvToFp(_, sort) => RcAst::try_from(Z3_mk_fpa_to_fp_bv(
-                                z3_ctx,
-                                **child(children, 0)?,
-                                fsort_to_z3(*sort),
-                            ))?,
+                            AstOp::BvToFp(_, sort) => {
+                                let mut bits = child(children, 0)?.clone();
+                                if *sort == FSort::f80() {
+                                    // Drop the integer bit of the 80-bit x87 encoding
+                                    let high =
+                                        RcAst::try_from(Z3_mk_extract(z3_ctx, 79, 64, *bits))?;
+                                    let low = RcAst::try_from(Z3_mk_extract(z3_ctx, 62, 0, *bits))?;
+                                    bits = RcAst::try_from(Z3_mk_concat(z3_ctx, *high, *low))?;
+                                }
+                                RcAst::try_from(Z3_mk_fpa_to_fp_bv(
+                                    z3_ctx,
+                                    *bits,
+                                    fsort_to_z3(*sort),
+                                ))?
+                            }
                             AstOp::BvToFpSigned(_, sort, rm) => {
                                 let rm_ast = fprm_to_z3(*rm)?;
                                 RcAst::try_from(Z3_mk_fpa_to_fp_signed(
@@ -565,13 +688,12 @@ impl<'c> AstExtZ3<'c> for AstRef<'c> {
                             ctx.bvv(BitVec::try_from((numeral_str.to_string(), width)).unwrap())
                         }
                         SortKind::FloatingPoint => {
-                            let fsort = FSort::new(
-                                Z3_fpa_get_ebits(z3_ctx, sort),
-                                Z3_fpa_get_sbits(z3_ctx, sort) - 1,
-                            );
+                            let fsort = fsort_from_z3(z3_ctx, sort);
                             let numeral_string = Z3_get_numeral_string(z3_ctx, *ast);
                             let numeral_str = CStr::from_ptr(numeral_string).to_str().unwrap();
-                            if fsort == FSort::f32() {
+                            if is_wide(fsort) {
+                                ctx.fpv(wide_numeral_from_z3(z3_ctx, *ast, fsort)?)
+                            } else if fsort == FSort::f32() {
                                 let val = numeral_str.parse::<f32>().map_err(|_| {
                                     ClarirsError::ConversionError("Failed to parse f32".to_string())
                                 })?;
@@ -867,11 +989,10 @@ impl<'c> AstExtZ3<'c> for AstRef<'c> {
                         // Floats
                         DeclKind::FpaNum => {
                             let sort = require(Z3_get_sort(z3_ctx, *ast))?;
-                            let fsort = FSort::new(
-                                Z3_fpa_get_ebits(z3_ctx, sort),
-                                Z3_fpa_get_sbits(z3_ctx, sort) - 1,
-                            );
-                            if fsort == FSort::f32() {
+                            let fsort = fsort_from_z3(z3_ctx, sort);
+                            if is_wide(fsort) {
+                                ctx.fpv(wide_numeral_from_z3(z3_ctx, *ast, fsort)?)
+                            } else if fsort == FSort::f32() {
                                 // Z3_get_numeral_double misreads an f32 subnormal
                                 let (mut sign, mut exponent, mut significand) = (false, 0i64, 0u64);
                                 if !(Z3_fpa_get_numeral_sign(z3_ctx, *ast, &mut sign)
@@ -901,11 +1022,10 @@ impl<'c> AstExtZ3<'c> for AstRef<'c> {
                         }
                         DeclKind::FpaNan => {
                             let sort = require(Z3_get_sort(z3_ctx, *ast))?;
-                            let fsort = FSort::new(
-                                Z3_fpa_get_ebits(z3_ctx, sort),
-                                Z3_fpa_get_sbits(z3_ctx, sort) - 1,
-                            );
-                            if fsort == FSort::f32() {
+                            let fsort = fsort_from_z3(z3_ctx, sort);
+                            if is_wide(fsort) {
+                                ctx.fpv(Float::nan(fsort))
+                            } else if fsort == FSort::f32() {
                                 ctx.fpv(Float::F32(f32::NAN))
                             } else {
                                 ctx.fpv(Float::F64(f64::NAN))
@@ -954,12 +1074,15 @@ impl<'c> AstExtZ3<'c> for AstRef<'c> {
                         }
                         DeclKind::FpaToFp => {
                             let sort = require(Z3_get_sort(z3_ctx, *ast))?;
-                            let fsort = FSort::new(
-                                Z3_fpa_get_ebits(z3_ctx, sort),
-                                Z3_fpa_get_sbits(z3_ctx, sort) - 1,
-                            );
+                            let fsort = fsort_from_z3(z3_ctx, sort);
                             match Z3_get_app_num_args(z3_ctx, app) {
-                                1 => ctx.bv_to_fp(AstRef::from_z3(ctx, arg(0)?)?, fsort),
+                                1 => {
+                                    let mut bits = AstRef::from_z3(ctx, arg(0)?)?;
+                                    if fsort == FSort::f80() {
+                                        bits = x87_bits_from_z3(ctx, bits)?;
+                                    }
+                                    ctx.bv_to_fp(bits, fsort)
+                                }
                                 2 => {
                                     let rm = parse_fprm_from_z3(z3_ctx, *arg(0)?)?;
                                     let operand = arg(1)?;
@@ -989,7 +1112,20 @@ impl<'c> AstExtZ3<'c> for AstRef<'c> {
                             let sig = AstRef::from_z3(ctx, arg(2)?)?;
                             ctx.fp_fp(sign, exp, sig)
                         }
-                        DeclKind::FpaToIeeeBv => ctx.fp_to_ieeebv(AstRef::from_z3(ctx, arg(0)?)?),
+                        DeclKind::FpaToIeeeBv => {
+                            let value = AstRef::from_z3(ctx, arg(0)?)?;
+                            let x87 = value.sort() == FSort::f80();
+                            let bits = ctx.fp_to_ieeebv(value)?;
+                            if x87 {
+                                // Z3's bitvector has no integer bit
+                                ctx.concat(vec![
+                                    ctx.extract(&bits, 79, 64)?,
+                                    ctx.extract(&bits, 62, 0)?,
+                                ])
+                            } else {
+                                Ok(bits)
+                            }
+                        }
                         DeclKind::FpaToSbv | DeclKind::FpaToUbv => {
                             let rm = parse_fprm_from_z3(z3_ctx, *arg(0)?)?;
                             let value = AstRef::from_z3(ctx, arg(1)?)?;
@@ -1004,10 +1140,7 @@ impl<'c> AstExtZ3<'c> for AstRef<'c> {
                         DeclKind::FpaToFpUnsigned => {
                             let rm = parse_fprm_from_z3(z3_ctx, *arg(0)?)?;
                             let sort = require(Z3_get_sort(z3_ctx, *ast))?;
-                            let fsort = FSort::new(
-                                Z3_fpa_get_ebits(z3_ctx, sort),
-                                Z3_fpa_get_sbits(z3_ctx, sort) - 1,
-                            );
+                            let fsort = fsort_from_z3(z3_ctx, sort);
                             ctx.bv_to_fp_unsigned(AstRef::from_z3(ctx, arg(1)?)?, fsort, rm)
                         }
                         // Zero/infinity special values present as zero-argument
@@ -1018,17 +1151,16 @@ impl<'c> AstExtZ3<'c> for AstRef<'c> {
                         | DeclKind::FpaPlusInf
                         | DeclKind::FpaMinusInf => {
                             let sort = require(Z3_get_sort(z3_ctx, *ast))?;
-                            let fsort = FSort::new(
-                                Z3_fpa_get_ebits(z3_ctx, sort),
-                                Z3_fpa_get_sbits(z3_ctx, sort) - 1,
-                            );
+                            let fsort = fsort_from_z3(z3_ctx, sort);
                             let val = match decl_kind {
                                 DeclKind::FpaPlusZero => 0.0f64,
                                 DeclKind::FpaMinusZero => -0.0f64,
                                 DeclKind::FpaPlusInf => f64::INFINITY,
                                 _ => f64::NEG_INFINITY,
                             };
-                            if fsort == FSort::f32() {
+                            if is_wide(fsort) {
+                                ctx.fpv(Float::F64(val).to_fsort(fsort, FPRM::default())?)
+                            } else if fsort == FSort::f32() {
                                 ctx.fpv(Float::F32(val as f32))
                             } else {
                                 ctx.fpv(Float::F64(val))
@@ -1095,10 +1227,7 @@ impl<'c> AstExtZ3<'c> for AstRef<'c> {
                                 SortKind::Bool => ctx.bools(name),
                                 SortKind::Bv => ctx.bvs(name, Z3_get_bv_sort_size(z3_ctx, sort)),
                                 SortKind::FloatingPoint => {
-                                    let fsort = FSort::new(
-                                        Z3_fpa_get_ebits(z3_ctx, sort),
-                                        Z3_fpa_get_sbits(z3_ctx, sort) - 1,
-                                    );
+                                    let fsort = fsort_from_z3(z3_ctx, sort);
                                     ctx.fps(name, fsort)
                                 }
                                 SortKind::Seq => ctx.strings(name),

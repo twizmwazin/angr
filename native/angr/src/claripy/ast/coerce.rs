@@ -180,9 +180,10 @@ impl CoerceFP {
     pub fn unpack_like(&self, like: &AstRef<'static>) -> Result<AstRef<'static>, ClaripyError> {
         match self {
             CoerceFP::FP(fp) => Ok(fp.clone()),
-            CoerceFP::Py(value) => match like.size() {
-                32 => Ok(GLOBAL_CONTEXT.fpv(*value as f32)?),
-                64 => Ok(GLOBAL_CONTEXT.fpv(*value)?),
+            CoerceFP::Py(value) => match FSort::from_size(like.size()) {
+                Some(sort) if sort == like.sort() => {
+                    Ok(GLOBAL_CONTEXT.fpv(Float::from(*value).to_fsort(sort, FPRM::default())?)?)
+                }
                 _ => Err(ClaripyError::InvalidArgumentType(
                     "Unsupported FP size".to_string(),
                 )),

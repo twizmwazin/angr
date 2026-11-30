@@ -185,6 +185,14 @@ fn to_smtlib_op(ast: &AstRef<'_>, children: &[String]) -> String {
         AstOp::Extract(_, high, low) => format!("((_ extract {} {}) {})", high, low, children[0]),
         AstOp::Concat(..) => format!("(concat {})", children.join(" ")),
         AstOp::ByteReverse(..) => format!("(bvreverse {})", children[0]),
+        // An x87 float is 80 bits wide: its integer bit, set unless the
+        // exponent field is zero, goes back between the two fields.
+        AstOp::FpToIEEEBV(a) if a.sort() == FSort::f80() => format!(
+            "(let ((ieee (fp.to_ieee_bv {}))) (concat ((_ extract 78 63) ieee) \
+             (ite (= ((_ extract 77 63) ieee) #b{}) #b0 #b1) ((_ extract 62 0) ieee)))",
+            children[0],
+            "0".repeat(15)
+        ),
         AstOp::FpToIEEEBV(..) => format!("(fp.to_ieee_bv {})", children[0]),
         AstOp::FpToUBV(_, size, fprm) => format!(
             "((_ fp.to_ubv {}) {} {})",
@@ -265,6 +273,11 @@ fn to_smtlib_op(ast: &AstRef<'_>, children: &[String]) -> String {
             fsort.exponent,
             fsort.mantissa + 1,
             fprm_to_smtlib(fprm),
+            children[0]
+        ),
+        // The integer bit of the 80-bit x87 encoding is not part of the value
+        AstOp::BvToFp(_, fsort) if *fsort == FSort::f80() => format!(
+            "(let ((x87 {})) ((_ to_fp 15 64) (concat ((_ extract 79 64) x87) ((_ extract 62 0) x87))))",
             children[0]
         ),
         AstOp::BvToFp(_, fsort) => format!(
@@ -410,13 +423,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_x87_bitvector_conversions_skip_the_integer_bit() {
+        let ctx = Context::new();
+        let fp = ctx.fps("fp", FSort::f80()).unwrap();
+        let bv = ctx.bvs("bv", 80).unwrap();
+        assert_eq!(
+            ctx.bv_to_fp(&bv, FSort::f80()).unwrap().to_smtlib(),
+            "(let ((x87 bv)) ((_ to_fp 15 64) \
+             (concat ((_ extract 79 64) x87) ((_ extract 62 0) x87))))"
+        );
+        assert_eq!(
+            ctx.fp_to_ieeebv(&fp).unwrap().to_smtlib(),
+            "(let ((ieee (fp.to_ieee_bv fp))) (concat ((_ extract 78 63) ieee) \
+             (ite (= ((_ extract 77 63) ieee) #b000000000000000) #b0 #b1) \
+             ((_ extract 62 0) ieee)))"
+        );
+        let one = Float::F64(1.0)
+            .to_fsort(FSort::f80(), FPRM::default())
+            .unwrap();
+        assert_eq!(
+            ctx.fpv(one).unwrap().to_smtlib(),
+            format!("(fp #b0 #b0{} #b{})", "1".repeat(14), "0".repeat(63))
+        );
+    }
+
+    #[test]
     fn test_fp_conversion_significand_widths() {
         let ctx = Context::new();
         let fp = ctx.fps("fp", FSort::f64()).unwrap();
         let rm = FPRM::NearestTiesToEven;
-        for (sort, exponent, significand, width) in
-            [(FSort::f32(), 8, 24, 32), (FSort::f64(), 11, 53, 64)]
-        {
+        for (sort, exponent, significand, width) in [
+            (FSort::f32(), 8, 24, 32),
+            (FSort::f64(), 11, 53, 64),
+            (FSort::f128(), 15, 113, 128),
+        ] {
             let bv = ctx.bvs("bv", width).unwrap();
             assert_eq!(
                 ctx.fp_to_fp(&fp, sort, rm).unwrap().to_smtlib(),

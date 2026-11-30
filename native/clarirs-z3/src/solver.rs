@@ -761,6 +761,133 @@ mod tests {
     }
 
     #[test]
+    fn test_wide_floats_solve_and_evaluate() -> Result<(), ClarirsError> {
+        let rne = FPRM::NearestTiesToEven;
+        for fsort in [FSort::f80(), FSort::f128()] {
+            let ctx = Context::new();
+            let mut solver = Z3Solver::new(&ctx);
+            let v = |value: f64| ctx.fpv(Float::F64(value).to_fsort(fsort, rne).unwrap());
+            let x = ctx.fps("x", fsort)?;
+            assert_eq!(x.size(), fsort.size());
+
+            // 3 * x == 1 has no solution, but x == 1 / 3 does, and it is not an f64
+            let third = ctx.fp_div(&v(1.0)?, &v(3.0)?, rne)?;
+            solver.add(&ctx.fp_eq(&x, &third)?)?;
+            let expected = third.simplify()?;
+            let AstOp::FPV(expected_value) = expected.op() else {
+                panic!("expected the quotient to fold, got {expected:?}");
+            };
+            assert_eq!(expected_value.fsort(), fsort);
+            assert_ne!(
+                Float::F64(expected_value.to_f64().unwrap()).to_fsort(fsort, rne)?,
+                *expected_value
+            );
+            // Z3's quotient and model value are the simplifier's, bit for bit
+            assert_eq!(solver.eval(&x)?, expected);
+            assert_eq!(solver.eval_n(&x, 3)?, vec![expected.clone()]);
+
+            // The bitvector form is as wide as the sort, in Z3 and when folded
+            let bits = ctx.fp_to_ieeebv(&x)?;
+            assert_eq!(bits.size(), fsort.size());
+            let folded = ctx.fp_to_ieeebv(&expected)?.simplify()?;
+            assert_eq!(solver.eval(&bits)?, folded);
+            assert_eq!(solver.eval(&ctx.bv_to_fp(&bits, fsort)?)?, expected);
+
+            // Each operation agrees with the simplifier on constants. Z3 gets
+            // it over a variable, so that it is Z3 that computes it.
+            fn ops<'c>(
+                ctx: &'c Context<'c>,
+                t: &AstRef<'c>,
+                fsort: FSort,
+            ) -> Result<Vec<AstRef<'c>>, ClarirsError> {
+                let rne = FPRM::NearestTiesToEven;
+                let v = |value: f64| ctx.fpv(Float::F64(value).to_fsort(fsort, rne).unwrap());
+                let (a, b) = (v(1.1)?, v(-2.7)?);
+                let int = ctx.bvv(BitVec::from((u64::MAX - 5, 64)))?;
+                Ok(vec![
+                    ctx.fp_add(t, &a, rne)?,
+                    ctx.fp_sub(t, &a, FPRM::TowardPositive)?,
+                    ctx.fp_mul(t, &b, FPRM::TowardNegative)?,
+                    ctx.fp_div(&a, t, FPRM::TowardZero)?,
+                    ctx.fp_sqrt(t, rne)?,
+                    ctx.fp_fma(t, &a, &b, rne)?,
+                    ctx.fp_round_to_integral(&ctx.fp_mul(t, &b, rne)?, FPRM::NearestTiesToAway)?,
+                    ctx.fp_neg(t)?,
+                    ctx.fp_abs(&ctx.fp_neg(t)?)?,
+                    ctx.fp_min(t, &b)?,
+                    ctx.fp_max(t, &b)?,
+                    ctx.fp_div(t, &v(0.0)?, rne)?,
+                    ctx.fp_mul(t, &v(-0.0)?, rne)?,
+                    ctx.fp_to_fp(t, FSort::f64(), FPRM::TowardPositive)?,
+                    ctx.fp_to_fp(t, FSort::f32(), rne)?,
+                    ctx.fp_to_sbv(&ctx.fp_mul(t, &v(-1e6)?, rne)?, 64, rne)?,
+                    ctx.fp_to_ubv(&ctx.fp_mul(t, &v(1e6)?, rne)?, 32, FPRM::TowardPositive)?,
+                    ctx.fp_lt(t, &a)?,
+                    ctx.fp_geq(t, &a)?,
+                    ctx.fp_to_fp(&ctx.fp_to_fp(t, FSort::f64(), rne)?, fsort, rne)?,
+                    ctx.bv_to_fp_signed(
+                        &ctx.fp_to_ieeebv(&ctx.fp_to_fp(t, FSort::f64(), rne)?)?,
+                        fsort,
+                        rne,
+                    )?,
+                    ctx.bv_to_fp_unsigned(&int, fsort, rne)?,
+                ])
+            }
+            for (folded, symbolic) in ops(&ctx, &third, fsort)?.iter().zip(ops(&ctx, &x, fsort)?) {
+                let folded = folded.simplify()?;
+                assert!(
+                    matches!(folded.op(), AstOp::FPV(_) | AstOp::BVV(_) | AstOp::BoolV(_)),
+                    "{symbolic:?} did not fold"
+                );
+                assert_eq!(solver.eval(&symbolic)?, folded, "{symbolic:?}");
+            }
+
+            // NaN and the infinities come back from a model as themselves
+            let mut solver = Z3Solver::new(&ctx);
+            solver.add(&ctx.fp_is_nan(&x)?)?;
+            assert!(
+                matches!(solver.eval(&x)?.op(), AstOp::FPV(f) if f.is_nan() && f.fsort() == fsort)
+            );
+            let mut solver = Z3Solver::new(&ctx);
+            solver.add(&ctx.fp_is_inf(&x)?)?;
+            solver.add(&ctx.fp_lt(&x, &v(0.0)?)?)?;
+            assert_eq!(solver.eval(&x)?, v(f64::NEG_INFINITY)?);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_x87_integer_bit() -> Result<(), ClarirsError> {
+        let ctx = Context::new();
+        let fsort = FSort::f80();
+        let raw = ctx.bvs("raw", 80)?;
+        let x = ctx.bv_to_fp(&raw, fsort)?;
+        let bits = ctx.fp_to_ieeebv(&x)?;
+        let bvv = |value: u128| ctx.bvv(BitVec::try_from((value.to_string(), 80)).unwrap());
+        let one = Float::F64(1.0).to_fsort(fsort, FPRM::default())?;
+
+        // 1.0 with and without its integer bit reads as 1.0, and is written with it
+        for encoding in [0x3fff_8000_0000_0000_0000, 0x3fff_0000_0000_0000_0000] {
+            let mut solver = Z3Solver::new(&ctx);
+            solver.add(&ctx.eq_(&raw, &bvv(encoding)?)?)?;
+            assert_eq!(solver.eval(&x)?, ctx.fpv(one)?);
+            assert_eq!(solver.eval(&bits)?, bvv(0x3fff_8000_0000_0000_0000)?);
+        }
+        // A subnormal is written with a clear integer bit
+        let mut solver = Z3Solver::new(&ctx);
+        solver.add(&ctx.eq_(&raw, &bvv(5)?)?)?;
+        assert_eq!(solver.eval(&bits)?, bvv(5)?);
+        // No value is written with a set integer bit under a zero exponent
+        let mut solver = Z3Solver::new(&ctx);
+        solver.add(&ctx.eq_(
+            &ctx.extract(&bits, 78, 63)?,
+            &ctx.bvv(BitVec::from((1, 16)))?,
+        )?)?;
+        assert!(!solver.satisfiable()?);
+        Ok(())
+    }
+
+    #[test]
     fn test_eval_ieee_bits_of_nan() -> Result<(), ClarirsError> {
         let ctx = Context::new();
         let mut solver = Z3Solver::new(&ctx);
