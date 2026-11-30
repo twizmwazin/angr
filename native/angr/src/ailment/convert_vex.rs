@@ -863,7 +863,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             let rm = self.convert_expr(a1)?;
             let operand = self.convert_expr(a2)?;
             let idx = self.next_atom();
-            let rm = Some(vex_rm_value(&rm));
+            let rm = Some(RoundingModeOrExpr::from_vex_operand(&rm));
             return Ok(self.vector_convert(&simop, idx, operand, vector_count, rm));
         }
         let mut operands = vec![self.convert_expr(a1)?, self.convert_expr(a2)?];
@@ -942,7 +942,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             let from_size = simop.from_size.unwrap_or(0);
             let to_size = simop.to_size.unwrap_or(0);
             if simop.from_type.as_deref() == Some("I") && simop.to_type.as_deref() == Some("F") {
-                let rm = vex_rm_value(&operands[0]);
+                let rm = RoundingModeOrExpr::from_vex_operand(&operands[0]);
                 let operand = operands.pop().unwrap();
                 let idx = self.next_atom();
                 return Ok(new_convert(
@@ -962,7 +962,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             } else if simop.from_type.as_deref() == Some("F")
                 && simop.to_type.as_deref() == Some("F")
             {
-                let rm = vex_rm_value(&operands[0]);
+                let rm = RoundingModeOrExpr::from_vex_operand(&operands[0]);
                 let operand = operands.pop().unwrap();
                 let idx = self.next_atom();
                 return Ok(new_convert(
@@ -979,7 +979,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             } else if simop.from_type.as_deref() == Some("F")
                 && simop.to_type.as_deref() == Some("I")
             {
-                let rm = vex_rm_value(&operands[0]);
+                let rm = RoundingModeOrExpr::from_vex_operand(&operands[0]);
                 let operand = operands.pop().unwrap();
                 let idx = self.next_atom();
                 return Ok(new_convert(
@@ -1200,7 +1200,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             if let Some(op_name) = f64r32_op_name(&op.label()) {
                 // PPC fadds/fsubs/fmuls/fdivs: the F64 result rounded to single precision
                 let rm_e = self.convert_expr(&args[0])?;
-                let rm = vex_rm_value(&rm_e);
+                let rm = RoundingModeOrExpr::from_vex_operand(&rm_e);
                 let lhs = self.convert_expr(&args[1])?;
                 let rhs = self.convert_expr(&args[2])?;
                 let e = self.fp_binop_rm(op_name, lhs, rhs, bits, rm.clone());
@@ -1225,7 +1225,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                     operands.len().saturating_sub(1)
                 ))));
             }
-            let rm = vex_rm_value(&operands[0]);
+            let rm = RoundingModeOrExpr::from_vex_operand(&operands[0]);
             let rhs = operands.pop().unwrap();
             let lhs = operands.pop().unwrap();
             if simop.vector_zero
@@ -1296,7 +1296,9 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             // PPC frsp: round the F64 to single precision; the result stays an F64
             let rm = self.convert_expr(a1)?;
             let x = self.convert_expr(a2)?;
-            return Ok(Some(self.round_f64_to_f32(x, vex_rm_value(&rm))));
+            return Ok(Some(
+                self.round_f64_to_f32(x, RoundingModeOrExpr::from_vex_operand(&rm)),
+            ));
         }
         if label == "Iop_RndF128" {
             // s390x fixbr: same shape as Iop_RoundF128toInt, (rm Round x)
@@ -1529,7 +1531,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             return Err(ConvErr::Unsupported);
         }
         let rm_e = self.convert_expr(&args[0])?;
-        let rm = vex_rm_value(&rm_e);
+        let rm = RoundingModeOrExpr::from_vex_operand(&rm_e);
         let a = self.convert_expr(&args[1])?;
         let b = self.convert_expr(&args[2])?;
         let c = self.convert_expr(&args[3])?;
@@ -2364,30 +2366,6 @@ fn loadg_sizes(cvt: &str) -> PyResult<(u32, u32, bool)> {
 
 fn op_label(op: u32) -> String {
     vexop::op_name(op).unwrap_or("Iop_INVALID").to_string()
-}
-
-// ---------------------------------------------------------------------------
-// Rounding-mode extraction.
-// ---------------------------------------------------------------------------
-
-/// The rounding-mode operand of a float op: a Const int operand maps to the
-/// typed `RoundingMode` enum -- `4` is `Irrm_NEAREST_TIE_AWAY_0`, anything
-/// else is `value & 0b11`; any other expression (e.g. a tmp -- VEX sometimes
-/// carries the rounding mode in a tmp that only becomes a constant later in
-/// the decompilation pipeline) is passed through as-is.
-fn vex_rm_value(rm: &AilExpression) -> RoundingModeOrExpr {
-    if let ExprInner::Const { value } = &rm.inner {
-        let mode = match value {
-            ConstValue::Int(4) => Some(4),
-            ConstValue::Int(v) => Some((v & 3) as i64),
-            ConstValue::BigInt(b) => i64::try_from(b & num_bigint::BigInt::from(3)).ok(),
-            ConstValue::Float(_) => None,
-        };
-        if let Some(m) = mode.and_then(RoundingMode::from_int) {
-            return RoundingModeOrExpr::Mode(m);
-        }
-    }
-    RoundingModeOrExpr::Expr(Arc::new(rm.clone()))
 }
 
 // ===========================================================================
