@@ -302,6 +302,13 @@ impl Hash for AilStatement {
 }
 
 impl AilStatement {
+    pub fn new(idx: i64, tags: Tags, inner: StmtInner) -> Self {
+        Self {
+            header: StmtHeader::new(idx, tags),
+            inner,
+        }
+    }
+
     pub fn kind(&self) -> StatementKind {
         self.inner.kind()
     }

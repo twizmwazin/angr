@@ -2660,6 +2660,107 @@ fn expr_pykind_for(py: Python<'_>, kind: ExpressionKind) -> Py<pyo3::types::PyAn
 /// Python ``_new_*`` factories and the native VEX converter both go through
 /// these, so the rules live in one place.
 impl AilExpression {
+    /// A `BinaryOp`: depth = max(lhs, rhs) + 1; `bits` defaults to the lhs bits.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_binary_op(
+        idx: i64,
+        op: String,
+        lhs: AilExpression,
+        rhs: AilExpression,
+        signed: bool,
+        floating_point: bool,
+        rounding_mode: Option<RoundingModeOrExpr>,
+        bits: Option<u32>,
+        vector_count: Option<i64>,
+        vector_size: Option<i64>,
+        tags: Tags,
+    ) -> Self {
+        let depth = lhs.header.depth.max(rhs.header.depth) + 1;
+        let final_bits = bits.unwrap_or(lhs.header.bits);
+        Self {
+            header: ExprHeader::new(idx, depth, final_bits, tags),
+            inner: ExprInner::BinaryOp {
+                op,
+                operands: [Arc::new(lhs), Arc::new(rhs)],
+                signed,
+                floating_point,
+                rounding_mode,
+                vector_count,
+                vector_size,
+            },
+        }
+    }
+
+    /// A `Convert`: depth = operand + 1; the header bits are `to_bits`. `vector_count` is the
+    /// lane count of a vector conversion (`Iop_F32toI32Sx4` etc.).
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_convert(
+        idx: i64,
+        from_bits: u32,
+        to_bits: u32,
+        is_signed: bool,
+        operand: AilExpression,
+        from_type: ConvertType,
+        to_type: ConvertType,
+        rounding_mode: Option<RoundingModeOrExpr>,
+        vector_count: Option<u32>,
+        tags: Tags,
+    ) -> Self {
+        let depth = operand.header.depth + 1;
+        Self {
+            header: ExprHeader::new(idx, depth, to_bits, tags),
+            inner: ExprInner::Convert {
+                operand: Arc::new(operand),
+                from_bits,
+                to_bits,
+                is_signed,
+                from_type,
+                to_type,
+                rounding_mode,
+                vector_count,
+            },
+        }
+    }
+
+    /// A `DirtyExpression` with no guard or memory effect: depth is a constant 1.
+    pub fn new_dirty_expression(
+        idx: i64,
+        callee: String,
+        operands: Vec<AilExpression>,
+        bits: u32,
+        tags: Tags,
+    ) -> Self {
+        Self::new_guarded_dirty_expression(
+            idx, callee, operands, None, None, None, None, bits, tags,
+        )
+    }
+
+    /// A `DirtyExpression` with an optional guard and memory effect: depth is a constant 1.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_guarded_dirty_expression(
+        idx: i64,
+        callee: String,
+        operands: Vec<AilExpression>,
+        guard: Option<AilExpression>,
+        mfx: Option<String>,
+        maddr: Option<AilExpression>,
+        msize: Option<i64>,
+        bits: u32,
+        tags: Tags,
+    ) -> Self {
+        Self {
+            header: ExprHeader::new(idx, 1, bits, tags),
+            inner: ExprInner::DirtyExpression(Box::new(DirtyExpr {
+                callee,
+                operands,
+                guard: guard.map(Arc::new),
+                mfx,
+                maddr: maddr.map(Arc::new),
+                msize,
+            })),
+        }
+    }
+
     /// A `Const`: a leaf (depth 0).
     pub fn new_const(idx: i64, value: ConstValue, bits: u32, tags: Tags) -> Self {
         Self {
@@ -3074,21 +3175,18 @@ impl Expression {
         vector_count: Option<u32>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
-        let depth = operand.header.depth + 1;
-        Ok(Self::wrap(AilExpression {
-            header: ExprHeader::new(idx, depth, to_bits, tags),
-            inner: ExprInner::Convert {
-                operand: Arc::new(operand),
-                from_bits,
-                to_bits,
-                is_signed,
-                from_type: from_type.unwrap_or(ConvertType::TypeInt),
-                to_type: to_type.unwrap_or(ConvertType::TypeInt),
-                rounding_mode,
-                vector_count,
-            },
-        }))
+        Ok(Self::wrap(AilExpression::new_convert(
+            idx,
+            from_bits,
+            to_bits,
+            is_signed,
+            operand,
+            from_type.unwrap_or(ConvertType::TypeInt),
+            to_type.unwrap_or(ConvertType::TypeInt),
+            rounding_mode,
+            vector_count,
+            kwargs.unwrap_or_default(),
+        )))
     }
 
     #[staticmethod]
@@ -3134,25 +3232,20 @@ impl Expression {
         vector_size: Option<i64>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
-
-        let [lhs_ail, rhs_ail] = operands;
-
-        let depth = lhs_ail.header.depth.max(rhs_ail.header.depth) + 1;
-        let final_bits = bits.unwrap_or(lhs_ail.header.bits);
-
-        Ok(Self::wrap(AilExpression {
-            header: ExprHeader::new(idx, depth, final_bits, tags),
-            inner: ExprInner::BinaryOp {
-                op,
-                operands: [Arc::new(lhs_ail), Arc::new(rhs_ail)],
-                signed,
-                floating_point,
-                rounding_mode,
-                vector_count,
-                vector_size,
-            },
-        }))
+        let [lhs, rhs] = operands;
+        Ok(Self::wrap(AilExpression::new_binary_op(
+            idx,
+            op,
+            lhs,
+            rhs,
+            signed,
+            floating_point,
+            rounding_mode,
+            bits,
+            vector_count,
+            vector_size,
+            kwargs.unwrap_or_default(),
+        )))
     }
 
     #[staticmethod]
@@ -3325,19 +3418,17 @@ impl Expression {
         bits: u32,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
-        let ops = operands;
-        Ok(Self::wrap(AilExpression {
-            header: ExprHeader::new(idx, 1, bits, tags),
-            inner: ExprInner::DirtyExpression(Box::new(DirtyExpr {
-                callee,
-                operands: ops,
-                guard: guard.map(Arc::new),
-                mfx,
-                maddr: maddr.map(Arc::new),
-                msize,
-            })),
-        }))
+        Ok(Self::wrap(AilExpression::new_guarded_dirty_expression(
+            idx,
+            callee,
+            operands,
+            guard,
+            mfx,
+            maddr,
+            msize,
+            bits,
+            kwargs.unwrap_or_default(),
+        )))
     }
 
     #[staticmethod]

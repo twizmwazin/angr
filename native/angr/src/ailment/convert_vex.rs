@@ -18,10 +18,8 @@ use pyo3::prelude::*;
 use pyo3::types::PyList;
 
 use crate::ailment::CachedHash;
-use crate::ailment::ail_expr::{
-    AilExpression, CFGTarget, DirtyExpr, ExprHeader, ExprInner, RoundingModeOrExpr,
-};
-use crate::ailment::ail_stmt::{AilStatement, StmtHeader, StmtInner};
+use crate::ailment::ail_expr::{AilExpression, CFGTarget, ExprInner, RoundingModeOrExpr};
+use crate::ailment::ail_stmt::{AilStatement, StmtInner};
 use crate::ailment::block::Block;
 use crate::ailment::const_value::ConstValue;
 use crate::ailment::enums::{ConvertType, RoundingMode};
@@ -594,9 +592,10 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
 
     fn unsupported_expr(&mut self, label: String, bits: u32) -> PyResult<AilExpression> {
         let idx = self.next_atom();
-        Ok(new_dirty_expr(
+        Ok(AilExpression::new_dirty_expression(
             idx,
             format!("unsupported_{label}"),
+            Vec::new(),
             bits,
             self.tags(),
         ))
@@ -624,7 +623,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             // PPC stfs: the F64 narrowed to single precision, without a rounding-mode operand
             let idx = self.next_atom();
             let operand = self.convert_expr(arg)?;
-            return Ok(new_convert(
+            return Ok(AilExpression::new_convert(
                 idx,
                 64,
                 32,
@@ -632,6 +631,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 operand,
                 ConvertType::TypeFp,
                 ConvertType::TypeFp,
+                None,
                 None,
                 self.tags(),
             ));
@@ -675,7 +675,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 let shifted = {
                     let idx = self.next_atom();
                     let shift_const = self.make_const(ConstValue::Int(to_size as i128), 8)?;
-                    new_binop(
+                    AilExpression::new_binary_op(
                         idx,
                         "Shr".to_string(),
                         inner,
@@ -690,7 +690,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                     )
                 };
                 let idx = self.next_atom();
-                return Ok(new_convert(
+                return Ok(AilExpression::new_convert(
                     idx,
                     from_size,
                     to_size,
@@ -699,6 +699,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                     ConvertType::TypeInt,
                     ConvertType::TypeInt,
                     None,
+                    None,
                     self.tags(),
                 ));
             }
@@ -706,7 +707,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 // F128LOtoF64: the low half of the bit pattern, not a value conversion
                 let idx = self.next_atom();
                 let operand = self.convert_expr(arg)?;
-                return Ok(new_convert(
+                return Ok(AilExpression::new_convert(
                     idx,
                     from_size,
                     to_size,
@@ -714,6 +715,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                     operand,
                     ConvertType::TypeInt,
                     ConvertType::TypeInt,
+                    None,
                     None,
                     self.tags(),
                 ));
@@ -733,7 +735,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             };
             let idx = self.next_atom();
             let operand = self.convert_expr(arg)?;
-            return Ok(new_convert(
+            return Ok(AilExpression::new_convert(
                 idx,
                 from_size,
                 to_size,
@@ -741,6 +743,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 operand,
                 from_ct,
                 to_ct,
+                None,
                 None,
                 self.tags(),
             ));
@@ -783,7 +786,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             simop.is_signed()
         };
         let rounding_mode = rounding_mode.or_else(|| suffix_rounding_mode(&simop.name));
-        new_convert_v(
+        AilExpression::new_convert(
             idx,
             operand.header.bits,
             simop.output_size_bits,
@@ -907,7 +910,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 let rm = vex_rm_value(&operands[0]);
                 let operand = operands.pop().unwrap();
                 let idx = self.next_atom();
-                return Ok(new_convert(
+                return Ok(AilExpression::new_convert(
                     idx,
                     from_size,
                     to_size,
@@ -916,6 +919,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                     ConvertType::TypeInt,
                     ConvertType::TypeFp,
                     Some(rm),
+                    None,
                     self.tags(),
                 ));
             }
@@ -927,7 +931,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 let rm = vex_rm_value(&operands[0]);
                 let operand = operands.pop().unwrap();
                 let idx = self.next_atom();
-                return Ok(new_convert(
+                return Ok(AilExpression::new_convert(
                     idx,
                     from_size,
                     to_size,
@@ -936,6 +940,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                     ConvertType::TypeFp,
                     ConvertType::TypeFp,
                     Some(rm),
+                    None,
                     self.tags(),
                 ));
             } else if simop.from_type.as_deref() == Some("F")
@@ -944,7 +949,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 let rm = vex_rm_value(&operands[0]);
                 let operand = operands.pop().unwrap();
                 let idx = self.next_atom();
-                return Ok(new_convert(
+                return Ok(AilExpression::new_convert(
                     idx,
                     from_size,
                     to_size,
@@ -953,6 +958,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                     ConvertType::TypeFp,
                     ConvertType::TypeInt,
                     Some(rm),
+                    None,
                     self.tags(),
                 ));
             }
@@ -968,7 +974,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 let signed_cvt = simop.from_signed.as_deref() != Some("U");
                 let idx = self.next_atom();
                 let o = operands.pop().unwrap();
-                operands.push(new_convert(
+                operands.push(AilExpression::new_convert(
                     idx,
                     op2_size,
                     op1_size,
@@ -977,13 +983,14 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                     ConvertType::TypeInt,
                     ConvertType::TypeInt,
                     None,
+                    None,
                     self.tags(),
                 ));
             }
             let chunk_bits = bits / 2;
             let div = {
                 let idx = self.next_atom();
-                new_binop(
+                AilExpression::new_binary_op(
                     idx,
                     "Div".to_string(),
                     operands[0].clone(),
@@ -999,7 +1006,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             };
             let truncated_div = {
                 let idx = self.next_atom();
-                new_convert(
+                AilExpression::new_convert(
                     idx,
                     op1_size,
                     chunk_bits,
@@ -1008,12 +1015,13 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                     ConvertType::TypeInt,
                     ConvertType::TypeInt,
                     None,
+                    None,
                     self.tags(),
                 )
             };
             let modd = {
                 let idx = self.next_atom();
-                new_binop(
+                AilExpression::new_binary_op(
                     idx,
                     "Mod".to_string(),
                     operands[0].clone(),
@@ -1029,7 +1037,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             };
             let truncated_mod = {
                 let idx = self.next_atom();
-                new_convert(
+                AilExpression::new_convert(
                     idx,
                     op1_size,
                     chunk_bits,
@@ -1038,11 +1046,12 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                     ConvertType::TypeInt,
                     ConvertType::TypeInt,
                     None,
+                    None,
                     self.tags(),
                 )
             };
             let idx = self.next_atom();
-            return Ok(new_binop(
+            return Ok(AilExpression::new_binary_op(
                 idx,
                 "Concat".to_string(),
                 truncated_mod,
@@ -1064,7 +1073,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
         let idx = self.next_atom();
         let rhs = operands.pop().unwrap();
         let lhs = operands.pop().unwrap();
-        Ok(new_binop(
+        Ok(AilExpression::new_binary_op(
             idx,
             op_name,
             lhs,
@@ -1093,7 +1102,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
         let rhs = self.unwrap_scalar_lane(rhs, scalar_bits)?;
         let binop_idx = self.next_atom();
         let conv_idx = self.next_atom();
-        let binop = new_binop(
+        let binop = AilExpression::new_binary_op(
             binop_idx,
             scalar_op.to_string(),
             lhs,
@@ -1106,7 +1115,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             None,
             self.tags(),
         );
-        Ok(new_convert(
+        Ok(AilExpression::new_convert(
             conv_idx,
             scalar_bits,
             128,
@@ -1114,6 +1123,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             binop,
             ConvertType::TypeInt,
             ConvertType::TypeInt,
+            None,
             None,
             self.tags(),
         ))
@@ -1207,7 +1217,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                     (op_name, None, None)
                 };
             let idx = self.next_atom();
-            return Ok(new_binop(
+            return Ok(AilExpression::new_binary_op(
                 idx,
                 op_name,
                 lhs,
@@ -1264,7 +1274,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             let rm = self.convert_expr(a1)?;
             let x = self.convert_expr(a2)?;
             let idx = self.next_atom();
-            return Ok(Some(new_binop(
+            return Ok(Some(AilExpression::new_binary_op(
                 idx,
                 "Round".to_string(),
                 rm,
@@ -1289,7 +1299,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             let lhs = self.convert_expr(a1)?;
             let rhs = self.convert_expr(a2)?;
             let idx = self.next_atom();
-            return Ok(Some(new_binop(
+            return Ok(Some(AilExpression::new_binary_op(
                 idx,
                 "CmpUNV".to_string(),
                 lhs,
@@ -1331,7 +1341,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 let lhs = self.convert_expr(a)?;
                 let rhs = self.convert_expr(b)?;
                 let idx = self.next_atom();
-                let exp = new_convert(
+                let exp = AilExpression::new_convert(
                     idx,
                     bits,
                     32,
@@ -1340,6 +1350,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                     ConvertType::TypeFp,
                     ConvertType::TypeInt,
                     Some(RoundingModeOrExpr::Mode(RoundingMode::RmTowardsZero)),
+                    None,
                     self.tags(),
                 );
                 Ok(Some(self.fp_binop("Scale", lhs, exp, bits)))
@@ -1364,17 +1375,13 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 };
                 let operands = vec![self.convert_expr(a)?, self.convert_expr(b)?];
                 let idx = self.next_atom();
-                Ok(Some(AilExpression {
-                    header: ExprHeader::new(idx, 1, bits, self.tags()),
-                    inner: ExprInner::DirtyExpression(Box::new(DirtyExpr {
-                        callee: callee.to_string(),
-                        operands,
-                        guard: None,
-                        mfx: None,
-                        maddr: None,
-                        msize: None,
-                    })),
-                }))
+                Ok(Some(AilExpression::new_dirty_expression(
+                    idx,
+                    callee.to_string(),
+                    operands,
+                    bits,
+                    self.tags(),
+                )))
             }
             _ => Ok(None),
         }
@@ -1393,7 +1400,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
         bits: u32,
     ) -> AilExpression {
         let idx = self.next_atom();
-        new_binop(
+        AilExpression::new_binary_op(
             idx,
             op.to_string(),
             lhs,
@@ -1417,7 +1424,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
         rm: RoundingModeOrExpr,
     ) -> AilExpression {
         let idx = self.next_atom();
-        new_binop(
+        AilExpression::new_binary_op(
             idx,
             op.to_string(),
             lhs,
@@ -1446,7 +1453,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             Err(ConvErr::Unsupported) => {
                 let operands = self.convert_list(args)?;
                 let idx = self.next_atom();
-                Ok(new_dirty_expr_with_operands(
+                Ok(AilExpression::new_dirty_expression(
                     idx,
                     format!("unsupported_{op_label}"),
                     operands,
@@ -1501,7 +1508,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
     /// `fadds` & co.).
     fn round_f64_to_f32(&mut self, e: AilExpression, rm: RoundingModeOrExpr) -> AilExpression {
         let idx = self.next_atom();
-        let narrowed = new_convert(
+        let narrowed = AilExpression::new_convert(
             idx,
             64,
             32,
@@ -1510,10 +1517,11 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             ConvertType::TypeFp,
             ConvertType::TypeFp,
             Some(rm),
+            None,
             self.tags(),
         );
         let idx = self.next_atom();
-        new_convert(
+        AilExpression::new_convert(
             idx,
             32,
             64,
@@ -1521,6 +1529,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             narrowed,
             ConvertType::TypeFp,
             ConvertType::TypeFp,
+            None,
             None,
             self.tags(),
         )
@@ -1551,7 +1560,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                     self.zext_tmps.insert(tmp as i64, zext);
                 }
                 let idx = self.next_atom();
-                out.push(new_stmt(
+                out.push(AilStatement::new(
                     idx,
                     self.tags(),
                     StmtInner::Assignment {
@@ -1578,7 +1587,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                         let lane =
                             self.make_reinterpret(idx, (*scalar).clone(), "I", "F", from_bits);
                         let idx = self.next_atom();
-                        val = new_convert(
+                        val = AilExpression::new_convert(
                             idx,
                             from_bits,
                             to_bits,
@@ -1587,13 +1596,14 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                             ConvertType::TypeInt,
                             ConvertType::TypeInt,
                             None,
+                            None,
                             self.tags(),
                         );
                     }
                 }
                 let reg = self.make_register(offset, bits)?;
                 let idx = self.next_atom();
-                out.push(new_stmt(
+                out.push(AilStatement::new(
                     idx,
                     self.tags(),
                     StmtInner::Assignment {
@@ -1614,7 +1624,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 let dst = self.make_iregister(&ix, bits, base, bias, n_elems)?;
                 let val = self.convert_expr(&data)?;
                 let idx = self.next_atom();
-                out.push(new_stmt(
+                out.push(AilStatement::new(
                     idx,
                     self.tags(),
                     StmtInner::Assignment {
@@ -1634,7 +1644,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 let idx = self.next_atom();
                 let a = self.convert_expr(&addr)?;
                 let d = self.convert_expr(&data)?;
-                out.push(new_stmt(
+                out.push(AilStatement::new(
                     idx,
                     self.tags(),
                     StmtInner::Store {
@@ -1655,7 +1665,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 let idx = self.next_atom();
                 let g = self.convert_expr(&guard)?;
                 let d = self.convert_expr(&dst)?;
-                out.push(new_stmt(
+                out.push(AilStatement::new(
                     idx,
                     self.tags(),
                     StmtInner::ConditionalJump {
@@ -1692,7 +1702,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 let src = if convert_bits != load_bits {
                     // ... and neither has this Convert.
                     let cidx = self.next_atom();
-                    new_convert(
+                    AilExpression::new_convert(
                         cidx,
                         load_bits,
                         convert_bits,
@@ -1701,13 +1711,14 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                         ConvertType::TypeInt,
                         ConvertType::TypeInt,
                         None,
+                        None,
                         Tags::default(),
                     )
                 } else {
                     load
                 };
                 let idx = self.next_atom();
-                out.push(new_stmt(
+                out.push(AilStatement::new(
                     idx,
                     self.tags(),
                     StmtInner::Assignment {
@@ -1730,7 +1741,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 let a = self.convert_expr(&addr)?;
                 let d = self.convert_expr(&data)?;
                 let g = self.convert_expr(&guard)?;
-                out.push(new_stmt(
+                out.push(AilStatement::new(
                     idx,
                     self.tags(),
                     StmtInner::Store {
@@ -1777,7 +1788,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                     ins_addr: self.ins_addr,
                     ..Default::default()
                 };
-                out.push(new_stmt(
+                out.push(AilStatement::new(
                     idx,
                     tags,
                     StmtInner::CAS {
@@ -1820,21 +1831,21 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 };
                 let didx = self.next_atom();
                 // The DirtyExpression factory's depth is a constant 1.
-                let dirty_expr = AilExpression {
-                    header: ExprHeader::new(didx, 1, tmp_bits, self.tags()),
-                    inner: ExprInner::DirtyExpression(Box::new(DirtyExpr {
-                        callee,
-                        operands: ops,
-                        guard: g.map(Arc::new),
-                        mfx,
-                        maddr: ma.map(Arc::new),
-                        msize,
-                    })),
-                };
+                let dirty_expr = AilExpression::new_guarded_dirty_expression(
+                    didx,
+                    callee,
+                    ops,
+                    g,
+                    mfx,
+                    ma,
+                    msize,
+                    tmp_bits,
+                    self.tags(),
+                );
                 match tmp {
                     None => {
                         let idx = self.next_atom();
-                        out.push(new_stmt(
+                        out.push(AilStatement::new(
                             idx,
                             self.tags(),
                             StmtInner::DirtyStatement {
@@ -1845,7 +1856,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                     Some(t) => {
                         let tmp_var = self.make_tmp(t as i64, tmp_bits)?;
                         let idx = self.next_atom();
-                        out.push(new_stmt(
+                        out.push(AilStatement::new(
                             idx,
                             self.tags(),
                             StmtInner::Assignment {
@@ -1859,9 +1870,10 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             }
             StmtKind::Other { label } => {
                 let didx = self.next_atom();
-                let dirty_expr = new_dirty_expr(didx, label, 0, self.tags());
+                let dirty_expr =
+                    AilExpression::new_dirty_expression(didx, label, Vec::new(), 0, self.tags());
                 let idx = self.next_atom();
-                out.push(new_stmt(
+                out.push(AilStatement::new(
                     idx,
                     self.tags(),
                     StmtInner::DirtyStatement {
@@ -1931,7 +1943,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 let jidx = self.next_atom();
                 let next = self.reader.next_expr();
                 let target = self.convert_expr(&next)?;
-                statements.push(new_stmt(
+                statements.push(AilStatement::new(
                     jidx,
                     self.tags(),
                     StmtInner::Jump {
@@ -1942,7 +1954,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             }
         } else if jk == "Ijk_Ret" {
             let ridx = self.next_atom();
-            statements.push(new_stmt(
+            statements.push(AilStatement::new(
                 ridx,
                 self.tags(),
                 StmtInner::Return {
@@ -1954,9 +1966,10 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             // an opaque (dirty) intrinsic, mirroring the syscall path.
             let target = {
                 let didx = self.next_atom();
-                new_dirty_expr(
+                AilExpression::new_dirty_expression(
                     didx,
                     "__debugbreak".to_string(),
+                    Vec::new(),
                     self.arch.bits,
                     Tags::default(),
                 )
@@ -1975,7 +1988,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 )
             };
             let seidx = self.next_atom();
-            statements.push(new_stmt(
+            statements.push(AilStatement::new(
                 seidx,
                 self.tags(),
                 StmtInner::SideEffectStatement {
@@ -1990,15 +2003,16 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             // string, which must not leak into the AIL/C output).
             let dirty_expr = {
                 let didx = self.next_atom();
-                new_dirty_expr(
+                AilExpression::new_dirty_expression(
                     didx,
                     format!("__unsupported_jumpkind_{jk}"),
+                    Vec::new(),
                     0,
                     Tags::default(),
                 )
             };
             let sidx = self.next_atom();
-            statements.push(new_stmt(
+            statements.push(AilStatement::new(
                 sidx,
                 self.tags(),
                 StmtInner::DirtyStatement {
@@ -2056,7 +2070,13 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
         } else {
             // Ijk_Sys*: hack -- DirtyExpression("syscall")
             let didx = self.next_atom();
-            new_dirty_expr(didx, "syscall".to_string(), bits, Tags::default())
+            AilExpression::new_dirty_expression(
+                didx,
+                "syscall".to_string(),
+                Vec::new(),
+                bits,
+                Tags::default(),
+            )
         };
 
         let ret_bits = ret_expr.header.bits;
@@ -2073,7 +2093,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
         };
 
         let seidx = self.next_atom();
-        statements.push(new_stmt(
+        statements.push(AilStatement::new(
             seidx,
             self.tags(),
             StmtInner::SideEffectStatement {
@@ -2087,18 +2107,9 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
 }
 
 // ---------------------------------------------------------------------------
-// Native node constructors -- mirror the `_new_*` factory defaults exactly.
+// Op-name lookup tables and small helpers.
 // ---------------------------------------------------------------------------
 
-fn new_stmt(idx: i64, tags: Tags, inner: StmtInner) -> AilStatement {
-    AilStatement {
-        header: StmtHeader::new(idx, tags),
-        inner,
-    }
-}
-
-/// `_new_binary_op`: depth = max(lhs, rhs) + 1; bits defaults to lhs bits.
-#[allow(clippy::too_many_arguments)]
 /// The scalar AIL op name for a VEX scalar-in-vector ("F0x") generic name, if it is one we lower.
 fn scalar_in_vector_op_name(generic: Option<&str>) -> Option<&'static str> {
     match generic {
@@ -2109,93 +2120,6 @@ fn scalar_in_vector_op_name(generic: Option<&str>) -> Option<&'static str> {
         Some("Max") => Some("MaxF"),
         Some("Min") => Some("MinF"),
         _ => None,
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn new_binop(
-    idx: i64,
-    op: String,
-    lhs: AilExpression,
-    rhs: AilExpression,
-    signed: bool,
-    floating_point: bool,
-    rounding_mode: Option<RoundingModeOrExpr>,
-    bits: Option<u32>,
-    vector_count: Option<i64>,
-    vector_size: Option<i64>,
-    tags: Tags,
-) -> AilExpression {
-    let depth = lhs.header.depth.max(rhs.header.depth) + 1;
-    let final_bits = bits.unwrap_or(lhs.header.bits);
-    AilExpression {
-        header: ExprHeader::new(idx, depth, final_bits, tags),
-        inner: ExprInner::BinaryOp {
-            op,
-            operands: [Arc::new(lhs), Arc::new(rhs)],
-            signed,
-            floating_point,
-            rounding_mode,
-            vector_count,
-            vector_size,
-        },
-    }
-}
-
-/// `_new_convert`: depth = operand + 1; header bits = to_bits.
-#[allow(clippy::too_many_arguments)]
-fn new_convert(
-    idx: i64,
-    from_bits: u32,
-    to_bits: u32,
-    is_signed: bool,
-    operand: AilExpression,
-    from_type: ConvertType,
-    to_type: ConvertType,
-    rounding_mode: Option<RoundingModeOrExpr>,
-    tags: Tags,
-) -> AilExpression {
-    new_convert_v(
-        idx,
-        from_bits,
-        to_bits,
-        is_signed,
-        operand,
-        from_type,
-        to_type,
-        rounding_mode,
-        None,
-        tags,
-    )
-}
-
-/// `new_convert` with a lane count for vector conversions (`Iop_F32toI32Sx4` etc.).
-#[allow(clippy::too_many_arguments)]
-fn new_convert_v(
-    idx: i64,
-    from_bits: u32,
-    to_bits: u32,
-    is_signed: bool,
-    operand: AilExpression,
-    from_type: ConvertType,
-    to_type: ConvertType,
-    rounding_mode: Option<RoundingModeOrExpr>,
-    vector_count: Option<u32>,
-    tags: Tags,
-) -> AilExpression {
-    let depth = operand.header.depth + 1;
-    AilExpression {
-        header: ExprHeader::new(idx, depth, to_bits, tags),
-        inner: ExprInner::Convert {
-            operand: Arc::new(operand),
-            from_bits,
-            to_bits,
-            is_signed,
-            from_type,
-            to_type,
-            rounding_mode,
-            vector_count,
-        },
     }
 }
 
@@ -2225,31 +2149,6 @@ fn cmpun_vector_shape(label: &str) -> Option<(i64, i64)> {
     let (size, lanes) = label.strip_prefix("Iop_CmpUN")?.split_once('F')?;
     let count = lanes.trim_start_matches('0').strip_prefix('x')?;
     Some((count.parse().ok()?, size.parse().ok()?))
-}
-
-/// `_new_dirty_expression` with no operands: depth is a constant 1.
-fn new_dirty_expr(idx: i64, callee: String, bits: u32, tags: Tags) -> AilExpression {
-    new_dirty_expr_with_operands(idx, callee, Vec::new(), bits, tags)
-}
-
-fn new_dirty_expr_with_operands(
-    idx: i64,
-    callee: String,
-    operands: Vec<AilExpression>,
-    bits: u32,
-    tags: Tags,
-) -> AilExpression {
-    AilExpression {
-        header: ExprHeader::new(idx, 1, bits, tags),
-        inner: ExprInner::DirtyExpression(Box::new(DirtyExpr {
-            callee,
-            operands,
-            guard: None,
-            mfx: None,
-            maddr: None,
-            msize: None,
-        })),
-    }
 }
 
 /// AIL op of a PPC `Iop_<Op>F64r32(rm, a, b)` (F64 arithmetic rounded to single precision).
