@@ -2652,6 +2652,217 @@ fn expr_pykind_for(py: Python<'_>, kind: ExpressionKind) -> Py<pyo3::types::PyAn
     arr[kind as usize].clone_ref(py)
 }
 
+// ---------------------------------------------------------------------------
+// Native per-variant constructors
+// ---------------------------------------------------------------------------
+
+/// Constructors that own each variant's header rules (depth and bits). The
+/// Python ``_new_*`` factories and the native VEX converter both go through
+/// these, so the rules live in one place.
+impl AilExpression {
+    /// A `Const`: a leaf (depth 0).
+    pub fn new_const(idx: i64, value: ConstValue, bits: u32, tags: Tags) -> Self {
+        Self {
+            header: ExprHeader::new(idx, 0, bits, tags),
+            inner: ExprInner::Const { value },
+        }
+    }
+
+    /// A `Tmp`: a leaf (depth 0).
+    pub fn new_tmp(idx: i64, tmp_idx: i64, bits: u32, tags: Tags) -> Self {
+        Self {
+            header: ExprHeader::new(idx, 0, bits, tags),
+            inner: ExprInner::Tmp { tmp_idx },
+        }
+    }
+
+    /// A `Register`: a leaf (depth 0).
+    pub fn new_register(idx: i64, reg_offset: i64, bits: u32, tags: Tags) -> Self {
+        Self {
+            header: ExprHeader::new(idx, 0, bits, tags),
+            inner: ExprInner::Register { reg_offset },
+        }
+    }
+
+    /// An `IRegister`: depth = reg_offset + 1.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_iregister(
+        idx: i64,
+        reg_offset: AilExpression,
+        bits: u32,
+        array_base: i64,
+        array_bias: i64,
+        array_n_elems: i64,
+        array_shift: u32,
+        tags: Tags,
+    ) -> Self {
+        let depth = reg_offset.header.depth + 1;
+        Self {
+            header: ExprHeader::new(idx, depth, bits, tags),
+            inner: ExprInner::IRegister {
+                reg_offset: Arc::new(reg_offset),
+                array_base,
+                array_bias,
+                array_n_elems,
+                array_shift,
+            },
+        }
+    }
+
+    /// A `UnaryOp`: depth = operand + 1; `bits` defaults to the operand bits.
+    pub fn new_unary_op(
+        idx: i64,
+        op: String,
+        operand: AilExpression,
+        bits: Option<u32>,
+        floating_point: bool,
+        tags: Tags,
+    ) -> Self {
+        let depth = operand.header.depth + 1;
+        let final_bits = bits.unwrap_or(operand.header.bits);
+        Self {
+            header: ExprHeader::new(idx, depth, final_bits, tags),
+            inner: ExprInner::UnaryOp {
+                op,
+                operand: Arc::new(operand),
+                floating_point,
+            },
+        }
+    }
+
+    /// A `Reinterpret`: depth = operand + 1; the header bits are `to_bits`.
+    pub fn new_reinterpret(
+        idx: i64,
+        from_bits: u32,
+        from_type: String,
+        to_bits: u32,
+        to_type: String,
+        operand: AilExpression,
+        tags: Tags,
+    ) -> Self {
+        let depth = operand.header.depth + 1;
+        Self {
+            header: ExprHeader::new(idx, depth, to_bits, tags),
+            inner: ExprInner::Reinterpret {
+                operand: Arc::new(operand),
+                from_bits,
+                from_type,
+                to_bits,
+                to_type,
+            },
+        }
+    }
+
+    /// An `ITE`: depth = max(cond, iftrue, iffalse) + 1; the header bits are the `iftrue` bits.
+    pub fn new_ite(
+        idx: i64,
+        cond: AilExpression,
+        iftrue: AilExpression,
+        iffalse: AilExpression,
+        tags: Tags,
+    ) -> Self {
+        let depth = cond
+            .header
+            .depth
+            .max(iftrue.header.depth)
+            .max(iffalse.header.depth)
+            + 1;
+        let bits = iftrue.header.bits;
+        Self {
+            header: ExprHeader::new(idx, depth, bits, tags),
+            inner: ExprInner::ITE {
+                cond: Arc::new(cond),
+                iffalse: Arc::new(iffalse),
+                iftrue: Arc::new(iftrue),
+            },
+        }
+    }
+
+    /// An `Extract`: depth = max(base, offset) + 1.
+    pub fn new_extract(
+        idx: i64,
+        bits: u32,
+        base: AilExpression,
+        offset: AilExpression,
+        endness: String,
+        tags: Tags,
+    ) -> Self {
+        let depth = base.header.depth.max(offset.header.depth) + 1;
+        Self {
+            header: ExprHeader::new(idx, depth, bits, tags),
+            inner: ExprInner::Extract {
+                base: Arc::new(base),
+                offset: Arc::new(offset),
+                endness,
+            },
+        }
+    }
+
+    /// A `Load` of `size` bytes: depth = addr + 1 (`guard` and `alt` do not count).
+    pub fn new_load(
+        idx: i64,
+        addr: AilExpression,
+        size: i32,
+        endness: String,
+        guard: Option<AilExpression>,
+        alt: Option<AilExpression>,
+        tags: Tags,
+    ) -> Self {
+        let depth = addr.header.depth + 1;
+        // the size is kept as a bit width in an unsigned 32-bit header, so sizes outside [0, 2**32 / 8) do not
+        // round-trip through the ``size`` getter -- see ``angr.ailment.constant.UNDETERMINED_SIZE``
+        let bits = (size.wrapping_mul(8)) as u32;
+        Self {
+            header: ExprHeader::new(idx, depth, bits, tags),
+            inner: ExprInner::Load {
+                addr: Arc::new(addr),
+                endness,
+                guard: guard.map(Arc::new),
+                alt: alt.map(Arc::new),
+            },
+        }
+    }
+
+    /// A `Call`: depth = target + 1, where a symbol target counts as depth 0 (the arguments do not
+    /// count); `bits` defaults to 0.
+    pub fn new_call(
+        idx: i64,
+        target: CFGTarget,
+        args: Option<Vec<AilExpression>>,
+        bits: Option<u32>,
+        arg_vvars: Option<Vec<AilExpression>>,
+        tags: Tags,
+    ) -> Self {
+        let target_depth = match &target {
+            CFGTarget::Expr(e) => e.header.depth,
+            CFGTarget::Symbol(_) => 0,
+        };
+        Self {
+            header: ExprHeader::new(idx, target_depth + 1, bits.unwrap_or(0), tags),
+            inner: ExprInner::Call {
+                target,
+                args,
+                arg_vvars,
+            },
+        }
+    }
+
+    /// A `VEXCCallExpression`: depth = max over the operands, with no `+ 1`.
+    pub fn new_vex_ccall_expression(
+        idx: i64,
+        callee: String,
+        operands: Vec<AilExpression>,
+        bits: u32,
+        tags: Tags,
+    ) -> Self {
+        let depth = operands.iter().map(|o| o.header.depth).max().unwrap_or(0);
+        Self {
+            header: ExprHeader::new(idx, depth, bits, tags),
+            inner: ExprInner::VEXCCallExpression { callee, operands },
+        }
+    }
+}
+
 impl Expression {
     pub fn wrap(expr: AilExpression) -> Self {
         let pykind = Python::attach(|py| expr_pykind_for(py, expr.kind()));
@@ -2670,21 +2881,23 @@ impl Expression {
     #[staticmethod]
     #[pyo3(signature = (idx, value, bits, **kwargs))]
     fn _new_const(idx: i64, value: ConstValue, bits: u32, kwargs: Option<Tags>) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
-        Ok(Self::wrap(AilExpression {
-            header: ExprHeader::new(idx, 0, bits, tags),
-            inner: ExprInner::Const { value },
-        }))
+        Ok(Self::wrap(AilExpression::new_const(
+            idx,
+            value,
+            bits,
+            kwargs.unwrap_or_default(),
+        )))
     }
 
     #[staticmethod]
     #[pyo3(signature = (idx, tmp_idx, bits, **kwargs))]
     fn _new_tmp(idx: i64, tmp_idx: i64, bits: u32, kwargs: Option<Tags>) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
-        Ok(Self::wrap(AilExpression {
-            header: ExprHeader::new(idx, 0, bits, tags),
-            inner: ExprInner::Tmp { tmp_idx },
-        }))
+        Ok(Self::wrap(AilExpression::new_tmp(
+            idx,
+            tmp_idx,
+            bits,
+            kwargs.unwrap_or_default(),
+        )))
     }
 
     #[staticmethod]
@@ -2784,11 +2997,12 @@ impl Expression {
     #[staticmethod]
     #[pyo3(signature = (idx, reg_offset, bits, **kwargs))]
     fn _new_register(idx: i64, reg_offset: i64, bits: u32, kwargs: Option<Tags>) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
-        Ok(Self::wrap(AilExpression {
-            header: ExprHeader::new(idx, 0, bits, tags),
-            inner: ExprInner::Register { reg_offset },
-        }))
+        Ok(Self::wrap(AilExpression::new_register(
+            idx,
+            reg_offset,
+            bits,
+            kwargs.unwrap_or_default(),
+        )))
     }
 
     #[staticmethod]
@@ -2809,18 +3023,16 @@ impl Expression {
                 "IRegister array_nElems must be positive",
             ));
         }
-        let tags = kwargs.unwrap_or_default();
-        let depth = reg_offset.header.depth + 1;
-        Ok(Self::wrap(AilExpression {
-            header: ExprHeader::new(idx, depth, bits, tags),
-            inner: ExprInner::IRegister {
-                reg_offset: Arc::new(reg_offset),
-                array_base,
-                array_bias,
-                array_n_elems: array_nElems,
-                array_shift,
-            },
-        }))
+        Ok(Self::wrap(AilExpression::new_iregister(
+            idx,
+            reg_offset,
+            bits,
+            array_base,
+            array_bias,
+            array_nElems,
+            array_shift,
+            kwargs.unwrap_or_default(),
+        )))
     }
 
     #[staticmethod]
@@ -2833,17 +3045,14 @@ impl Expression {
         floating_point: bool,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
-        let depth = operand.header.depth + 1;
-        let final_bits = bits.unwrap_or(operand.header.bits);
-        Ok(Self::wrap(AilExpression {
-            header: ExprHeader::new(idx, depth, final_bits, tags),
-            inner: ExprInner::UnaryOp {
-                op,
-                operand: Arc::new(operand),
-                floating_point,
-            },
-        }))
+        Ok(Self::wrap(AilExpression::new_unary_op(
+            idx,
+            op,
+            operand,
+            bits,
+            floating_point,
+            kwargs.unwrap_or_default(),
+        )))
     }
 
     #[staticmethod]
@@ -2894,18 +3103,15 @@ impl Expression {
         operand: AilExpression,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
-        let depth = operand.header.depth + 1;
-        Ok(Self::wrap(AilExpression {
-            header: ExprHeader::new(idx, depth, to_bits, tags),
-            inner: ExprInner::Reinterpret {
-                operand: Arc::new(operand),
-                from_bits,
-                from_type,
-                to_bits,
-                to_type,
-            },
-        }))
+        Ok(Self::wrap(AilExpression::new_reinterpret(
+            idx,
+            from_bits,
+            from_type,
+            to_bits,
+            to_type,
+            operand,
+            kwargs.unwrap_or_default(),
+        )))
     }
 
     #[staticmethod]
@@ -2958,22 +3164,13 @@ impl Expression {
         iffalse: AilExpression,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
-        let depth = cond
-            .header
-            .depth
-            .max(iftrue.header.depth)
-            .max(iffalse.header.depth)
-            + 1;
-        let bits = iftrue.header.bits;
-        Ok(Self::wrap(AilExpression {
-            header: ExprHeader::new(idx, depth, bits, tags),
-            inner: ExprInner::ITE {
-                cond: Arc::new(cond),
-                iffalse: Arc::new(iffalse),
-                iftrue: Arc::new(iftrue),
-            },
-        }))
+        Ok(Self::wrap(AilExpression::new_ite(
+            idx,
+            cond,
+            iftrue,
+            iffalse,
+            kwargs.unwrap_or_default(),
+        )))
     }
 
     #[staticmethod]
@@ -2986,16 +3183,14 @@ impl Expression {
         endness: String,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
-        let depth = base.header.depth.max(offset.header.depth) + 1;
-        Ok(Self::wrap(AilExpression {
-            header: ExprHeader::new(idx, depth, bits, tags),
-            inner: ExprInner::Extract {
-                base: Arc::new(base),
-                offset: Arc::new(offset),
-                endness,
-            },
-        }))
+        Ok(Self::wrap(AilExpression::new_extract(
+            idx,
+            bits,
+            base,
+            offset,
+            endness,
+            kwargs.unwrap_or_default(),
+        )))
     }
 
     #[staticmethod]
@@ -3085,20 +3280,15 @@ impl Expression {
         alt: Option<AilExpression>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
-        let depth = addr.header.depth + 1;
-        // the size is kept as a bit width in an unsigned 32-bit header, so sizes outside [0, 2**32 / 8) do not
-        // round-trip through the ``size`` getter -- see ``angr.ailment.constant.UNDETERMINED_SIZE``
-        let bits = (size.wrapping_mul(8)) as u32;
-        Ok(Self::wrap(AilExpression {
-            header: ExprHeader::new(idx, depth, bits, tags),
-            inner: ExprInner::Load {
-                addr: Arc::new(addr),
-                endness,
-                guard: guard.map(Arc::new),
-                alt: alt.map(Arc::new),
-            },
-        }))
+        Ok(Self::wrap(AilExpression::new_load(
+            idx,
+            addr,
+            size,
+            endness,
+            guard,
+            alt,
+            kwargs.unwrap_or_default(),
+        )))
     }
 
     #[staticmethod]
@@ -3111,25 +3301,14 @@ impl Expression {
         arg_vvars: Option<Vec<AilExpression>>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
-        // target depth +1 -- for expression targets, use the operand's
-        // depth; for symbol targets (str), depth = 1.
-        let target_depth = match &target {
-            CFGTarget::Expr(e) => e.header.depth,
-            CFGTarget::Symbol(_) => 0,
-        };
-        let depth = target_depth + 1;
-        let bits = bits.unwrap_or(0);
-        let args_vec = args;
-        let arg_vvars_vec = arg_vvars;
-        Ok(Self::wrap(AilExpression {
-            header: ExprHeader::new(idx, depth, bits, tags),
-            inner: ExprInner::Call {
-                target,
-                args: args_vec,
-                arg_vvars: arg_vvars_vec,
-            },
-        }))
+        Ok(Self::wrap(AilExpression::new_call(
+            idx,
+            target,
+            args,
+            bits,
+            arg_vvars,
+            kwargs.unwrap_or_default(),
+        )))
     }
 
     #[staticmethod]
@@ -3170,16 +3349,13 @@ impl Expression {
         bits: u32,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
-        let depth = operands.iter().map(|o| o.header.depth).max().unwrap_or(0);
-        let ops = operands;
-        Ok(Self::wrap(AilExpression {
-            header: ExprHeader::new(idx, depth, bits, tags),
-            inner: ExprInner::VEXCCallExpression {
-                callee,
-                operands: ops,
-            },
-        }))
+        Ok(Self::wrap(AilExpression::new_vex_ccall_expression(
+            idx,
+            callee,
+            operands,
+            bits,
+            kwargs.unwrap_or_default(),
+        )))
     }
 
     #[staticmethod]
