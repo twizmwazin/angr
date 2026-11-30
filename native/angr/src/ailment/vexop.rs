@@ -14,6 +14,7 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
+use crate::ailment::enums::RoundingMode;
 use crate::ailment::vex_ffi;
 use crate::ailment::vexop_names::{IOP_BASE, IROP_NAMES};
 
@@ -53,6 +54,17 @@ impl SimOpInfo {
     }
     pub fn is_conversion(&self) -> bool {
         self.conversion.is_some()
+    }
+    /// Rounding mode baked into the op name (`Iop_F32toI32Sx4_RZ`), if any. The deprecated
+    /// `_DEP` forms carry no rounding mode at all.
+    pub fn suffix_rounding_mode(&self) -> Option<RoundingMode> {
+        Some(match self.name.rsplit_once('_')?.1 {
+            "RZ" => RoundingMode::RmTowardsZero,
+            "RN" => RoundingMode::RmNearestTiesEven,
+            "RM" => RoundingMode::RmTowardsNegativeInf,
+            "RP" => RoundingMode::RmTowardsPositiveInf,
+            _ => return None,
+        })
     }
 }
 

@@ -817,7 +817,8 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
         } else {
             simop.is_signed()
         };
-        let rounding_mode = rounding_mode.or_else(|| suffix_rounding_mode(&simop.name));
+        let rounding_mode =
+            rounding_mode.or_else(|| simop.suffix_rounding_mode().map(RoundingModeOrExpr::Mode));
         new_convert_v(
             idx,
             operand.header.bits,
@@ -2276,19 +2277,6 @@ fn convert_type_of(t: Option<&str>) -> ConvertType {
     } else {
         ConvertType::TypeInt
     }
-}
-
-/// Rounding mode baked into an op name (`Iop_F32toI32Sx4_RZ`), if any. The deprecated `_DEP`
-/// forms carry no rounding mode at all.
-fn suffix_rounding_mode(name: &str) -> Option<RoundingModeOrExpr> {
-    let mode = match name.rsplit_once('_')?.1 {
-        "RZ" => RoundingMode::RmTowardsZero,
-        "RN" => RoundingMode::RmNearestTiesEven,
-        "RM" => RoundingMode::RmTowardsNegativeInf,
-        "RP" => RoundingMode::RmTowardsPositiveInf,
-        _ => return None,
-    };
-    Some(RoundingModeOrExpr::Mode(mode))
 }
 
 /// `(lane count, lane bits)` of an `Iop_CmpUN<bits>F[0]x<count>` unordered lane compare.
