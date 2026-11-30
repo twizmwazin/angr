@@ -2449,68 +2449,6 @@ unsafe fn const_value(c: *const vex_ffi::IRConst) -> ConstVal {
     ConstVal { value, bits }
 }
 
-fn jk_name(jk: u32) -> String {
-    let s = match jk {
-        0x1A01 => "Ijk_Boring",
-        0x1A02 => "Ijk_Call",
-        0x1A03 => "Ijk_Ret",
-        0x1A04 => "Ijk_ClientReq",
-        0x1A05 => "Ijk_Yield",
-        0x1A06 => "Ijk_EmWarn",
-        0x1A07 => "Ijk_EmFail",
-        0x1A08 => "Ijk_NoDecode",
-        0x1A09 => "Ijk_MapFail",
-        0x1A0A => "Ijk_InvalICache",
-        0x1A0B => "Ijk_FlushDCache",
-        0x1A0C => "Ijk_NoRedir",
-        0x1A0D => "Ijk_SigILL",
-        0x1A0E => "Ijk_SigTRAP",
-        0x1A0F => "Ijk_SigSEGV",
-        0x1A10 => "Ijk_SigBUS",
-        0x1A11 => "Ijk_SigFPE",
-        0x1A12 => "Ijk_SigFPE_IntDiv",
-        0x1A13 => "Ijk_SigFPE_IntOvf",
-        0x1A14 => "Ijk_Privileged",
-        0x1A15 => "Ijk_Sys_syscall",
-        0x1A16 => "Ijk_Sys_int",
-        0x1A17 => "Ijk_Sys_int32",
-        0x1A18 => "Ijk_Sys_int128",
-        0x1A19 => "Ijk_Sys_int129",
-        0x1A1A => "Ijk_Sys_int130",
-        0x1A1B => "Ijk_Sys_int145",
-        0x1A1C => "Ijk_Sys_int210",
-        0x1A1D => "Ijk_Sys_sysenter",
-        _ => "Ijk_INVALID",
-    };
-    s.to_string()
-}
-
-fn effect_name(fx: u32) -> String {
-    match fx {
-        0x1B01 => "Ifx_Read",
-        0x1B02 => "Ifx_Write",
-        0x1B03 => "Ifx_Modify",
-        _ => "Ifx_None",
-    }
-    .to_string()
-}
-
-fn loadg_cvt_name(cvt: u32) -> String {
-    match cvt {
-        0x1D01 => "ILGop_IdentV128",
-        0x1D02 => "ILGop_Ident64",
-        0x1D03 => "ILGop_Ident32",
-        0x1D04 => "ILGop_Ident16",
-        0x1D05 => "ILGop_Ident8",
-        0x1D06 => "ILGop_16Uto32",
-        0x1D07 => "ILGop_16Sto32",
-        0x1D08 => "ILGop_8Uto32",
-        0x1D09 => "ILGop_8Sto32",
-        _ => "ILGop_INVALID",
-    }
-    .to_string()
-}
-
 impl IrReader for CReader {
     type E = *mut IRExpr;
 
@@ -2525,7 +2463,7 @@ impl IrReader for CReader {
     }
 
     fn jumpkind(&self) -> String {
-        jk_name(unsafe { (*self.irsb).jumpkind })
+        vex_ffi::jump_kind_name(unsafe { (*self.irsb).jumpkind })
     }
 
     fn next_expr(&self) -> Self::E {
@@ -2573,7 +2511,7 @@ impl IrReader for CReader {
                 IST_EXIT => StmtKind::Exit {
                     guard: ist.exit.guard,
                     dst: self.const_to_expr(ist.exit.dst),
-                    jk: jk_name(ist.exit.jk),
+                    jk: vex_ffi::jump_kind_name(ist.exit.jk),
                 },
                 IST_STOREG => {
                     let d = &*ist.storeg.details;
@@ -2590,7 +2528,7 @@ impl IrReader for CReader {
                     StmtKind::LoadG {
                         dst: d.dst,
                         dst_bits: type_size_bits(self.tyenv_lookup(d.dst)),
-                        cvt: loadg_cvt_name(d.cvt),
+                        cvt: vex_ffi::loadg_cvt_name(d.cvt),
                         addr: d.addr,
                         alt: d.alt,
                         guard: d.guard,
@@ -2657,7 +2595,7 @@ impl IrReader for CReader {
                         callee,
                         args,
                         guard,
-                        mfx: Some(effect_name(d.m_fx)),
+                        mfx: Some(vex_ffi::effect_name(d.m_fx)),
                         maddr,
                         msize: Some(d.m_size as i64),
                         tmp,
@@ -2805,7 +2743,7 @@ unsafe fn result_bits_c(irsb: *mut IRSB, e: *mut IRExpr) -> u32 {
     let iex = unsafe { &(*e).iex };
     // Const has no IRType; its tag decides the width
     if tag == IEX_CONST {
-        return const_bits(unsafe { (*iex.con.con).tag });
+        return vex_ffi::const_bits(unsafe { (*iex.con.con).tag });
     }
     type_size_bits(unsafe { result_ty_c(irsb, e) })
 }
@@ -2824,7 +2762,7 @@ unsafe fn result_ty_c(irsb: *mut IRSB, e: *mut IRExpr) -> u32 {
             IEX_GET => iex.get.ty,
             IEX_LOAD => iex.load.ty,
             IEX_GETI => (*iex.geti.descr).elem_ty,
-            IEX_CONST => const_ty((*iex.con.con).tag),
+            IEX_CONST => vex_ffi::const_type((*iex.con.con).tag),
             IEX_CCALL => iex.ccall.retty,
             IEX_UNOP => vex_ffi::op_result_type(iex.unop.op),
             IEX_BINOP => vex_ffi::op_result_type(iex.binop.op),
@@ -2834,90 +2772,6 @@ unsafe fn result_ty_c(irsb: *mut IRSB, e: *mut IRExpr) -> u32 {
             _ => ITY_INVALID,
         }
     }
-}
-
-fn const_ty(tag: u32) -> u32 {
-    use vex_ffi::*;
-    match tag {
-        ICO_U1 => ITY_I1,
-        ICO_U8 => ITY_I8,
-        ICO_U16 => ITY_I16,
-        ICO_U32 => ITY_I32,
-        ICO_U64 => ITY_I64,
-        ICO_U128 => ITY_I128,
-        ICO_F32 | ICO_F32I => ITY_F32,
-        ICO_F64 | ICO_F64I => ITY_F64,
-        ICO_V128 => ITY_V128,
-        ICO_V256 => ITY_V256,
-        ICO_V512 => ITY_V512,
-        _ => ITY_INVALID,
-    }
-}
-
-fn const_bits(tag: u32) -> u32 {
-    use vex_ffi::*;
-    match tag {
-        ICO_U1 => 1,
-        ICO_U8 => 8,
-        ICO_U16 => 16,
-        ICO_U32 | ICO_F32 | ICO_F32I => 32,
-        ICO_U64 | ICO_F64 | ICO_F64I => 64,
-        ICO_U128 | ICO_V128 => 128,
-        ICO_V256 => 256,
-        ICO_V512 => 512,
-        _ => 0,
-    }
-}
-
-// ===========================================================================
-// VexArch / VexArchInfo construction for the FFI lift.
-// ===========================================================================
-
-fn vex_arch_int(name: &str) -> Option<u32> {
-    Some(match name {
-        "VexArchX86" => 0x401,
-        "VexArchAMD64" => 0x402,
-        "VexArchARM" => 0x403,
-        "VexArchARM64" => 0x404,
-        "VexArchPPC32" => 0x405,
-        "VexArchPPC64" => 0x406,
-        "VexArchS390X" => 0x407,
-        "VexArchMIPS32" => 0x408,
-        "VexArchMIPS64" => 0x409,
-        "VexArchTILEGX" => 0x40A,
-        "VexArchRISCV64" => 0x40B,
-        _ => return None,
-    })
-}
-
-fn build_archinfo(arch: &Bound<'_, PyAny>) -> PyResult<vex_ffi::VexArchInfo> {
-    let vai = arch.getattr("vex_archinfo")?;
-    let geti =
-        |k: &str| -> PyResult<i64> { Ok(vai.get_item(k)?.extract::<Option<i64>>()?.unwrap_or(0)) };
-    Ok(vex_ffi::VexArchInfo {
-        hwcaps: geti("hwcaps")? as u32,
-        endness: geti("endness")? as std::ffi::c_int,
-        hwcache_info: vex_ffi::VexCacheInfo {
-            num_levels: 0,
-            num_caches: 0,
-            caches: std::ptr::null_mut(),
-            icaches_maintain_coherence: 1,
-        },
-        ppc_icache_line_sz_b: geti("ppc_icache_line_szB").unwrap_or(0) as std::ffi::c_int,
-        ppc_dcbz_sz_b: geti("ppc_dcbz_szB").unwrap_or(0) as u32,
-        ppc_scv_supported: geti("ppc_scv_supported").unwrap_or(0) as u8,
-        ppc_dcbzl_sz_b: geti("ppc_dcbzl_szB").unwrap_or(0) as u32,
-        arm64_d_min_line_lg2_sz_b: geti("arm64_dMinLine_lg2_szB").unwrap_or(0) as u32,
-        arm64_i_min_line_lg2_sz_b: geti("arm64_iMinLine_lg2_szB").unwrap_or(0) as u32,
-        arm64_cache_block_size: geti("arm64_cache_block_size").unwrap_or(0) as u8,
-        arm64_requires_fallback_llsc: geti("arm64_requires_fallback_LLSC").unwrap_or(0) as u8,
-        // cr0 == 0 means real mode to the x86 lifter, so a missing key must
-        // fall back to libVEX's protected-mode default, not to zero.
-        x86_cr0: match geti("x86_cr0") {
-            Ok(0) | Err(_) => 0xFFFF_FFFF,
-            Ok(v) => v as u32,
-        },
-    })
 }
 
 // ===========================================================================
@@ -2993,9 +2847,9 @@ impl VEXIRSBConverter {
         })?;
 
         let vex_arch_name: String = arch.getattr("vex_arch")?.extract()?;
-        let guest = vex_arch_int(&vex_arch_name)
+        let guest = vex_ffi::arch_from_name(&vex_arch_name)
             .ok_or_else(|| PyValueError::new_err(format!("unsupported VexArch {vex_arch_name}")))?;
-        let archinfo = build_archinfo(&arch)?;
+        let archinfo = vex_ffi::VexArchInfo::from_py_arch(&arch)?;
 
         // Borrow ``data`` zero-copy via the buffer protocol (accepts bytes,
         // bytearray, memoryview -- cle backers are bytearrays). The buffer must
