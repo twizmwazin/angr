@@ -396,10 +396,11 @@ class TestVexEnumParity(unittest.TestCase):
         with open(ffi_path, encoding="utf-8") as f:
             for name, value in re.findall(r"pub const ([A-Z0-9_]+): u32 = (0x[0-9A-Fa-f]+|\d+);", f.read()):
                 checked[name] = int(value, 0)
-        # inline int -> name tables (e.g. IRLoadGOp) in the converter
-        with open(conv_path, encoding="utf-8") as f:
-            for value, name in re.findall(r'(0x1[0-9A-Fa-f]{3}) => "(I[A-Za-z0-9_]+)"', f.read()):
-                checked[name.upper()] = int(value, 0)
+        # inline int -> name tables (e.g. IRLoadGOp), wherever they live
+        for path in (ffi_path, conv_path):
+            with open(path, encoding="utf-8") as f:
+                for value, name in re.findall(r'(0x1[0-9A-Fa-f]{3}) => "(I[A-Za-z0-9_]+)"', f.read()):
+                    checked[name.upper()] = int(value, 0)
 
         for name, value in sorted(checked.items()):
             vex_values = by_upper.get(name)
