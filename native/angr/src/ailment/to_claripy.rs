@@ -511,7 +511,7 @@ impl<'a, 'py> Converter<'a, 'py> {
                     signed,
                     floating_point,
                     ..
-                } => (op, operands, *signed && !*floating_point, *floating_point),
+                } => (op, operands, *signed, *floating_point),
                 ExprInner::Reinterpret { .. } => ("Reinterpret", &[], false, false),
                 ExprInner::DirtyExpression(dirty) => (&dirty.callee, &[], false, false),
                 ExprInner::Let { .. } => ("let", &[], false, false),
@@ -550,9 +550,9 @@ impl<'a, 'py> Converter<'a, 'py> {
         }
         // A division: dividing by a constant zero keeps the expression opaque.
         macro_rules! division {
-            ($a:expr, $b:expr, $op:ident) => {{
-                let (x, y) = (conv_bv!($a), conv_bv!($b));
-                match x.$op(y) {
+            ($a:expr, $b:expr, ($x:ident, $y:ident) => $apply:expr) => {{
+                let ($x, $y) = (conv_bv!($a), conv_bv!($b));
+                match $apply {
                     Err(err) if err.is_instance_of::<PyZeroDivisionError>(py) => {
                         self.opaque(node, "", bits == 1 && !nobool)?
                     }
@@ -560,6 +560,9 @@ impl<'a, 'py> Converter<'a, 'py> {
                 }
             }};
         }
+
+        // a signed integer operator goes by its verbose name first (CmpLEs)
+        let signed_name = signed && !floating_point;
 
         // The operator table, keyed by operator name and arity.
         let mut r = match (op, operands) {
@@ -569,10 +572,10 @@ impl<'a, 'py> Converter<'a, 'py> {
 
             ("CmpEQ" | "CasCmpEQ", [a, b]) => cmp_unsigned!(a, b, Eq),
             ("CmpNE" | "CasCmpNE", [a, b]) => cmp_unsigned!(a, b, Ne),
-            ("CmpLT" | "CasCmpLT", [a, b]) if !signed => cmp_unsigned!(a, b, Lt),
-            ("CmpLE" | "CasCmpLE", [a, b]) if !signed => cmp_unsigned!(a, b, Le),
-            ("CmpGT" | "CasCmpGT", [a, b]) if !signed => cmp_unsigned!(a, b, Gt),
-            ("CmpGE" | "CasCmpGE", [a, b]) if !signed => cmp_unsigned!(a, b, Ge),
+            ("CmpLT" | "CasCmpLT", [a, b]) if !signed_name => cmp_unsigned!(a, b, Lt),
+            ("CmpLE" | "CasCmpLE", [a, b]) if !signed_name => cmp_unsigned!(a, b, Le),
+            ("CmpGT" | "CasCmpGT", [a, b]) if !signed_name => cmp_unsigned!(a, b, Gt),
+            ("CmpGE" | "CasCmpGE", [a, b]) if !signed_name => cmp_unsigned!(a, b, Ge),
             ("CmpLT" | "CasCmpLT" | "CmpLTs" | "CasCmpLTs", [a, b]) => cmp_signed!(a, b, SLT),
             ("CmpLE" | "CasCmpLE" | "CmpLEs" | "CasCmpLEs", [a, b]) => cmp_signed!(a, b, SLE),
             ("CmpGT" | "CasCmpGT" | "CmpGTs" | "CasCmpGTs", [a, b]) => cmp_signed!(a, b, SGT),
@@ -581,8 +584,18 @@ impl<'a, 'py> Converter<'a, 'py> {
             ("Add", [a, b]) => arith!(a, b, add),
             ("Sub", [a, b]) => arith!(a, b, sub),
             ("Mul", [a, b]) => arith!(a, b, mul),
-            ("Div", [a, b]) => division!(a, b, div),
-            ("Mod", [a, b]) => division!(a, b, rem),
+            ("Div", [a, b]) if signed => {
+                division!(a, b, (x, y) => bv::SDiv(py, x.extract()?, y.extract()?)
+                    .map(Bound::into_any)
+                    .map_err(PyErr::from))
+            }
+            ("Div", [a, b]) => division!(a, b, (x, y) => x.floor_div(y)),
+            ("Mod", [a, b]) if signed => {
+                division!(a, b, (x, y) => bv::SMod(py, x.extract()?, y.extract()?)
+                    .map(Bound::into_any)
+                    .map_err(PyErr::from))
+            }
+            ("Mod", [a, b]) => division!(a, b, (x, y) => x.rem(y)),
             ("Neg", [a]) => conv!(a).neg()?,
             ("And", [a, b]) => arith!(a, b, bitand),
             ("Or", [a, b]) => arith!(a, b, bitor),
@@ -619,7 +632,7 @@ impl<'a, 'py> Converter<'a, 'py> {
                         "Unsupported AIL expression operation %s (or verbose: %s). Fall back to the default \
                          catch-all dummy option. Consider implementing.",
                         op,
-                        if signed { format!("{op}s") } else { op.to_string() },
+                        if signed_name { format!("{op}s") } else { op.to_string() },
                     ),
                 )?;
                 self.opaque(node, "", false)?
