@@ -36,6 +36,8 @@ from .utils import peephole_optimize_expr, peephole_optimize_expr_shallow
 from .variable_map import variable_map_of
 
 if TYPE_CHECKING:
+    from archinfo import Arch
+
     from angr.ailment import Manager
 
 l = logging.getLogger(__name__)
@@ -50,10 +52,10 @@ class AILExprIdAnnotation(claripy.Annotation):
     eliminatable = True
     relocatable = False
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         return 1
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         return isinstance(other, AILExprIdAnnotation)
 
 
@@ -62,7 +64,14 @@ class AILExprIdAnnotation(claripy.Annotation):
 #
 
 
-def _op_with_unified_size(op, conv: Callable, operand0, operand1, ins_addr: int, ail_manager: Manager):
+def _op_with_unified_size(
+    op: Callable,
+    conv: Callable,
+    operand0: ailment.Expr.Expression,
+    operand1: ailment.Expr.Expression,
+    ins_addr: int,
+    ail_manager: Manager,
+) -> claripy.ast.Bits:
     # ensure operand1 is of the same size as operand0
     if isinstance(operand1, ailment.Expr.Const) and isinstance(operand1.value, int):
         # amazing - we do the easy thing here
@@ -74,7 +83,12 @@ def _op_with_unified_size(op, conv: Callable, operand0, operand1, ins_addr: int,
     return op(conv(operand0, nobool=True, ins_addr=ins_addr), conv(operand1, nobool=True, ins_addr=ins_addr))
 
 
-def _dummy_bvs(condition, condition_mapping, name_suffix="", must_bool=False):
+def _dummy_bvs(
+    condition: ailment.Expr.Expression,
+    condition_mapping: dict[Any, Any],
+    name_suffix: str = "",
+    must_bool: bool = False,
+) -> claripy.ast.Bool | claripy.ast.BV:
     if must_bool:
         var = claripy.BoolS(f"ailexpr_{condition!r}{name_suffix}", explicit_name=True)
     else:
@@ -83,7 +97,9 @@ def _dummy_bvs(condition, condition_mapping, name_suffix="", must_bool=False):
     return var
 
 
-def _dummy_bools(condition, condition_mapping, name_suffix=""):
+def _dummy_bools(
+    condition: ailment.Expr.Expression, condition_mapping: dict[Any, Any], name_suffix: str = ""
+) -> claripy.ast.Bool:
     var = claripy.BoolS(f"ailexpr_{condition!r}{name_suffix}", explicit_name=True)
     condition_mapping[var.args[0]] = condition
     return var
@@ -104,7 +120,9 @@ def _cmp_with_unified_size(op: Callable) -> Callable:
     refuses to compare those, and a decompilation should not die on a condition.
     """
 
-    def _cmp(expr, conv: Callable, m, ins_addr: int, *args):  # pylint:disable=unused-argument
+    def _cmp(
+        expr: ailment.Expr.BinaryOp, conv: Callable, m: dict[Any, Any], ins_addr: int, *args: Any
+    ) -> claripy.ast.Bool:  # pylint:disable=unused-argument
         if expr.floating_point and expr.operands[0].likes(expr.operands[1]):
             # x != x is the NaN test; claripy would fold it to a constant
             return _dummy_bools(expr, m)
@@ -238,7 +256,7 @@ class ConditionProcessor:
     Convert between claripy AST and AIL expressions. Also calculates reaching conditions of all nodes on a graph.
     """
 
-    def __init__(self, arch, ail_manager: Manager, condition_mapping=None):
+    def __init__(self, arch: Arch, ail_manager: Manager, condition_mapping: dict[str, Any] | None = None) -> None:
         self.arch = arch
         self.ail_manager = ail_manager
         self._condition_mapping: dict[str, Any] = {} if condition_mapping is None else condition_mapping
@@ -258,7 +276,7 @@ class ConditionProcessor:
             for cls in [InvertNegatedLogicalConjunctionsAndDisjunctions, RemoveRedundantNots, X87CmpF]
         ]
 
-    def clear(self):
+    def clear(self) -> None:
         self._condition_mapping = {}
         self.jump_table_conds = defaultdict(set)
         self.reaching_conditions = {}
@@ -268,7 +286,7 @@ class ConditionProcessor:
         self._conversion_memo = None
         self._simplified_conditions = {}
 
-    def have_opposite_edge_conditions(self, graph: networkx.DiGraph, src, dst0, dst1) -> bool:
+    def have_opposite_edge_conditions(self, graph: networkx.DiGraph, src: Any, dst0: Any, dst1: Any) -> bool:
         """
         Check if the edge conditions of two edges (src, dst0) and (src, dst1) are opposite to each other. Try to avoid
         condition translation if possible.
@@ -314,7 +332,7 @@ class ConditionProcessor:
         cond = claripy.Not(edge_cond_left) == edge_cond_right
         return claripy.is_true(claripy.simplify(cond))  # type: ignore
 
-    def recover_edge_condition(self, graph: networkx.DiGraph, src, dst):
+    def recover_edge_condition(self, graph: networkx.DiGraph, src: Any, dst: Any) -> claripy.ast.Bool:
         def _check_condnode_and_get_condition(cond_node: ConditionNode) -> claripy.ast.Bool | None:
             for cond_block, negate in [(cond_node.true_node, False), (cond_node.false_node, True)]:
                 if isinstance(cond_block, ailment.Block) and cond_block.statements:
@@ -346,29 +364,31 @@ class ConditionProcessor:
             predicate = claripy.true()
         return predicate
 
-    def recover_edge_conditions(self, region, graph=None) -> dict:
+    def recover_edge_conditions(
+        self, region: Any, graph: networkx.DiGraph | None = None
+    ) -> dict[tuple[Any, Any], claripy.ast.Bool]:
         edge_conditions = {}
         # traverse the graph to recover the condition for each edge
-        graph = graph or region.graph
-        for src in graph.nodes():
-            nodes = list(graph[src])
+        _g: networkx.DiGraph = graph or region.graph
+        for src in _g.nodes():
+            nodes = list(_g[src])
             if len(nodes) >= 1:
                 for dst in nodes:
-                    predicate = self.recover_edge_condition(graph, src, dst)
+                    predicate = self.recover_edge_condition(_g, src, dst)
                     edge_conditions[(src, dst)] = predicate
 
         return edge_conditions
 
     def recover_reaching_conditions(
         self,
-        region,
-        graph=None,
-        with_successors=False,
+        region: Any,
+        graph: networkx.DiGraph | None = None,
+        with_successors: bool = False,
         case_entry_to_switch_head: dict[int, int] | None = None,
         simplify_conditions: bool = True,
         with_guarding_conditions: bool = True,
         targets: Iterable | None = None,
-    ):
+    ) -> None:
         """
         Recover the reaching conditions for each block in an acyclic graph. Note that we assume the graph that's passed
         in is acyclic.
@@ -380,7 +400,7 @@ class ConditionProcessor:
                         other nodes are absent from self.reaching_conditions. Guarding conditions are unaffected.
         """
 
-        def _strictly_postdominates(inv_idoms, node_a, node_b):
+        def _strictly_postdominates(inv_idoms: dict[Any, Any], node_a: Any, node_b: Any) -> bool:
             """
             Does node A strictly post-dominate node B on the graph?
             """
@@ -505,7 +525,7 @@ class ConditionProcessor:
 
         self.guarding_conditions = guarding_conditions
 
-    def remove_claripy_bool_asts(self, node):
+    def remove_claripy_bool_asts(self, node: Any) -> Any:
         # Convert claripy Bool ASTs to AIL expressions
 
         if self._conversion_memo is not None:
@@ -516,7 +536,7 @@ class ConditionProcessor:
         finally:
             self._conversion_memo = None
 
-    def _remove_claripy_bool_asts(self, node):
+    def _remove_claripy_bool_asts(self, node: Any) -> Any:
         if isinstance(node, SequenceNode):
             new_nodes = []
             for n in node.nodes:
@@ -593,7 +613,7 @@ class ConditionProcessor:
         return node
 
     @classmethod
-    def get_last_statement(cls, block):
+    def get_last_statement(cls, block: Any) -> ailment.Stmt.Statement | None:
         """
         This is the buggy version of get_last_statements, because, you know, there can always be more than one last
         statement due to the existence of branching statements (like, If-then-else). All methods using
@@ -661,7 +681,7 @@ class ConditionProcessor:
 
     @classmethod
     def get_last_statements(
-        cls, block
+        cls, block: Any
     ) -> list[ailment.Stmt.Statement | ConditionalBreakNode | BreakNode | ContinueNode | None]:
         if type(block) is SequenceNode:
             for last_node in reversed(block.nodes):
@@ -757,7 +777,7 @@ class ConditionProcessor:
 
     EXC_COUNTER = 1000
 
-    def _extract_predicate(self, src_block, dst_block, edge_type) -> claripy.ast.Bool:
+    def _extract_predicate(self, src_block: Any, dst_block: Any, edge_type: str) -> claripy.ast.Bool:
         if edge_type == "exception":
             # TODO: THIS IS ABSOLUTELY A HACK. AT THIS MOMENT YOU SHOULD NOT ATTEMPT TO MAKE SENSE OF EXCEPTION EDGES.
             self.EXC_COUNTER += 1
@@ -816,7 +836,7 @@ class ConditionProcessor:
     # Expression conversion
     #
 
-    def _convert_extract(self, hi, lo, expr, tags):
+    def _convert_extract(self, hi: int, lo: int, expr: claripy.ast.BV, tags: dict[str, Any]) -> ailment.Expr.Convert:
         # ailment does not support Extract. We translate Extract(hi, lo, expr) to a
         # logical right shift by `lo` (dropping the low bits) followed by a Convert
         # that truncates to the extracted width.
@@ -841,7 +861,7 @@ class ConditionProcessor:
             **tags,
         )
 
-    def convert_claripy_bool_ast(self, cond):
+    def convert_claripy_bool_ast(self, cond: Any) -> Any:
         """
         Convert recovered reaching conditions from claripy ASTs to ailment Expressions.
 
@@ -864,7 +884,7 @@ class ConditionProcessor:
         finally:
             self._conversion_memo = None
 
-    def _convert_claripy_bool_ast(self, cond):
+    def _convert_claripy_bool_ast(self, cond: claripy.ast.Base) -> Any:
         assert self._conversion_memo is not None
         key = cond.hash()
         r = self._conversion_memo.get(key)
@@ -876,7 +896,7 @@ class ConditionProcessor:
             self._conversion_memo[key] = r
         return r
 
-    def convert_claripy_bool_ast_core(self, cond):
+    def convert_claripy_bool_ast_core(self, cond: Any) -> Any:
         if isinstance(cond, ailment.Expr.Expression):
             return cond
 
@@ -887,7 +907,7 @@ class ConditionProcessor:
         if cond.op in {"BVS", "BoolS"} and cond.args[0] in self._condition_mapping:
             return self._condition_mapping[cond.args[0]]
 
-        def _binary_op_reduce(op, args, tags, signed=False):
+        def _binary_op_reduce(op: str, args: Iterable[Any], tags: dict[str, Any], signed: bool = False) -> Any:
             r = None
             for arg in args:
                 if r is None:
@@ -902,12 +922,12 @@ class ConditionProcessor:
                     )
             return r
 
-        def _unary_op_reduce(op, arg, tags):
+        def _unary_op_reduce(op: str, arg: Any, tags: dict[str, Any]) -> ailment.Expr.UnaryOp:
             r = self.convert_claripy_bool_ast(arg)
             # TODO: Keep track of tags
             return ailment.Expr.UnaryOp(self.ail_manager.next_atom(), op, r, **tags)
 
-        def _cmp_reduce(op, cond_, tags):
+        def _cmp_reduce(op: str, cond_: claripy.ast.Base, tags: dict[str, Any]) -> Any:
             # A bit test like `(base & 0b100) != 0` is canonicalized by clarirs into
             # `Extract(hi, lo, base) != 0`. Lowering that extract literally yields `(base >> lo) & mask`;
             # re-express the comparison against zero as the in-place mask `base & (mask << lo)` instead so
@@ -1014,7 +1034,7 @@ class ConditionProcessor:
         )
 
     def claripy_ast_from_ail_condition(
-        self, condition, *, nobool: bool = False, must_bool: bool = False, ins_addr: int = 0
+        self, condition: Any, *, nobool: bool = False, must_bool: bool = False, ins_addr: int = 0
     ) -> claripy.ast.Bool | claripy.ast.Bits:
         # Unpack a condition all the way to the leaves
         if isinstance(condition, (claripy.ast.Bits, claripy.ast.Bool)):  # pylint:disable=isinstance-second-argument-not-valid-type
@@ -1217,13 +1237,13 @@ class ConditionProcessor:
         return simplified
 
     @staticmethod
-    def simplify_condition(cond, depth_limit=8, variables_limit=8):
+    def simplify_condition(cond: claripy.ast.Bool, depth_limit: int = 8, variables_limit: int = 8) -> claripy.ast.Bool:
         if cond.depth > depth_limit or len(cond.variables) > variables_limit:
             return cond
         return claripy.minimize_boolean(cond)
 
     @staticmethod
-    def _fold_double_negations(cond):
+    def _fold_double_negations(cond: claripy.ast.Bool) -> claripy.ast.Bool | None:
         # !(!A) ==> A
         # !((!A) && (!B)) ==> A || B
         # !((!A) && B) ==> A || !B
@@ -1252,8 +1272,8 @@ class ConditionProcessor:
         return None
 
     @staticmethod
-    def _extract_common_subexpressions(cond):
-        def _expr_inside_collection(expr_, coll_) -> bool:
+    def _extract_common_subexpressions(cond: claripy.ast.Bool) -> claripy.ast.Bool | None:
+        def _expr_inside_collection(expr_: claripy.ast.Base, coll_: Iterable[claripy.ast.Base]) -> bool:
             return any(expr_ is ex_ for ex_ in coll_)
 
         # (A && B) || (A && C) => A && (B || C)
@@ -1379,5 +1399,5 @@ class ConditionProcessor:
     # Utils
     #
 
-    def create_jump_target_var(self, jumptable_head_addr: int):
+    def create_jump_target_var(self, jumptable_head_addr: int) -> claripy.ast.BV:
         return claripy.BVS(f"jump_table_{jumptable_head_addr:x}", self.arch.bits, explicit_name=True)
