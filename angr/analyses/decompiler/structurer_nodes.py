@@ -92,9 +92,10 @@ class MultiNode(BaseNode):
 
         return f"<MultiNode {self.addr:#x} of {len(self.nodes)} nodes{s}>"
 
-    # the hash only covers the type, addr, and idx, so editing self.nodes in place does not change it. defining __eq__
-    # resets __hash__ to None, so the stable hash of BaseNode is re-declared explicitly.
-    __hash__ = BaseNode.__hash__
+    def __hash__(self):
+        # the hash only covers the type, addr, and idx, so editing self.nodes in place does not change it. it must be
+        # defined here because defining __eq__ would otherwise reset __hash__ to None.
+        return super().__hash__()
 
     def __eq__(self, other):
         # everything that feeds the hash is compared as well, so that two equal MultiNodes always share a hash
