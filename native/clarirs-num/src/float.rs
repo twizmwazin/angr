@@ -1,9 +1,10 @@
 use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
 use std::ops::Neg;
 
 use super::{BitVec, BitVecError};
-use num_bigint::{BigInt, BigUint};
-use num_traits::{FromPrimitive, One, ToPrimitive, Zero};
+use num_bigint::{BigInt, BigUint, Sign};
+use num_traits::{One, Zero};
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct FSort {
@@ -36,6 +37,16 @@ impl FSort {
     pub fn f64() -> Self {
         F64_SORT
     }
+
+    /// The exponent bias.
+    fn bias(&self) -> i64 {
+        (1i64 << (self.exponent - 1)) - 1
+    }
+
+    /// The biased exponent of NaN and the infinities: all ones.
+    fn max_biased(&self) -> u64 {
+        (1u64 << self.exponent) - 1
+    }
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -60,11 +71,7 @@ pub enum Float {
 /// the constant, not IEEE equality; see [`Float::eq_ieee_754`] for that.
 impl PartialEq for Float {
     fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Float::F32(a), Float::F32(b)) => a.to_bits() == b.to_bits(),
-            (Float::F64(a), Float::F64(b)) => a.to_bits() == b.to_bits(),
-            _ => false,
-        }
+        self.fsort() == other.fsort() && self.to_ieee_bits() == other.to_ieee_bits()
     }
 }
 
@@ -72,90 +79,23 @@ impl Eq for Float {}
 
 impl std::hash::Hash for Float {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        match self {
-            Float::F32(f) => {
-                0u8.hash(state);
-                f.to_bits().hash(state);
-            }
-            Float::F64(f) => {
-                1u8.hash(state);
-                f.to_bits().hash(state);
-            }
-        }
+        self.fsort().hash(state);
+        self.to_ieee_bits().hash(state);
     }
 }
 
+/// What a [`Float`] denotes. A finite value is `±mag * 2^exp`.
+enum Class {
+    Nan,
+    Inf(bool),
+    Finite(bool, BigUint, i64),
+}
+use Class::{Finite, Inf, Nan};
+
 impl Float {
-    pub fn new(sign: bool, exponent: BitVec, mantissa: BitVec) -> Result<Self, BitVecError> {
-        let fsort = FSort::new(exponent.len(), mantissa.len());
-
-        match fsort {
-            F32_SORT => {
-                let sign_bit = if sign { 1u8 } else { 0u8 };
-                let exp_val = exponent
-                    .to_biguint()
-                    .to_u8()
-                    .ok_or(BitVecError::ConversionError)?;
-                let mant_val = mantissa
-                    .to_biguint()
-                    .to_u32()
-                    .ok_or(BitVecError::ConversionError)?;
-                Ok(Float::F32(recompose_f32(sign_bit, exp_val, mant_val)))
-            }
-            F64_SORT => {
-                let sign_bit = if sign { 1u8 } else { 0u8 };
-                let exp_val = exponent
-                    .to_biguint()
-                    .to_u16()
-                    .ok_or(BitVecError::ConversionError)?;
-                let mant_val = mantissa.to_u64().ok_or(BitVecError::ConversionError)?;
-                Ok(Float::F64(recompose_f64(sign_bit, exp_val, mant_val)))
-            }
-            _ => {
-                // For other formats, convert through f64
-                let sign_bit = if sign { 1u8 } else { 0u8 };
-                let exp_val = exponent
-                    .to_biguint()
-                    .to_u16()
-                    .ok_or(BitVecError::ConversionError)?;
-                let mant_val = mantissa.to_u64().ok_or(BitVecError::ConversionError)?;
-                Ok(Float::F64(recompose_f64(sign_bit, exp_val, mant_val)))
-            }
-        }
-    }
-
-    pub fn sign(&self) -> bool {
-        match self {
-            Float::F32(f) => f.is_sign_negative(),
-            Float::F64(f) => f.is_sign_negative(),
-        }
-    }
-
-    pub fn exponent(&self) -> BitVec {
-        match self {
-            Float::F32(f) => {
-                let (_, exp, _) = decompose_f32(*f);
-                BitVec::from((u64::from(exp), 8))
-            }
-            Float::F64(f) => {
-                let (_, exp, _) = decompose_f64(*f);
-                BitVec::from((u64::from(exp), 11))
-            }
-        }
-    }
-
-    pub fn mantissa(&self) -> BitVec {
-        match self {
-            Float::F32(f) => {
-                let (_, _, mant) = decompose_f32(*f);
-                BitVec::from((u64::from(mant), 23))
-            }
-            Float::F64(f) => {
-                let (_, _, mant) = decompose_f64(*f);
-                BitVec::from((mant, 52))
-            }
-        }
-    }
+    // The format-specific part: the sort, and the conversion to and from
+    // IEEE 754 bits. Everything after these four works on the sign, exponent
+    // and mantissa they give, so a new format only needs adding here.
 
     pub fn fsort(&self) -> FSort {
         match self {
@@ -164,18 +104,117 @@ impl Float {
         }
     }
 
-    pub fn is_zero(&self) -> bool {
+    /// Returns the IEEE 754 bit representation of this float as a [`BitVec`]
+    /// whose width matches the float's sort (32 bits for f32, 64 bits for f64).
+    pub fn to_ieee_bits(&self) -> BitVec {
         match self {
-            Float::F32(f) => *f == 0.0 || *f == -0.0,
-            Float::F64(f) => *f == 0.0 || *f == -0.0,
+            Float::F32(f) => BitVec::from((u64::from(f.to_bits()), 32)),
+            Float::F64(f) => BitVec::from((f.to_bits(), 64)),
         }
     }
 
-    pub fn is_subnormal(&self) -> bool {
-        match self {
-            Float::F32(f) => f.is_subnormal(),
-            Float::F64(f) => f.is_subnormal(),
+    /// Reinterprets `bits` as an IEEE 754 float of the format `fsort`. A
+    /// format with no representation, or a width other than `fsort.size()`,
+    /// returns [`BitVecError::ConversionError`].
+    pub fn from_ieee_bits(bits: &BitVec, fsort: FSort) -> Result<Self, BitVecError> {
+        if bits.len() != fsort.size() {
+            return Err(BitVecError::ConversionError);
         }
+        let value = bits.to_u64().ok_or(BitVecError::ConversionError);
+        match fsort {
+            F32_SORT => Ok(Float::F32(f32::from_bits(value? as u32))),
+            F64_SORT => Ok(Float::F64(f64::from_bits(value?))),
+            _ => Err(BitVecError::ConversionError),
+        }
+    }
+
+    /// Reinterprets the bits of `bits` as an IEEE 754 float. The width of the
+    /// bitvector selects the format: 32 bits yields an f32 and 64 bits an f64.
+    /// Any other width returns [`BitVecError::ConversionError`].
+    pub fn try_from_ieee_bits(bits: &BitVec) -> Result<Self, BitVecError> {
+        let fsort = match bits.len() {
+            32 => F32_SORT,
+            64 => F64_SORT,
+            _ => return Err(BitVecError::ConversionError),
+        };
+        Self::from_ieee_bits(bits, fsort)
+    }
+
+    // Format-generic from here on.
+
+    pub fn new(sign: bool, exponent: BitVec, mantissa: BitVec) -> Result<Self, BitVecError> {
+        let fsort = FSort::new(exponent.len(), mantissa.len());
+        let bits = BitVec::from((u64::from(sign), 1))
+            .concat(&exponent)?
+            .concat(&mantissa)?;
+        Self::from_ieee_bits(&bits, fsort)
+    }
+
+    fn nan(fsort: FSort) -> Result<Self, BitVecError> {
+        let quiet = BigUint::one() << (fsort.mantissa - 1);
+        Self::new(
+            false,
+            BitVec::ones(fsort.exponent),
+            BitVec::from((quiet, fsort.mantissa)),
+        )
+    }
+
+    fn infinity(fsort: FSort, sign: bool) -> Result<Self, BitVecError> {
+        Self::new(
+            sign,
+            BitVec::ones(fsort.exponent),
+            BitVec::zeros(fsort.mantissa),
+        )
+    }
+
+    fn zero(fsort: FSort, sign: bool) -> Result<Self, BitVecError> {
+        Self::new(
+            sign,
+            BitVec::zeros(fsort.exponent),
+            BitVec::zeros(fsort.mantissa),
+        )
+    }
+
+    pub fn sign(&self) -> bool {
+        self.to_ieee_bits().sign()
+    }
+
+    pub fn exponent(&self) -> BitVec {
+        let fsort = self.fsort();
+        self.to_ieee_bits()
+            .extract(fsort.mantissa, fsort.size() - 2)
+            .expect("the exponent field lies within the float")
+    }
+
+    pub fn mantissa(&self) -> BitVec {
+        self.to_ieee_bits()
+            .extract(0, self.fsort().mantissa - 1)
+            .expect("the mantissa field lies within the float")
+    }
+
+    /// The value by its sign, exponent and mantissa.
+    fn class(&self) -> Class {
+        let fsort = self.fsort();
+        let sign = self.sign();
+        let biased = self.exponent().to_u64().expect("the exponent fits a u64");
+        let mantissa = self.mantissa().to_biguint();
+        let lowest = 1 - fsort.bias() - i64::from(fsort.mantissa);
+        if biased == fsort.max_biased() {
+            if mantissa.is_zero() { Inf(sign) } else { Nan }
+        } else if biased == 0 {
+            Finite(sign, mantissa, lowest)
+        } else {
+            let hidden = BigUint::one() << fsort.mantissa;
+            Finite(sign, mantissa | hidden, lowest + biased as i64 - 1)
+        }
+    }
+
+    pub fn is_zero(&self) -> bool {
+        matches!(self.class(), Finite(_, mag, _) if mag.is_zero())
+    }
+
+    pub fn is_subnormal(&self) -> bool {
+        self.exponent().is_zero() && !self.mantissa().is_zero()
     }
 
     /// An error unless `operand` is in this value's format.
@@ -193,14 +232,15 @@ impl Float {
     /// `self + other`, rounded by `rm`.
     pub fn add_rm(&self, other: &Self, rm: FPRM) -> Result<Self, BitVecError> {
         self.check_sort(other)?;
-        let (Some(x), Some(y)) = (exact(self), exact(other)) else {
-            return Ok(match (self, other) {
-                (Float::F32(a), Float::F32(b)) => Float::F32(a + b),
-                (Float::F64(a), Float::F64(b)) => Float::F64(a + b),
-                _ => unreachable!(),
-            });
-        };
-        Ok(round_sum(x, y, self.fsort(), rm))
+        let fsort = self.fsort();
+        match (self.class(), other.class()) {
+            (Nan, _) | (_, Nan) => Self::nan(fsort),
+            (Inf(a), Inf(b)) if a != b => Self::nan(fsort),
+            (Inf(sign), _) | (_, Inf(sign)) => Self::infinity(fsort, sign),
+            (Finite(xn, xm, xe), Finite(yn, ym, ye)) => {
+                round_sum((xn, xm, xe), (yn, ym, ye), fsort, rm)
+            }
+        }
     }
 
     /// `self - other`, rounded by `rm`.
@@ -211,84 +251,60 @@ impl Float {
     /// `self * other`, rounded by `rm`.
     pub fn mul_rm(&self, other: &Self, rm: FPRM) -> Result<Self, BitVecError> {
         self.check_sort(other)?;
-        let (Some((xn, xm, xe)), Some((yn, ym, ye))) = (exact(self), exact(other)) else {
-            return Ok(match (self, other) {
-                (Float::F32(a), Float::F32(b)) => Float::F32(a * b),
-                (Float::F64(a), Float::F64(b)) => Float::F64(a * b),
-                _ => unreachable!(),
-            });
-        };
-        Ok(round_exact(
-            xn != yn,
-            xm * ym,
-            xe + ye,
-            false,
-            self.fsort(),
-            rm,
-        ))
+        let fsort = self.fsort();
+        match (self.class(), other.class()) {
+            (Nan, _) | (_, Nan) => Self::nan(fsort),
+            (Inf(_), Finite(_, m, _)) | (Finite(_, m, _), Inf(_)) if m.is_zero() => {
+                Self::nan(fsort)
+            }
+            (Inf(a), Inf(b) | Finite(b, ..)) | (Finite(a, ..), Inf(b)) => {
+                Self::infinity(fsort, a != b)
+            }
+            (Finite(xn, xm, xe), Finite(yn, ym, ye)) => {
+                round_exact(xn != yn, xm * ym, xe + ye, false, fsort, rm)
+            }
+        }
     }
 
     /// `self / other`, rounded by `rm`.
     pub fn div_rm(&self, other: &Self, rm: FPRM) -> Result<Self, BitVecError> {
         self.check_sort(other)?;
-        let divisor = exact(other).filter(|(_, m, _)| !m.is_zero());
-        let (Some((xn, xm, xe)), Some((yn, ym, ye))) = (exact(self), divisor) else {
-            return Ok(match (self, other) {
-                (Float::F32(a), Float::F32(b)) => Float::F32(a / b),
-                (Float::F64(a), Float::F64(b)) => Float::F64(a / b),
-                _ => unreachable!(),
-            });
-        };
-        // Enough quotient bits for the significand plus a rounding bit
-        let k = i64::from(self.fsort().mantissa) + 3 + ym.bits() as i64 - xm.bits() as i64;
-        let k = k.max(0);
-        let num = xm << k as u64;
-        let (quot, rem) = (&num / &ym, &num % &ym);
-        Ok(round_exact(
-            xn != yn,
-            quot,
-            xe - ye - k,
-            !rem.is_zero(),
-            self.fsort(),
-            rm,
-        ))
-    }
-
-    pub fn from_f64_with_rounding(value: f64, rm: FPRM, fsort: FSort) -> Result<Self, BitVecError> {
-        match fsort {
-            F32_SORT => Float::F64(value).to_fsort(fsort, rm),
-            F64_SORT => Ok(Float::F64(value)),
-            _ => Ok(Float::F64(value)), // Default to f64 for custom formats
-        }
-    }
-
-    pub fn to_fsort(&self, fsort: FSort, rm: FPRM) -> Result<Self, BitVecError> {
-        match (self.fsort(), fsort) {
-            (current, target) if current == target => Ok(*self),
-            (F32_SORT, F64_SORT) => match self {
-                Float::F32(f) => Ok(Float::F64(*f as f64)),
-                _ => unreachable!(),
-            },
-            (F64_SORT, F32_SORT) => match (self, exact(self)) {
-                (_, Some((neg, mag, exp))) => Ok(round_exact(neg, mag, exp, false, fsort, rm)),
-                // NaN or an infinity
-                (Float::F64(f), None) => Ok(Float::F32(*f as f32)),
-                _ => unreachable!(),
-            },
-            _ => {
-                // For unsupported formats, return an error
-                Err(BitVecError::InvalidExtractBounds {
-                    upper: fsort.size(),
-                    lower: 0,
-                    length: self.fsort().size(),
-                })
+        let fsort = self.fsort();
+        match (self.class(), other.class()) {
+            (Nan, _) | (_, Nan) | (Inf(_), Inf(_)) => Self::nan(fsort),
+            (Inf(a), Finite(b, ..)) => Self::infinity(fsort, a != b),
+            (Finite(a, ..), Inf(b)) => Self::zero(fsort, a != b),
+            (Finite(_, xm, _), Finite(_, ym, _)) if xm.is_zero() && ym.is_zero() => {
+                Self::nan(fsort)
+            }
+            (Finite(xn, ..), Finite(yn, ym, _)) if ym.is_zero() => Self::infinity(fsort, xn != yn),
+            (Finite(xn, xm, xe), Finite(yn, ym, ye)) => {
+                // Enough quotient bits for the significand plus a rounding bit
+                let k = i64::from(fsort.mantissa) + 3 + ym.bits() as i64 - xm.bits() as i64;
+                let k = k.max(0);
+                let num = xm << k as u64;
+                let (quot, rem) = (&num / &ym, &num % &ym);
+                round_exact(xn != yn, quot, xe - ye - k, !rem.is_zero(), fsort, rm)
             }
         }
     }
 
+    /// The value converted to the format `fsort`, rounded by `rm`. A NaN
+    /// becomes the quiet NaN of `fsort`.
+    pub fn to_fsort(&self, fsort: FSort, rm: FPRM) -> Result<Self, BitVecError> {
+        if self.fsort() == fsort {
+            return Ok(*self);
+        }
+        match self.class() {
+            Nan => Self::nan(fsort),
+            Inf(sign) => Self::infinity(fsort, sign),
+            Finite(neg, mag, exp) => round_exact(neg, mag, exp, false, fsort, rm),
+        }
+    }
+
     /// SMT-LIB `=` on floats, as Z3 decides it: every NaN is the one NaN
-    /// value, and +0 and -0 are distinct values. Operands of different sorts
-    /// are an error.
+    /// value, and +0 and -0 are distinct values. Comparing floats of
+    /// different sorts is an error.
     pub fn eq_smtlib(&self, other: &Self) -> Result<bool, BitVecError> {
         self.check_sort(other)?;
         Ok((self.is_nan() && other.is_nan()) || self == other)
@@ -296,130 +312,126 @@ impl Float {
 
     /// The IEEE 754 ordering of two floats of one sort; `None` if either is
     /// a NaN. Operands of different sorts are an error.
-    fn partial_cmp_ieee_754(
-        &self,
-        other: &Self,
-    ) -> Result<Option<std::cmp::Ordering>, BitVecError> {
-        match (self, other) {
-            (Float::F32(a), Float::F32(b)) => Ok(a.partial_cmp(b)),
-            (Float::F64(a), Float::F64(b)) => Ok(a.partial_cmp(b)),
-            _ => Err(self.check_sort(other).unwrap_err()),
-        }
+    fn partial_cmp_ieee_754(&self, other: &Self) -> Result<Option<Ordering>, BitVecError> {
+        self.check_sort(other)?;
+        let side = |neg| {
+            if neg {
+                Ordering::Less
+            } else {
+                Ordering::Greater
+            }
+        };
+        let signed = |neg, mag: BigUint, shift: i64| {
+            let sign = if neg { Sign::Minus } else { Sign::Plus };
+            BigInt::from_biguint(sign, mag << shift as u64)
+        };
+        Ok(match (self.class(), other.class()) {
+            (Nan, _) | (_, Nan) => None,
+            (Inf(a), Inf(b)) => Some(b.cmp(&a)),
+            (Inf(a), _) => Some(side(a)),
+            (_, Inf(b)) => Some(side(b).reverse()),
+            (Finite(xn, xm, xe), Finite(yn, ym, ye)) => {
+                let e = xe.min(ye);
+                Some(signed(xn, xm, xe - e).cmp(&signed(yn, ym, ye - e)))
+            }
+        })
     }
 
     /// IEEE 754 equality, as SMT-LIB `fp.eq`: NaN equals nothing, and +0
-    /// equals -0. Operands of different sorts are an error.
+    /// equals -0.
     pub fn eq_ieee_754(&self, other: &Self) -> Result<bool, BitVecError> {
-        Ok(self.partial_cmp_ieee_754(other)?.is_some_and(|o| o.is_eq()))
+        Ok(self.partial_cmp_ieee_754(other)? == Some(Ordering::Equal))
     }
 
-    /// `fp.lt`. Operands of different sorts are an error.
     pub fn lt(&self, other: &Self) -> Result<bool, BitVecError> {
-        Ok(self.partial_cmp_ieee_754(other)?.is_some_and(|o| o.is_lt()))
+        Ok(self.partial_cmp_ieee_754(other)? == Some(Ordering::Less))
     }
 
-    /// `fp.leq`. Operands of different sorts are an error.
     pub fn leq(&self, other: &Self) -> Result<bool, BitVecError> {
-        Ok(self.partial_cmp_ieee_754(other)?.is_some_and(|o| o.is_le()))
+        Ok(matches!(
+            self.partial_cmp_ieee_754(other)?,
+            Some(Ordering::Less | Ordering::Equal)
+        ))
     }
 
-    /// `fp.gt`. Operands of different sorts are an error.
     pub fn gt(&self, other: &Self) -> Result<bool, BitVecError> {
-        Ok(self.partial_cmp_ieee_754(other)?.is_some_and(|o| o.is_gt()))
+        Ok(matches!(
+            self.partial_cmp_ieee_754(other)?,
+            Some(Ordering::Greater)
+        ))
     }
 
-    /// `fp.geq`. Operands of different sorts are an error.
     pub fn geq(&self, other: &Self) -> Result<bool, BitVecError> {
-        Ok(self.partial_cmp_ieee_754(other)?.is_some_and(|o| o.is_ge()))
+        Ok(matches!(
+            self.partial_cmp_ieee_754(other)?,
+            Some(Ordering::Greater | Ordering::Equal)
+        ))
     }
 
     pub fn is_nan(&self) -> bool {
-        match self {
-            Float::F32(f) => f.is_nan(),
-            Float::F64(f) => f.is_nan(),
-        }
+        matches!(self.class(), Nan)
     }
 
     pub fn is_infinity(&self) -> bool {
-        match self {
-            Float::F32(f) => f.is_infinite(),
-            Float::F64(f) => f.is_infinite(),
-        }
+        matches!(self.class(), Inf(_))
     }
 
-    /// Returns the IEEE 754 bit representation of this float as a [`BitVec`]
-    /// whose width matches the float's sort (32 bits for f32, 64 bits for f64).
-    pub fn to_ieee_bits(&self) -> BitVec {
-        match self {
-            Float::F32(f) => BitVec::from((u64::from(f.to_bits()), 32)),
-            Float::F64(f) => BitVec::from((f.to_bits(), 64)),
-        }
-    }
-
-    /// Reinterprets the bits of `bits` as an IEEE 754 float. The width of the
-    /// bitvector selects the format: 32 bits yields an f32 and 64 bits an f64.
-    /// Any other width returns [`BitVecError::ConversionError`].
-    pub fn try_from_ieee_bits(bits: &BitVec) -> Result<Self, BitVecError> {
-        match bits.len() {
-            32 => {
-                let value = bits.to_u64().ok_or(BitVecError::ConversionError)? as u32;
-                Ok(Float::F32(f32::from_bits(value)))
-            }
-            64 => {
-                let value = bits.to_u64().ok_or(BitVecError::ConversionError)?;
-                Ok(Float::F64(f64::from_bits(value)))
-            }
-            _ => Err(BitVecError::ConversionError),
-        }
-    }
-
+    /// The value truncated toward zero, which must not be negative.
     pub fn to_unsigned_biguint(&self) -> Result<BigUint, BitVecError> {
-        self.to_f64()
-            .ok_or(BitVecError::ConversionError)
-            .map(|value| BigUint::from(value as u64))
+        self.to_unsigned_biguint_rm(FPRM::TowardZero)
     }
 
+    /// The value truncated toward zero.
     pub fn to_signed_bigint(&self) -> Result<BigInt, BitVecError> {
-        self.to_f64()
-            .ok_or(BitVecError::ConversionError)
-            .map(|value| BigInt::from(value as i64))
+        self.to_signed_bigint_rm(FPRM::TowardZero)
     }
 
     /// The value rounded to an integer by `rm`, as `fp.to_ubv` / `fp.to_sbv`
-    /// round before converting. [`Self::to_signed_bigint`] and
-    /// [`Self::to_unsigned_biguint`] truncate, which is only `TowardZero`.
-    fn round_integral(&self, rm: FPRM) -> Option<f64> {
-        self.round_to_integral(rm).to_f64()
+    /// round before converting, by its sign and magnitude; `None` for NaN and
+    /// the infinities.
+    fn round_integral(&self, rm: FPRM) -> Option<(bool, BigUint)> {
+        let Finite(neg, mag, exp) = self.class() else {
+            return None;
+        };
+        if exp >= 0 {
+            return Some((neg, mag << exp as u64));
+        }
+        let (mut keep, half, rest) = Float::shift_with_grs(mag, (-exp) as u64);
+        if rounds_up(rm, neg, half, rest, keep.bit(0)) {
+            keep += 1u32;
+        }
+        Some((neg, keep))
     }
 
     /// The value rounded to an integer by `rm`, exactly and at any width.
     /// NaN and infinities have no integer value and are an error.
     pub fn to_signed_bigint_rm(&self, rm: FPRM) -> Result<BigInt, BitVecError> {
-        self.round_integral(rm)
-            .and_then(BigInt::from_f64)
-            .ok_or(BitVecError::ConversionError)
+        let (neg, mag) = self
+            .round_integral(rm)
+            .ok_or(BitVecError::ConversionError)?;
+        let sign = if neg { Sign::Minus } else { Sign::Plus };
+        Ok(BigInt::from_biguint(sign, mag))
     }
 
     /// As [`Self::to_signed_bigint_rm`], for a non-negative result; a value
     /// that rounds below zero is an error.
     pub fn to_unsigned_biguint_rm(&self, rm: FPRM) -> Result<BigUint, BitVecError> {
-        self.round_integral(rm)
-            .and_then(BigUint::from_f64)
-            .ok_or(BitVecError::ConversionError)
+        match self.round_integral(rm) {
+            Some((neg, mag)) if !neg || mag.is_zero() => Ok(mag),
+            _ => Err(BitVecError::ConversionError),
+        }
     }
 
+    /// The value as a host `f32`, rounded to nearest if its format is wider.
     pub fn to_f32(&self) -> Option<f32> {
-        match self {
-            Float::F32(f) => Some(*f),
-            Float::F64(f) => Some(*f as f32),
-        }
+        let narrowed = self.to_fsort(F32_SORT, FPRM::NearestTiesToEven).ok()?;
+        Some(f32::from_bits(narrowed.to_ieee_bits().to_u64()? as u32))
     }
 
+    /// The value as a host `f64`, rounded to nearest if its format is wider.
     pub fn to_f64(&self) -> Option<f64> {
-        match self {
-            Float::F32(f) => Some(*f as f64),
-            Float::F64(f) => Some(*f),
-        }
+        let narrowed = self.to_fsort(F64_SORT, FPRM::NearestTiesToEven).ok()?;
+        Some(f64::from_bits(narrowed.to_ieee_bits().to_u64()?))
     }
 
     pub fn convert_to_format(&self, fsort: FSort, fprm: FPRM) -> Result<Self, BitVecError> {
@@ -431,17 +443,9 @@ impl Float {
         fsort: FSort,
         fprm: FPRM,
     ) -> Result<Self, BitVecError> {
-        match fsort {
-            F32_SORT | F64_SORT => {
-                let neg = value.sign() == num_bigint::Sign::Minus;
-                let mag = value.magnitude().clone();
-                Ok(round_exact(neg, mag, 0, false, fsort, fprm))
-            }
-            _ => {
-                let float_value = value.to_f64().ok_or(BitVecError::ConversionError)?;
-                Float::from_f64_with_rounding(float_value, fprm, fsort)
-            }
-        }
+        let neg = value.sign() == Sign::Minus;
+        let mag = value.magnitude().clone();
+        round_exact(neg, mag, 0, false, fsort, fprm)
     }
 
     pub fn from_biguint_with_rounding(
@@ -465,15 +469,16 @@ impl Float {
 
     /// The square root, rounded by `rm`.
     pub fn sqrt(&self, rm: FPRM) -> Self {
-        // A zero, a negative value, NaN and the infinities take the host's root
-        let Some((false, xm, xe)) = exact(self).filter(|(_, m, _)| !m.is_zero()) else {
-            return match self {
-                Float::F32(f) => Float::F32(f.sqrt()),
-                Float::F64(f) => Float::F64(f.sqrt()),
-            };
+        let fsort = self.fsort();
+        let (xm, xe) = match self.class() {
+            // The root of a zero is that zero, and of +infinity is +infinity
+            Finite(_, m, _) if m.is_zero() => return *self,
+            Inf(false) => return *self,
+            Finite(false, m, e) => (m, e),
+            _ => return Self::nan(fsort).expect("a float's own format is representable"),
         };
         // An even exponent, and enough bits for the significand plus a rounding bit
-        let want = 2 * (i64::from(self.fsort().mantissa) + 3);
+        let want = 2 * (i64::from(fsort.mantissa) + 3);
         let mut k = (want - xm.bits() as i64).max(0);
         if (xe - k) % 2 != 0 {
             k += 1;
@@ -481,32 +486,22 @@ impl Float {
         let n = xm << k as u64;
         let r = n.sqrt();
         let sticky = &r * &r != n;
-        round_exact(false, r, (xe - k) / 2, sticky, self.fsort(), rm)
+        round_exact(false, r, (xe - k) / 2, sticky, fsort, rm)
+            .expect("a float's own format is representable")
     }
 
     pub fn abs(&self) -> Self {
-        match self {
-            Float::F32(f) => Float::F32(f.abs()),
-            Float::F64(f) => Float::F64(f.abs()),
-        }
+        if self.sign() { -*self } else { *self }
     }
 
     /// The value rounded to an integral value by `rm`, in the same format.
     /// Zeros keep their sign, and NaN and infinities are returned unchanged.
     pub fn round_to_integral(&self, rm: FPRM) -> Self {
-        fn round(value: f64, rm: FPRM) -> f64 {
-            match rm {
-                FPRM::NearestTiesToEven => value.round_ties_even(),
-                FPRM::NearestTiesToAway => value.round(),
-                FPRM::TowardPositive => value.ceil(),
-                FPRM::TowardNegative => value.floor(),
-                FPRM::TowardZero => value.trunc(),
-            }
-        }
-        match self {
-            // Widening is exact, and so is narrowing an integral value back
-            Float::F32(f) => Float::F32(round(f64::from(*f), rm) as f32),
-            Float::F64(f) => Float::F64(round(*f, rm)),
+        match self.round_integral(rm) {
+            // An integer no wider than the significand, so this is exact
+            Some((neg, mag)) => round_exact(neg, mag, 0, false, self.fsort(), rm)
+                .expect("a float's own format is representable"),
+            None => *self,
         }
     }
 
@@ -514,20 +509,28 @@ impl Float {
     pub fn mul_add(&self, b: &Self, c: &Self, rm: FPRM) -> Result<Self, BitVecError> {
         self.check_sort(b)?;
         self.check_sort(c)?;
-        let (Some((xn, xm, xe)), Some((yn, ym, ye)), Some(z)) = (exact(self), exact(b), exact(c))
-        else {
-            return Ok(match (*self, *b, *c) {
-                (Float::F32(a), Float::F32(b), Float::F32(c)) => Float::F32(a.mul_add(b, c)),
-                (Float::F64(a), Float::F64(b), Float::F64(c)) => Float::F64(a.mul_add(b, c)),
-                _ => unreachable!(),
-            });
+        let fsort = self.fsort();
+        let product = match (self.class(), b.class()) {
+            (Nan, _) | (_, Nan) => return Self::nan(fsort),
+            (Inf(_), Finite(_, m, _)) | (Finite(_, m, _), Inf(_)) if m.is_zero() => {
+                return Self::nan(fsort);
+            }
+            (Inf(x), Inf(y) | Finite(y, ..)) | (Finite(x, ..), Inf(y)) => Inf(x != y),
+            (Finite(xn, xm, xe), Finite(yn, ym, ye)) => Finite(xn != yn, xm * ym, xe + ye),
         };
-        Ok(round_sum((xn != yn, xm * ym, xe + ye), z, self.fsort(), rm))
+        match (product, c.class()) {
+            (Nan, _) | (_, Nan) => Self::nan(fsort),
+            (Inf(p), Inf(z)) if p != z => Self::nan(fsort),
+            (Inf(sign), _) | (_, Inf(sign)) => Self::infinity(fsort, sign),
+            (Finite(pn, pm, pe), Finite(zn, zm, ze)) => {
+                round_sum((pn, pm, pe), (zn, zm, ze), fsort, rm)
+            }
+        }
     }
 
     /// `fp.min`: a NaN operand yields the other one. SMT-LIB leaves a
     /// `+0`/`-0` pair unspecified; this orders `-0` below `+0`, as IEEE
-    /// 754-2019 `minimum` does. Operands of different sorts are an error.
+    /// 754-2019 `minimum` does.
     pub fn min(&self, other: &Self) -> Result<Self, BitVecError> {
         self.min_max(other, false)
     }
@@ -554,14 +557,13 @@ impl Float {
     }
 }
 
+/// Negation flips the sign, of a NaN too.
 impl Neg for Float {
     type Output = Float;
 
     fn neg(self) -> Self::Output {
-        match self {
-            Float::F32(f) => Float::F32(-f),
-            Float::F64(f) => Float::F64(-f),
-        }
+        Self::new(!self.sign(), self.exponent(), self.mantissa())
+            .expect("a float's own format is representable")
     }
 }
 
@@ -633,43 +635,35 @@ pub fn recompose_f64_big_endian(sign: u8, exponent: u16, mantissa: u64) -> f64 {
 
 // Each operation computes its exact result as `±mag * 2^exp` and rounds it once.
 
-/// A finite value as `(negative, mag, exp)`, its value being `±mag * 2^exp`;
-/// `None` for NaN and the infinities.
-fn exact(v: &Float) -> Option<(bool, BigUint, i64)> {
-    let f = match *v {
-        Float::F32(f) => f64::from(f),
-        Float::F64(f) => f,
-    };
-    if !f.is_finite() {
-        return None;
+/// Whether a magnitude whose dropped bits are `half` (the highest) and `rest`
+/// (any below it) rounds away from zero. `odd` is the lowest bit kept.
+fn rounds_up(rm: FPRM, neg: bool, half: bool, rest: bool, odd: bool) -> bool {
+    match rm {
+        FPRM::NearestTiesToEven => half && (rest || odd),
+        FPRM::NearestTiesToAway => half,
+        FPRM::TowardPositive => !neg && (half || rest),
+        FPRM::TowardNegative => neg && (half || rest),
+        FPRM::TowardZero => false,
     }
-    let (sign, biased, frac) = decompose_f64(f);
-    let (mag, exp) = if biased == 0 {
-        (frac, -1074)
-    } else {
-        (frac | (1 << 52), i64::from(biased) - 1075)
-    };
-    Some((sign == 1, BigUint::from(mag), exp))
 }
 
 /// `±mag * 2^exp`, with `sticky` set if nonzero bits below `mag` were
 /// dropped, rounded to `fsort` by `rm`.
-fn round_exact(neg: bool, mag: BigUint, exp: i64, sticky: bool, fsort: FSort, rm: FPRM) -> Float {
+fn round_exact(
+    neg: bool,
+    mag: BigUint,
+    exp: i64,
+    sticky: bool,
+    fsort: FSort,
+    rm: FPRM,
+) -> Result<Float, BitVecError> {
     let p = i64::from(fsort.mantissa) + 1;
-    let bias = (1i64 << (fsort.exponent - 1)) - 1;
+    let bias = fsort.bias();
     let emin = 1 - bias;
-    let max_biased = (1i64 << fsort.exponent) - 2;
-    let frac_bits = fsort.mantissa as u64;
-    let build = |biased: i64, frac: u64| {
-        let sign = u8::from(neg);
-        if fsort == F32_SORT {
-            Float::F32(recompose_f32(sign, biased as u8, frac as u32))
-        } else {
-            Float::F64(recompose_f64(sign, biased as u16, frac))
-        }
-    };
+    let max_finite = fsort.max_biased() - 1;
+    let frac_bits = u64::from(fsort.mantissa);
     if mag.is_zero() {
-        return build(0, 0);
+        return Float::zero(fsort, neg);
     }
 
     // The exponent of the lowest bit kept, clamped for subnormals
@@ -681,14 +675,7 @@ fn round_exact(neg: bool, mag: BigUint, exp: i64, sticky: bool, fsort: FSort, rm
     } else {
         (mag << (exp - q) as u64, false, sticky)
     };
-    let up = match rm {
-        FPRM::NearestTiesToEven => half && (rest || keep.bit(0)),
-        FPRM::NearestTiesToAway => half,
-        FPRM::TowardPositive => !neg && (half || rest),
-        FPRM::TowardNegative => neg && (half || rest),
-        FPRM::TowardZero => false,
-    };
-    if up {
+    if rounds_up(rm, neg, half, rest, keep.bit(0)) {
         keep += 1u32;
         if keep.bits() as i64 > p {
             keep >>= 1;
@@ -701,7 +688,7 @@ fn round_exact(neg: bool, mag: BigUint, exp: i64, sticky: bool, fsort: FSort, rm
     } else {
         (0, keep)
     };
-    if biased > max_biased {
+    if biased > max_finite as i64 {
         let to_inf = match rm {
             FPRM::NearestTiesToEven | FPRM::NearestTiesToAway => true,
             FPRM::TowardPositive => !neg,
@@ -709,12 +696,20 @@ fn round_exact(neg: bool, mag: BigUint, exp: i64, sticky: bool, fsort: FSort, rm
             FPRM::TowardZero => false,
         };
         return if to_inf {
-            build(max_biased + 1, 0)
+            Float::infinity(fsort, neg)
         } else {
-            build(max_biased, (1 << frac_bits) - 1)
+            Float::new(
+                neg,
+                BitVec::from((max_finite, fsort.exponent)),
+                BitVec::ones(fsort.mantissa),
+            )
         };
     }
-    build(biased, frac.iter_u64_digits().next().unwrap_or(0))
+    Float::new(
+        neg,
+        BitVec::from((biased as u64, fsort.exponent)),
+        BitVec::from((frac, fsort.mantissa)),
+    )
 }
 
 /// `x + y` rounded once. An exact zero sum is `-0` when both terms are `-0`,
@@ -725,7 +720,7 @@ fn round_sum(
     (yn, ym, ye): (bool, BigUint, i64),
     fsort: FSort,
     rm: FPRM,
-) -> Float {
+) -> Result<Float, BitVecError> {
     let zero_neg = if xm.is_zero() && ym.is_zero() && xn == yn {
         xn
     } else {
