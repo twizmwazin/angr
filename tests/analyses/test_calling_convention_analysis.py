@@ -700,9 +700,19 @@ class TestCallingConventionAnalysis(unittest.TestCase):
         binary = os.path.join(
             test_location, "x86_64", "windows", "b97fee512e8f5611aa23a86bbbad3844556ddfe191c331e93cccef2603825d5e"
         )
-        project = angr.Project(binary, auto_load_libs=False)
-        project.analyses.CFGFast(normalize=True, force_smart_scan=False)
-        func = project.kb.functions["sub_25659"]
+        # The binary is VMProtect-ed, so which functions a whole-binary scan finds around this code depends on what the
+        # lifter can decode in the obfuscated sections. Start the function exactly where the test needs it, together
+        # with the function it tail-calls, which is where rdx is read.
+        project, cfg = load_project_with_scoped_cfg(
+            binary,
+            0x25659,
+            extra_func_addrs=[0x4BB9E],
+            expand_call_tree=False,
+            project_kwargs={"auto_load_libs": False},
+            run_ccc=False,
+        )
+        func = cfg.kb.functions[0x25659]
+        assert func.name == "sub_25659"
 
         # the lifter may model the reads as ch/cx or as narrowed rcx reads; either way, one argument per register
         arch = project.arch
