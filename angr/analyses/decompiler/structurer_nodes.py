@@ -92,13 +92,6 @@ class MultiNode(BaseNode):
 
         return f"<MultiNode {self.addr:#x} of {len(self.nodes)} nodes{s}>"
 
-    # changing self.nodes does not change the hash, which enables in-place editing. defining __eq__ would otherwise
-    # reset __hash__ to None, so the stable hash of BaseNode is re-used explicitly.
-    __hash__ = BaseNode.__hash__
-
-    def __eq__(self, other):
-        return isinstance(other, MultiNode) and self.nodes == other.nodes
-
     def dbg_repr(self, indent=0) -> str:
         s = ""
         for node in self.nodes:
