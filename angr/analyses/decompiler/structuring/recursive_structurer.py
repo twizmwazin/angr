@@ -11,7 +11,7 @@ from angr.analyses.decompiler.jump_target_collector import JumpTargetCollector
 from angr.analyses.decompiler.jumptable_entry_condition_rewriter import JumpTableEntryConditionRewriter
 from angr.analyses.decompiler.redundant_label_remover import RedundantLabelRemover
 from angr.analyses.decompiler.region_overlay import RegionOverlay
-from angr.analyses.decompiler.structurer_nodes import BaseNode
+from angr.analyses.decompiler.structurer_nodes import BaseNode, MultiNode
 from angr.utils.graph import GraphUtils
 
 from .dream import DreamStructurer
@@ -197,7 +197,8 @@ class RecursiveStructurer(Analysis):
 
         min_node = None
         for node in region.graph.nodes:
-            if not isinstance(node, BaseNode):
+            # MultiNode is a BaseNode, but it is an unstructured container of blocks and not a structuring result
+            if not isinstance(node, BaseNode) or isinstance(node, MultiNode):
                 continue
             if self.function is not None and node.addr == self.function.addr:
                 return node

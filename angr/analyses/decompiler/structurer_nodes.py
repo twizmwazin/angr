@@ -18,61 +18,6 @@ class EmptyBlockNotice(Exception):
     pass
 
 
-class MultiNode:
-    __slots__ = (
-        "_hash",
-        "addr",
-        "idx",
-        "nodes",
-    )
-
-    def __init__(self, nodes: Iterable[Block], addr: int | None = None, idx: int | None = None):
-        # delayed import
-        self.nodes: list[Block] = []
-
-        for node in nodes:
-            if isinstance(node, (MultiNode, angr.analyses.decompiler.RegionOverlay)):
-                self.nodes += node.nodes
-            else:
-                self.nodes.append(node)
-
-        self.addr = addr if addr is not None else self.nodes[0].addr
-        self.idx = idx if idx is not None else self.nodes[0].idx
-        self._hash = None
-
-    def copy(self) -> MultiNode:
-        return MultiNode(self.nodes, addr=self.addr, idx=self.idx)
-
-    def __repr__(self):
-        addrs = []
-        s = ""
-        for node in self.nodes:
-            if hasattr(node, "addr"):
-                addrs.append(node.addr)
-            s = f": {min(addrs):#x}-{max(addrs):#x}"
-
-        return f"<MultiNode {self.addr:#x} of {len(self.nodes)} nodes{s}>"
-
-    def __hash__(self):
-        # changing self.nodes does not change the hash, which enables in-place editing. hash(MultiNode) is derived from
-        # id(), so stable_hash() is used instead to keep the hash (and with it the iteration order of any set of
-        # MultiNodes) identical across runs.
-        if self._hash is None:
-            self._hash = stable_hash((MultiNode, self.addr, self.idx))
-        return self._hash
-
-    def __eq__(self, other):
-        return isinstance(other, MultiNode) and self.nodes == other.nodes
-
-    def dbg_repr(self, indent=0) -> str:
-        s = ""
-        for node in self.nodes:
-            s += node.dbg_repr(indent=indent + INDENT_DELTA)
-            s += "\n"
-
-        return s
-
-
 class BaseNode:
     __slots__ = ("_hash", "addr")
 
@@ -113,6 +58,54 @@ class BaseNode:
 
     def dbg_repr(self, indent=0):
         return " " * indent + f"## dbg_repr not implemented for {type(self).__name__}"
+
+
+class MultiNode(BaseNode):
+    __slots__ = (
+        "idx",
+        "nodes",
+    )
+
+    def __init__(self, nodes: Iterable[Block], addr: int | None = None, idx: int | None = None):
+        # delayed import
+        self.nodes: list[Block] = []
+
+        for node in nodes:
+            if isinstance(node, (MultiNode, angr.analyses.decompiler.RegionOverlay)):
+                self.nodes += node.nodes
+            else:
+                self.nodes.append(node)
+
+        super().__init__(addr if addr is not None else self.nodes[0].addr)
+        self.idx = idx if idx is not None else self.nodes[0].idx
+
+    def copy(self) -> MultiNode:
+        return MultiNode(self.nodes, addr=self.addr, idx=self.idx)
+
+    def __repr__(self):
+        addrs = []
+        s = ""
+        for node in self.nodes:
+            if hasattr(node, "addr"):
+                addrs.append(node.addr)
+            s = f": {min(addrs):#x}-{max(addrs):#x}"
+
+        return f"<MultiNode {self.addr:#x} of {len(self.nodes)} nodes{s}>"
+
+    # changing self.nodes does not change the hash, which enables in-place editing. defining __eq__ would otherwise
+    # reset __hash__ to None, so the stable hash of BaseNode is re-used explicitly.
+    __hash__ = BaseNode.__hash__
+
+    def __eq__(self, other):
+        return isinstance(other, MultiNode) and self.nodes == other.nodes
+
+    def dbg_repr(self, indent=0) -> str:
+        s = ""
+        for node in self.nodes:
+            s += node.dbg_repr(indent=indent + INDENT_DELTA)
+            s += "\n"
+
+        return s
 
 
 class SequenceNode(BaseNode):
