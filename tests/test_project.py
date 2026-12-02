@@ -42,6 +42,20 @@ class TestProject(unittest.TestCase):
         self.assertEqual(procedure.prototype, expected_procedure.prototype)
         self.assertIs(type(procedure.cc), type(expected_procedure.cc))
 
+    def test_ucrt_forwarder_import_uses_msvcrt_definition(self):
+        # a binary built against the Universal CRT imports malloc from api-ms-win-crt-heap-l1-1-0.dll
+        binary = os.path.join(test_location, "x86_64", "windows", "known_patterns_stl_msvc_17_x64.exe")
+        project = angr.Project(binary, auto_load_libs=False)
+        relocation = project.loader.main_object.imports["malloc"]
+        assert relocation.symbol is not None and relocation.symbol.resolvedby is not None
+        procedure = project.hooked_by(relocation.symbol.resolvedby.rebased_addr)
+        assert procedure is not None
+
+        self.assertTrue(relocation.resolvewith.startswith("api-ms-win-crt-heap"))
+        self.assertIs(type(procedure), type(angr.SIM_LIBRARIES["msvcrt.dll"][0].get("malloc", project.arch)))
+        self.assertFalse(procedure.is_stub)
+        self.assertEqual(procedure.library_name, "msvcrt.dll")
+
 
 if __name__ == "__main__":
     unittest.main()

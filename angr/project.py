@@ -79,6 +79,17 @@ CFG_SEGMENT_BUDGET_MIN = 128 * 1024 * 1024
 CFG_SEGMENT_BUDGET_MAX = 512 * 1024 * 1024
 _SIM_LIBRARY_COMPATIBILITY_ALIASES = {"wsock32.dll": "ws2_32.dll"}
 
+
+def _sim_library_name(name: str) -> str:
+    """
+    The name under which the definitions of the library ``name`` are registered in SIM_LIBRARIES.
+    """
+    if name.startswith("api-ms-win-crt-"):
+        # the Universal CRT is imported through forwarder DLLs (api-ms-win-crt-heap-l1-1-0.dll, ...)
+        return "msvcrt.dll"
+    return _SIM_LIBRARY_COMPATIBILITY_ALIASES.get(name, name)
+
+
 _UNSET = object()
 
 
@@ -348,7 +359,7 @@ class Project:
         missing_libs = []
         missing_wincore_dlls = False
         for requested_lib_name in self.loader.missing_dependencies:
-            lib_name = _SIM_LIBRARY_COMPATIBILITY_ALIASES.get(requested_lib_name, requested_lib_name)
+            lib_name = _sim_library_name(requested_lib_name)
             try:
                 missing_libs.extend(SIM_LIBRARIES[lib_name])
             except KeyError:
@@ -367,7 +378,7 @@ class Project:
         for lib in self.loader.all_objects:
             if lib.provides is None:
                 continue
-            lib_name = _SIM_LIBRARY_COMPATIBILITY_ALIASES.get(lib.provides, lib.provides)
+            lib_name = _sim_library_name(lib.provides)
             if lib_name in SIM_LIBRARIES:
                 simlibs = SIM_LIBRARIES[lib_name]
                 for simlib in simlibs:
@@ -426,7 +437,7 @@ class Project:
                 owner_name = export.owner.provides
                 if isinstance(self.loader.main_object, cle.backends.pe.PE):
                     owner_name = owner_name.lower()
-                owner_name = _SIM_LIBRARY_COMPATIBILITY_ALIASES.get(owner_name, owner_name)
+                owner_name = _sim_library_name(owner_name)
                 if owner_name not in SIM_LIBRARIES:
                     continue
                 sim_libs = SIM_LIBRARIES[owner_name]
@@ -445,8 +456,7 @@ class Project:
             # so we can get the calling convention as close to right as possible.
             elif (
                 reloc.resolvewith is not None
-                and (sim_lib_name := _SIM_LIBRARY_COMPATIBILITY_ALIASES.get(reloc.resolvewith, reloc.resolvewith))
-                in SIM_LIBRARIES
+                and (sim_lib_name := _sim_library_name(reloc.resolvewith)) in SIM_LIBRARIES
             ):
                 sim_lib = max(SIM_LIBRARIES[sim_lib_name], key=lambda lib: lib.has_prototype(export.name))
                 if self._check_user_blacklists(export.name):
