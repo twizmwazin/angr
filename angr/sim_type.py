@@ -49,8 +49,10 @@ class SimType:
     _base_name: str
     _ident: str = "simtype"
     base: bool = True
+    label: str | None
+    qualifier: Iterable[str] | None
 
-    def __init__(self, label=None, qualifier: Iterable[str] | None = None):
+    def __init__(self, label: str | None = None, qualifier: Iterable[str] | None = None):
         """
         :param label: the type label.
         """
@@ -66,7 +68,7 @@ class SimType:
             return True
         return self_type.__eq__(other, avoid=avoid)  # pylint:disable=unnecessary-dunder-call
 
-    def __eq__(self, other, avoid=None):
+    def __eq__(self, other, avoid: dict[str, set[int]] | None = None) -> bool:
         if type(self) is not type(other):
             return False
 
@@ -94,18 +96,18 @@ class SimType:
 
         return True
 
-    def __ne__(self, other):
+    def __ne__(self, other) -> bool:
         # wow many efficient
         return not self == other
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         # very hashing algorithm many secure wow
         out = hash(type(self))
         for attr in self._fields:
             out ^= hash(getattr(self, attr))
         return out
 
-    def _refine_dir(self):  # pylint: disable=no-self-use
+    def _refine_dir(self) -> list[str]:  # pylint: disable=no-self-use
         return []
 
     def _refine(self, view, k):  # pylint: disable=unused-argument,no-self-use
@@ -119,7 +121,7 @@ class SimType:
         return self._size
 
     @property
-    def alignment(self):
+    def alignment(self) -> int:
         """
         The alignment of the type in bytes.
         """
@@ -141,15 +143,22 @@ class SimType:
         memo = memo if memo is not None else {}
         return self._with_arch(arch, memo=memo)
 
-    def _with_arch(self, arch, *, memo: dict[str, SimType]) -> Self:  # pylint: disable=unused-argument
+    def _with_arch(self, arch: Arch, *, memo: dict[str, SimType]) -> Self:  # pylint: disable=unused-argument
         cp = copy.copy(self)
         cp._arch = arch
         return cp
 
-    def _init_str(self):
+    def _init_str(self) -> str:
         return f"NotImplemented({self.__class__.__name__})"
 
-    def c_repr(self, name=None, full=0, memo=None, indent: int | None = 0, name_parens: bool = True):  # pylint: disable=unused-argument
+    def c_repr(  # pylint: disable=unused-argument
+        self,
+        name: str | None = None,
+        full: int = 0,
+        memo: tuple[SimType, ...] | None = None,
+        indent: int | None = 0,
+        name_parens: bool = True,
+    ) -> str:
         out = f"{str(self) if self.label is None else self.label} {name}"
         if self.qualifier:
             out = f"{' '.join(self.qualifier)} {out}"
@@ -157,7 +166,7 @@ class SimType:
             return repr(self)
         return out
 
-    def copy(self):
+    def copy(self) -> Self:
         raise NotImplementedError
 
     def extract(self, state: SimState, addr, concrete: bool = False) -> Any:
@@ -326,7 +335,10 @@ class TypeRef(SimType):
     _args = ("name", "ty", "qualifier")
     _ident = "tref"
 
-    def __init__(self, name, ty, qualifier: Iterable | None = None):
+    _type: SimType
+    _name: str
+
+    def __init__(self, name: str, ty: SimType, qualifier: Iterable[str] | None = None):
         super().__init__()
 
         self.type = ty
@@ -334,49 +346,56 @@ class TypeRef(SimType):
         self.qualifier = qualifier
 
     @property
-    def type(self):
+    def type(self) -> SimType:
         return self._type
 
     @property
-    def ty(self):
+    def ty(self) -> SimType:
         return self.type
 
     @type.setter
-    def type(self, val):
+    def type(self, val: SimType) -> None:
         self._type = val
         self._arch = val._arch
 
     @property
-    def name(self):
+    def name(self) -> str:
         """
         This is a read-only property because it is desirable to store typerefs in a mapping from name to type, and we
         want the mapping to be in the loop for any updates.
         """
         return self._name
 
-    def __eq__(self, other, avoid=None):
+    def __eq__(self, other, avoid: dict[str, set[int]] | None = None) -> bool:
         return type(other) is TypeRef and self.type == other.type
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         return hash(self.type)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return self.name
 
     @property
-    def size(self):
+    def size(self) -> int | None:
         return self.type.size
 
     @property
-    def alignment(self):
+    def alignment(self) -> int:
         return self.type.alignment
 
-    def with_arch(self, arch, memo: dict[str, SimType] | None = None):
+    def with_arch(self, arch: Arch | None, memo: dict[str, SimType] | None = None) -> Self:
         self.type = self.type.with_arch(arch, memo=memo)
         self._arch = arch
         return self
 
-    def c_repr(self, name=None, full=0, memo=None, indent=0, name_parens: bool = True):  # pylint: disable=unused-argument
+    def c_repr(  # pylint: disable=unused-argument
+        self,
+        name: str | None = None,
+        full: int = 0,
+        memo: tuple[SimType, ...] | None = None,
+        indent: int | None = 0,
+        name_parens: bool = True,
+    ) -> str:
         if not full:
             base_name = self.name
             if self.qualifier:
