@@ -663,7 +663,9 @@ class StructurerBase(Analysis):
                 cond = last_stmt.condition
                 target = last_stmt.true_target.value
                 new_node = ConditionalBreakNode(
-                    last_stmt.tags["ins_addr"], self.cond_proc.claripy_ast_from_ail_condition(cond), target
+                    last_stmt.tags["ins_addr"],
+                    self.cond_proc.claripy_ast_from_ail_condition(cond, must_bool=True),
+                    target,
                 )
             elif (false_target_value is not None and false_target_value in loop_successor_addrs) and (
                 true_target_value is None or true_target_value not in loop_successor_addrs
@@ -672,7 +674,9 @@ class StructurerBase(Analysis):
                 cond = ailment.Expr.UnaryOp(last_stmt.condition.idx, "Not", last_stmt.condition)
                 target = last_stmt.false_target.value
                 new_node = ConditionalBreakNode(
-                    last_stmt.tags["ins_addr"], self.cond_proc.claripy_ast_from_ail_condition(cond), target
+                    last_stmt.tags["ins_addr"],
+                    self.cond_proc.claripy_ast_from_ail_condition(cond, must_bool=True),
+                    target,
                 )
             elif (false_target_value is not None and false_target_value in loop_successor_addrs) and (
                 true_target_value is not None and true_target_value in loop_successor_addrs
