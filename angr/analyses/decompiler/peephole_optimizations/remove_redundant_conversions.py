@@ -96,17 +96,27 @@ class RemoveRedundantConversions(PeepholeOptimizationExprBase):
                             floating_point=True,
                             **expr.tags,
                         )
-                    if 0 <= expr.operands[1].value <= ((1 << from_bits) - 1) or (
-                        expr.operands[0].is_signed and expr.operands[1].value >= (1 << to_bits) - (1 << (from_bits - 1))
-                    ):
+                    value = expr.operands[1].value
+                    if expr.operands[0].is_signed:
+                        # a sign-extended value is below 2**(from_bits-1) or in the top 2**(from_bits-1) values
+                        fits = 0 <= value < (1 << (from_bits - 1)) or value >= (1 << to_bits) - (1 << (from_bits - 1))
+                        signed = expr.signed
+                    else:
+                        # a zero-extended value is never negative: a signed comparison of it is an unsigned one
+                        fits = 0 <= value < (1 << from_bits) and not expr.op.endswith("s")
+                        signed = False
+                    if fits:
                         con = Const(
-                            self.manager.next_atom(), expr.operands[1].value, from_bits, **expr.operands[1].tags
+                            self.manager.next_atom(),
+                            value & ((1 << from_bits) - 1),
+                            from_bits,
+                            **expr.operands[1].tags,
                         )
                         return BinaryOp(
                             expr.idx,
                             expr.op,
                             (expr.operands[0].operand, con),
-                            expr.signed,
+                            signed,
                             bits=1,
                             floating_point=expr.floating_point,
                             **expr.tags,

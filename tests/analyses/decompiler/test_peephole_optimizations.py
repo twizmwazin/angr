@@ -4,6 +4,7 @@ from __future__ import annotations
 
 __package__ = __package__ or "tests.analyses.decompiler"  # pylint:disable=redefined-builtin
 
+import itertools
 import os
 import unittest
 
@@ -58,6 +59,37 @@ test_location = os.path.join(bin_location, "tests")
 
 
 class TestPeepholeOptimizations(unittest.TestCase):
+    def test_narrowed_compare_of_an_extension_agrees_with_the_wide_compare(self):
+        # Conv(8->16, x) <cmp> c ==> x <cmp> c: whenever the rule narrows, both sides agree for every x
+        manager = Manager()
+        opt = RemoveRedundantConversions(None, None, manager)
+        compare = {"CmpEQ": int.__eq__, "CmpNE": int.__ne__, "CmpLT": int.__lt__, "CmpGE": int.__ge__}
+
+        def as_signed(value: int, bits: int) -> int:
+            return value - (1 << bits) if value >> (bits - 1) else value
+
+        narrowed_any = set()
+        x = Register(manager.next_atom(), 0, 8)
+        for extension_signed in (False, True):
+            widened = Convert(manager.next_atom(), 8, 16, extension_signed, x)
+            for op, signed in itertools.product(compare, (False, True)):
+                for c in (0, 5, 0x7F, 0x80, 0xFB, 0xFF, 0x100, 0x7FFF, 0xFF7F, 0xFF80, 0xFFFB):
+                    wide_cmp = BinaryOp(manager.next_atom(), op, [widened, Const(manager.next_atom(), c, 16)], signed)
+                    result = opt.optimize(wide_cmp)
+                    if result is None:
+                        continue
+                    narrowed_any.add((extension_signed, signed))
+                    assert isinstance(result, BinaryOp) and result.op == op and result.operands[0] == x
+                    narrow_c = result.operands[1].value
+                    assert result.operands[1].bits == 8 and 0 <= narrow_c < 0x100
+                    for value in range(0x100):
+                        wide = (as_signed(value, 8) & 0xFFFF) if extension_signed else value
+                        expected = compare[op](*((as_signed(v, 16) if signed else v) for v in (wide, c)))
+                        got = compare[op](*((as_signed(v, 8) if result.signed else v) for v in (value, narrow_c)))
+                        assert got == expected, (extension_signed, op, signed, hex(c), hex(value))
+        # every combination of extension and comparison signedness is still narrowed for some constant
+        assert len(narrowed_any) == 4
+
     def test_narrow_division_preserves_signedness(self):
         manager = Manager()
         opt = RemoveRedundantConversions(None, None, manager)
