@@ -103,6 +103,18 @@ class TestPcodeEngine(TestCase):
         assert simgr.active[0].regs.t6.concrete
         assert simgr.active[0].regs.t6.concrete_value == 1
 
+    def test_lift_without_state_with_selfmodifying_code(self):
+        byte_code = 0x00060663_01F2DF9B.to_bytes(8, "little")
+        p = angr.load_shellcode(
+            byte_code,
+            arch=archinfo.ArchPcode("RISCV:LE:64:default"),
+            load_address=0,
+            engine=angr.engines.UberEnginePcode,
+            selfmodifying_code=True,
+        )
+
+        assert p.factory.block(0).vex.size == 8
+
     def test_callless_function_graph_consistency(self):
         binary_path = os.path.join(test_location, "x86_64", "fauxware")
         proj = angr.Project(

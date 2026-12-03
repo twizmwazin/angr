@@ -1190,7 +1190,6 @@ class PcodeLifterEngineMixin(SimEngine):
                     " disabled."
                 )
             opt_level = 0
-            assert state is not None
             if state and o.OPTIMIZE_IR in state.options:
                 state.options.remove(o.OPTIMIZE_IR)
         if skip_stmts is not True:
