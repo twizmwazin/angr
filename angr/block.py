@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from collections.abc import Collection, Sequence
+from typing import TYPE_CHECKING, Generic
 
 import pyvex
 from archinfo import Arch, ArchARM
 from pyvex import IRSB
+from typing_extensions import TypeVar
 
 from .codenode import BlockNode, SootBlockNode
 from .protos import primitives_pb2 as pb2
@@ -19,38 +21,18 @@ except ImportError:
     pcode = None
 
 if TYPE_CHECKING:
-    from angr import Project
+    from archinfo.arch_soot import SootAddressDescriptor
+    from pypcode import Instruction
+
+    from angr import Project, claripy
     from angr.engines.pcode.lifter import IRSB as PcodeIRSB
     from angr.engines.pcode.lifter import PcodeLifterEngineMixin
     from angr.engines.soot.engine import SootMixin
     from angr.engines.vex import VEXLifter
+    from angr.sim_state import SimState
 
 
 l = logging.getLogger(name=__name__)
-
-
-class DisassemblerBlock:
-    """
-    Helper class to represent a block of disassembled target architecture
-    instructions
-    """
-
-    __slots__ = ["addr", "arch", "insns", "thumb"]
-
-    def __init__(self, addr, insns, thumb, arch):
-        self.addr = addr
-        self.insns = insns
-        self.thumb = thumb
-        self.arch = arch
-
-    def pp(self):
-        print(str(self))
-
-    def __str__(self):
-        return "\n".join(str(x) for x in self.insns)
-
-    def __repr__(self):
-        return f"<DisassemblerBlock for {self.addr:#x}>"
 
 
 class DisassemblerInsn:
@@ -76,14 +58,46 @@ class DisassemblerInsn:
     def op_str(self) -> str:
         raise NotImplementedError
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"{self.address:#x}:\t{self.mnemonic}\t{self.op_str}"
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f'<DisassemblerInsn "{self.mnemonic}" for {self.address:#x}>'
 
 
-class CapstoneBlock(DisassemblerBlock):
+InsnT_co = TypeVar("InsnT_co", bound=DisassemblerInsn, default=DisassemblerInsn, covariant=True)
+
+
+class DisassemblerBlock(Generic[InsnT_co]):
+    """
+    Helper class to represent a block of disassembled target architecture
+    instructions
+    """
+
+    __slots__ = ["addr", "arch", "insns", "thumb"]
+
+    addr: int
+    arch: Arch
+    insns: Sequence[InsnT_co]
+    thumb: bool
+
+    def __init__(self, addr: int, insns: Sequence[InsnT_co], thumb: bool, arch: Arch):
+        self.addr = addr
+        self.insns = insns
+        self.thumb = thumb
+        self.arch = arch
+
+    def pp(self) -> None:
+        print(str(self))
+
+    def __str__(self) -> str:
+        return "\n".join(str(x) for x in self.insns)
+
+    def __repr__(self) -> str:
+        return f"<DisassemblerBlock for {self.addr:#x}>"
+
+
+class CapstoneBlock(DisassemblerBlock["CapstoneInsn"]):
     """
     Deep copy of the capstone blocks, which have serious issues with having extended lifespans
     outside of capstone itself
@@ -118,7 +132,7 @@ class CapstoneInsn(DisassemblerInsn):
     def op_str(self) -> str:
         return self.insn.op_str
 
-    def __getattr__(self, item):
+    def __getattr__(self, item: str):
         if item in ("__str__", "__repr__"):
             return self.__getattribute__(item)
         if hasattr(self.insn, item):
@@ -126,7 +140,7 @@ class CapstoneInsn(DisassemblerInsn):
         raise AttributeError
 
 
-class PCodeBlock(DisassemblerBlock):
+class PCodeBlock(DisassemblerBlock["PCodeInsn"]):
     """
     Deep copy of the pcode blocks
     """
@@ -141,7 +155,9 @@ class PCodeInsn(DisassemblerInsn):
 
     __slots__ = ("insn",)
 
-    def __init__(self, pcode_insn):
+    insn: Instruction
+
+    def __init__(self, pcode_insn: Instruction):
         self.insn = pcode_insn
 
     @property
@@ -160,7 +176,7 @@ class PCodeInsn(DisassemblerInsn):
     def op_str(self) -> str:
         return self.insn.body
 
-    def __getattr__(self, item):
+    def __getattr__(self, item: str):
         if item in ("__str__", "__repr__"):
             return self.__getattribute__(item)
         if hasattr(self.insn, item):
@@ -202,27 +218,52 @@ class Block(Serializable):
         "thumb",
     ]
 
+    _backup_state: SimState[int, claripy.ast.BV] | None
+    _bytes: bytes | None
+    _capstone: CapstoneBlock | None
+    _collect_data_refs: bool
+    _const_prop: bool
+    _cross_insn_opt: bool
+    _disassembly: DisassemblerBlock | None
+    _extra_stop_points: Collection[int] | None
+    _initial_regs: Sequence[tuple[int, int, int]] | None
+    _instruction_addrs: InsAddrList
+    _instructions: int | None
+    _load_from_ro_regions: bool
+    _max_size: int
+    _opt_level: int | None
+    _pcode: PCodeBlock | None
+    _project: Project | None
+    _strict_block_end: bool | None
+    _traceflags: int
+    _vex: IRSB | PcodeIRSB | None
+    _vex_nostmt: IRSB | PcodeIRSB | None
+    addr: int
+    arch: Arch
+    size: int
+    thumb: bool
+
     def __init__(
         self,
-        addr,
-        project=None,
+        addr: int,
+        project: Project | None = None,
         arch: Arch | None = None,
-        size=None,
-        max_size=None,
-        byte_string=None,
-        thumb=False,
-        backup_state=None,
-        extra_stop_points=None,
-        opt_level=None,
-        num_inst=None,
-        traceflags=0,
-        strict_block_end=None,
-        collect_data_refs=False,
-        cross_insn_opt=True,
-        load_from_ro_regions=False,
-        const_prop=False,
-        initial_regs=None,
-        skip_stmts=False,
+        size: int | None = None,
+        max_size: int | None = None,
+        byte_string: bytes | None = None,
+        thumb: bool = False,
+        backup_state: SimState[int, claripy.ast.BV] | None = None,
+        extra_stop_points: Collection[int] | None = None,
+        opt_level: int | None = None,
+        num_inst: int | None = None,
+        traceflags: int = 0,
+        strict_block_end: bool | None = None,
+        collect_data_refs: bool = False,
+        cross_insn_opt: bool = True,
+        load_from_ro_regions: bool = False,
+        const_prop: bool = False,
+        initial_regs: Sequence[tuple[int, int, int]] | None = None,
+        skip_stmts: bool = False,
     ):
         if arch is not None:
             self.arch = arch
@@ -266,17 +307,16 @@ class Block(Serializable):
         self._load_from_ro_regions = load_from_ro_regions
         self._const_prop = const_prop
 
-        self._instructions: int | None = num_inst
-        self._instruction_addrs: InsAddrList = InsAddrList()
+        self._instructions = num_inst
+        self._instruction_addrs = InsAddrList()
 
         self._bytes = byte_string
-        self.size = size
 
         if size is None:
             if byte_string is not None:
                 size = len(byte_string)
             else:
-                vex = self._lift_nocache(skip_stmts)
+                vex = self._lift_nocache(skip_stmts, size=None)
                 size = vex.size
 
                 if skip_stmts:
@@ -302,16 +342,13 @@ class Block(Serializable):
             else:
                 self._bytes = None
         elif type(byte_string) is bytes:
-            if self.size is not None:
-                self._bytes = byte_string[: self.size]
-            else:
-                self._bytes = byte_string
+            self._bytes = byte_string[: self.size]
         else:
             # Convert bytestring to a str
             # size will ALWAYS be known at this point
             self._bytes = bytes(pyvex.ffi.buffer(byte_string, self.size))  # type: ignore
 
-    def _parse_vex_info(self, vex_block):
+    def _parse_vex_info(self, vex_block: IRSB | PcodeIRSB | None) -> None:
         if vex_block is not None:
             self._instructions = vex_block.instructions
             self._instruction_addrs = InsAddrList.from_addr_list(vex_block.instruction_addresses)
@@ -319,7 +356,7 @@ class Block(Serializable):
             if self._bytes is not None:
                 self._bytes = self._bytes[: self.size]
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<Block for {self.addr:#x}, {self.size} bytes>"
 
     def __getstate__(self):
@@ -332,13 +369,18 @@ class Block(Serializable):
         self._disassembly = None
         self._project = None
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         return hash((type(self), self.addr, self.bytes))
 
-    def __eq__(self, other):
-        return type(self) is type(other) and self.addr == other.addr and self.bytes == other.bytes
+    def __eq__(self, other: object) -> bool:
+        return (
+            isinstance(other, Block)
+            and type(self) is type(other)
+            and self.addr == other.addr
+            and self.bytes == other.bytes
+        )
 
-    def __ne__(self, other):
+    def __ne__(self, other: object) -> bool:
         return not self == other
 
     def pp(self, **kwargs):
@@ -354,14 +396,14 @@ class Block(Serializable):
         else:
             self.disassembly.pp()
 
-    def set_initial_regs(self):
+    def set_initial_regs(self) -> None:
         # for data reference collection, on some architectures, we need to set up initial registers
         if self._initial_regs is not None:
             for offset, size, value in self._initial_regs:  # pylint:disable=not-an-iterable
                 pyvex.pvc.register_initial_register_value(offset, size, value)
 
     @staticmethod
-    def reset_initial_regs():
+    def reset_initial_regs() -> None:
         pyvex.pvc.reset_initial_register_values()
 
     @property
@@ -370,7 +412,7 @@ class Block(Serializable):
             raise ValueError("Project is not set")
         return self._project.factory.default_engine  # type: ignore
 
-    def _lift_nocache(self, skip_stmts: bool) -> IRSB | PcodeIRSB:
+    def _lift_nocache(self, skip_stmts: bool, size: int | None) -> IRSB | PcodeIRSB:
         clemory = None
         if self._project is not None:
             clemory = (
@@ -388,7 +430,7 @@ class Block(Serializable):
             clemory=clemory,
             insn_bytes=self._bytes,
             arch=self.arch,
-            size=self.size,
+            size=size,
             num_inst=self._instructions,
             traceflags=self._traceflags,
             thumb=self.thumb,
@@ -410,19 +452,19 @@ class Block(Serializable):
     @property
     def vex(self) -> IRSB | PcodeIRSB:
         if not self._vex:
-            self._vex = self._lift_nocache(False)
+            self._vex = self._lift_nocache(False, self.size)
             self._parse_vex_info(self._vex)
 
         return self._vex
 
     @property
-    def vex_nostmt(self):
+    def vex_nostmt(self) -> IRSB | PcodeIRSB:
         if self._vex_nostmt:
             return self._vex_nostmt
         if self._vex:
             return self._vex
 
-        self._vex_nostmt = self._lift_nocache(True)
+        self._vex_nostmt = self._lift_nocache(True, self.size)
         self._parse_vex_info(self._vex_nostmt)
 
         return self._vex_nostmt
@@ -455,8 +497,7 @@ class Block(Serializable):
         insns = []
 
         block_bytes = self.bytes
-        if self.size is not None:
-            block_bytes = block_bytes[: self.size]  # type: ignore
+        block_bytes = block_bytes[: self.size]  # type: ignore
         for cs_insn in cs.disasm(block_bytes, self.addr):
             insns.append(CapstoneInsn(cs_insn))
         block = CapstoneBlock(self.addr, insns, self.thumb, self.arch)
@@ -472,8 +513,7 @@ class Block(Serializable):
         insns = []
 
         block_bytes = self.bytes
-        if self.size is not None:
-            block_bytes = block_bytes[: self.size]  # type: ignore
+        block_bytes = block_bytes[: self.size]  # type: ignore
         block_lifter = (
             self._project.pcode_block_lifter(self.arch)
             if self._project is not None
@@ -487,7 +527,7 @@ class Block(Serializable):
         return block
 
     @property
-    def codenode(self):
+    def codenode(self) -> BlockNode[int]:
         return BlockNode(self.addr, self.size, thumb=self.thumb)
 
     @property
@@ -515,7 +555,7 @@ class Block(Serializable):
         return self._instructions
 
     @property
-    def instruction_addrs(self):
+    def instruction_addrs(self) -> InsAddrList | list[int]:
         if self.size == 0:
             # hooks and other pseudo-functions
             return []
@@ -553,7 +593,7 @@ class SootBlock:
     Represents a Soot IR basic block.
     """
 
-    def __init__(self, addr, *, project: Project, arch: Arch):
+    def __init__(self, addr: SootAddressDescriptor, *, project: Project, arch: Arch):
         self.addr = addr
         self.arch = arch
         self._project = project
@@ -570,12 +610,12 @@ class SootBlock:
         return self._soot_engine.lift_soot(self.addr, the_binary=self._the_binary)
 
     @property
-    def size(self):
+    def size(self) -> int:
         stmts = None if self.soot is None else self.soot.statements
         return len(stmts) if stmts else 0
 
     @property
-    def codenode(self):
+    def codenode(self) -> SootBlockNode:
         stmts = None if self.soot is None else self.soot.statements
         stmts_len = len(stmts) if stmts else 0
         return SootBlockNode(self.addr, stmts_len, stmts=stmts)
