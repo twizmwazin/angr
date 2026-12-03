@@ -20,7 +20,7 @@ class RewriteMipsGpLoads(PeepholeOptimizationExprBase):
         # Load(addr=(gp<8> - 0x7fc0<64>), size=8, endness=Iend_LE) - replace it with gp for this function
         if self.project.arch.name not in {"MIPS32", "MIPS64"}:
             return None
-        if "gp" not in self.project.kb.functions[self.func_addr].info:
+        if self.func_addr is None or "gp" not in self.project.kb.functions[self.func_addr].info:
             return None
 
         gp_offset = self.project.arch.registers["gp"][0]
