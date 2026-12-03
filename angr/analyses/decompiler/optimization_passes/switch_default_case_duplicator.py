@@ -91,7 +91,8 @@ class SwitchDefaultCaseDuplicator(OptimizationPass):
             if cnt > 1:
                 # rewrite all of them into gotos
                 default_node = self._get_block(default_addr)
-                assert default_node is not None, "We are about to write a switch to an address with no block"
+                if default_node is None:
+                    continue
                 for switch_head_addr in sorted((sa for sa, _, da in default_case_node_addrs if da == default_addr)):
                     # there is a case where the switch head node is broken into multiple nodes in clinic (e.g., at
                     # cmov). we may need to traverse down to find the actual node that jumps to the default case
