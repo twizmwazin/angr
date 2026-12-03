@@ -540,9 +540,11 @@ class Block(Serializable):
         return obj
 
     @classmethod
-    def parse_from_cmessage(cls, cmsg, **kwargs):
+    def parse_from_cmessage(cls, cmsg, project: Project | None = None, arch: Arch | None = None, **kwargs):  # pylint:disable=arguments-differ
         return cls(
             cmsg.ea,
+            project=project,
+            arch=arch,
             size=cmsg.size,
             byte_string=cmsg.bytes,
         )
