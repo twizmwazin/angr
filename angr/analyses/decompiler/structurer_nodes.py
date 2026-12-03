@@ -13,6 +13,9 @@ from angr.utils.hashing import stable_hash
 
 INDENT_DELTA = 2
 
+type StructurerNode = BaseNode | Block | MultiNode
+type NodeCondition = claripy.ast.Bool | ailment.Expression
+
 
 class EmptyBlockNotice(Exception):
     pass
@@ -76,8 +79,11 @@ class MultiNode:
 class BaseNode:
     __slots__ = ("_hash", "addr")
 
+    _hash: int | None
+    addr: int
+
     def __init__(self, addr: int):
-        self._hash: int | None = None
+        self._hash = None
         self.addr = addr
 
     def __hash__(self):
@@ -89,7 +95,7 @@ class BaseNode:
         return self._hash
 
     @staticmethod
-    def test_empty_node(node):
+    def test_empty_node(node: StructurerNode) -> bool:
         if type(node) is ailment.Block:
             # is it empty?
             return bool(not node.statements)
@@ -99,7 +105,7 @@ class BaseNode:
         return False
 
     @staticmethod
-    def test_empty_condition_node(cond_node):
+    def test_empty_condition_node(cond_node: ConditionNode) -> bool:
         for node in [cond_node.true_node, cond_node.false_node]:
             if node is None:
                 continue
@@ -111,14 +117,16 @@ class BaseNode:
 
         return True
 
-    def dbg_repr(self, indent=0):
+    def dbg_repr(self, indent: int = 0) -> str:
         return " " * indent + f"## dbg_repr not implemented for {type(self).__name__}"
 
 
 class SequenceNode(BaseNode):
     __slots__ = ("nodes",)
 
-    def __init__(self, addr: int, nodes=None):
+    nodes: list[StructurerNode]
+
+    def __init__(self, addr: int, nodes: list[StructurerNode] | None = None):
         super().__init__(addr)
         self.nodes = nodes if nodes is not None else []
 
@@ -127,19 +135,19 @@ class SequenceNode(BaseNode):
             return f"<SequenceNode, {len(self.nodes)} nodes>"
         return f"<SequenceNode {self.addr:#x}, {len(self.nodes)} nodes>"
 
-    def add_node(self, node):
+    def add_node(self, node: StructurerNode) -> None:
         self.nodes.append(node)
 
-    def insert_node(self, pos, node):
+    def insert_node(self, pos: int, node: StructurerNode) -> None:
         self.nodes.insert(pos, node)
 
-    def remove_node(self, node):
+    def remove_node(self, node: StructurerNode) -> None:
         self.nodes.remove(node)
 
-    def node_position(self, node):
+    def node_position(self, node: StructurerNode) -> int:
         return self.nodes.index(node)
 
-    def copy(self):
+    def copy(self) -> SequenceNode:
         return SequenceNode(self.addr, nodes=self.nodes[::])
 
     def dbg_repr(self, indent=0):
@@ -158,7 +166,17 @@ class CodeNode(BaseNode):
         "reaching_condition",
     )
 
-    def __init__(self, node: BaseNode | Block, reaching_condition, addr: int | None = None, idx: int | None = None):
+    idx: int | None
+    node: StructurerNode
+    reaching_condition: NodeCondition | None
+
+    def __init__(
+        self,
+        node: StructurerNode,
+        reaching_condition: NodeCondition | None,
+        addr: int | None = None,
+        idx: int | None = None,
+    ):
         super().__init__(addr if addr is not None else node.addr)
         self.node = node
         self.reaching_condition = reaching_condition
@@ -175,7 +193,9 @@ class CodeNode(BaseNode):
     def dbg_repr(self, indent=0):
         indent_str = indent * " "
         s = ""
-        if self.reaching_condition is not None and not claripy.is_true(self.reaching_condition):
+        rcond = self.reaching_condition
+        # claripy.is_true() only accepts claripy ASTs; a converted (AIL) condition is always printed
+        if rcond is not None and not (isinstance(rcond, claripy.ast.Bool) and claripy.is_true(rcond)):
             s += (
                 indent_str
                 + "if (<block-missing>; %s)\n"
@@ -191,7 +211,7 @@ class CodeNode(BaseNode):
 
         return s
 
-    def copy(self):
+    def copy(self) -> CodeNode:
         return CodeNode(self.node, self.reaching_condition, addr=self.addr, idx=self.idx)
 
 
@@ -204,7 +224,19 @@ class ConditionNode(BaseNode):
         "true_node",
     )
 
-    def __init__(self, addr, reaching_condition, condition, true_node, false_node=None):
+    condition: NodeCondition
+    false_node: StructurerNode | None
+    reaching_condition: NodeCondition | None
+    true_node: StructurerNode | None
+
+    def __init__(
+        self,
+        addr: int,
+        reaching_condition: NodeCondition | None,
+        condition: NodeCondition,
+        true_node: StructurerNode | None,
+        false_node: StructurerNode | None = None,
+    ):
         super().__init__(addr)
         self.reaching_condition = reaching_condition
         self.condition = condition
@@ -234,11 +266,14 @@ class CascadingConditionNode(BaseNode):
         "else_node",
     )
 
+    condition_and_nodes: list[tuple[Any, StructurerNode]]
+    else_node: StructurerNode | None
+
     def __init__(
         self,
-        addr,
-        condition_and_nodes: list[tuple[Any, BaseNode | ailment.Block | MultiNode]],
-        else_node: BaseNode | None = None,
+        addr: int,
+        condition_and_nodes: list[tuple[Any, StructurerNode]],
+        else_node: StructurerNode | None = None,
     ):
         super().__init__(addr)
         self.condition_and_nodes = condition_and_nodes
@@ -273,7 +308,7 @@ class LoopNode(BaseNode):
     def __init__(
         self,
         sort: str,
-        condition: ailment.Expr.Expression | None,
+        condition: NodeCondition | None,
         sequence_node: SequenceNode,
         addr: int | None = None,
         continue_addr: int | None = None,
@@ -282,14 +317,14 @@ class LoopNode(BaseNode):
     ):
         super().__init__(addr if addr is not None else sequence_node.addr)
         self.sort: str = sort
-        self.condition: ailment.Expr.Expression | None = condition
+        self.condition: NodeCondition | None = condition
         self.sequence_node: SequenceNode = sequence_node
         self.initializer: ailment.Stmt.Assignment | None = initializer
         self.iterator: ailment.Stmt.Assignment | None = iterator
         # addr is captured at construction time so that it does not change when self.sequence_node is replaced
         self._continue_addr: int | None = continue_addr
 
-    def copy(self):
+    def copy(self) -> LoopNode:
         return LoopNode(
             self.sort,
             self.condition,
@@ -301,13 +336,13 @@ class LoopNode(BaseNode):
         )
 
     @property
-    def continue_addr(self):
+    def continue_addr(self) -> int:
         if self._continue_addr is None:
             return self.addr
         return self._continue_addr
 
     @continue_addr.setter
-    def continue_addr(self, value):
+    def continue_addr(self, value: int | None) -> None:
         self._continue_addr = value
 
     def __repr__(self):
@@ -329,7 +364,9 @@ class LoopNode(BaseNode):
 class BreakNode(BaseNode):
     __slots__ = ("target",)
 
-    def __init__(self, addr, target):
+    target: int | None
+
+    def __init__(self, addr: int, target: int | None):
         super().__init__(addr)
         self.target = target
 
@@ -340,7 +377,9 @@ class BreakNode(BaseNode):
 class ContinueNode(BaseNode):
     __slots__ = ("target",)
 
-    def __init__(self, addr, target):
+    target: int | None
+
+    def __init__(self, addr: int, target: int | None):
         super().__init__(addr)
         self.target = target
 
@@ -351,7 +390,9 @@ class ContinueNode(BaseNode):
 class ConditionalBreakNode(BreakNode):
     __slots__ = ("condition",)
 
-    def __init__(self, addr, condition, target):
+    condition: NodeCondition
+
+    def __init__(self, addr: int, condition: NodeCondition, target: int | None):
         super().__init__(addr, target)
         self.condition = condition
 
@@ -369,16 +410,20 @@ class SwitchCaseNode(BaseNode):
         "switch_expr",
     )
 
+    cases: OrderedDict[int | tuple[int, ...], SequenceNode]
+    default_node: StructurerNode | None
+    switch_expr: ailment.Expression
+
     def __init__(
         self,
         switch_expr: ailment.Expression,
         cases: OrderedDict[int | tuple[int, ...], SequenceNode],
-        default_node,
+        default_node: StructurerNode | None,
         addr: int | None = None,
     ):
         super().__init__(addr if addr is not None else switch_expr.tags["ins_addr"])
         self.switch_expr = switch_expr
-        self.cases: OrderedDict[int | tuple[int, ...], SequenceNode] = cases
+        self.cases = cases
         self.default_node = default_node
 
     def dbg_repr(self, indent=0) -> str:
@@ -401,10 +446,13 @@ class IncompleteSwitchCaseNode(BaseNode):
 
     __slots__ = ("cases", "head")
 
-    def __init__(self, addr, head, cases: list):
+    cases: list[StructurerNode]
+    head: StructurerNode
+
+    def __init__(self, addr: int, head: StructurerNode, cases: list[StructurerNode]):
         super().__init__(addr)
         self.head = head
-        self.cases: list = cases
+        self.cases = cases
 
     def __repr__(self):
         return f"<IncompleteSwitchCase {self.addr:#x} with {len(self.cases)} cases>"
