@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import TYPE_CHECKING, overload
+from typing import TYPE_CHECKING, Any, TypedDict, Unpack, overload
 
 import archinfo
 from archinfo.arch_soot import ArchSoot, SootAddressDescriptor
@@ -28,11 +28,40 @@ except ImportError:
     register_pcode_arch_default_cc = None
 
 if TYPE_CHECKING:
+    from collections.abc import Collection, Sequence
+
+    from archinfo.arch_soot import SootMethodDescriptor
+
     from angr import Project, SimCC
+    from angr.codenode import BlockNode, SootBlockNode
     from angr.engines import SimEngine
 
 
 l = logging.getLogger(name=__name__)
+
+
+class _BlockOpts(TypedDict, total=False):
+    """
+    The optional arguments of :meth:`AngrObjectFactory.block`, for methods that forward ``**kwargs`` to it.
+    """
+
+    size: int | None
+    max_size: int | None
+    byte_string: bytes | None
+    thumb: bool
+    backup_state: SimState[Any, Any] | None
+    extra_stop_points: Collection[int] | None
+    opt_level: int | None
+    num_inst: int | None
+    traceflags: int
+    insn_bytes: bytes | None
+    strict_block_end: bool | None
+    collect_data_refs: bool
+    cross_insn_opt: bool
+    load_from_ro_regions: bool
+    const_prop: bool
+    initial_regs: Sequence[tuple[int, int, int]] | None
+    skip_stmts: bool
 
 
 class AngrObjectFactory:
@@ -48,7 +77,7 @@ class AngrObjectFactory:
     # We use thread local storage to cache engines on a per-thread basis
     _tls: threading.local
 
-    def __init__(self, project, default_engine: type[SimEngine] | None = None):
+    def __init__(self, project: Project, default_engine: type[SimEngine] | None = None):
         self._tls = threading.local()
 
         if default_engine is None:
@@ -81,7 +110,19 @@ class AngrObjectFactory:
             self._tls.default_engine = self.default_engine_factory(self.project)
         return self._tls.default_engine
 
-    def snippet(self, addr, jumpkind=None, **block_opts):
+    @overload
+    def snippet(
+        self, addr: int, jumpkind: str | None = None, **block_opts: Unpack[_BlockOpts]
+    ) -> HookNode[int] | BlockNode[int]: ...
+
+    @overload
+    def snippet(
+        self, addr: SootAddressDescriptor, jumpkind: str | None = None, **block_opts: Unpack[_BlockOpts]
+    ) -> HookNode[SootMethodDescriptor] | SootBlockNode: ...
+
+    def snippet(
+        self, addr: int | SootAddressDescriptor, jumpkind: str | None = None, **block_opts: Unpack[_BlockOpts]
+    ) -> HookNode[int] | BlockNode[int] | HookNode[SootMethodDescriptor] | SootBlockNode:
         if self.project.is_hooked(addr) and jumpkind != "Ijk_NoHook":
             hook = self.project._sim_procedures[addr]
             size = hook.kwargs.get("length", 0)
@@ -312,23 +353,23 @@ class AngrObjectFactory:
     def block(
         self,
         addr: int,
-        size=None,
-        max_size=None,
-        byte_string=None,
-        thumb=False,
-        backup_state=None,
-        extra_stop_points=None,
-        opt_level=None,
-        num_inst=None,
-        traceflags=0,
-        insn_bytes=None,
-        strict_block_end=None,
-        collect_data_refs=False,
-        cross_insn_opt=True,
-        load_from_ro_regions=False,
-        const_prop=False,
-        initial_regs=None,
-        skip_stmts=False,
+        size: int | None = None,
+        max_size: int | None = None,
+        byte_string: bytes | None = None,
+        thumb: bool = False,
+        backup_state: SimState[Any, Any] | None = None,
+        extra_stop_points: Collection[int] | None = None,
+        opt_level: int | None = None,
+        num_inst: int | None = None,
+        traceflags: int = 0,
+        insn_bytes: bytes | None = None,
+        strict_block_end: bool | None = None,
+        collect_data_refs: bool = False,
+        cross_insn_opt: bool = True,
+        load_from_ro_regions: bool = False,
+        const_prop: bool = False,
+        initial_regs: Sequence[tuple[int, int, int]] | None = None,
+        skip_stmts: bool = False,
     ) -> Block: ...
 
     # pylint: disable=unused-argument, no-self-use, function-redefined
@@ -336,45 +377,46 @@ class AngrObjectFactory:
     def block(
         self,
         addr: SootAddressDescriptor,
-        size=None,
-        max_size=None,
-        byte_string=None,
-        thumb=False,
-        backup_state=None,
-        extra_stop_points=None,
-        opt_level=None,
-        num_inst=None,
-        traceflags=0,
-        insn_bytes=None,
-        strict_block_end=None,
-        collect_data_refs=False,
-        load_from_ro_regions=False,
-        const_prop=False,
-        cross_insn_opt=True,
-        skip_stmts=False,
+        size: int | None = None,
+        max_size: int | None = None,
+        byte_string: bytes | None = None,
+        thumb: bool = False,
+        backup_state: SimState[Any, Any] | None = None,
+        extra_stop_points: Collection[int] | None = None,
+        opt_level: int | None = None,
+        num_inst: int | None = None,
+        traceflags: int = 0,
+        insn_bytes: bytes | None = None,
+        strict_block_end: bool | None = None,
+        collect_data_refs: bool = False,
+        cross_insn_opt: bool = True,
+        load_from_ro_regions: bool = False,
+        const_prop: bool = False,
+        initial_regs: Sequence[tuple[int, int, int]] | None = None,
+        skip_stmts: bool = False,
     ) -> SootBlock: ...
 
     def block(
         self,
-        addr,
-        size=None,
-        max_size=None,
-        byte_string=None,
-        thumb=False,
-        backup_state=None,
-        extra_stop_points=None,
-        opt_level=None,
-        num_inst=None,
-        traceflags=0,
-        insn_bytes=None,
-        strict_block_end=None,
-        collect_data_refs=False,
-        cross_insn_opt=True,
-        load_from_ro_regions=False,
-        const_prop=False,
-        initial_regs=None,
-        skip_stmts=False,
-    ):
+        addr: int | SootAddressDescriptor,
+        size: int | None = None,
+        max_size: int | None = None,
+        byte_string: bytes | None = None,
+        thumb: bool = False,
+        backup_state: SimState[Any, Any] | None = None,
+        extra_stop_points: Collection[int] | None = None,
+        opt_level: int | None = None,
+        num_inst: int | None = None,
+        traceflags: int = 0,
+        insn_bytes: bytes | None = None,
+        strict_block_end: bool | None = None,
+        collect_data_refs: bool = False,
+        cross_insn_opt: bool = True,
+        load_from_ro_regions: bool = False,
+        const_prop: bool = False,
+        initial_regs: Sequence[tuple[int, int, int]] | None = None,
+        skip_stmts: bool = False,
+    ) -> Block | SootBlock:
         if isinstance(self.project.arch, ArchSoot) and isinstance(addr, SootAddressDescriptor):
             return SootBlock(addr, arch=self.project.arch, project=self.project)
 
@@ -402,7 +444,7 @@ class AngrObjectFactory:
             skip_stmts=skip_stmts,
         )
 
-    def fresh_block(self, addr, size, backup_state=None):
+    def fresh_block(self, addr: int, size: int, backup_state: SimState[Any, Any] | None = None) -> Block:
         return Block(addr, project=self.project, size=size, backup_state=backup_state)
 
     cc.SimRegArg = SimRegArg
