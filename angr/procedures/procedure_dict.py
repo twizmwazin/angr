@@ -10,7 +10,7 @@ l = logging.getLogger(name=__name__)
 
 # Import all classes under the current directory, and group them based on
 # lib names.
-SIM_PROCEDURES = {}
+SIM_PROCEDURES: dict[str, dict[str, type[SimProcedure]]] = {}
 path = os.path.dirname(os.path.abspath(__file__))
 skip_dirs = ["definitions"]
 
@@ -34,13 +34,13 @@ for pkg_name, package in autoimport.auto_import_packages("angr.procedures", path
 
 
 class _SimProcedures:
-    def __getitem__(self, k):
+    def __getitem__(self, k: str) -> dict[str, type[SimProcedure]]:
         l.critical(
             "the SimProcedures dictionary is DEPRECATED. Please use the angr.SIM_PROCEDURES global dict instead."
         )
         return SIM_PROCEDURES[k]
 
-    def __setitem__(self, k, v):
+    def __setitem__(self, k: str, v: dict[str, type[SimProcedure]]) -> None:
         l.critical(
             "the SimProcedures dictionary is DEPRECATED. Please use the angr.SIM_PROCEDURES global dict instead."
         )
