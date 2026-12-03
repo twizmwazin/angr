@@ -28,7 +28,9 @@ from .sim_type import parse_signature, parse_type
 from .state_plugins.inspect import BP_AFTER, BP_BEFORE, NO_OVERRIDE
 
 if TYPE_CHECKING:
-    from angr.sim_state import SimState
+    from archinfo import Arch
+
+    from angr.engines.successors import HeavyState
 
 l = logging.getLogger(name=__name__)
 symbolic_count = itertools.count()
@@ -113,7 +115,9 @@ class SimProcedure:
 
     """
 
-    state: SimState
+    state: HeavyState
+    project: angr.Project | None
+    arch: Arch | None
 
     def __init__(
         self,
@@ -196,7 +200,7 @@ class SimProcedure:
             " (stub)" if self.is_stub else "",
         )
 
-    def execute(self, state, successors=None, arguments=None, ret_to=None):
+    def execute(self, state: HeavyState, successors=None, arguments=None, ret_to=None):
         """
         Call this method with a SimState and a SimSuccessors to execute the procedure.
 
