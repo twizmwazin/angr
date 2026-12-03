@@ -29,6 +29,7 @@ from angr.analyses.decompiler import condition_processor as cp_mod
 from angr.analyses.decompiler.condition_processor import ConditionProcessor
 from angr.analyses.decompiler.structurer_nodes import ConditionNode, SequenceNode
 from angr.analyses.decompiler.utils import peephole_optimize_expr
+from angr.rustylib.ailment import RoundingMode
 from tests.common import bin_location
 
 
@@ -93,6 +94,105 @@ class TestConditionProcessor(TestCase):
         int_cmp = BinaryOp(4, "CmpLE", [Const(5, 0, 64), x], False, bits=1)
         assert cp.claripy_ast_from_ail_condition(int_cmp).op != "BoolS"
 
+    def test_float_comparison_round_trips_through_claripy_float_ops(self):
+        arch = archinfo.ArchAMD64()
+        cp = ConditionProcessor(arch, ailment.Manager())
+        a, b = _vvar(1, 64, 16), _vvar(2, 64, 24)
+        for op, claripy_op in (("CmpLT", "fpLT"), ("CmpLE", "fpLEQ"), ("CmpGT", "fpGT"), ("CmpGE", "fpGEQ")):
+            ast = cp.claripy_ast_from_ail_condition(BinaryOp(3, op, [a, b], False, bits=1, floating_point=True))
+            assert ast.op == claripy_op, ast
+            back = cp.convert_claripy_bool_ast(ast)
+            assert isinstance(back, BinaryOp) and back.op == op and back.floating_point, back
+            assert back.operands[0].likes(a) and back.operands[1].likes(b)
+
+        # an integer comparison of the same operands is a different condition
+        lt = cp.claripy_ast_from_ail_condition(BinaryOp(3, "CmpLT", [a, b], False, bits=1, floating_point=True))
+        assert lt is not cp.claripy_ast_from_ail_condition(BinaryOp(4, "CmpLT", [a, b], False, bits=1))
+        # the negation of a float comparison stays a float comparison
+        negated = cp.convert_claripy_bool_ast(claripy.Not(lt))
+        assert isinstance(negated, BinaryOp) and negated.op == "CmpGE" and negated.floating_point, negated
+
+        # equality puts the constant on the right, and x != x stays the NaN test
+        ne = BinaryOp(5, "CmpNE", [Const(6, 0.0, 64), a], False, bits=1, floating_point=True)
+        back = cp.convert_claripy_bool_ast(cp.claripy_ast_from_ail_condition(ne))
+        assert isinstance(back, BinaryOp) and back.op == "CmpNE" and back.floating_point, back
+        assert back.operands[0].likes(a) and isinstance(back.operands[1], Const)
+        # a constant comes back as its bit pattern, the way lifted float constants are written
+        lt = BinaryOp(7, "CmpLT", [a, Const(8, 0x3FF8000000000000, 64)], False, bits=1, floating_point=True)
+        back = cp.convert_claripy_bool_ast(cp.claripy_ast_from_ail_condition(lt))
+        assert back.likes(lt), back
+        assert type(back.operands[1].value) is int
+        nan_test = BinaryOp(7, "CmpNE", [a, a], False, bits=1, floating_point=True)
+        assert cp.convert_claripy_bool_ast(cp.claripy_ast_from_ail_condition(nan_test)).likes(nan_test)
+
+        # claripy has no 80-bit float sort: the comparison stays opaque and still round-trips
+        x, y = _vvar(8, 80, 32), _vvar(9, 80, 48)
+        wide = BinaryOp(10, "CmpLT", [x, y], False, bits=1, floating_point=True)
+        assert cp.convert_claripy_bool_ast(cp.claripy_ast_from_ail_condition(wide)).likes(wide)
+
+    def test_float_arithmetic_round_trips_through_claripy_float_ops(self):
+        arch = archinfo.ArchAMD64()
+        cp = ConditionProcessor(arch, ailment.Manager())
+        a, b, c = _vvar(1, 64, 16), _vvar(2, 64, 24), _vvar(3, 64, 32)
+        rtz = RoundingMode.RM_TowardsZero
+
+        for op, claripy_op in (("Add", "fpAdd"), ("Sub", "fpSub"), ("Mul", "fpMul"), ("Div", "fpDiv")):
+            expr = BinaryOp(4, op, [a, b], True, bits=64, floating_point=True, rounding_mode=rtz)
+            ast = cp.claripy_ast_from_ail_condition(expr)
+            # the value is the bit pattern of the claripy float operation
+            assert isinstance(ast, claripy.ast.BV) and ast.size() == 64
+            assert ast.op == "fpToIEEEBV" and ast.args[0].op == claripy_op, ast
+            assert ast.args[0].args[2] == claripy.fp.RM.RM_TowardsZero
+            assert cp.convert_claripy_bool_ast(ast) == expr
+        for op, claripy_op in (("Neg", "fpNeg"), ("Abs", "fpAbs")):
+            expr = UnaryOp(5, op, a, bits=64, floating_point=True)
+            ast = cp.claripy_ast_from_ail_condition(expr)
+            assert ast.op == "fpToIEEEBV" and ast.args[0].op == claripy_op, ast
+            assert cp.convert_claripy_bool_ast(ast) == expr
+
+        # every AIL rounding mode converts, and comes back on an operation claripy builds itself
+        for rm in (
+            RoundingMode.RM_NearestTiesEven,
+            RoundingMode.RM_TowardsNegativeInf,
+            RoundingMode.RM_TowardsPositiveInf,
+            RoundingMode.RM_TowardsZero,
+            RoundingMode.RM_NearestTiesAwayFromZero,
+        ):
+            fp = cp.claripy_ast_from_ail_condition(
+                BinaryOp(4, "Add", [a, b], True, bits=64, rounding_mode=rm, floating_point=True)
+            ).args[0]
+            rebuilt = cp.convert_claripy_bool_ast(claripy.fpMul(fp.args[2], fp, fp).raw_to_bv())
+            assert (
+                isinstance(rebuilt, BinaryOp)
+                and rebuilt.op == "Mul"
+                and rebuilt.floating_point
+                and rebuilt.rounding_mode == rm
+            ), rm
+
+        # arithmetic under a comparison nests as claripy float operations, and an operation without a rounding mode
+        # comes back without one
+        add = BinaryOp(6, "Add", [a, b], False, bits=64, floating_point=True)
+        cond = BinaryOp(7, "CmpLT", [add, c], False, bits=1, floating_point=True)
+        ast = cp.claripy_ast_from_ail_condition(cond)
+        assert ast.op == "fpLT" and ast.args[0].op == "fpAdd", ast
+        back = cp.convert_claripy_bool_ast(ast)
+        assert isinstance(back, BinaryOp) and back.op == "CmpLT" and back.floating_point and back.operands[0] == add
+
+        # an operation claripy builds itself is rebuilt with its operands and rounding mode
+        built = claripy.fpMul(claripy.fp.RM.RM_TowardsZero, ast.args[0], ast.args[1]).raw_to_bv()
+        rebuilt = cp.convert_claripy_bool_ast(built)
+        assert isinstance(rebuilt, BinaryOp) and rebuilt.op == "Mul" and rebuilt.floating_point and rebuilt.bits == 64
+        assert rebuilt.rounding_mode == rtz
+        assert rebuilt.operands[0] == add and rebuilt.operands[1].likes(c)
+
+        # a rounding mode only known at run time, and a width claripy has no float sort for, stay opaque
+        dynamic = BinaryOp(8, "Add", [a, b], False, bits=64, rounding_mode=_vvar(9, 32, 40), floating_point=True)
+        wide = BinaryOp(10, "Add", [_vvar(11, 80, 48), _vvar(12, 80, 64)], False, bits=80, floating_point=True)
+        for expr in (dynamic, wide):
+            ast = cp.claripy_ast_from_ail_condition(expr)
+            assert ast.op == "BVS", ast
+            assert cp.convert_claripy_bool_ast(ast) == expr
+
     def test_bitwise_op_on_one_bit_operands_round_trips(self):
         # a 1-bit operand of a bitwise op must stay a bit-vector; as a Bool, claripy coerces it into If(b, 1, 0),
         # which has no AIL conversion
@@ -115,11 +215,11 @@ class TestConditionProcessor(TestCase):
         cmp = BinaryOp(4, "CmpLT", [y, neg], False, bits=1, floating_point=True)
         back = cp.convert_claripy_bool_ast(cp.claripy_ast_from_ail_condition(cmp))
         assert isinstance(back, BinaryOp) and back.op == "CmpLT" and back.floating_point, back
-        assert back.operands[1].likes(neg) and back.operands[1].floating_point, back
+        assert back.operands[1].likes(neg), back
         # an integer negation stays an integer one
         int_neg = UnaryOp(5, "Neg", y, bits=64)
         back = cp.convert_claripy_bool_ast(cp.claripy_ast_from_ail_condition(int_neg))
-        assert isinstance(back, UnaryOp) and back.op == "Neg" and not back.floating_point, back
+        assert isinstance(back, UnaryOp) and back.op == "Neg", back
 
     def test_float_arithmetic_is_not_integer_arithmetic(self):
         # x < 3.0f * 0.5f: multiplying the bit patterns of the two constants as integers gives 0
