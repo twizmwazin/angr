@@ -87,7 +87,7 @@ class CodeNode[K: (int, SootMethodDescriptor)]:
         return self._require_owner()._predecessors_of(self)  # pylint:disable=protected-access
 
     def __getstate__(self) -> tuple:
-        return self.addr, self.size
+        return self.addr, self.size, self.thumb
 
     def __setstate__(self, dat: tuple):
         self.__init__(*dat)
@@ -234,10 +234,11 @@ class FuncNode[K: (int, SootMethodDescriptor)](CodeNode[K]):
         )
 
     def __getstate__(self) -> tuple:
-        return self.addr, self.func_name
+        return self.addr, self.func_name, self.thumb
 
     def __setstate__(self, state: tuple):
-        self.__init__(*state)
+        addr, func_name, *rest = state
+        self.__init__(addr, func_name, thumb=rest[0] if rest else False)
 
 
 class HookNode[K: (int, SootMethodDescriptor)](CodeNode[K]):
@@ -279,10 +280,11 @@ class HookNode[K: (int, SootMethodDescriptor)](CodeNode[K]):
         )
 
     def __getstate__(self) -> tuple:
-        return self.addr, self.size, self.sim_procedure
+        return self.addr, self.size, self.sim_procedure, self.thumb
 
     def __setstate__(self, dat: tuple):
-        self.__init__(*dat)
+        addr, size, sim_procedure, *rest = dat
+        self.__init__(addr, size, sim_procedure, thumb=rest[0] if rest else False)
 
 
 class SyscallNode[K: (int, SootMethodDescriptor)](HookNode[K]):
