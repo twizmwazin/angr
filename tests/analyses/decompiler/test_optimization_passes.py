@@ -8,6 +8,7 @@ import logging
 import os
 import unittest
 
+import archinfo
 import networkx
 
 import angr
@@ -24,8 +25,17 @@ from angr.ailment.expression import (
     VirtualVariableCategory,
 )
 from angr.ailment.manager import Manager
-from angr.ailment.statement import Assignment, ConditionalJump, Jump, Return, Store, WeakAssignment
+from angr.ailment.statement import (
+    Assignment,
+    ConditionalJump,
+    Jump,
+    Return,
+    SideEffectStatement,
+    Store,
+    WeakAssignment,
+)
 from angr.analyses.decompiler.optimization_passes import (
+    ConstPropOptReverter,
     DetermineLoadSizes,
     FlipBooleanCmp,
     ITERegionConverter,
@@ -326,6 +336,91 @@ class TestConditionalJumpWithNonConstTarget(unittest.TestCase):
 
     def test_return_deduplicator_skips_non_const_target(self):
         self._run_pass(ReturnDeduplicator)
+
+
+class TestConstPropOptReverter(unittest.TestCase):
+    """
+    Test ConstPropOptReverter optimization pass.
+    """
+
+    BASE = 0x400000
+    CALLEE = 0x500000
+
+    def _const_arg_after_pass(self, arch: archinfo.Arch, store_in_function: bool):
+        """
+        Run the pass on
+
+            if (...) callee(*(int *)g); else callee(75);
+
+        where g holds 75, and return the argument of the second call afterwards.
+        """
+        endness = arch.memory_endness
+        byteorder = "big" if endness == archinfo.Endness.BE else "little"
+        proj = angr.load_shellcode((75).to_bytes(4, byteorder), arch, load_address=self.BASE)
+        func = proj.kb.functions.function(addr=self.BASE, create=True)
+
+        if store_in_function:
+            g_addr = self.BASE + 0x100
+            head_stmts = [Store(1, c(g_addr), c(75), 4, endness, ins_addr=self.BASE)]
+        else:
+            g_addr = self.BASE
+            head_stmts = []
+        head = Block(
+            self.BASE,
+            4,
+            statements=[
+                *head_stmts,
+                ConditionalJump(
+                    2,
+                    BinaryOp(3, "CmpEQ", [r(16), c(0)], False),
+                    c(self.BASE + 0x10),
+                    c(self.BASE + 0x20),
+                    ins_addr=self.BASE,
+                ),
+            ],
+        )
+        sym_block = Block(
+            self.BASE + 0x10,
+            4,
+            statements=[
+                SideEffectStatement(
+                    5, Call(6, c(self.CALLEE), args=[Load(7, c(g_addr), 4, endness)]), ins_addr=self.BASE + 0x10
+                ),
+                Jump(8, c(self.BASE + 0x30), ins_addr=self.BASE + 0x14),
+            ],
+        )
+        const_block = Block(
+            self.BASE + 0x20,
+            4,
+            statements=[
+                SideEffectStatement(9, Call(10, c(self.CALLEE), args=[c(75)]), ins_addr=self.BASE + 0x20),
+                Jump(11, c(self.BASE + 0x30), ins_addr=self.BASE + 0x24),
+            ],
+        )
+        tail = Block(self.BASE + 0x30, 4, statements=[Return(12, [])])
+        graph = networkx.DiGraph()
+        graph.add_edges_from([(head, sym_block), (head, const_block), (sym_block, tail), (const_block, tail)])
+
+        opt = ConstPropOptReverter(func, Manager(), graph=graph, entry_node_addr=(self.BASE, 0))
+        assert opt.out_graph is not None
+        out_block = next(blk for blk in opt.out_graph if blk.addr == const_block.addr)
+        stmt = out_block.statements[0]
+        assert isinstance(stmt, SideEffectStatement)
+        assert isinstance(stmt.expr, Call)
+        assert stmt.expr.args is not None
+        return stmt.expr.args[0]
+
+    def _check(self, arch: archinfo.Arch):
+        for store_in_function in (True, False):
+            arg = self._const_arg_after_pass(arch, store_in_function)
+            assert isinstance(arg, Load)
+            assert arg.endness == arch.memory_endness
+
+    def test_const_arg_reverted_little_endian(self):
+        self._check(archinfo.ArchAMD64())
+
+    def test_const_arg_reverted_big_endian(self):
+        self._check(archinfo.ArchMIPS32(archinfo.Endness.BE))
 
 
 if __name__ == "__main__":

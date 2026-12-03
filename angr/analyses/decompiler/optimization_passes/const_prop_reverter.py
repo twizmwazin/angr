@@ -3,6 +3,8 @@ from __future__ import annotations
 import itertools
 import logging
 
+from archinfo import Endness
+
 from angr import claripy
 from angr.ailment import Block, Const
 from angr.ailment.block_walker import AILBlockViewer
@@ -192,7 +194,9 @@ class ConstPropOptReverter(OptimizationPass):
                 ):
                     # TODO: make this support more than just Loads
                     # target must be a Load of a memory location
-                    target_atom = MemoryLocation(unwrapped_sym_arg.addr.value, unwrapped_sym_arg.size, "Iend_LE")
+                    target_atom = MemoryLocation(
+                        unwrapped_sym_arg.addr.value, unwrapped_sym_arg.size, Endness(unwrapped_sym_arg.endness)
+                    )
                     const_state = self.rd.get_reaching_definitions_by_node(blks[calls[const_arg]].addr, OP_BEFORE)
                     state_load_vals = const_state.get_values(target_atom)
                 else:
