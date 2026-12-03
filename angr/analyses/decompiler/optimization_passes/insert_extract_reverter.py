@@ -48,7 +48,7 @@ class InsertExtractReverter(OptimizationPass):
     NAME = "Collapse Insert/Extract round-trips"
     DESCRIPTION = __doc__
 
-    def __init__(self, func, manager=None, **kwargs):
+    def __init__(self, func, manager, **kwargs):
         super().__init__(func, manager, **kwargs)
         self.analyze()
 
