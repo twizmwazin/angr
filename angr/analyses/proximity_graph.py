@@ -229,10 +229,12 @@ class ProximityGraphAnalysis(Analysis):
                 self._expand_funcs.discard(func_node.func.addr)
 
             subgraph = networkx.DiGraph()
-            dec = self.project.analyses.Decompiler(func_node.func.addr, cfg=self._decompilation._cfg)
-            if not dec:
-                sub_expand = self._process_function(func_node.func.addr, subgraph, func_proxi_node=func_node)
+            if self._decompilation is None:
+                sub_expand = self._process_function(
+                    self.kb.functions.get_by_addr(func_node.func.addr), subgraph, func_proxi_node=func_node
+                )
             else:
+                dec = self.project.analyses.Decompiler(func_node.func.addr, cfg=self._decompilation._cfg)
                 sub_expand = self._process_decompilation(subgraph, decompilation=dec, func_proxi_node=func_node)
 
             to_expand.extend(sub_expand)
