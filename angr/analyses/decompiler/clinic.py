@@ -839,12 +839,13 @@ class Clinic(Analysis, Serializable):
             for va in vfm.get_variable_accesses(v):
                 assert va.location.block_addr is not None
                 assert va.location.stmt_idx is not None
-                nodes_index[(va.location.block_addr, va.location.block_idx)].statements[va.location.stmt_idx].tags[
-                    "keep_in_slice"
-                ] = True
+                stmts = nodes_index[(va.location.block_addr, va.location.block_idx)].statements
+                stmt = stmts[va.location.stmt_idx]
+                stmts[va.location.stmt_idx] = stmt.copy_with(tags={**stmt.tags, "keep_in_slice": True})
 
         a = TagSlicer(
             self.function,
+            self._ail_manager,
             graph=ail_graph,
             kb=self.kb,
         )
