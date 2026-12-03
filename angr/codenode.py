@@ -2,14 +2,19 @@ from __future__ import annotations
 
 import logging
 import weakref
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Generic
 
-from archinfo.arch_soot import SootMethodDescriptor
+from archinfo.arch_soot import SootAddressDescriptor, SootMethodDescriptor
+from typing_extensions import TypeVar
 
 import angr
 from angr.errors import SimMemoryError
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from pysoot.sootir.soot_statement import SootStmt
+
     from angr.knowledge_plugins.functions import Function
 
     from . import SimProcedure
@@ -17,54 +22,58 @@ if TYPE_CHECKING:
 l = logging.getLogger(name=__name__)
 
 
-def repr_addr[K: (int, SootMethodDescriptor)](addr: K) -> str:
+K = TypeVar("K", int, SootMethodDescriptor, SootAddressDescriptor, default=int)
+
+
+def repr_addr(addr: int | SootMethodDescriptor | SootAddressDescriptor) -> str:
     if isinstance(addr, int):
         return hex(addr)
     return repr(addr)
 
 
-class CodeNode[K: (int, SootMethodDescriptor)]:
+class CodeNode(Generic[K]):
     """
     The base class of nodes in a function graph.
     """
 
     __slots__ = ["_hash", "_owner", "addr", "size", "thumb"]
 
-    def __init__(self, addr: K, size: int, thumb=False):
-        self.addr = addr
+    def __init__(self, addr: K, size: int, thumb: bool = False):
+        self.addr: K = addr
         self.size: int = size
-        self.thumb = thumb
+        self.thumb: bool = thumb
         # A weak reference to the Function that this node belongs to
         self._owner: weakref.ref[Function] | None = None
 
-        self._hash = None
+        self._hash: int | None = None
 
-    def __len__(self):
+    def __len__(self) -> int:
         return self.size
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         if isinstance(other, angr.Block):
             raise TypeError("You do not want to be comparing a CodeNode to a Block")
         return (
-            type(self) is type(other)
+            isinstance(other, CodeNode)
+            and type(self) is type(other)
             and self.addr == other.addr
             and self.size == other.size
             and self.is_hook == other.is_hook
             and self.thumb == other.thumb
         )
 
-    def __ne__(self, other):
+    def __ne__(self, other: object) -> bool:
         return not self == other
 
-    def __cmp__(self, other):
+    def __cmp__(self, other: object):
         raise TypeError("Comparison with a code node")
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         if self._hash is None:
             self._hash = hash((self.addr, self.size))
         return self._hash
 
-    def set_owner(self, func) -> None:
+    def set_owner(self, func: Function) -> None:
         self._owner = weakref.ref(func)
 
     @property
@@ -80,22 +89,22 @@ class CodeNode[K: (int, SootMethodDescriptor)]:
             raise ValueError(f"Cannot calculate successors or predecessors of {self!r}: it belongs to no function")
         return owner
 
-    def successors(self) -> list[CodeNode]:
+    def successors(self) -> list[CodeNode[K]]:
         return self._require_owner()._successors_of(self)  # pylint:disable=protected-access
 
-    def predecessors(self) -> list[CodeNode]:
+    def predecessors(self) -> list[CodeNode[K]]:
         return self._require_owner()._predecessors_of(self)  # pylint:disable=protected-access
 
-    def __getstate__(self) -> tuple:
+    def __getstate__(self) -> tuple[Any, ...]:
         return self.addr, self.size
 
-    def __setstate__(self, dat: tuple):
+    def __setstate__(self, dat: tuple[Any, ...]) -> None:
         self.__init__(*dat)
 
-    is_hook = None
+    is_hook: bool | None = None
 
 
-class BlockNode[K: (int, SootMethodDescriptor)](CodeNode[K]):
+class BlockNode(CodeNode[K]):
     """
     Represents a block of code in a function graph.
     """
@@ -118,8 +127,8 @@ class BlockNode[K: (int, SootMethodDescriptor)](CodeNode[K]):
                         is not part of the identity of a BlockNode.
         """
         super().__init__(addr, size, thumb=thumb)
-        self.delta = (-1 if thumb else 0) if delta is None else delta
-        self._bytestr = bytestr
+        self.delta: int = (-1 if thumb else 0) if delta is None else delta
+        self._bytestr: bytes | None = bytestr
 
     @property
     def manual_bytes(self) -> bool:
@@ -169,50 +178,50 @@ class BlockNode[K: (int, SootMethodDescriptor)](CodeNode[K]):
         except (KeyError, ValueError, SimMemoryError):
             return None
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<BlockNode at {repr_addr(self.addr)} (size {self.size})>"
 
-    def __getstate__(self) -> tuple:
+    def __getstate__(self) -> tuple[Any, ...]:
         return self.addr, self.size, self._bytestr, self.thumb, self.delta
 
-    def __setstate__(self, dat: tuple):
+    def __setstate__(self, dat: tuple[Any, ...]) -> None:
         addr, size, bytestr, thumb, delta = dat
         self.__init__(addr, size, bytestr=bytestr, thumb=thumb, delta=delta)
 
 
-class SootBlockNode(BlockNode[SootMethodDescriptor]):
+class SootBlockNode(BlockNode[SootAddressDescriptor]):
     """
     Represents a Soot block of code in a function graph.
     """
 
     __slots__ = ["stmts"]
 
-    def __init__(self, addr: SootMethodDescriptor, size, stmts, **kwargs):
+    def __init__(self, addr: SootAddressDescriptor, size: int, stmts: Sequence[SootStmt] | None, **kwargs: Any):
         super().__init__(addr, size, **kwargs)
-        self.stmts = stmts
+        self.stmts: Sequence[SootStmt] | None = stmts
 
-        assert (stmts is None and size == 0) or (size == len(stmts))
+        assert (stmts is None and size == 0) or (stmts is not None and size == len(stmts))
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<SootBlockNode at {repr_addr(self.addr)} ({self.size} statements)>"
 
-    def __getstate__(self) -> tuple:
+    def __getstate__(self) -> tuple[Any, ...]:
         return self.addr, self.size, self.stmts
 
-    def __setstate__(self, data: tuple):
+    def __setstate__(self, data: tuple[Any, ...]) -> None:
         self.__init__(*data)
 
 
-class FuncNode[K: (int, SootMethodDescriptor)](CodeNode[K]):
+class FuncNode(CodeNode[K]):
     """
     Represents a function callee in a function graph.
     """
 
     __slots__ = ("func_name",)
 
-    def __init__(self, addr: K, func_name: str | None = None, **kwargs):
+    def __init__(self, addr: K, func_name: str | None = None, **kwargs: bool):
         super().__init__(addr, 0, **kwargs)
-        self.func_name = func_name  # only used when addr is -1 (unknown address)
+        self.func_name: str | None = func_name  # only used when addr is -1 (unknown address)
 
     @property
     def is_addr_known(self) -> bool:
@@ -223,24 +232,24 @@ class FuncNode[K: (int, SootMethodDescriptor)](CodeNode[K]):
             return f"<FuncNode {self.func_name}@{self.addr:#x}>"
         return f"<FuncNode {self.addr:#x}>"
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         return hash((self.addr, self.func_name))
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         return (
             isinstance(other, FuncNode)
             and super().__eq__(other)
             and (self.is_addr_known or (not self.is_addr_known and self.func_name == other.func_name))
         )
 
-    def __getstate__(self) -> tuple:
+    def __getstate__(self) -> tuple[Any, ...]:
         return self.addr, self.func_name
 
-    def __setstate__(self, state: tuple):
+    def __setstate__(self, state: tuple[Any, ...]) -> None:
         self.__init__(*state)
 
 
-class HookNode[K: (int, SootMethodDescriptor)](CodeNode[K]):
+class HookNode(CodeNode[K]):
     """
     Represents a hook in a function graph.
     """
@@ -249,21 +258,21 @@ class HookNode[K: (int, SootMethodDescriptor)](CodeNode[K]):
 
     is_hook = True
 
-    def __init__(self, addr, size, sim_procedure: SimProcedure | None, **kwargs):
+    def __init__(self, addr: K, size: int, sim_procedure: SimProcedure | None, **kwargs: bool):
         """
         :param type sim_procedure: the the sim_procedure class
         """
         super().__init__(addr, size, **kwargs)
-        self.sim_procedure = sim_procedure
+        self.sim_procedure: SimProcedure | None = sim_procedure
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<HookNode {self.sim_procedure!r} at {repr_addr(self.addr)} (size {self.size})>"
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         # class objects hash by id; keep the hash value-only so set order is stable across processes
         return hash((self.addr, self.size))
 
-    def __eq__(self, other: CodeNode):
+    def __eq__(self, other: object) -> bool:
         return (
             isinstance(other, HookNode)
             and super().__eq__(other)
@@ -278,19 +287,19 @@ class HookNode[K: (int, SootMethodDescriptor)](CodeNode[K]):
             )
         )
 
-    def __getstate__(self) -> tuple:
+    def __getstate__(self) -> tuple[Any, ...]:
         return self.addr, self.size, self.sim_procedure
 
-    def __setstate__(self, dat: tuple):
+    def __setstate__(self, dat: tuple[Any, ...]) -> None:
         self.__init__(*dat)
 
 
-class SyscallNode[K: (int, SootMethodDescriptor)](HookNode[K]):
+class SyscallNode(HookNode[K]):
     """
     Represents a syscall in a function graph.
     """
 
     is_hook = False
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<SyscallNode {self.sim_procedure!r} at {self.addr:#x} (size {self.size})>"
