@@ -60,6 +60,15 @@ class TestSimProcedure(unittest.TestCase):
         assert not res.symbolic
         assert s2.solver.eval(res) == 12.5
 
+    def test_user_hook_without_length(self):
+        p = angr.load_shellcode(b"\x90\x90\xc3", arch="amd64", load_address=0x1000)
+        p.hook(0x1000, angr.SIM_PROCEDURES["stubs"]["UserHook"](user_func=lambda state: None))
+
+        succ = p.factory.blank_state(addr=0x1000).step()
+        assert len(succ.flat_successors) == 1
+        assert succ.flat_successors[0].addr == 0x1000
+        assert succ.flat_successors[0].history.jumpkind == "Ijk_NoHook"
+
     def test_syscall_and_simprocedure(self):
         bin_path = os.path.join(test_location, "cgc", "CADET_00002")
         proj = angr.Project(bin_path, auto_load_libs=False)
