@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 import weakref
 from collections import namedtuple
-from collections.abc import Generator
+from collections.abc import Generator, Iterable
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
@@ -22,8 +22,17 @@ from angr.analyses.decompiler.structuring import RecursiveStructurer, SAILRStruc
 from angr.analyses.decompiler.utils import add_labels, is_empty_node, remove_edges_in_ailgraph
 
 if TYPE_CHECKING:
+    from angr.analyses.decompiler.notes import DecompilationNote
+    from angr.analyses.decompiler.peephole_optimizations import (
+        PeepholeOptimizationExprBase,
+        PeepholeOptimizationMultiStmtBase,
+        PeepholeOptimizationStmtBase,
+    )
     from angr.analyses.decompiler.region_identifier import RegionIdentifier, RegionOverlay
     from angr.analyses.decompiler.stack_item import StackItem
+    from angr.analyses.s_reaching_definitions import SRDAModel
+    from angr.analyses.stack_pointer_tracker import StackPointerTracker
+    from angr.knowledge_base import KnowledgeBase
     from angr.knowledge_plugins.functions import Function
     from angr.project import Project
     from angr.sim_variable import SimVariable
@@ -83,7 +92,7 @@ class BaseOptimizationPass:
     NAME = "N/A"
     DESCRIPTION = "N/A"
 
-    def __init__(self, func, manager: Manager):
+    def __init__(self, func: Function, manager: Manager):
         self._func: Function = func
         self.manager = manager
 
@@ -126,24 +135,24 @@ class OptimizationPass(BaseOptimizationPass):
     The base class for any function-level graph optimization pass.
     """
 
-    _graph: networkx.DiGraph
+    _graph: networkx.DiGraph[ailment.Block]
 
     # self._scratch[_STRUCTURABILITY_CACHE_KEY] = weakref(graph), params for applying the structurability result
     _STRUCTURABILITY_CACHE_KEY = "structurability_cache"
 
     def __init__(
         self,
-        func,
-        manager,
+        func: Function,
+        manager: Manager,
         *,
-        graph,
-        blocks_by_addr=None,
-        blocks_by_addr_and_idx=None,
-        kb=None,
-        region_identifier=None,
-        reaching_definitions=None,
+        graph: networkx.DiGraph[ailment.Block],
+        blocks_by_addr: dict[int, set[ailment.Block]] | None = None,
+        blocks_by_addr_and_idx: dict[tuple[int, int], ailment.Block] | None = None,
+        kb: KnowledgeBase | None = None,
+        region_identifier: RegionIdentifier | None = None,
+        reaching_definitions: SRDAModel | None = None,
         vvar_id_start: int = 0,
-        entry_node_addr=None,
+        entry_node_addr: tuple[int, int] | None = None,
         scratch: dict[str, Any] | None = None,
         force_loop_single_exit: bool = True,
         refine_loops_with_single_successor: bool = False,
@@ -152,9 +161,12 @@ class OptimizationPass(BaseOptimizationPass):
         fold_expressions: bool = True,
         avoid_vvar_ids: set[int] | None = None,
         arg_vvars: dict[int, tuple[ailment.Expr.VirtualVariable, SimVariable]] | None = None,
-        peephole_optimizations=None,
-        stack_pointer_tracker=None,
-        notes: dict | None = None,
+        peephole_optimizations: Iterable[
+            type[PeepholeOptimizationStmtBase | PeepholeOptimizationExprBase | PeepholeOptimizationMultiStmtBase]
+        ]
+        | None = None,
+        stack_pointer_tracker: StackPointerTracker | None = None,
+        notes: dict[str, DecompilationNote] | None = None,
         **kwargs,
     ):
         super().__init__(func, manager)
@@ -166,7 +178,7 @@ class OptimizationPass(BaseOptimizationPass):
         self._ri = region_identifier
         self._rd = reaching_definitions
         self._scratch = scratch if scratch is not None else {}
-        self._new_block_addrs = set()
+        self._new_block_addrs: set[int] = set()
         self._arg_vvars = arg_vvars
         self.vvar_id_start = vvar_id_start
         self.entry_node_addr: tuple[int, int] = entry_node_addr if entry_node_addr is not None else (func.addr, 0)
@@ -181,7 +193,7 @@ class OptimizationPass(BaseOptimizationPass):
         self.notes = notes if notes is not None else {}
 
         # output
-        self.out_graph: networkx.DiGraph | None = None
+        self.out_graph: networkx.DiGraph[ailment.Block] | None = None
         self.stack_items: dict[int, StackItem] = {}
 
     def analyze(self):
@@ -215,7 +227,7 @@ class OptimizationPass(BaseOptimizationPass):
     #
 
     def bfs_nodes(self, depth: int | None = None, start_node: ailment.Block | None = None) -> Generator[ailment.Block]:
-        seen = set()
+        seen: set[ailment.Block] = set()
 
         if start_node is None:
             start_node = self._get_block(self._func.addr)
@@ -248,7 +260,7 @@ class OptimizationPass(BaseOptimizationPass):
         self._new_block_addrs.add(new_addr)
         return new_addr
 
-    def _get_block(self, addr, **kwargs) -> ailment.Block | None:
+    def _get_block(self, addr: int, **kwargs: Any) -> ailment.Block | None:
         """
         Get exactly one block by its address and optionally, also considering its block ID. An exception,
         MultipleBlocksException, will be raised if there are more than one block satisfying the specified criteria.
@@ -280,7 +292,7 @@ class OptimizationPass(BaseOptimizationPass):
             f"There are {len(blocks)} blocks at address {addr:#x} (block ID ignored) but only one is requested."
         )
 
-    def _get_blocks(self, addr, idx=None) -> Generator[ailment.Block]:
+    def _get_blocks(self, addr: int, idx: int | None = None) -> Generator[ailment.Block]:
         if not self._blocks_by_addr:
             return
         else:
@@ -293,7 +305,7 @@ class OptimizationPass(BaseOptimizationPass):
                 if block is not None:
                     yield block
 
-    def _update_block(self, old_block, new_block):
+    def _update_block(self, old_block: ailment.Block, new_block: ailment.Block) -> None:
         if self.out_graph is None:
             self.out_graph = self._graph  # we do not make copy here for performance reasons. we can change it if needed
             assert self.out_graph is not None
@@ -319,7 +331,7 @@ class OptimizationPass(BaseOptimizationPass):
                 dst = new_block
             self.out_graph.add_edge(new_block, dst, **data)
 
-    def _remove_block(self, block):
+    def _remove_block(self, block: ailment.Block) -> None:
         if self.out_graph is None:
             self.out_graph = self._graph
             assert self.out_graph is not None
@@ -341,10 +353,10 @@ class OptimizationPass(BaseOptimizationPass):
 
     def _simplify_blocks(
         self,
-        ail_graph: networkx.DiGraph,
+        ail_graph: networkx.DiGraph[ailment.Block],
         cache: dict | None = None,
         only_blocks: set[tuple[int, int]] | None = None,
-    ):
+    ) -> networkx.DiGraph[ailment.Block]:
         """
         Simplify all blocks in self._blocks.
 
@@ -371,7 +383,7 @@ class OptimizationPass(BaseOptimizationPass):
                 blocks_by_addr_and_idx[key] = simplified
 
         # update blocks_map to allow node_addr to node lookup
-        def _replace_node_handler(node):
+        def _replace_node_handler(node: ailment.Block) -> ailment.Block | None:
             key = node.addr, node.idx
             if key in blocks_by_addr_and_idx:
                 return blocks_by_addr_and_idx[key]
@@ -396,7 +408,7 @@ class OptimizationPass(BaseOptimizationPass):
             self._scratch["peephole_bundle"] = bundle
         return bundle
 
-    def _simplify_block(self, ail_block, cache=None):
+    def _simplify_block(self, ail_block: ailment.Block, cache: dict | None = None):
         """
         Simplify a single AIL block.
 
@@ -428,7 +440,7 @@ class OptimizationPass(BaseOptimizationPass):
             cache[cache_key] = BlockCache(simp._propagator)
         return simp.result_block
 
-    def _simplify_graph(self, graph):
+    def _simplify_graph(self, graph: networkx.DiGraph[ailment.Block]) -> networkx.DiGraph[ailment.Block]:
         MAX_SIMP_ITERATION = 8
         # On the first iteration every block is simplified. Afterwards we only re-simplify the blocks that the previous
         # AILSimplifier run actually modified: block-level simplification is idempotent, so unchanged blocks cannot
@@ -454,7 +466,12 @@ class OptimizationPass(BaseOptimizationPass):
             _l.warning("Failed to reach fixed point after %s simplification iterations.", MAX_SIMP_ITERATION)
         return graph
 
-    def _recover_regions(self, graph: networkx.DiGraph, condition_processor=None, update_graph: bool = False):
+    def _recover_regions(
+        self,
+        graph: networkx.DiGraph[ailment.Block],
+        condition_processor: ConditionProcessor | None = None,
+        update_graph: bool = False,
+    ):
         return self.project.analyses[angr.analyses.decompiler.RegionIdentifier].prep(kb=self.kb)(
             self._func,
             graph=graph,
@@ -501,12 +518,12 @@ class StructuringOptimizationPass(OptimizationPass):
 
     _initial_gotos: set[Goto]
     _goto_manager: GotoManager | None
-    _prev_graph: networkx.DiGraph
+    _prev_graph: networkx.DiGraph[ailment.Block]
 
     def __init__(
         self,
-        func,
-        manager,
+        func: Function,
+        manager: Manager,
         require_structurable_graph: bool = True,
         prevent_new_gotos: bool = True,
         strictly_less_gotos: bool = False,
@@ -636,6 +653,7 @@ class StructuringOptimizationPass(OptimizationPass):
                 break
 
             had_any_changes = True
+            assert self.out_graph is not None
             # check if the graph is structurable
             if not self._graph_is_structurable(self.out_graph, readd_labels=self._readd_labels):
                 if self._recover_structure_fails:
@@ -647,7 +665,9 @@ class StructuringOptimizationPass(OptimizationPass):
         if not had_any_changes:
             self.out_graph = None
 
-    def _graph_is_structurable(self, graph, readd_labels: bool = False, initial: bool = False) -> bool:
+    def _graph_is_structurable(
+        self, graph: networkx.DiGraph[ailment.Block], readd_labels: bool = False, initial: bool = False
+    ) -> bool:
         """
         Checks weather the input graph is structurable under the Phoenix schema-matching structuring algorithm.
         As a side effect, this will also update the region identifier and goto manager of this optimization pass.
@@ -684,7 +704,7 @@ class StructuringOptimizationPass(OptimizationPass):
         return structurable
 
     def _compute_structurability(
-        self, graph, readd_labels: bool
+        self, graph: networkx.DiGraph[ailment.Block], readd_labels: bool
     ) -> tuple[bool, RegionIdentifier | None, GotoManager | None, RegionOverlay | None]:
         """
         Run region identification, structuring, and region simplification on ``graph`` to determine whether it is
