@@ -1761,20 +1761,25 @@ class VariableManager(KnowledgeBasePlugin):
     @staticmethod
     def convert_variable_list(vlist: list[Variable], manager: VariableManagerInternal):
         for v in vlist:
-            simv = None
             if v.type is None:
                 l.warning("skipped unknown type for %s", v.name)
                 continue
             if v.sort == "global":
-                simv = SimMemoryVariable(v.addr, v.type.byte_size)
+                cls, region = SimMemoryVariable, manager._global_region
             elif v.sort == "register":
-                simv = SimRegisterVariable(v.addr, v.type.byte_size)
+                cls, region = SimRegisterVariable, manager._register_region
             elif v.sort == "stack":
-                simv = SimStackVariable(v.addr, v.type.byte_size)
+                cls, region = SimStackVariable, manager._stack_region
             else:
                 l.warning("undefined variable sort %s for %s", v.sort, v.addr)
                 continue
-            simv.name = v.name
+            size = v.type.byte_size
+            if any(
+                type(e) is cls and e.size == size and e.name == v.name for e in region.get_variables_by_offset(v.addr)
+            ):
+                # already loaded
+                continue
+            simv = cls(v.addr, size, ident=manager.next_variable_ident(v.sort), name=v.name)
             manager.add_variable(v.sort, v.addr, simv)
 
     def load_from_dwarf(self, cu_list: list[CompilationUnit] | None = None):
