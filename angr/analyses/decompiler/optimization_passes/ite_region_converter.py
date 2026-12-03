@@ -146,8 +146,7 @@ class ITERegionConverter(OptimizationPass):
 
             # lastly, normalize the region we will be editing
             region_head = super_to_normal_node.get(if_stmt_block)
-            tail_blocks = list(self.blocks_by_addr.get(common_successor.addr, []))
-            region_tail = tail_blocks[0] if tail_blocks else None
+            region_tail = self.blocks_by_addr_and_idx.get((common_successor.addr, common_successor.idx))
             if region_head is None or region_tail is None:
                 continue
 
