@@ -142,6 +142,36 @@ class TestSpillingCFG(unittest.TestCase):
         g.from_networkx(nx)
         assert len(g) == 2
 
+    def test_edge_view_is_a_mapping_like_networkx(self):
+        g = SpillingCFG()
+        n1, n2, n3 = _node(0x1000), _node(0x1004), _node(0x1008)
+        g.add_edge(n1, n2, jumpkind="Ijk_Boring", ins_addr=0x1000, stmt_idx=1)
+        g.add_edge(n2, n3, jumpkind="Ijk_Call", ins_addr=0x1004, stmt_idx=None)
+        g.add_edge(n3, n1, jumpkind="Ijk_Ret", stmt_id=-2)
+        nx = g.to_networkx()
+        assert nx.number_of_edges() == 3
+
+        ev, nx_ev = g.edges, nx.edges
+        assert len(ev) == len(nx_ev) == 3
+        assert list(ev) == list(nx_ev)
+        assert list(ev.keys()) == list(nx_ev.keys())
+        assert list(ev.values()) == list(nx_ev.values())
+        assert list(ev.items()) == list(nx_ev.items())
+        assert len(ev.items()) == len(nx_ev.items()) == 3
+        assert dict(ev) == dict(nx_ev)
+        assert ev[n3, n1] == nx_ev[n3, n1] == {"jumpkind": "Ijk_Ret", "stmt_id": -2}
+        assert ev.get((n1, n3)) is None and ev.get((n1, n3), "x") == "x"
+        assert ((n1, n2) in ev) is ((n1, n2) in nx_ev) is True
+        assert ((n2, n1) in ev) is ((n2, n1) in nx_ev) is False
+        assert ((n1, _node(0x2000)) in ev) is ((n1, _node(0x2000)) in nx_ev) is False
+        assert ((n1, n2), nx_ev[n1, n2]) in ev.items()
+        with self.assertRaises(KeyError):
+            ev[n2, n1]  # pylint:disable=pointless-statement
+        assert list(ev.data()) == list(nx_ev.data())
+        assert list(ev.data(False)) == list(nx_ev.data(False))
+        assert list(ev.data("ins_addr")) == list(nx_ev.data("ins_addr"))
+        assert list(ev.data("stmt_id", default=0)) == list(nx_ev.data("stmt_id", default=0))
+
     def test_add_edge_merges_attributes(self):
         g = SpillingCFG()
         n1, n2 = _node(0x1000), _node(0x1004)

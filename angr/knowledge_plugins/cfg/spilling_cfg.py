@@ -13,7 +13,7 @@ import threading
 import uuid
 import weakref
 from collections import OrderedDict, defaultdict
-from collections.abc import Generator, Iterator
+from collections.abc import Generator, ItemsView, Iterator, Mapping, ValuesView
 from typing import TYPE_CHECKING, Literal, overload
 
 import lmdb
@@ -737,14 +737,58 @@ class _NodeView:
         return self._graph.has_node(node)
 
 
-class _EdgeView:
-    """View over graph edges supporting len(), iteration, and call with data=True."""
+class _EdgeValuesView(ValuesView):
+    """Edge data dicts of an _EdgeView, read in a single pass over the edge store."""
+
+    _mapping: _EdgeView
+
+    def __iter__(self) -> Iterator[dict]:
+        for _, _, data in self._mapping(data=True):
+            yield data
+
+
+class _EdgeItemsView(ItemsView):
+    """((src, dst), data) pairs of an _EdgeView, read in a single pass over the edge store."""
+
+    _mapping: _EdgeView
+
+    def __iter__(self) -> Iterator[tuple[tuple[CFGNode, CFGNode], dict]]:
+        for src, dst, data in self._mapping(data=True):
+            yield (src, dst), data
+
+
+class _EdgeView(Mapping):
+    """View over graph edges: a mapping from (src, dst) to the edge data that can also be called with data=True."""
 
     def __init__(self, graph: SpillingCFG):
         self._graph = graph
 
     def __len__(self) -> int:
         return self._graph._graph.number_of_edges()
+
+    def __getitem__(self, edge: tuple[CFGNode, CFGNode]) -> dict:
+        src, dst = edge
+        data = self._graph.get_edge_data(src, dst)
+        if data is None:
+            raise KeyError(edge)
+        return data
+
+    def __contains__(self, edge) -> bool:
+        src, dst = edge
+        return self._graph.has_edge(src, dst)
+
+    def values(self) -> _EdgeValuesView:
+        return _EdgeValuesView(self)
+
+    def items(self) -> _EdgeItemsView:
+        return _EdgeItemsView(self)
+
+    def data(self, data: bool | str = True, default=None) -> Iterator[tuple]:
+        if data is True or data is False:
+            yield from self(data=data)
+        else:
+            for src, dst, edge_data in self(data=True):
+                yield src, dst, edge_data.get(data, default)
 
     def __iter__(self) -> Iterator[tuple[CFGNode, CFGNode]]:
         g = self._graph
