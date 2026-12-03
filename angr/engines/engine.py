@@ -20,7 +20,9 @@ class SimEngine[StateType, ResultType](metaclass=abc.ABCMeta):
         self.arch = self.project.arch
 
     def __getstate__(self):
-        return (self.project,)
+        return (self.project, self.arch)
 
     def __setstate__(self, state):
         self.project = state[0]
+        if len(state) > 1:
+            self.arch = state[1]
