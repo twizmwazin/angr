@@ -1174,7 +1174,7 @@ class FunctionManager[K: (int, SootMethodDescriptor)](KnowledgeBasePlugin, colle
         elif type(k) is str:
             f = self.function(name=k) or self.function(name=k, check_previous_names=True)
         else:
-            raise ValueError(f"FunctionManager.__getitem__ does not support keys of type {type(k)}")
+            raise KeyError(k)
 
         if f is None:
             raise KeyError(k)
