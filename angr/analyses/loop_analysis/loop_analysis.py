@@ -192,20 +192,24 @@ class LoopBodyAssignmentCollector(CStructuredCodeWalker):
         self.var_idents = var_idents
         self.assignments: list[AssignmentNode] = []
 
+    def _is_tracked(self, expr) -> bool:
+        return (
+            isinstance(expr, CVariable)
+            and expr.unified_variable is not None
+            and expr.unified_variable.ident in self.var_idents
+        )
+
     def handle_CAssignment(self, obj: CAssignment):
         include = False
 
-        if isinstance(obj.lhs, CVariable) and obj.lhs.unified_variable.ident in self.var_idents:
+        if self._is_tracked(obj.lhs):
             include = True
         elif isinstance(obj.rhs, CVariable):
-            if obj.rhs.unified_variable.ident in self.var_idents:
+            if self._is_tracked(obj.rhs):
                 include = True
                 if isinstance(obj.lhs, CVariable) and obj.lhs.unified_variable is not None:
                     self.var_idents.add(obj.lhs.unified_variable.ident)
-        elif isinstance(obj.rhs, CBinaryOp) and (
-            (isinstance(obj.rhs.lhs, CVariable) and obj.rhs.lhs.unified_variable.ident in self.var_idents)
-            or (isinstance(obj.rhs.rhs, CVariable) and obj.rhs.rhs.unified_variable.ident in self.var_idents)
-        ):
+        elif isinstance(obj.rhs, CBinaryOp) and (self._is_tracked(obj.rhs.lhs) or self._is_tracked(obj.rhs.rhs)):
             include = True
             if isinstance(obj.lhs, CVariable) and obj.lhs.unified_variable is not None:
                 self.var_idents.add(obj.lhs.unified_variable.ident)
@@ -294,7 +298,7 @@ class LoopVisitor(CStructuredCodeWalker):
         comp_ops = {"CmpNE", "CmpEQ", "CmpLT", "CmpLE", "CmpGT", "CmpGE"}
         if isinstance(cond, CBinaryOp) and cond.op in comp_ops:  # noqa:SIM102
             # parse the condition variable and constant if possible
-            if isinstance(cond.lhs, CVariable):
+            if isinstance(cond.lhs, CVariable) and cond.lhs.unified_variable is not None:
                 body_visitor = LoopBodyAssignmentCollector({cond.lhs.unified_variable.ident})
                 body_visitor.handle(body)
 

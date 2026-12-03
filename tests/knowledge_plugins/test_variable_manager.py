@@ -9,6 +9,7 @@ import pickle
 import tempfile
 import unittest
 from collections import OrderedDict
+from types import SimpleNamespace
 from unittest import mock
 
 import angr
@@ -353,6 +354,39 @@ class TestVariableManager(unittest.TestCase):
         assert set(legacy.global_managers) == {"pseudocode"}
         assert legacy.global_manager is rust_manager
         assert rust_manager.flavor == "pseudocode"
+
+    def test_convert_variable_list_assigns_idents(self):
+        # variables imported from debug information get identifiers, so that they can be unified and serialized
+        # together with the variables that variable recovery adds later
+        def dwarf_var(sort, addr, name):
+            return SimpleNamespace(sort=sort, addr=addr, name=name, type=SimpleNamespace(byte_size=4))
+
+        p = angr.load_shellcode(b"\x90", arch="AMD64")
+        vm = p.kb.variables
+        vmi = vm.get_function_manager(0x400000)
+        vlist = [dwarf_var("stack", -0x14, "i"), dwarf_var("stack", -0x24, "n"), dwarf_var("register", 16, "r")]
+        for _ in range(2):
+            vm.convert_variable_list(vlist, vmi)
+            vm.convert_variable_list([dwarf_var("global", 0x601000, "g")], vm.global_manager)
+        assert sorted((v.ident, v.name) for v in vmi.get_variables()) == [("ir_0", "r"), ("is_0", "i"), ("is_1", "n")]
+        (gvar,) = vm.global_manager.get_variables()
+        assert (gvar.ident, gvar.name) == ("ig_0", "g")
+
+        recovered = SimStackVariable(-0x14, 4, ident=vmi.next_variable_ident("stack"), region=0x400000)
+        assert recovered.ident == "is_2"
+        vmi.add_variable("stack", -0x14, recovered)
+        vmi.unify_variables()
+        vmi.assign_unified_variable_names()
+        vm.global_manager.read_from(gvar, None, CodeLocation(0x400000, 0, ins_addr=0x400000))
+
+        parsed = variable_manager_mod.VariableManagerInternal.parse(
+            vmi.serialize(), variable_manager=vm, func_addr=0x400000
+        )
+        assert {v.ident for v in parsed.get_variables()} == {"ir_0", "is_0", "is_1", "is_2"}
+        assert len(parsed._unified_variables) == 4
+        parsed = variable_manager_mod.VariableManagerInternal.parse(vm.global_manager.serialize(), variable_manager=vm)
+        (gvar2,) = parsed.get_variables()
+        assert len(parsed.get_variable_accesses(gvar2)) == 1
 
 
 if __name__ == "__main__":
