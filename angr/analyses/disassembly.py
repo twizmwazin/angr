@@ -1180,7 +1180,7 @@ class Disassembly(Analysis):
             for insn in b.disassembly.insns:
                 self._add_instruction_to_results(block, insn, bs)
         elif type(block) is SootBlockNode:
-            for raw_stmt in block.stmts:
+            for raw_stmt in block.stmts or ():
                 stmt = SootStatement(block.addr, raw_stmt)
                 self.raw_result.append(stmt)
                 self.raw_result_map["instructions"][stmt.addr] = stmt
@@ -1190,7 +1190,7 @@ class Disassembly(Analysis):
                 f"Cannot disassemble block with architecture {self.project.arch} for block type {type(block)}"
             )
 
-        if self._include_ir:
+        if self._include_ir and not (block.is_hook or isinstance(block, (SyscallNode, SootBlockNode))):
             b = self.project.factory.block(block.addr, size=block.size)
             self._add_block_ir_to_results(block, b.vex)
 

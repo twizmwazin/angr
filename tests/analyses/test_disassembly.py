@@ -196,6 +196,19 @@ c  lw      $t9, -0x7ee0($gp)
         assert len(pcode.insns) == 3
         assert pcode.insns[-1].mnemonic == "ret"
 
+    def test_include_ir_with_hook(self):
+        # call 0x1006; ret; ret
+        proj = angr.load_shellcode(bytes.fromhex("e801000000c3c3"), "amd64", load_address=0x1000)
+        proj.hook(0x1006, angr.SIM_PROCEDURES["stubs"]["ReturnUnconstrained"]())
+        cfg = proj.analyses.CFGFast(function_starts=[0x1000], normalize=True)
+
+        disasm = proj.analyses[Disassembly].prep()(function=cfg.kb.functions[0x1006], include_ir=True)
+        assert 0x1006 in disasm.raw_result_map["hooks"]
+        assert not disasm.raw_result_map["ir"]
+
+        disasm = proj.analyses[Disassembly].prep()(function=cfg.kb.functions[0x1000], include_ir=True)
+        assert disasm.raw_result_map["ir"][0x1000]
+
     # TODO: add RVC jump tests
     def test_riscv64_directness_instructions(self):
         # 0x0:  ef 02 40 06    jal     t0, 0x640      ; Direct Call
