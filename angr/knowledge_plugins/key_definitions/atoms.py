@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Hashable
 from enum import Enum, auto
+from typing import Any
 
 from archinfo import Arch, Endness, RegisterOffset
 
@@ -32,14 +34,17 @@ class Atom:
 
     __slots__ = ("_hash", "size")
 
-    def __init__(self, size):
+    size: int
+    _hash: int | None
+
+    def __init__(self, size: int):
         """
         :param size:  The size of the atom in bytes
         """
         self.size = size
         self._hash = None
 
-    def __getstate__(self):
+    def __getstate__(self) -> tuple[dict[str, Any] | None, dict[str, Any]]:
         # Exclude the cached hash from the pickle: it folds in per-process-salted
         # string hashes (e.g. register names), so a persisted value is stale when
         # unpickled in another process. It is recomputed lazily instead.
@@ -51,7 +56,7 @@ class Atom:
         }
         return getattr(self, "__dict__", None), slotstate
 
-    def __setstate__(self, state):
+    def __setstate__(self, state: tuple[dict[str, Any] | None, dict[str, Any] | None] | dict[str, Any]) -> None:
         dictstate, slotstate = state if isinstance(state, tuple) else (None, state)
         if dictstate:
             self.__dict__.update(dictstate)
@@ -60,7 +65,7 @@ class Atom:
                 setattr(self, slot, value)
         self._hash = None
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         raise NotImplementedError
 
     @property
@@ -68,11 +73,11 @@ class Atom:
         return self.size * 8
 
     @property
-    def _size(self):
+    def _size(self) -> int:
         return self.size
 
     @_size.setter
-    def _size(self, v):
+    def _size(self, v: int) -> None:
         self.size = v
 
     @staticmethod
@@ -86,7 +91,7 @@ class Atom:
 
     @staticmethod
     def from_argument(
-        argument: SimFunctionArgument, arch: Arch, full_reg=False, sp: int | None = None
+        argument: SimFunctionArgument, arch: Arch, full_reg: bool = False, sp: int | None = None
     ) -> Register | MemoryLocation:
         """
         Instantiate an `Atom` from a given argument.
@@ -161,16 +166,16 @@ class Atom:
 
     memory = mem
 
-    def _identity(self):
+    def _identity(self) -> Hashable:
         raise NotImplementedError
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         if self._hash is None:
             self._hash = hash(self._identity())
         return self._hash
 
-    def __eq__(self, other):
-        return type(self) is type(other) and self._identity() == other._identity()
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Atom) and type(self) is type(other) and self._identity() == other._identity()
 
     # The atom is serialized as a wrapping ``Atom`` cmessage carrying the per-kind inner cmessage in a oneof field;
     # ``parse_from_cmessage`` dispatches on ``WhichOneof("kind")`` to the right subclass.
@@ -183,14 +188,14 @@ class GuardUse(Atom):
 
     __slots__ = ("target",)
 
-    def __init__(self, target):
+    def __init__(self, target: int):
         super().__init__(0)
-        self.target = target
+        self.target: int = target
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<Guard {self.target:#x}>"
 
-    def _identity(self):
+    def _identity(self) -> tuple[int]:
         return (self.target,)
 
 
@@ -205,10 +210,10 @@ class ConstantSrc(Atom):
         super().__init__(size)
         self.value: int = value
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<Const {self.value}>"
 
-    def _identity(self):
+    def _identity(self) -> tuple[int, int]:
         return (self.value, self.size)
 
 
@@ -221,12 +226,12 @@ class Tmp(Atom):
 
     def __init__(self, tmp_idx: int, size: int):
         super().__init__(size)
-        self.tmp_idx = tmp_idx
+        self.tmp_idx: int = tmp_idx
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<Tmp {self.tmp_idx}>"
 
-    def _identity(self):
+    def _identity(self) -> int:
         return hash(("tmp", self.tmp_idx))
 
 
@@ -247,12 +252,12 @@ class Register(Atom):
     def __init__(self, reg_offset: RegisterOffset | int, size: int):
         super().__init__(size)
 
-        self.reg_offset = RegisterOffset(reg_offset)
+        self.reg_offset: RegisterOffset = RegisterOffset(reg_offset)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<Reg {self.reg_offset}<{self.size}>>"
 
-    def _identity(self):
+    def _identity(self) -> tuple[RegisterOffset, int]:
         return (self.reg_offset, self.size)
 
     def name(self, arch: Arch) -> str:
@@ -279,14 +284,14 @@ class VirtualVariable(Atom):
     ):
         super().__init__(size)
 
-        self.varid = varid
-        self.category = category
+        self.varid: int = varid
+        self.category: ailment.Expr.VirtualVariableCategory = category
         self.oident = oident
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<VVar {self.varid}<{self.size}>>"
 
-    def _identity(self):
+    def _identity(self) -> tuple[int, int]:
         return self.varid, self.size
 
     @property
@@ -334,22 +339,21 @@ class MemoryLocation(Atom):
         "endness",
     )
 
-    def __init__(self, addr: SpOffset | HeapAddress | int, size: int, endness: Endness | None = None):
+    def __init__(self, addr: SpOffset | HeapAddress | int | claripy.ast.BV, size: int, endness: Endness | None = None):
         """
         :param int addr: The address of the beginning memory location slice.
         :param int size: The size of the represented memory location, in bytes.
         """
         super().__init__(size)
 
-        self.addr: SpOffset | int | claripy.ast.BV = addr
-        self.endness = endness
+        self.addr: SpOffset | HeapAddress | int | claripy.ast.BV = addr
+        self.endness: Endness | None = endness
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         address_format = hex(self.addr) if type(self.addr) is int else self.addr
         stack_format = " (stack)" if self.is_on_stack else ""
-        size = f"{self.size}" if isinstance(self.size, int) else self.size
 
-        return f"<Mem {address_format}<{size}>{stack_format}>"
+        return f"<Mem {address_format}<{self.size}>{stack_format}>"
 
     @property
     def is_on_stack(self) -> bool:
@@ -366,7 +370,7 @@ class MemoryLocation(Atom):
             return type(self.addr.offset) is not int
         return True
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         # pylint:disable=isinstance-second-argument-not-valid-type
         return (
             type(other) is MemoryLocation
@@ -381,11 +385,11 @@ class MemoryLocation(Atom):
 
     __hash__ = Atom.__hash__
 
-    def _identity(self):
+    def _identity(self) -> tuple[SpOffset | HeapAddress | int | claripy.ast.BV, int, Endness | None]:
         return self.addr, self.size, self.endness
 
 
-atom_kind_mapping = {
+atom_kind_mapping: dict[AtomKind, type[Atom]] = {
     AtomKind.REGISTER: Register,
     AtomKind.MEMORY: MemoryLocation,
     AtomKind.TMP: Tmp,
