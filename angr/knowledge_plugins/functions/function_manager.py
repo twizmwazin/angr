@@ -9,8 +9,8 @@ import re
 import threading
 import weakref
 from collections import OrderedDict, UserDict, defaultdict
-from collections.abc import Generator
-from typing import TYPE_CHECKING, TypeVar, cast, overload
+from collections.abc import Generator, Iterator
+from typing import TYPE_CHECKING, Generic, cast, overload
 
 import cle
 import lmdb
@@ -18,6 +18,7 @@ import networkx
 from archinfo.arch_soot import SootMethodDescriptor
 from cachetools import LRUCache
 from sortedcontainers import SortedDict, SortedItemsView, SortedKeysView, SortedList, SortedValuesView
+from typing_extensions import TypeVar
 
 from angr.codenode import FuncNode
 from angr.errors import SimEngineError
@@ -32,7 +33,8 @@ if TYPE_CHECKING:
     from angr import KnowledgeBase
     from angr.knowledge_plugins.rtdb import RuntimeDb
 
-K = TypeVar("K", int, SootMethodDescriptor)
+# K is a typing_extensions TypeVar because the PEP 696 ``class C[K = int]`` syntax requires Python 3.13.
+K = TypeVar("K", int, SootMethodDescriptor, default=int)
 
 QUERY_PATTERN = re.compile(r"^(::(.+?))?::(.+)$")
 ADDR_PATTERN = re.compile(r"^(0x[\dA-Fa-f]+)|(\d+)$")
@@ -312,7 +314,7 @@ class SpillingFunctionDict(UserDict[K, Function], FunctionDictBase[K]):
         }
 
     def copy(self) -> SpillingFunctionDict[K]:
-        new_dict = SpillingFunctionDict(
+        new_dict: SpillingFunctionDict[K] = SpillingFunctionDict(
             self._backref,
             self.rtdb,
             key_types=self._key_types,
@@ -755,7 +757,7 @@ class SpillingFunctionDict(UserDict[K, Function], FunctionDictBase[K]):
         self._evict_n(self.cached_count)
 
 
-class FunctionManager[K: (int, SootMethodDescriptor)](KnowledgeBasePlugin, collections.abc.Mapping[K, Function]):
+class FunctionManager(KnowledgeBasePlugin, collections.abc.Mapping[K, Function], Generic[K]):
     """
     When cache_limit is set, the FunctionManager uses a SpillingFunctionDict
     that implements an LRU cache keeping only the most recently accessed N functions
@@ -860,12 +862,12 @@ class FunctionManager[K: (int, SootMethodDescriptor)](KnowledgeBasePlugin, colle
             "callgraph": self.callgraph,
         }
 
-    def copy(self):
+    def copy(self) -> FunctionManager[K]:
         cache_limit = None
         if isinstance(self._function_map, SpillingFunctionDict):
             cache_limit = self._function_map.cache_limit
 
-        fm = FunctionManager(self._kb, cache_limit=cache_limit)
+        fm: FunctionManager[K] = FunctionManager(self._kb, cache_limit=cache_limit)
         for k, v in self._function_map.items():
             # Note that we use shallow copy of Function instances and do not update Function._function_manager to point
             # to fm.
@@ -1157,7 +1159,7 @@ class FunctionManager[K: (int, SootMethodDescriptor)](KnowledgeBasePlugin, colle
     # Dict methods
     #
 
-    def __contains__(self, item):
+    def __contains__(self, item) -> bool:
         if type(item) is int:
             # Delegate to _function_map (SpillingFunctionDict handles spilled addrs)
             return item in self._function_map
@@ -1168,9 +1170,10 @@ class FunctionManager[K: (int, SootMethodDescriptor)](KnowledgeBasePlugin, colle
         except (KeyError, TypeError):
             return False
 
-    def __getitem__(self, k) -> Function:
+    def __getitem__(self, k: K | str) -> Function:
         if isinstance(k, self.function_address_types):
-            f = self.function(addr=k)
+            # function_address_types is only known at runtime, so the isinstance() check cannot narrow k for us
+            f = self.function(addr=cast(K, k))
         elif type(k) is str:
             f = self.function(name=k) or self.function(name=k, check_previous_names=True)
         else:
@@ -1212,11 +1215,11 @@ class FunctionManager[K: (int, SootMethodDescriptor)](KnowledgeBasePlugin, colle
                 f"FunctionManager.__delitem__ only accepts the following address types: {self.function_address_types}"
             )
 
-    def __len__(self):
+    def __len__(self) -> int:
         # Delegate to _function_map (SpillingFunctionDict includes spilled count)
         return len(self._function_map)
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[K]:
         # Delegate to _function_map (SpillingFunctionDict handles spilled addrs)
         yield from self._function_map
 
@@ -1228,7 +1231,7 @@ class FunctionManager[K: (int, SootMethodDescriptor)](KnowledgeBasePlugin, colle
         for addr in self._function_map:
             yield self._function_map.get(addr, meta_only=meta_only)
 
-    def get_by_addr(self, addr, meta_only: bool = False) -> Function:
+    def get_by_addr(self, addr: K, meta_only: bool = False) -> Function:
         return self._function_map.get(addr, meta_only=meta_only)
 
     def get_by_name(self, name: str, check_previous_names: bool = False) -> Generator[Function]:
@@ -1245,7 +1248,7 @@ class FunctionManager[K: (int, SootMethodDescriptor)](KnowledgeBasePlugin, colle
             for addr in addrs:
                 yield self._function_map.get(addr)
 
-    def get_addrs_by_name(self, name: str, check_previous_names: bool = False) -> set[int]:
+    def get_addrs_by_name(self, name: str, check_previous_names: bool = False) -> set[K]:
         if not check_previous_names:
             return self._func_name_to_addrs.get(name, set()).copy()
         return self._old_func_name_to_addrs.get(name, set()) | self._func_name_to_addrs.get(name, set())
@@ -1279,7 +1282,7 @@ class FunctionManager[K: (int, SootMethodDescriptor)](KnowledgeBasePlugin, colle
         # trigger function_name_changed to update function name caches
         self.function_name_changed(func.addr, None, func.name)
 
-    def contains_addr(self, addr):
+    def contains_addr(self, addr: K) -> bool:
         """
         Decide if an address is handled by the function manager.
 
@@ -1302,7 +1305,7 @@ class FunctionManager[K: (int, SootMethodDescriptor)](KnowledgeBasePlugin, colle
         except KeyError:
             return None
 
-    def ceiling_func(self, addr) -> Function | None:
+    def ceiling_func(self, addr: K) -> Function | None:
         """
         Return the function who has the least address that is greater than or equal to `addr`.
 
@@ -1330,7 +1333,7 @@ class FunctionManager[K: (int, SootMethodDescriptor)](KnowledgeBasePlugin, colle
         except KeyError:
             return None
 
-    def floor_func(self, addr):
+    def floor_func(self, addr: K) -> Function | None:
         """
         Return the function who has the greatest address that is less than or equal to `addr`.
 
@@ -1469,13 +1472,13 @@ class FunctionManager[K: (int, SootMethodDescriptor)](KnowledgeBasePlugin, colle
             self._unknown_returning_func_addrs.add(addr)
             self._non_returning_func_addrs.discard(addr)
 
-    def nonreturning_func_addrs(self) -> Generator[int]:
+    def nonreturning_func_addrs(self) -> Generator[K]:
         """
         Yield all non-returning function addresses.
         """
         yield from self._non_returning_func_addrs
 
-    def unknown_returning_func_addrs(self) -> Generator[int]:
+    def unknown_returning_func_addrs(self) -> Generator[K]:
         """
         Yield all function addresses with unknown returning status.
         """
