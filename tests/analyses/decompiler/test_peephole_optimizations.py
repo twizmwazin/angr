@@ -48,6 +48,7 @@ from angr.analyses.decompiler.peephole_optimizations import (
     RemoveNoopConversions,
     RemoveRedundantConversions,
     RemoveRedundantShifts,
+    RewriteMipsGpLoads,
     SarToSignedDiv,
     SimplifyBitwiseInserts,
 )
@@ -1081,6 +1082,23 @@ class TestPeepholeBlockContextFixpoint(unittest.TestCase):
         # a mismatched bias shift is not a division
         add = BinaryOp(manager.next_atom(), "Add", [x, bias], False, bits=64)
         assert opt.optimize(BinaryOp(manager.next_atom(), "Sar", [add, c(3, 8)], True, bits=64)) is None
+
+    def test_rewrite_mips_gp_loads_without_function(self):
+        proj = angr.load_shellcode(b"\x12\x34\x56\x78", "MIPS32")
+        manager = Manager()
+        gp = VirtualVariable(
+            manager.next_atom(), 1, 32, VirtualVariableCategory.REGISTER, oident=proj.arch.registers["gp"][0]
+        )
+        addr = BinaryOp(manager.next_atom(), "Sub", [gp, Const(manager.next_atom(), 0x7FC0, 32)], False, bits=32)
+        load = Load(manager.next_atom(), addr, 4, "Iend_BE")
+
+        assert RewriteMipsGpLoads(proj, proj.kb, manager).optimize(load) is None
+
+        func = proj.kb.functions.function(addr=0, create=True)
+        assert func is not None
+        func.info["gp"] = 0x7FC0
+        out = RewriteMipsGpLoads(proj, proj.kb, manager, func.addr).optimize(load)
+        assert isinstance(out, Const) and out.value == proj.loader.memory.unpack_word(0, size=4)
 
 
 if __name__ == "__main__":

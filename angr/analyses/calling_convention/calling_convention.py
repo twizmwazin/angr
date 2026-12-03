@@ -728,6 +728,7 @@ class CallingConventionAnalysis(Analysis):
         node = self._cfg.get_any_node(self._function.addr)
         if node is None:
             l.warning("%r is not in the CFG. Skip calling convention analysis at call sites.", self._function)
+            return []
 
         facts = []
         in_edges = self._cfg.graph.in_edges(node, data=True)
