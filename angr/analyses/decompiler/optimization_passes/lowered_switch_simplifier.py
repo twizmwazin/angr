@@ -522,6 +522,9 @@ class LoweredSwitchSimplifier(StructuringOptimizationPass):
             # excluded holds the values that failed equality tests on the way
             stack = [(head, 0, 0xFFFF_FFFF_FFFF_FFFF, frozenset())]
             head_varhash = variable_comparisons[head][1]
+            # the order the bounds are kept in: None until the first greater-than node, then "gt" (unsigned) or "sgt"
+            # (signed, on sign-biased values; see _signed_key). a cascade mixing the two cannot be tracked
+            bounds_domain: str | None = None
 
             # visit each comparison node at most once for each head. Otherwise, back edges to earlier comparison nodes
             # (e.g., in character-scanning loops) would cause unbounded re-traversal (see PR #4953)
@@ -648,11 +651,16 @@ class LoweredSwitchSimplifier(StructuringOptimizationPass):
                                 )
                                 used_nodes.add(comp)
 
-                elif op == "gt":
+                elif op in {"gt", "sgt"}:
                     # gt always indicates new subtrees
                     gt_addr, gt_idx, le_addr, le_idx = target, target_idx, next_addr, next_addr_idx
                     # TODO: We don't yet support gt nodes acting as the head of a switch
                     if head_varhash == variable_hash:
+                        if bounds_domain is None:
+                            bounds_domain = op
+                        elif bounds_domain != op:
+                            # signed and unsigned splits of the same variable: the bounds cannot describe both
+                            break
                         successors = [succ for succ in self._graph.successors(comp) if succ is not comp]
                         succ_addrs = {(succ.addr, succ.idx) for succ in successors}
                         if succ_addrs != {(gt_addr, gt_idx), (le_addr, le_idx)}:
@@ -687,7 +695,14 @@ class LoweredSwitchSimplifier(StructuringOptimizationPass):
                         ):
                             if added:
                                 continue
-                            count, single = self._count_remaining_values(lo, hi, excluded)
+                            if op == "sgt":
+                                count, single = self._count_remaining_values(
+                                    lo, hi, frozenset(self._signed_key(v, expr.bits) for v in excluded)
+                                )
+                                if single is not None:
+                                    single = self._signed_key(single, expr.bits)
+                            else:
+                                count, single = self._count_remaining_values(lo, hi, excluded)
                             if single is not None:
                                 cases.append(Case(comp, comp_type, variable_hash, expr, single, addr, idx_, None))
                                 used_nodes.add(comp)
@@ -939,6 +954,14 @@ class LoweredSwitchSimplifier(StructuringOptimizationPass):
         return True
 
     @staticmethod
+    def _signed_key(value: int, bits: int) -> int:
+        """
+        Flip the sign bit of a bits-wide value: the unsigned order of the results is the signed order of the inputs.
+        The mapping is its own inverse.
+        """
+        return (value ^ (1 << (bits - 1))) & ((1 << bits) - 1)
+
+    @staticmethod
     def _count_remaining_values(lo: int, hi: int, excluded: frozenset[int]) -> tuple[int, int | None]:
         """
         Count the values in [lo, hi] that are not excluded, and return the value itself if there is exactly one.
@@ -1116,28 +1139,30 @@ class LoweredSwitchSimplifier(StructuringOptimizationPass):
                     op = cond.op
                     if stmt.true_target.value == stmt.false_target.value:
                         return None
+                    # the walk tracks the bounds of the variable in unsigned order. a signed comparison is tracked
+                    # on sign-biased values, whose unsigned order is the signed order of the original ones
+                    op_str = "sgt" if cond.signed else "gt"
+                    if cond.signed:
+                        value = LoweredSwitchSimplifier._signed_key(value, cond.operands[0].bits)
                     if op == BinaryOpKind.CmpGT:
-                        op_str = "gt"
                         gt_node_addr = stmt.true_target.value
                         gt_node_idx = stmt.true_target_idx
                         le_node_addr = stmt.false_target.value
                         le_node_idx = stmt.false_target_idx
                     elif op == BinaryOpKind.CmpGE:
-                        op_str = "gt"
-                        value += 1
+                        # x >= v is x > v - 1
+                        value -= 1
                         gt_node_addr = stmt.true_target.value
                         gt_node_idx = stmt.true_target_idx
                         le_node_addr = stmt.false_target.value
                         le_node_idx = stmt.false_target_idx
                     elif op == BinaryOpKind.CmpLT:
-                        op_str = "gt"
                         value -= 1
                         gt_node_addr = stmt.false_target.value
                         gt_node_idx = stmt.false_target_idx
                         le_node_addr = stmt.true_target.value
                         le_node_idx = stmt.true_target_idx
                     elif op == BinaryOpKind.CmpLE:
-                        op_str = "gt"
                         gt_node_addr = stmt.false_target.value
                         gt_node_idx = stmt.false_target_idx
                         le_node_addr = stmt.true_target.value
