@@ -327,19 +327,33 @@ class SimplifierAILEngine(
                 #                         operand_expr.signed,
                 #                         **operand_expr.tags)
             elif (
-                isinstance(operand_expr.operands[0], ailment.expression.Convert)
-                and isinstance(operand_expr.operands[1], ailment.expression.Convert)
-                and operand_expr.operands[0].from_bits == operand_expr.operands[1].from_bits
-            ) and (
-                operand_expr.operands[0].to_bits == operand_expr.operands[1].to_bits
-                and expr.from_bits == operand_expr.operands[0].to_bits
-                and expr.to_bits == operand_expr.operands[1].from_bits
+                (
+                    isinstance(operand_expr.operands[0], ailment.expression.Convert)
+                    and isinstance(operand_expr.operands[1], ailment.expression.Convert)
+                    and operand_expr.operands[0].from_bits == operand_expr.operands[1].from_bits
+                )
+                and (
+                    operand_expr.operands[0].to_bits == operand_expr.operands[1].to_bits
+                    and expr.from_bits == operand_expr.operands[0].to_bits
+                    and expr.to_bits == operand_expr.operands[1].from_bits
+                )
+                and (
+                    # a narrowed division is the same division only when both operands were extended the way the
+                    # division reads them: (int)((long)a /u (long)b) is not a /u b when a and b were sign-extended
+                    operand_expr.op not in {"Div", "Mod"}
+                    or all(
+                        is_scalar_int_convert(operand)
+                        and operand.from_bits < operand.to_bits
+                        and operand.is_signed == operand_expr.signed
+                        for operand in operand_expr.operands
+                    )
+                )
             ):
                 return ailment.expression.BinaryOp(
                     operand_expr.idx,
                     operand_expr.op,
                     [operand_expr.operands[0].operand, operand_expr.operands[1].operand],
-                    expr.is_signed,
+                    operand_expr.signed,
                     **operand_expr.tags,
                 )
 
