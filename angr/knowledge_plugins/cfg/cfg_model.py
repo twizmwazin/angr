@@ -981,21 +981,26 @@ class CFGModel(Serializable):
     ) -> int | None:
         new_addr = memory_data.addr + memory_data.size
 
-        next_free_pos = seg_list.next_free_pos(new_addr)
-
         assert memory_data.max_size is not None
         max_size = memory_data.max_size - memory_data.size
 
         # find the immediate next memory data entry to see if max_size needs to be reduced
-        try:
-            next_obj_addr = next(self.memory_data.irange(minimum=new_addr))
+        next_obj_addr = next(self.memory_data.irange(minimum=new_addr), None)
+        if next_obj_addr is not None:
+            # Only a free position before the next entry is of interest, so stop looking there.
+            # SegmentList.next_free_pos() has no upper bound and walks every touching segment that follows, which is
+            # linear per call (and quadratic overall) once the segment list is one long run of touching segments.
+            next_free_pos = new_addr
+            while next_free_pos < next_obj_addr:
+                seg = seg_list.occupied_by(next_free_pos)
+                if seg is None:
+                    break
+                next_free_pos = seg[0] + seg[1]
             if next_free_pos >= next_obj_addr:
                 # no gap exists between next_addr and next_obj_addr
                 return None
             new_addr = next_free_pos
             max_size = next_obj_addr
-        except StopIteration:
-            pass
 
         max_size = min(max_size, memory_data.addr + memory_data.max_size - new_addr)
         if next_addr is not None:
