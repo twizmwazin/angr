@@ -281,6 +281,34 @@ class TestUnknownAILOperations(TestCase):
         assert engine._handle_expr_UnaryOp(unop) in (None, unop)
 
 
+class TestSimplifierNarrowedDivision(TestCase):
+    def test_narrowed_division_keeps_its_signedness(self):
+        # (int)((long)a / (long)b) is a / b at 32 bits only when the extensions match the division's signedness, and
+        # the narrowed division then has the original division's signedness, whatever the truncation's flag says
+        engine = SimplifierAILEngine(SimpleNamespace(arch=archinfo.ArchAMD64()))  # pyright: ignore[reportArgumentType]
+        engine.state = SimplifierAILState(engine.arch)
+        for op in ("Div", "Mod"):
+            for signed in (False, True):
+                for lhs_signed, rhs_signed in ((False, False), (False, True), (True, False), (True, True)):
+                    with self.subTest(op=op, signed=signed, lhs_signed=lhs_signed, rhs_signed=rhs_signed):
+                        operands = [
+                            VirtualVariable(10, 1, 32, VirtualVariableCategory.REGISTER, oident=16),
+                            VirtualVariable(11, 2, 32, VirtualVariableCategory.REGISTER, oident=24),
+                        ]
+                        widened = [
+                            ailment.Expr.Convert(20 + i, 32, 64, extension_signed, operand)
+                            for i, (extension_signed, operand) in enumerate(zip((lhs_signed, rhs_signed), operands))
+                        ]
+                        div = BinaryOp(30, op, widened, signed, bits=64)
+                        result = engine._handle_expr_Convert(ailment.Expr.Convert(31, 64, 32, not signed, div))
+                        if lhs_signed == rhs_signed == signed:
+                            assert isinstance(result, BinaryOp) and result.op == op
+                            assert result.signed == signed and result.bits == 32
+                            assert list(result.operands) == operands
+                        else:
+                            assert isinstance(result, ailment.Expr.Convert) and result.to_bits == 32
+
+
 class TestVectorConversionUnops(TestCase):
     """
     A lane-wise VEX conversion spells lane widths in its name, so the widths parsed out of the name
