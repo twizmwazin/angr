@@ -414,7 +414,6 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
                     expr.operands[0] if new_op0 is None else new_op0,
                     expr.operands[1] if new_op1 is None else new_op1,
                 ],
-                expr.signed,
                 bits=expr.bits,
                 rounding_mode=expr.rounding_mode,
                 vector_count=expr.vector_count,

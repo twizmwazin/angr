@@ -275,7 +275,7 @@ class TestUnknownAILOperations(TestCase):
         engine = SimplifierAILEngine(proj)
         engine.state = SimplifierAILState(proj.arch)
         vvar = VirtualVariable(0, 1, 128, VirtualVariableCategory.REGISTER, oident=16)
-        binop = BinaryOp(1, "PermOrZeroV", [vvar, vvar], False, bits=128)
+        binop = BinaryOp(1, "PermOrZeroV", [vvar, vvar], bits=128)
         unop = UnaryOp(2, "SomethingNew", vvar, bits=128)
         assert engine._handle_expr_BinaryOp(binop) in (None, binop)
         assert engine._handle_expr_UnaryOp(unop) in (None, unop)
@@ -287,26 +287,25 @@ class TestSimplifierNarrowedDivision(TestCase):
         # the narrowed division then has the original division's signedness, whatever the truncation's flag says
         engine = SimplifierAILEngine(SimpleNamespace(arch=archinfo.ArchAMD64()))  # pyright: ignore[reportArgumentType]
         engine.state = SimplifierAILState(engine.arch)
-        for op in ("Div", "Mod"):
-            for signed in (False, True):
-                for lhs_signed, rhs_signed in ((False, False), (False, True), (True, False), (True, True)):
-                    with self.subTest(op=op, signed=signed, lhs_signed=lhs_signed, rhs_signed=rhs_signed):
-                        operands = [
-                            VirtualVariable(10, 1, 32, VirtualVariableCategory.REGISTER, oident=16),
-                            VirtualVariable(11, 2, 32, VirtualVariableCategory.REGISTER, oident=24),
-                        ]
-                        widened = [
-                            ailment.Expr.Convert(20 + i, 32, 64, extension_signed, operand)
-                            for i, (extension_signed, operand) in enumerate(zip((lhs_signed, rhs_signed), operands))
-                        ]
-                        div = BinaryOp(30, op, widened, signed, bits=64)
-                        result = engine._handle_expr_Convert(ailment.Expr.Convert(31, 64, 32, not signed, div))
-                        if lhs_signed == rhs_signed == signed:
-                            assert isinstance(result, BinaryOp) and result.op == op
-                            assert result.signed == signed and result.bits == 32
-                            assert list(result.operands) == operands
-                        else:
-                            assert isinstance(result, ailment.Expr.Convert) and result.to_bits == 32
+        for op, signed in (("Div", False), ("DivS", True), ("Mod", False), ("ModS", True)):
+            for lhs_signed, rhs_signed in ((False, False), (False, True), (True, False), (True, True)):
+                with self.subTest(op=op, signed=signed, lhs_signed=lhs_signed, rhs_signed=rhs_signed):
+                    operands = [
+                        VirtualVariable(10, 1, 32, VirtualVariableCategory.REGISTER, oident=16),
+                        VirtualVariable(11, 2, 32, VirtualVariableCategory.REGISTER, oident=24),
+                    ]
+                    widened = [
+                        ailment.Expr.Convert(20 + i, 32, 64, extension_signed, operand)
+                        for i, (extension_signed, operand) in enumerate(zip((lhs_signed, rhs_signed), operands))
+                    ]
+                    div = BinaryOp(30, op, widened, bits=64)
+                    result = engine._handle_expr_Convert(ailment.Expr.Convert(31, 64, 32, not signed, div))
+                    if lhs_signed == rhs_signed == signed:
+                        assert isinstance(result, BinaryOp) and result.op == op
+                        assert result.bits == 32
+                        assert list(result.operands) == operands
+                    else:
+                        assert isinstance(result, ailment.Expr.Convert) and result.to_bits == 32
 
 
 class TestVectorConversionUnops(TestCase):

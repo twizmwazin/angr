@@ -68,7 +68,11 @@ class MagicDivisionSimplifier(PeepholeOptimizationExprBase):
 
     def _div(self, expr: Expression, x: Expression, divisor: int, signed: bool) -> Expression:
         r = BinaryOp(
-            expr.idx, "Div", [x, Const(self.manager.next_atom(), divisor, x.bits)], signed, bits=x.bits, **expr.tags
+            expr.idx,
+            "DivS" if signed else "Div",
+            [x, Const(self.manager.next_atom(), divisor, x.bits)],
+            bits=x.bits,
+            **expr.tags,
         )
         if r.bits != expr.bits:
             r = Convert(self.manager.next_atom(), r.bits, expr.bits, False, r, **expr.tags)
@@ -128,9 +132,7 @@ class MagicDivisionSimplifier(PeepholeOptimizationExprBase):
         add = masked.operands[0]
         for a, bias in (add.operands, add.operands[::-1]):
             if a.likes(x) and self._is_sign_bias(bias, x, k):
-                return BinaryOp(
-                    expr.idx, "Mod", [x, Const(self.manager.next_atom(), 1 << k, n)], True, bits=n, **expr.tags
-                )
+                return BinaryOp(expr.idx, "ModS", [x, Const(self.manager.next_atom(), 1 << k, n)], bits=n, **expr.tags)
         return None
 
     # multiply-high sequences
@@ -150,7 +152,7 @@ class MagicDivisionSimplifier(PeepholeOptimizationExprBase):
         if extra < 0:
             return None
         mul = sh.operands[0]
-        if not (isinstance(mul, BinaryOp) and mul.op == "Mull" and mul.bits == 2 * n):
+        if not (isinstance(mul, BinaryOp) and mul.op in {"Mull", "MullS"} and mul.bits == 2 * n):
             return None
         a, b = mul.operands
         if _is_const(a) and not _is_const(b):
@@ -163,7 +165,7 @@ class MagicDivisionSimplifier(PeepholeOptimizationExprBase):
             x = x.operand
         if x.bits != n:
             return None
-        return x, m, bool(mul.signed), extra
+        return x, m, mul.op == "MullS", extra
 
     def _match_signed_magic(self, expr: BinaryOp):
         lhs, rhs = expr.operands

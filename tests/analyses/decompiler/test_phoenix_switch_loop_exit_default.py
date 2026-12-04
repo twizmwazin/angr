@@ -30,7 +30,7 @@ class TestPhoenixSwitchLoopExitDefault(unittest.TestCase):
         return Register(self.manager.next_atom(), offset, 32)
 
     def _cmp(self, op, reg, value):
-        return BinaryOp(self.manager.next_atom(), op, [self._reg(reg), self._const(value)], False, bits=1)
+        return BinaryOp(self.manager.next_atom(), op, [self._reg(reg), self._const(value)], bits=1)
 
     def _cond_block(self, addr, cond, true_addr, false_addr, *, before=()):
         jump = ConditionalJump(

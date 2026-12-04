@@ -43,7 +43,7 @@ class TestPhoenixSharedSwitchDefault(unittest.TestCase):
         index = Register(manager.next_atom(), 8, 32)
 
         def bounds_check(addr, dispatch_addr, default_addr):
-            cond = BinaryOp(manager.next_atom(), "CmpLE", [index, constant(1)], False, bits=1)
+            cond = BinaryOp(manager.next_atom(), "CmpLE", [index, constant(1)], bits=1)
             return Block(
                 addr,
                 4,
@@ -55,15 +55,15 @@ class TestPhoenixSharedSwitchDefault(unittest.TestCase):
             )
 
         def dispatch(addr, table):
-            offset = BinaryOp(manager.next_atom(), "Mul", [index, constant(4)], False, bits=32)
-            address = BinaryOp(manager.next_atom(), "Add", [offset, constant(table)], False, bits=32)
+            offset = BinaryOp(manager.next_atom(), "Mul", [index, constant(4)], bits=32)
+            address = BinaryOp(manager.next_atom(), "Add", [offset, constant(table)], bits=32)
             return Block(
                 addr,
                 4,
                 statements=[Jump(manager.next_atom(), Load(manager.next_atom(), address, 4, "Iend_LE"), ins_addr=addr)],
             )
 
-        head_cond = BinaryOp(manager.next_atom(), "CmpEQ", [Register(manager.next_atom(), 12, 32), constant(0)], False)
+        head_cond = BinaryOp(manager.next_atom(), "CmpEQ", [Register(manager.next_atom(), 12, 32), constant(0)])
         head = Block(
             0x400000,
             4,

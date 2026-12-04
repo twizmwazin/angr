@@ -77,10 +77,10 @@ SIGNED_CASCADE_CODE = bytes.fromhex(
 )
 
 
-def _ordered_comparison_block(op: str, value: int, signed: bool) -> Block:
+def _ordered_comparison_block(op: str, value: int) -> Block:
     """A block ending in ``if (v <op> value) goto 0x1000; else goto 0x2000;`` on a 32-bit variable ``v``."""
     v = VirtualVariable(1, 1, 32, VirtualVariableCategory.REGISTER, oident=16)
-    cond = BinaryOp(2, op, [v, Const(3, value, 32)], signed, bits=1)
+    cond = BinaryOp(2, op, [v, Const(3, value, 32)], bits=1)
     stmt = ConditionalJump(4, cond, Const(5, 0x1000, 64), Const(6, 0x2000, 64), ins_addr=0x400000)
     return Block(0x400000, 4, statements=[stmt])
 
@@ -96,13 +96,13 @@ class TestLoweredSwitchSimplifier(unittest.TestCase):
             # v >= 10 is v > 9
             ("CmpGE", 10, False, 9, 0x1000),
             # signed thresholds are sign-biased (the sign bit flipped), so they are ordered as signed values
-            ("CmpGT", 0, True, 0x8000_0000, 0x1000),
-            ("CmpLE", 0xFFFF_FFFF, True, 0x7FFF_FFFF, 0x2000),
-            ("CmpLT", 0, True, 0x7FFF_FFFF, 0x2000),
+            ("CmpGTS", 0, True, 0x8000_0000, 0x1000),
+            ("CmpLES", 0xFFFF_FFFF, True, 0x7FFF_FFFF, 0x2000),
+            ("CmpLTS", 0, True, 0x7FFF_FFFF, 0x2000),
         ):
             with self.subTest(op=op, value=value, signed=signed):
                 r = LoweredSwitchSimplifier._find_switch_variable_comparison_type_c(
-                    _ordered_comparison_block(op, value, signed), VariableMap()
+                    _ordered_comparison_block(op, value), VariableMap()
                 )
                 assert r is not None
                 _, op_str, _, r_threshold, _, r_gt_addr, _, r_le_addr, _ = r

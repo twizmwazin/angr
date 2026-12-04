@@ -342,7 +342,6 @@ def extract_partial_expr(base_expr: Expression, off: int, size: int, ail_manager
         ail_manager.next_atom(),
         "And",
         [base_expr, base_mask],
-        False,
         bits=base_expr.bits,
         **base_expr.tags,
     )

@@ -181,16 +181,16 @@ class _Builder:
         return Const(self.m.next_atom(), value, 32)
 
     def binop(self, op: str, lhs: Expression, rhs: Expression) -> Expression:
-        return BinaryOp(self.m.next_atom(), op, [lhs, rhs], False, bits=32)
+        return BinaryOp(self.m.next_atom(), op, [lhs, rhs], bits=32)
 
     def cmp(self, op: str, varid: int, value: int) -> Expression:
-        return BinaryOp(self.m.next_atom(), op, [self.var(varid), self.const(value)], False, bits=1)
+        return BinaryOp(self.m.next_atom(), op, [self.var(varid), self.const(value)], bits=1)
 
     def and_(self, lhs: Expression, rhs: Expression) -> Expression:
-        return BinaryOp(self.m.next_atom(), "LogicalAnd", [lhs, rhs], False, bits=1)
+        return BinaryOp(self.m.next_atom(), "LogicalAnd", [lhs, rhs], bits=1)
 
     def or_(self, lhs: Expression, rhs: Expression) -> Expression:
-        return BinaryOp(self.m.next_atom(), "LogicalOr", [lhs, rhs], False, bits=1)
+        return BinaryOp(self.m.next_atom(), "LogicalOr", [lhs, rhs], bits=1)
 
     def not_(self, operand: Expression) -> Expression:
         return UnaryOp(self.m.next_atom(), "Not", operand, bits=1)

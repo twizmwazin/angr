@@ -569,7 +569,7 @@ class InlinedStringTransformationAILEngine(
         if a is None or b is None:
             return None
         xt = a.size()
-        if expr.signed:
+        if expr.op == "MullS":
             return a.sign_extend(xt) * b.sign_extend(xt)
         return a.zero_extend(xt) * b.zero_extend(xt)
 

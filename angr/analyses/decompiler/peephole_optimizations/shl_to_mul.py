@@ -19,7 +19,6 @@ class ShlToMul(PeepholeOptimizationExprBase):
                 expr.idx,
                 "Mul",
                 [expr.operands[0], mul_amount],
-                expr.signed,
                 **expr.tags,
             )
 

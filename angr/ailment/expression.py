@@ -310,6 +310,10 @@ else:
         "CmpGE": 1,
         "CmpLE": 1,
         "CmpGT": 1,
+        "CmpLTS": 1,
+        "CmpGES": 1,
+        "CmpLES": 1,
+        "CmpGTS": 1,
         "CmpEQF": 1,
         "CmpNEF": 1,
         "CmpLTF": 1,
@@ -347,6 +351,10 @@ else:
             "CmpGE": "CmpLT",
             "CmpLE": "CmpGT",
             "CmpGT": "CmpLE",
+            "CmpLTS": "CmpGES",
+            "CmpGES": "CmpLTS",
+            "CmpLES": "CmpGTS",
+            "CmpGTS": "CmpLES",
             "CmpEQF": "CmpNEF",
             "CmpNEF": "CmpEQF",
             "CmpLTF": "CmpGEF",
@@ -360,7 +368,6 @@ else:
             idx,
             op,
             operands,
-            signed=False,
             *,
             bits=None,
             rounding_mode=None,
@@ -374,7 +381,6 @@ else:
                 idx,
                 op,
                 operands,
-                signed,
                 bits=bits,
                 rounding_mode=rounding_mode,
                 vector_count=vector_count,
@@ -755,6 +761,44 @@ FLOAT_OPS: frozenset[str] = frozenset(
     }
 )
 
+# Signed and unsigned integer operations are distinct ops. The signed one carries an ``S`` suffix (``CmpLT`` and
+# ``CmpLTS``, ``Div`` and ``DivS``); a lane-wise op carries it before the ``V`` (``MaxV`` and ``MaxSV``). These are the
+# scalar signed ops, each mapped to its unsigned counterpart.
+SIGNED_OPS: dict[str, str] = {
+    "CmpLTS": "CmpLT",
+    "CmpLES": "CmpLE",
+    "CmpGTS": "CmpGT",
+    "CmpGES": "CmpGE",
+    "CmpORDS": "CmpORD",
+    "DivS": "Div",
+    "ModS": "Mod",
+    "MullS": "Mull",
+}
+# Each scalar unsigned op that has a signed counterpart, mapped to it.
+UNSIGNED_OPS: dict[str, str] = {v: k for k, v in SIGNED_OPS.items()}
+# The signed lane-wise integer ops that analyses handle, each mapped to its unsigned counterpart. The VEX converter
+# names every signed lane-wise integer op ``<op>SV`` (``AvgSV``, ``WidenSV``, ...); those not listed here are still
+# recognized by is_signed_op and unsigned_op.
+SIGNED_VECTOR_OPS: dict[str, str] = {
+    f"{op}SV": f"{op}V" for op in ("CmpGT", "CmpLT", "Max", "Min", "QAdd", "QSub", "MulHi", "QNarrowBin", "HAdd")
+}
+
+
+def is_signed_op(op: str) -> bool:
+    """Whether *op* is a signed integer operation."""
+    return op in SIGNED_OPS or op.endswith("SV")
+
+
+def unsigned_op(op: str) -> str:
+    """The unsigned counterpart of *op*, or *op* itself when it is not a signed op."""
+    s = SIGNED_OPS.get(op)
+    if s is not None:
+        return s
+    if op.endswith("SV"):
+        return f"{op[:-2]}V"
+    return op
+
+
 _LOGICAL_DUAL = {"LogicalAnd": "LogicalOr", "LogicalOr": "LogicalAnd"}
 
 
@@ -780,7 +824,6 @@ def negate(expr: Expression, manager) -> Expression:
                 expr.idx,
                 BinaryOp.COMPARISON_NEGATION[expr.op],
                 expr.operands,
-                signed=expr.signed,
                 bits=expr.bits,
                 rounding_mode=expr.rounding_mode,
                 **dict(expr.tags),
@@ -791,7 +834,6 @@ def negate(expr: Expression, manager) -> Expression:
                 expr.idx,
                 _LOGICAL_DUAL[expr.op],
                 [negate(operand, manager) for operand in expr.operands],
-                signed=expr.signed,
                 bits=expr.bits,
                 **dict(expr.tags),
             )
@@ -801,6 +843,9 @@ def negate(expr: Expression, manager) -> Expression:
 __all__ = [
     "FLOAT_OPS",
     "ITE",
+    "SIGNED_OPS",
+    "SIGNED_VECTOR_OPS",
+    "UNSIGNED_OPS",
     "Array",
     "Atom",
     "BasePointerOffset",
@@ -833,5 +878,7 @@ __all__ = [
     "VEXCCallExpression",
     "VirtualVariable",
     "VirtualVariableCategory",
+    "is_signed_op",
     "negate",
+    "unsigned_op",
 ]

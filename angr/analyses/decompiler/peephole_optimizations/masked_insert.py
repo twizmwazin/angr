@@ -109,7 +109,6 @@ class SimplifyMaskedInsert(PeepholeOptimizationExprBase):
                     self.manager.next_atom(),
                     "Shl",
                     [part, Const(self.manager.next_atom(), shift, 8)],
-                    False,
                     bits=expr.bits,
                     **inner.tags,
                 )
@@ -121,7 +120,6 @@ class SimplifyMaskedInsert(PeepholeOptimizationExprBase):
             expr.idx,
             "And",
             [part, Const(self.manager.next_atom(), mask, expr.bits)],
-            False,
             bits=expr.bits,
             **expr.tags,
         )

@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from angr.ailment.block import Block as AILBlock
-from angr.ailment.expression import BinaryOp, Expression
+from angr.ailment.expression import UNSIGNED_OPS, BinaryOp, Expression, is_signed_op, unsigned_op
 from angr.ailment.statement import Statement
 from angr.analyses.decompiler.ail_simplifier import AILBlockRewriter
 from angr.analyses.decompiler.sequence_walker import SequenceWalker
@@ -35,7 +35,7 @@ class OuterWalker(SequenceWalker):
                 node.condition is not None
                 and "ins_addr" in node.condition.tags
                 and node.condition.tags["ins_addr"] == desc.ins_addr
-                and node.condition.op == desc.op
+                and unsigned_op(node.condition.op) == unsigned_op(desc.op)
             ):
                 node.condition = self._swap_expr_op(new_op, node.condition)
         return super()._handle_Condition(node, **kwargs)
@@ -46,7 +46,7 @@ class OuterWalker(SequenceWalker):
                 node.condition is not None
                 and "ins_addr" in node.condition.tags
                 and node.condition.tags["ins_addr"] == desc.ins_addr
-                and node.condition.op == desc.op
+                and unsigned_op(node.condition.op) == unsigned_op(desc.op)
             ):
                 node.condition = self._swap_expr_op(new_op, node.condition)
         return super()._handle_Loop(node, **kwargs)
@@ -57,16 +57,23 @@ class OuterWalker(SequenceWalker):
                 node.condition is not None
                 and "ins_addr" in node.condition.tags
                 and node.condition.tags["ins_addr"] == desc.ins_addr
-                and node.condition.op == desc.op
+                and unsigned_op(node.condition.op) == unsigned_op(desc.op)
             ):
                 node.condition = self._swap_expr_op(new_op, node.condition)
         return super()._handle_ConditionalBreak(node, **kwargs)
 
     @staticmethod
     def _swap_expr_op(new_op: str, atom: Expression) -> Expression | None:
-        # swap
+        # swap. new_op is named as the decompiled code shows it, without signedness: the swapped operation keeps the
+        # signedness of the one it replaces
+        if is_signed_op(atom.op):
+            new_op = UNSIGNED_OPS.get(new_op, new_op)
         return BinaryOp(
-            atom.idx, new_op, (atom.operands[1], atom.operands[0]), atom.signed, bits=atom.bits, **atom.tags
+            atom.idx,
+            new_op,
+            (atom.operands[1], atom.operands[0]),
+            bits=atom.bits,
+            **atom.tags,
         )
 
 

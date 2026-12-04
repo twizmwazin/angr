@@ -5801,12 +5801,14 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
         if isinstance(rhs, GoConstant) and expr.op in {"Shl", "Shr", "Sar", "Rol", "Ror"}:
             # a shift count is a number, never a rune
             rhs.fmt_char = False
-        if expr.op in _GO_CMP_SWAP and isinstance(lhs, GoConstant) and not isinstance(rhs, GoConstant):
+        # signedness is carried by the operand types (and `signed` for Div/Mod); the Go node keeps the base op
+        base_op = Expr.unsigned_op(expr.op)
+        if base_op in _GO_CMP_SWAP and isinstance(lhs, GoConstant) and not isinstance(rhs, GoConstant):
             # `0x10 > x` reads as `x < 0x10`
             lhs, rhs = rhs, lhs
-            op = _GO_CMP_SWAP[expr.op]
+            op = _GO_CMP_SWAP[base_op]
         else:
-            op = expr.op
+            op = base_op
         if expr.op.startswith("Cmp"):
             # `x > 0` with a nilable-typed zero on one side and an integer on the other is an integer comparison
             for const, other in ((lhs, rhs), (rhs, lhs)):
@@ -5827,8 +5829,8 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
             codegen=self,
             collapsed=expr.depth > self.binop_depth_cutoff,
         )
-        if expr.op in {"Div", "Mod", "DivF"}:
-            r.signed = expr.signed
+        if base_op in {"Div", "Mod", "DivF"}:
+            r.signed = Expr.is_signed_op(expr.op)
         return r
 
     def _handle_Expr_Convert(self, expr: Expr.Convert, **kwargs):

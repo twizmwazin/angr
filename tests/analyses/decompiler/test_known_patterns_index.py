@@ -50,7 +50,7 @@ class TestIndexKeys(unittest.TestCase):
     def test_literal_operands_of_an_expression(self):
         manager = Manager()
         x = VirtualVariable(manager.next_atom(), 1, 64, VirtualVariableCategory.REGISTER, oident=16)
-        expr = BinaryOp(manager.next_atom(), "Mul", [x, Const(manager.next_atom(), 9, 64)], False)
+        expr = BinaryOp(manager.next_atom(), "Mul", [x, Const(manager.next_atom(), 9, 64)])
         assert expr_const_operands(expr) == (9,)
         assert expr_const_operands(x) == ()
 
@@ -72,7 +72,7 @@ class TestFinderIndex(unittest.TestCase):
             x = VirtualVariable(manager.next_atom(), 10 + i, 64, VirtualVariableCategory.REGISTER, oident=16)
             y = VirtualVariable(manager.next_atom(), 1000 + i, 64, VirtualVariableCategory.REGISTER, oident=24)
             # multiplies by a constant no pattern asks for
-            mul = BinaryOp(manager.next_atom(), "Mul", [x, Const(manager.next_atom(), 0x7777 + i, 64)], False)
+            mul = BinaryOp(manager.next_atom(), "Mul", [x, Const(manager.next_atom(), 0x7777 + i, 64)])
             stmts.append(Assignment(manager.next_atom(), y, mul))
         stmts.append(Return(manager.next_atom(), []))
         block = Block(self.func.addr, 1, statements=stmts)

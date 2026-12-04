@@ -20,6 +20,8 @@ from angr.ailment.expression import (
     Phi,
     StringLiteral,
     VirtualVariable,
+    is_signed_op,
+    unsigned_op,
 )
 from angr.ailment.statement import Assignment, ConditionalJump, Jump, Label
 from angr.utils.ail import find_call
@@ -44,13 +46,14 @@ def _strip(expr: Expression) -> Expression:
 def _cmp_with_const(cond: Expression) -> tuple[str, Expression, int] | None:
     """``x <op> c`` (either operand order, ``c`` an integer constant) -> (op, x, c)."""
     cond = _strip(cond)
-    if not isinstance(cond, BinaryOp) or cond.op not in _NEGATE:
+    if not isinstance(cond, BinaryOp) or unsigned_op(cond.op) not in _NEGATE:
         return None
+    op = unsigned_op(cond.op)
     a, b = (_strip(o) for o in cond.operands)
     if isinstance(b, Const) and b.is_int and not isinstance(a, Const):
-        return cond.op, a, b.value_int
+        return op, a, b.value_int
     if isinstance(a, Const) and a.is_int and not isinstance(b, Const):
-        return _SWAP[cond.op], b, a.value_int
+        return _SWAP[op], b, a.value_int
     return None
 
 
@@ -586,13 +589,13 @@ class StringSwitchFlattener:
         x = hit[1]
         values = self._r.values
         if values.is_len_of(x, base):
-            return "len", hit, cast(BinaryOp, cond).signed
+            return "len", hit, is_signed_op(cast(BinaryOp, cond).op)
         if isinstance(x, VirtualVariable):
             x = _strip(values.expand(x))
         if isinstance(x, Load):
             ptr, off = _addr_and_offset(x.addr)
             if ptr is not None and values.piece(ptr, base) == 0:
-                return "bytes", hit, cast(BinaryOp, cond).signed, off, x.size
+                return "bytes", hit, is_signed_op(cast(BinaryOp, cond).op), off, x.size
         return None
 
     def _jump_only(self, block: Block) -> bool:

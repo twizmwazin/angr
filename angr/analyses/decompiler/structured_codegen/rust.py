@@ -4405,7 +4405,7 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
         rhs = self._handle(expr.operands[1])
 
         return RustBinaryOp(
-            expr.op,
+            Expr.unsigned_op(expr.op),
             lhs,
             rhs,
             tags=expr.tags,

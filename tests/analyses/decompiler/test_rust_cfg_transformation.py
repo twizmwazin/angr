@@ -43,7 +43,7 @@ class TestRustCFGTransformation(unittest.TestCase):
     @staticmethod
     def _graph_with_condjump():
         m = Manager()
-        cond = BinaryOp(m.next_atom(), "CmpEQ", [Register(m.next_atom(), 16, 64), Const(m.next_atom(), 0, 64)], False)
+        cond = BinaryOp(m.next_atom(), "CmpEQ", [Register(m.next_atom(), 16, 64), Const(m.next_atom(), 0, 64)])
         head = Block(
             0x100,
             1,

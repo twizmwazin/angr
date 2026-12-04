@@ -133,9 +133,8 @@ class TestAILExec(unittest.TestCase):
             with self.subTest(signed=signed):
                 expr = ailment.expression.BinaryOp(
                     None,
-                    "HAddV",
+                    "HAddSV" if signed else "HAddV",
                     (left, right),
-                    signed,
                     bits=32,
                     vector_count=4,
                     vector_size=8,

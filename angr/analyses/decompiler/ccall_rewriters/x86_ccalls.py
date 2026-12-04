@@ -132,7 +132,7 @@ class X86CCallRewriter(CCallRewriterBase):
                             ccall.tags,
                         )
 
-                        r = Expr.BinaryOp(ccall.idx, "CmpLE", (dep_1, dep_2), signed=True, bits=1, **ccall.tags)
+                        r = Expr.BinaryOp(ccall.idx, "CmpLES", (dep_1, dep_2), bits=1, **ccall.tags)
                         return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
                 elif cond_v == X86_CondTypes["CondO"]:
                     op_v = op.value
@@ -157,7 +157,7 @@ class X86CCallRewriter(CCallRewriterBase):
                             **ccall.tags,
                         )
                         ret_cond = Expr.BinaryOp(
-                            self.ail_manager.next_atom(), "CmpGE", (ret, max_signed), signed=False, bits=1, **ccall.tags
+                            self.ail_manager.next_atom(), "CmpGE", (ret, max_signed), bits=1, **ccall.tags
                         )
                     elif op_v in {
                         X86_OpTypes["G_CC_OP_ADDB"],
@@ -179,7 +179,7 @@ class X86CCallRewriter(CCallRewriterBase):
                             **ccall.tags,
                         )
                         ret_cond = Expr.BinaryOp(
-                            self.ail_manager.next_atom(), "CmpGE", (ret, max_signed), signed=False, bits=1, **ccall.tags
+                            self.ail_manager.next_atom(), "CmpGE", (ret, max_signed), bits=1, **ccall.tags
                         )
                     elif op_v in {
                         X86_OpTypes["G_CC_OP_INCB"],
@@ -197,7 +197,6 @@ class X86CCallRewriter(CCallRewriterBase):
                             self.ail_manager.next_atom(),
                             "CmpEQ",
                             (dep_1, overflowed),
-                            signed=False,
                             bits=1,
                             **ccall.tags,
                         )
@@ -235,7 +234,6 @@ class X86CCallRewriter(CCallRewriterBase):
                             ccall.idx,
                             "CmpEQ",
                             (ret, zero),
-                            True,
                             bits=1,
                             **ccall.tags,
                         )
@@ -252,7 +250,6 @@ class X86CCallRewriter(CCallRewriterBase):
                             ccall.idx,
                             "CmpEQ",
                             (dep_1, dep_2),
-                            True,
                             bits=1,
                             **ccall.tags,
                         )
@@ -269,7 +266,6 @@ class X86CCallRewriter(CCallRewriterBase):
                             ccall.idx,
                             "CmpEQ",
                             (dep_1, Expr.Const(self.ail_manager.next_atom(), 0, dep_1.bits, **ccall.tags)),
-                            True,
                             bits=1,
                             **ccall.tags,
                         )
@@ -286,9 +282,8 @@ class X86CCallRewriter(CCallRewriterBase):
                         # dep_1 - dep_2 < 0
                         cmp = Expr.BinaryOp(
                             ccall.idx,
-                            "CmpLT",
+                            "CmpLTS",
                             (dep_1, dep_2),
-                            True,
                             bits=1,
                             **ccall.tags,
                         )
@@ -303,9 +298,8 @@ class X86CCallRewriter(CCallRewriterBase):
                         # dep_1 < 0
                         cmp = Expr.BinaryOp(
                             ccall.idx,
-                            "CmpLT",
+                            "CmpLTS",
                             (dep_1, Expr.Const(self.ail_manager.next_atom(), 0, dep_1.bits, **ccall.tags)),
-                            True,
                             **ccall.tags,
                         )
                         return Expr.Convert(
@@ -327,7 +321,6 @@ class X86CCallRewriter(CCallRewriterBase):
                             self.ail_manager.next_atom(),
                             "Add",
                             (dep_1, dep_2),
-                            signed=False,
                             bits=dep_1.bits,
                             **ccall.tags,
                         )
@@ -341,7 +334,6 @@ class X86CCallRewriter(CCallRewriterBase):
                             ccall.idx,
                             "CmpLE" if cond_v == X86_CondTypes["CondBE"] else "CmpLT",
                             (ret, zero),
-                            False,
                             bits=1,
                             **ccall.tags,
                         )
@@ -373,7 +365,6 @@ class X86CCallRewriter(CCallRewriterBase):
                             ccall.idx,
                             "CmpLE" if cond_v == X86_CondTypes["CondBE"] else "CmpLT",
                             (dep_1, dep_2),
-                            False,
                             bits=1,
                             **ccall.tags,
                         )
@@ -391,7 +382,6 @@ class X86CCallRewriter(CCallRewriterBase):
                             ccall.idx,
                             "CmpLE" if cond_v == X86_CondTypes["CondBE"] else "CmpLT",
                             (dep_1, Expr.Const(self.ail_manager.next_atom(), 0, dep_1.bits, **ccall.tags)),
-                            False,
                             bits=1,
                             **ccall.tags,
                         )
@@ -429,7 +419,6 @@ class X86CCallRewriter(CCallRewriterBase):
                         outer_idx,
                         "Add",
                         [call_expr, Expr.Const(self.ail_manager.next_atom(), offset, returnty_bits)],
-                        False,
                         **ccall.tags,
                     )
                 if returnty_bits == ccall.bits:
@@ -465,7 +454,7 @@ class X86CCallRewriter(CCallRewriterBase):
             needed = _COND_FLAG_MASKS.get(cond_v & ~1)
             if needed is None:
                 return None
-            dep_1 = Expr.BinaryOp(None, "And", [dep_1, Expr.Const(None, needed, dep_1.bits)], False, bits=dep_1.bits)
+            dep_1 = Expr.BinaryOp(None, "And", [dep_1, Expr.Const(None, needed, dep_1.bits)], bits=dep_1.bits)
         table = evaluate_over_fsw([dep_1, dep_2, ndep])
         if table is None:
             return None

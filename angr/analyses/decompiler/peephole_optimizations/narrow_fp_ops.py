@@ -55,7 +55,6 @@ class NarrowFPOperations(PeepholeOptimizationExprBase):
             expr.idx if is_cmp else self.manager.next_atom(),
             expr.op,
             [expr.operands[0].operand, expr.operands[1].operand],
-            expr.signed,
             bits=expr.bits if is_cmp else w0,
             **expr.tags,
         )

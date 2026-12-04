@@ -187,7 +187,6 @@ class CCallRewriterBase:
                     self.ail_manager.next_atom(),
                     "Shr",
                     [self._read_flags(ccall), ailment.Expr.Const(self.ail_manager.next_atom(), shift, 8)],
-                    False,
                     **tags,
                 )
                 for shift in (7, 11)
@@ -196,23 +195,21 @@ class CCallRewriterBase:
                 self.ail_manager.next_atom(),
                 "And",
                 [
-                    ailment.Expr.BinaryOp(self.ail_manager.next_atom(), "Xor", [sf, of], False, **tags),
+                    ailment.Expr.BinaryOp(self.ail_manager.next_atom(), "Xor", [sf, of], **tags),
                     ailment.Expr.Const(self.ail_manager.next_atom(), 1, sf.bits),
                 ],
-                False,
                 **tags,
             )
             r = ailment.Expr.BinaryOp(
                 self.ail_manager.next_atom(),
                 "CmpEQ" if negate else "CmpNE",
                 (sf_xor_of, ailment.Expr.Const(self.ail_manager.next_atom(), 0, sf.bits)),
-                False,
                 **tags,
             )
             if base == 14:
                 zf = self._flags_test(ccall, 0x40, not negate)
                 r = ailment.Expr.BinaryOp(
-                    self.ail_manager.next_atom(), "LogicalAnd" if negate else "LogicalOr", (zf, r), False, **tags
+                    self.ail_manager.next_atom(), "LogicalAnd" if negate else "LogicalOr", (zf, r), **tags
                 )
         else:
             return None
@@ -261,7 +258,6 @@ class CCallRewriterBase:
             self.ail_manager.next_atom(),
             "And",
             [resized, ailment.Expr.Const(self.ail_manager.next_atom(), 1, bits, **tags)],
-            False,
             bits=bits,
             **tags,
         )
@@ -298,7 +294,7 @@ class CCallRewriterBase:
         elif isinstance(d2, ailment.Expr.BinaryOp) and d2.op == "Xor" and is_old_c(d2.operands[0]):
             arg_r = d2.operands[1]
         else:
-            arg_r = ailment.Expr.BinaryOp(self.ail_manager.next_atom(), "Xor", [d2, old_c], False, bits=nbits, **tags)
+            arg_r = ailment.Expr.BinaryOp(self.ail_manager.next_atom(), "Xor", [d2, old_c], bits=nbits, **tags)
         return arg_l, arg_r, old_c
 
     @staticmethod
@@ -347,10 +343,10 @@ class CCallRewriterBase:
             return None
 
         def cmp(op: str, a: ailment.Expr.Expression, b: ailment.Expr.Expression) -> ailment.Expr.BinaryOp:
-            return ailment.Expr.BinaryOp(self.ail_manager.next_atom(), op, [a, b], False, bits=1, **tags)
+            return ailment.Expr.BinaryOp(self.ail_manager.next_atom(), op, [a, b], bits=1, **tags)
 
         def arith(op: str, a: ailment.Expr.Expression, b: ailment.Expr.Expression) -> ailment.Expr.BinaryOp:
-            return ailment.Expr.BinaryOp(self.ail_manager.next_atom(), op, [a, b], False, bits=nbits, **tags)
+            return ailment.Expr.BinaryOp(self.ail_manager.next_atom(), op, [a, b], bits=nbits, **tags)
 
         if is_adc:
             if zero_r:
@@ -371,7 +367,7 @@ class CCallRewriterBase:
         if isinstance(expr, ailment.Expr.Convert) and not expr.is_signed and expr.from_bits == 1:
             return expr.operand
         zero = ailment.Expr.Const(self.ail_manager.next_atom(), 0, expr.bits, **tags)
-        return ailment.Expr.BinaryOp(self.ail_manager.next_atom(), "CmpNE", [expr, zero], False, bits=1, **tags)
+        return ailment.Expr.BinaryOp(self.ail_manager.next_atom(), "CmpNE", [expr, zero], bits=1, **tags)
 
     def _adc_sbb_result(
         self,
@@ -388,8 +384,8 @@ class CCallRewriterBase:
         op = "Add" if is_adc else "Sub"
         res = arg_l
         if not (isinstance(arg_r, ailment.Expr.Const) and arg_r.value_int == 0):
-            res = ailment.Expr.BinaryOp(self.ail_manager.next_atom(), op, [res, arg_r], False, bits=nbits, **tags)
-        return ailment.Expr.BinaryOp(self.ail_manager.next_atom(), op, [res, old_c], False, bits=nbits, **tags)
+            res = ailment.Expr.BinaryOp(self.ail_manager.next_atom(), op, [res, arg_r], bits=nbits, **tags)
+        return ailment.Expr.BinaryOp(self.ail_manager.next_atom(), op, [res, old_c], bits=nbits, **tags)
 
     def _adc_sbb_condition(
         self,
@@ -413,9 +409,8 @@ class CCallRewriterBase:
             zero = ailment.Expr.Const(self.ail_manager.next_atom(), 0, nbits, **tags)
             r = ailment.Expr.BinaryOp(
                 self.ail_manager.next_atom(),
-                "CmpEQ" if base == _COND_Z else "CmpLT",
+                "CmpEQ" if base == _COND_Z else "CmpLTS",
                 [res, zero],
-                base == _COND_S,
                 bits=1,
                 **tags,
             )
@@ -458,7 +453,6 @@ class CCallRewriterBase:
             idx if flags.bits == ccall.bits else self.ail_manager.next_atom(),
             "And",
             [flags, ailment.Expr.Const(self.ail_manager.next_atom(), mask, flags.bits)],
-            False,
             **ccall.tags,
         )
         if r.bits == ccall.bits:
@@ -470,7 +464,7 @@ class CCallRewriterBase:
         masked = self._masked_flags(ccall, mask, self.ail_manager.next_atom())
         zero = ailment.Expr.Const(self.ail_manager.next_atom(), 0, masked.bits)
         return ailment.Expr.BinaryOp(
-            self.ail_manager.next_atom(), "CmpNE" if flag_set else "CmpEQ", (masked, zero), False, **ccall.tags
+            self.ail_manager.next_atom(), "CmpNE" if flag_set else "CmpEQ", (masked, zero), **ccall.tags
         )
 
     def _copied_carry_flag(
@@ -478,7 +472,7 @@ class CCallRewriterBase:
     ) -> ailment.Expr.Expression:
         """The carry flag of flags stored verbatim (G_CC_OP_COPY): flags & 1."""
         one = ailment.Expr.Const(self.ail_manager.next_atom(), 1, flags.bits)
-        r = ailment.Expr.BinaryOp(ccall.idx, "And", [flags, one], False, **ccall.tags)
+        r = ailment.Expr.BinaryOp(ccall.idx, "And", [flags, one], **ccall.tags)
         if r.bits == ccall.bits:
             return r
         return ailment.Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
@@ -492,9 +486,8 @@ class CCallRewriterBase:
             self.ail_manager.next_atom(),
             "And",
             [flags, ailment.Expr.Const(self.ail_manager.next_atom(), mask, flags.bits)],
-            False,
             **ccall.tags,
         )
         zero = ailment.Expr.Const(self.ail_manager.next_atom(), 0, flags.bits)
-        r = ailment.Expr.BinaryOp(ccall.idx, "CmpNE" if flag_set else "CmpEQ", (masked, zero), False, **ccall.tags)
+        r = ailment.Expr.BinaryOp(ccall.idx, "CmpNE" if flag_set else "CmpEQ", (masked, zero), **ccall.tags)
         return ailment.Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)

@@ -338,7 +338,7 @@ class TestDefinitionChasing(TestCase):
         a = VirtualVariable(None, 11, 64, VirtualVariableCategory.REGISTER)
         b = VirtualVariable(None, 12, 64, VirtualVariableCategory.REGISTER)
         use = VirtualVariable(None, 10, 64, VirtualVariableCategory.REGISTER)
-        remote = {use.varid: BinaryOp(None, "Add", [a, b], False, bits=64)}
+        remote = {use.varid: BinaryOp(None, "Add", [a, b], bits=64)}
         ctx = MatchCtx(remote_chase_fn=remote.get)
         assert PBinOp("Add", (PVVar(), PVVar())).match(use, MatchState(), ctx) is not None
 
@@ -1642,7 +1642,7 @@ class TestMemberContainers(TestCase):
 
     def test_pfield_binds_the_object_not_the_pointer(self):
         this = VirtualVariable(None, 7, 64, VirtualVariableCategory.REGISTER, oident=16)
-        addr = BinaryOp(None, "Add", [this, Const(None, 16, 64)], False)
+        addr = BinaryOp(None, "Add", [this, Const(None, 16, 64)])
 
         # a field at +8 reached through `this + 16` means the object is at +8
         st = PField("v", 8).match(addr, MatchState(), MatchCtx())

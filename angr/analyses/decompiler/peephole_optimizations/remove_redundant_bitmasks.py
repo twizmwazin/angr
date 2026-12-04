@@ -94,7 +94,7 @@ class RemoveRedundantBitmasks(PeepholeOptimizationExprBase):
                         and mask.value == _MASKS.get(int(64 - shift_val.value))
                     ):
                         return inner_expr
-                if inner_expr.op == "Div" and isinstance(inner_expr.operands[0], Convert):
+                if inner_expr.op in ("Div", "DivS") and isinstance(inner_expr.operands[0], Convert):
                     from_bits = inner_expr.operands[0].from_bits
                     to_bits = inner_expr.operands[0].to_bits
                     if from_bits < to_bits:

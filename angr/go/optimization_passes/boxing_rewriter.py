@@ -275,7 +275,7 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
             base = self._resolve_copies(resolved.addr)
             holder = Load(self.manager.next_atom(), base, 2 * self._ws, resolved.endness, **resolved.tags)
             data_addr = BinaryOp(
-                self.manager.next_atom(), "Add", [base, Const(self.manager.next_atom(), self._ws, base.bits)], False
+                self.manager.next_atom(), "Add", [base, Const(self.manager.next_atom(), self._ws, base.bits)]
             )
             return holder, Load(self.manager.next_atom(), data_addr, self._ws, resolved.endness, **resolved.tags)
         return None

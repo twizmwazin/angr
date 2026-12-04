@@ -67,7 +67,6 @@ class EagerEvaluation(PeepholeOptimizationExprBase):
                     expr.idx,
                     "Sub",
                     [op0, new_op1],
-                    expr.signed,
                     bits=expr.bits,
                     **expr.tags,
                 )
@@ -88,7 +87,6 @@ class EagerEvaluation(PeepholeOptimizationExprBase):
                         left.idx,
                         "Add",
                         [inner_expr, Const(const_0.idx, const_0.value + const_1.value, const_0.bits)],
-                        expr.signed,
                         **expr.tags,
                     )
                 if left.op == "Sub":
@@ -96,14 +94,13 @@ class EagerEvaluation(PeepholeOptimizationExprBase):
                         left.idx,
                         "Add",
                         [inner_expr, Const(const_0.idx, const_1.value - const_0.value, const_0.bits)],
-                        expr.signed,
                         **expr.tags,
                     )
             if op0.likes(op1):
                 # x + x => 2 * x
                 # the Mul takes over expr.idx; VariableMap keys variables by idx, so the new constant needs its own
                 count = Const(self.manager.next_atom(), 2, op0.bits, **expr.tags)
-                return BinaryOp(expr.idx, "Mul", [op0, count], expr.signed, **expr.tags)
+                return BinaryOp(expr.idx, "Mul", [op0, count], **expr.tags)
 
             op0_is_mulconst = (
                 isinstance(op0, BinaryOp)
@@ -132,17 +129,17 @@ class EagerEvaluation(PeepholeOptimizationExprBase):
                 if x0 is not None and const0 is not None and isinstance(const0.value, int) and x0.likes(op1):
                     # x * A + x => (A + 1) * x
                     new_const = Const(const0.idx, const0.value + 1, const0.bits, **const0.tags)
-                    return BinaryOp(expr.idx, "Mul", [x0, new_const], expr.signed, **expr.tags)
+                    return BinaryOp(expr.idx, "Mul", [x0, new_const], **expr.tags)
                 if x1 is not None and const1 is not None and isinstance(const1.value, int) and x1.likes(op0):
                     # x + x * A => (A + 1) * x
                     new_const = Const(const1.idx, const1.value + 1, const1.bits, **const1.tags)
-                    return BinaryOp(expr.idx, "Mul", [x1, new_const], expr.signed, **expr.tags)
+                    return BinaryOp(expr.idx, "Mul", [x1, new_const], **expr.tags)
             elif op0_is_mulconst and op1_is_mulconst:
                 assert x0 is not None and x1 is not None and const0 is not None and const1 is not None
                 if isinstance(const0.value, int) and isinstance(const1.value, int) and x0.likes(x1):
                     # x * A + x * B => (A + B) * x
                     new_const = Const(const0.idx, const0.value + const1.value, const0.bits, **const0.tags)
-                    return BinaryOp(expr.idx, "Mul", [x0, new_const], expr.signed, **expr.tags)
+                    return BinaryOp(expr.idx, "Mul", [x0, new_const], **expr.tags)
 
             if isinstance(op0, StackBaseOffset) and isinstance(op1, Const) and op1.is_int:
                 return StackBaseOffset(expr.idx, op0.bits, op0.offset + op1.value_int, **expr.tags)
@@ -172,7 +169,6 @@ class EagerEvaluation(PeepholeOptimizationExprBase):
                     expr.idx,
                     "Add",
                     [op0, complement],
-                    expr.signed,
                     bits=expr.bits,
                     **expr.tags,
                 )
@@ -192,7 +188,6 @@ class EagerEvaluation(PeepholeOptimizationExprBase):
                         left.idx,
                         "Sub",
                         [inner_expr, Const(const_0.idx, const_1.value - const_0.value, const_0.bits)],
-                        expr.signed,
                         **expr.tags,
                     )
                 if left.op == "Sub":
@@ -200,7 +195,6 @@ class EagerEvaluation(PeepholeOptimizationExprBase):
                         left.idx,
                         "Sub",
                         [inner_expr, Const(const_0.idx, const_0.value + const_1.value, const_0.bits)],
-                        expr.signed,
                         **expr.tags,
                     )
             if isinstance(op0, Const) and op0.value == 0:
@@ -252,10 +246,10 @@ class EagerEvaluation(PeepholeOptimizationExprBase):
                     if not (isinstance(const_.value, int) and isinstance(const_x0.value, int)):
                         return None
                     new_const = Const(const_.idx, const_.value * const_x0.value, const_.bits, **const_x0.tags)
-                    return BinaryOp(expr.idx, "Mul", [x, new_const], expr.signed, bits=expr.bits, **expr.tags)
+                    return BinaryOp(expr.idx, "Mul", [x, new_const], bits=expr.bits, **expr.tags)
 
         elif (
-            expr.op == "Div"
+            expr.op in {"Div", "DivS"}
             and isinstance(op1, Const)
             and op1.is_int
             and isinstance(op0, BinaryOp)
@@ -274,13 +268,12 @@ class EagerEvaluation(PeepholeOptimizationExprBase):
                         expr0.idx,
                         "Mul",
                         (expr0.operands[0], new_const_1),
-                        expr0.signed,
                         bits=expr0.bits,
                         **expr0.tags,
                     )
-                    return BinaryOp(expr.idx, "Div", (mul, new_const_0), expr.signed, bits=expr.bits, **expr.tags)
+                    return BinaryOp(expr.idx, expr.op, (mul, new_const_0), bits=expr.bits, **expr.tags)
 
-        elif expr.op == "Mod":
+        elif expr.op in {"Mod", "ModS"}:
             op0, op1 = expr.operands
             if (
                 isinstance(op0, Const)
@@ -303,11 +296,11 @@ class EagerEvaluation(PeepholeOptimizationExprBase):
                 const_a = expr0.operands[1]
                 const_b = expr1
                 const = Const(const_b.idx, const_a.value + const_b.value, const_b.bits, **const_b.tags)
-                return BinaryOp(expr.idx, expr.op, (expr0.operands[0], const), False, bits=expr.bits, **expr.tags)
+                return BinaryOp(expr.idx, expr.op, (expr0.operands[0], const), bits=expr.bits, **expr.tags)
 
             if (
                 isinstance(expr0, BinaryOp)
-                and expr0.op == "Div"
+                and expr0.op in {"Div", "DivS"}
                 and isinstance(expr0.operands[1], Const)
                 and isinstance(expr0.operands[1].value, int)
             ):
@@ -315,7 +308,7 @@ class EagerEvaluation(PeepholeOptimizationExprBase):
                 const_m0 = expr0.operands[1]
                 const_m1 = expr1
                 const = Const(const_m0.idx, const_m0.value * 2**const_m1.value, const_m0.bits, **const_m0.tags)
-                return BinaryOp(expr.idx, "Div", (expr0.operands[0], const), expr.signed, bits=expr.bits, **expr.tags)
+                return BinaryOp(expr.idx, "Div", (expr0.operands[0], const), bits=expr.bits, **expr.tags)
 
             if isinstance(expr0, Const) and isinstance(expr0.value, int):
                 const_a = expr0.value
@@ -362,28 +355,28 @@ class EagerEvaluation(PeepholeOptimizationExprBase):
             ):
                 return Const(expr.idx, op0.value ^ op1.value, expr.bits, **expr.tags)
 
-        elif expr.op in {"CmpEQ", "CmpLE", "CmpGE"}:
+        elif expr.op in {"CmpEQ", "CmpLE", "CmpGE", "CmpLES", "CmpGES"}:
             if op0.likes(op1):
                 # x == x => 1
                 return Const(expr.idx, 1, 1, **expr.tags)
             if isinstance(op0, Const) and isinstance(op1, Const):
                 if expr.op == "CmpEQ":
                     return Const(expr.idx, 1 if op0.value == op1.value else 0, 1, **expr.tags)
-                if expr.op == "CmpLE":
+                if expr.op in {"CmpLE", "CmpLES"}:
                     return Const(expr.idx, 1 if op0.value <= op1.value else 0, 1, **expr.tags)
-                if expr.op == "CmpGE":
+                if expr.op in {"CmpGE", "CmpGES"}:
                     return Const(expr.idx, 1 if op0.value >= op1.value else 0, 1, **expr.tags)
 
-        elif expr.op in {"CmpNE", "CmpLT", "CmpGT"}:
+        elif expr.op in {"CmpNE", "CmpLT", "CmpGT", "CmpLTS", "CmpGTS"}:
             if op0.likes(op1):
                 # x != x => 0
                 return Const(expr.idx, 0, 1, **expr.tags)
             if isinstance(op0, Const) and isinstance(op1, Const):
                 if expr.op == "CmpNE":
                     return Const(expr.idx, 1 if op0.value != op1.value else 0, 1, **expr.tags)
-                if expr.op == "CmpLT":
+                if expr.op in {"CmpLT", "CmpLTS"}:
                     return Const(expr.idx, 1 if op0.value < op1.value else 0, 1, **expr.tags)
-                if expr.op == "CmpGT":
+                if expr.op in {"CmpGT", "CmpGTS"}:
                     return Const(expr.idx, 1 if op0.value > op1.value else 0, 1, **expr.tags)
 
         return None
@@ -421,7 +414,7 @@ class EagerEvaluation(PeepholeOptimizationExprBase):
                 # (n * C) - n  ==>  (C - 1) * n
                 coeff_0 = expr0.operands[1]
                 coeff = Const(coeff_0.idx, coeff_0.value - 1, expr.bits, **coeff_0.tags)
-                return BinaryOp(expr.idx, "Mul", [n, coeff], expr.signed, bits=expr.bits, **expr.tags)
+                return BinaryOp(expr.idx, "Mul", [n, coeff], bits=expr.bits, **expr.tags)
             if (
                 isinstance(expr1, BinaryOp)
                 and expr1.op == "Mul"
@@ -438,7 +431,6 @@ class EagerEvaluation(PeepholeOptimizationExprBase):
                         expr.idx,
                         "Mul",
                         [n, coeff],
-                        expr.signed,
                         bits=expr.bits,
                         **expr.tags,
                     )

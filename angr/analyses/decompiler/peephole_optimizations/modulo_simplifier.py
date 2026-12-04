@@ -54,14 +54,19 @@ class ModuloSimplifier(PeepholeOptimizationExprBase):
                 else:
                     inner_conv_expr = None
 
-                if isinstance(op1_left, BinaryOp) and op1_left.op == "Div" and isinstance(op1_left.operands[1], Const):
+                if (
+                    isinstance(op1_left, BinaryOp)
+                    and op1_left.op in {"Div", "DivS"}
+                    and isinstance(op1_left.operands[1], Const)
+                ):
                     # a - (a / N) * N  ==>  a % N
                     a1 = op1_left.operands[0]
                     div_const = op1_left.operands[1]
 
                     if a0.likes(a1) and mul_const.value == div_const.value:
                         operands = [a0, div_const]
-                        mod = BinaryOp(expr.idx, "Mod", operands, op1_left.signed, bits=a0.bits, **expr.tags)
+                        mod_op = "ModS" if op1_left.op == "DivS" else "Mod"
+                        mod = BinaryOp(expr.idx, mod_op, operands, bits=a0.bits, **expr.tags)
                         if inner_conv_expr is not None:
                             conv_from_bits = inner_conv_expr.from_bits
                             conv_to_bits = (

@@ -10,7 +10,23 @@ from .base import PeepholeOptimizationExprBase
 
 # 1-bit integer operators that test or combine flag bits
 _BOOL_OPS = frozenset(
-    {"And", "Or", "Xor", "LogicalAnd", "LogicalOr", "CmpEQ", "CmpNE", "CmpLT", "CmpLE", "CmpGT", "CmpGE"}
+    {
+        "And",
+        "Or",
+        "Xor",
+        "LogicalAnd",
+        "LogicalOr",
+        "CmpEQ",
+        "CmpNE",
+        "CmpLT",
+        "CmpLE",
+        "CmpGT",
+        "CmpGE",
+        "CmpLTS",
+        "CmpLES",
+        "CmpGTS",
+        "CmpGES",
+    }
 )
 _SOURCE_LOGIC_OPS = frozenset({"And", "Or", "LogicalAnd", "LogicalOr"})
 _FP_CMP_OPS = frozenset({"CmpEQF", "CmpNEF", "CmpLTF", "CmpLEF", "CmpGTF", "CmpGEF", "CmpUN"})

@@ -714,7 +714,6 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                         "Shr".to_string(),
                         inner,
                         shift_const,
-                        false,
                         None,
                         None,
                         None,
@@ -920,6 +919,9 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 float_op_name(&lane_op)
                     .ok_or(ConvErr::Unsupported)?
                     .to_string()
+            } else if signed {
+                // signed lane-wise integer ops (CmpGT8Sx16, Max16Sx8, ...) are distinct ops
+                format!("{lane_op}S")
             } else {
                 lane_op
             };
@@ -936,11 +938,14 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 | Some("Div")
                 | Some("DivMod")
                 | Some("Mod")
-                | Some("Mul")
                 | Some("Mull")
         ) && simop.is_signed()
         {
+            // signed integer ops are distinct ops (CmpLTS, DivS, ...); DivMod is split into DivS and ModS below
             signed = true;
+            if op_name.as_deref() != Some("DivMod") {
+                op_name = op_name.map(|n| format!("{n}S"));
+            }
         }
 
         if op_name.as_deref() == Some("Cmp") && simop.float {
@@ -1032,10 +1037,9 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 let idx = self.next_atom();
                 new_binop(
                     idx,
-                    "Div".to_string(),
+                    if signed { "DivS" } else { "Div" }.to_string(),
                     operands[0].clone(),
                     operands[1].clone(),
-                    signed,
                     None,
                     Some(op1_size),
                     None,
@@ -1061,10 +1065,9 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 let idx = self.next_atom();
                 new_binop(
                     idx,
-                    "Mod".to_string(),
+                    if signed { "ModS" } else { "Mod" }.to_string(),
                     operands[0].clone(),
                     operands[1].clone(),
-                    signed,
                     None,
                     Some(op1_size),
                     None,
@@ -1092,7 +1095,6 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 "Concat".to_string(),
                 truncated_mod,
                 truncated_div,
-                false,
                 None,
                 Some(bits),
                 None,
@@ -1113,7 +1115,6 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             op_name,
             lhs,
             rhs,
-            signed,
             None,
             Some(bits),
             vector_count,
@@ -1141,7 +1142,6 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             scalar_op.to_string(),
             lhs,
             rhs,
-            false,
             rm,
             Some(scalar_bits),
             None,
@@ -1258,7 +1258,6 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 op_name,
                 lhs,
                 rhs,
-                true, // all floating-point operations are signed
                 Some(rm),
                 Some(bits),
                 vector_count,
@@ -1314,7 +1313,6 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 "Round".to_string(),
                 rm,
                 x,
-                false,
                 None,
                 Some(bits),
                 None,
@@ -1338,7 +1336,6 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 "CmpUNV".to_string(),
                 lhs,
                 rhs,
-                false,
                 None,
                 Some(bits),
                 Some(count),
@@ -1448,7 +1445,6 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             op.to_string(),
             lhs,
             rhs,
-            true, // all floating-point operations are signed
             None,
             Some(bits),
             None,
@@ -1471,7 +1467,6 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             op.to_string(),
             lhs,
             rhs,
-            true,
             Some(rm),
             Some(bits),
             None,
@@ -2191,7 +2186,6 @@ fn new_binop(
     op: String,
     lhs: AilExpression,
     rhs: AilExpression,
-    signed: bool,
     rounding_mode: Option<RoundingModeOrExpr>,
     bits: Option<u32>,
     vector_count: Option<i64>,
@@ -2205,7 +2199,6 @@ fn new_binop(
         inner: ExprInner::BinaryOp {
             op,
             operands: [Arc::new(lhs), Arc::new(rhs)],
-            signed,
             rounding_mode,
             vector_count,
             vector_size,

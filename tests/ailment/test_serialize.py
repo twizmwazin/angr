@@ -146,7 +146,7 @@ class TestSerialize(unittest.TestCase):
         assert u.likes(u2)
 
     def test_binary_op(self):
-        b = BinaryOp(2, "Add", [Const(0, 5, 32), Const(0, 3, 32)], False)
+        b = BinaryOp(2, "Add", [Const(0, 5, 32), Const(0, 3, 32)])
         b2 = roundtrip(b)
         assert isinstance(b2, BinaryOp)
         assert b2.op == "Add"
@@ -158,7 +158,6 @@ class TestSerialize(unittest.TestCase):
             3,
             "AddF",
             [Const(0, 1.0, 64), Const(0, 2.0, 64)],
-            False,
             rounding_mode=RoundingMode.RM_NearestTiesEven,
         )
         b2 = roundtrip(b)
@@ -170,7 +169,6 @@ class TestSerialize(unittest.TestCase):
             4,
             "AddF",
             [Const(0, 1.0, 64), Const(0, 2.0, 64)],
-            False,
             rounding_mode=RoundingMode.RM_TowardsZero,
         )
         b2 = roundtrip(b)
@@ -194,7 +192,6 @@ class TestSerialize(unittest.TestCase):
             10,
             "Add",
             [UnaryOp(0, "Not", Const(0, 5, 32)), Const(0, 1, 32)],
-            False,
         )
         nested2 = roundtrip(nested)
         assert isinstance(nested2.operands[0], UnaryOp)

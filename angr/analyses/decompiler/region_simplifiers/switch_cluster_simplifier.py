@@ -121,7 +121,7 @@ class SwitchClusterFinder(SequenceWalker):
         if isinstance(cond, ailment.Expr.UnaryOp) and cond.op == "Not":
             negated = True
             cond = cond.operand
-        if isinstance(cond, ailment.Expr.BinaryOp) and cond.op in {
+        if isinstance(cond, ailment.Expr.BinaryOp) and ailment.Expr.unsigned_op(cond.op) in {
             "CmpLE",
             "CmpLT",
             "CmpGE",
@@ -138,7 +138,8 @@ class SwitchClusterFinder(SequenceWalker):
                 variable = self._variable_map.variable(cond.operands[0])
 
             if v is not None and variable is not None:
-                real_op = ailment.Expr.BinaryOp.COMPARISON_NEGATION[cond.op] if negated else cond.op
+                cmp_op = ailment.Expr.unsigned_op(cond.op)
+                real_op = ailment.Expr.BinaryOp.COMPARISON_NEGATION[cmp_op] if negated else cmp_op
                 # eliminate equal
                 if real_op == "CmpLE":
                     real_op = CmpOp.LT

@@ -82,7 +82,7 @@ def _graph(dec: Decompiler) -> networkx.DiGraph:
 
 def _cmp(signed: bool) -> Expression:
     """A comparison expression with the given signedness, for exercising a pattern's ``where`` predicate."""
-    return BinaryOp(None, "CmpGT", (Const(None, 0, 32), Const(None, 1, 32)), signed=signed)
+    return BinaryOp(None, "CmpGTS" if signed else "CmpGT", (Const(None, 0, 32), Const(None, 1, 32)))
 
 
 def _decompile(bin_path: str, func_name: str | None = None, addr: int | None = None):

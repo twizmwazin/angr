@@ -7,7 +7,7 @@ import unittest
 
 import angr
 from angr import ailment, claripy
-from angr.ailment.expression import BinaryOp, Const, Convert
+from angr.ailment.expression import BinaryOp, Const, Convert, is_signed_op
 from angr.ailment.manager import Manager
 from angr.ailment.statement import ConditionalJump
 from angr.analyses.decompiler.condition_processor import ConditionProcessor
@@ -32,9 +32,8 @@ class TestCmpORDRewriter(unittest.TestCase):
             with self.subTest(mask=mask, signed=signed, wrapper=wrapper, outer=outer, xor=xor, value=value):
                 compare = BinaryOp(
                     manager.next_atom(),
-                    "CmpORD",
+                    "CmpORDS" if signed else "CmpORD",
                     [Const(manager.next_atom(), value & 0xFFFFFFFF, 32), Const(manager.next_atom(), 10, 32)],
-                    signed,
                     ins_addr=0x1000,
                 )
                 operand = compare
@@ -66,7 +65,8 @@ class TestCmpORDRewriter(unittest.TestCase):
                 result = opt.optimize(stmt, 0, None)
                 assert result is not None
                 assert result.condition.bits == 1
-                assert result.condition.signed == signed
+                if result.condition.op not in ("CmpEQ", "CmpNE"):
+                    assert is_signed_op(result.condition.op) == signed
                 assert result.condition.operands == compare.operands
                 assert result.condition.tags == compare.tags
                 assert result.tags == stmt.tags
@@ -81,7 +81,7 @@ class TestCmpORDRewriter(unittest.TestCase):
     def test_destructive_wrappers_are_not_removed(self):
         manager = Manager()
         opt = CmpORDRewriter(None, None, manager)
-        compare = BinaryOp(None, "CmpORD", [Const(None, 11, 32), Const(None, 10, 32)], True)
+        compare = BinaryOp(None, "CmpORDS", [Const(None, 11, 32), Const(None, 10, 32)])
         for operand, mask in (
             (Convert(None, 32, 2, False, compare), 4),
             (Convert(None, 3, 32, True, Convert(None, 32, 3, False, compare)), 8),
@@ -113,9 +113,9 @@ class TestCmpORDRewriter(unittest.TestCase):
                     for stmt in from_py.statements
                     if isinstance(stmt, ailment.Stmt.Assignment)
                     and isinstance(stmt.src, BinaryOp)
-                    and stmt.src.op == "CmpORD"
+                    and stmt.src.op in ("CmpORD", "CmpORDS")
                 )
-                assert compare.signed == signed
+                assert is_signed_op(compare.op) == signed
                 assert compare.operands[0].bits == bits
 
     def test_decompile_comparison(self):

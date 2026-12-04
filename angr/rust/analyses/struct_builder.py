@@ -56,7 +56,6 @@ class StructBuilder(Analysis):
                     self.context.manager.next_atom(),
                     "Add",
                     (data.addr, size_expr),
-                    signed=False,
                     bits=data.addr.bits,
                     **data.tags,
                 )

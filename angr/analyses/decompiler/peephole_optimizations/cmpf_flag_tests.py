@@ -81,7 +81,7 @@ class CmpFFlagTests(PeepholeOptimizationExprBase):
         if mapped is None:
             return None
         op, negated = mapped
-        r = BinaryOp(expr.idx, op, list(cmpf.operands), False, bits=1, **expr.tags)
+        r = BinaryOp(expr.idx, op, list(cmpf.operands), bits=1, **expr.tags)
         if negated:
             r = UnaryOp(self.manager.next_atom(), "Not", r, bits=1, **expr.tags)
         return r

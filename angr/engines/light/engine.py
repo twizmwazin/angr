@@ -704,6 +704,10 @@ class SimEngineLightAIL[StateType, DataType_co, StmtDataType, ResultType](
             "PermV": self._handle_binop_PermV,
             "Set": self._handle_binop_Set,
         }
+        # a signed op goes to the handler of its unsigned counterpart, which tells them apart by the op name
+        for signed, unsigned in (*ailment.expression.SIGNED_OPS.items(), *ailment.expression.SIGNED_VECTOR_OPS.items()):
+            if unsigned in self._binop_handlers:
+                self._binop_handlers[signed] = self._binop_handlers[unsigned]
         self._validate_op_handlers()
         super().__init__(*args, **kwargs)
 

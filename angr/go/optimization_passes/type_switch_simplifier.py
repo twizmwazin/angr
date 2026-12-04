@@ -24,7 +24,9 @@ from angr.utils.ail import find_call
 
 l = logging.getLogger(__name__)
 
-_HASH_COMPARES = frozenset({"CmpEQ", "CmpNE", "CmpLT", "CmpLE", "CmpGT", "CmpGE"})
+_HASH_COMPARES = frozenset(
+    {"CmpEQ", "CmpNE", "CmpLT", "CmpLE", "CmpGT", "CmpGE", "CmpLTS", "CmpLES", "CmpGTS", "CmpGES"}
+)
 # runtime calls whose first argument is a descriptor starting with an inline cache the caller probes first
 _CACHED_DISPATCH = frozenset({"runtime.interfaceSwitch", "runtime.typeAssert"})
 

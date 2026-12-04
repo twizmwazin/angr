@@ -84,8 +84,8 @@ class RemoveRedundantShifts(PeepholeOptimizationExprBase):
                             and inner_op0.operands[1].value == exp_32bits
                         ):
                             return inner_op0.operands[0]
-                        return BinaryOp(expr.idx, "Shr", [inner_op0, expr.operands[1]], expr.signed, **expr.tags)
-                    return BinaryOp(expr.idx, "Shr", [op0, expr.operands[1]], expr.signed, **expr.tags)
+                        return BinaryOp(expr.idx, "Shr", [inner_op0, expr.operands[1]], **expr.tags)
+                    return BinaryOp(expr.idx, "Shr", [op0, expr.operands[1]], **expr.tags)
 
             for op0, op1 in [expr.operands[0].operands, expr.operands[0].operands[::-1]]:
                 # ((v11 & 0xffff_ffff | 10.0 * 0x1_00000000) >> 32)   ==>   10.0

@@ -52,10 +52,6 @@ for _cls, _ops in {
         "CmpLE",
         "CmpGT",
         "CmpGE",
-        "CmpLTs",
-        "CmpLEs",
-        "CmpGTs",
-        "CmpGEs",
         "CmpEQF",
         "CmpNEF",
         "CmpLTF",
@@ -258,7 +254,8 @@ class AILCanonicalizer:
         if isinstance(o, ex.Reinterpret):
             return f"Ri{o.from_bits}_{o.to_bits}({self._expr(o.operand, d)})"
         if isinstance(o, (ex.BinaryOp, ex.UnaryOp)):
-            return f"{o.op}({','.join(self._expr(x, d) for x in o.operands)})"
+            # signed and unsigned ops share a shape
+            return f"{ex.unsigned_op(o.op)}({','.join(self._expr(x, d) for x in o.operands)})"
         if isinstance(o, ex.Call):
             nargs = len(o.args) if o.args else 0
             return f"Call[{self._call_target(o)}]/{nargs}"
@@ -320,7 +317,7 @@ class AILCanonicalizer:
             out["V"] += 1
             return
         if isinstance(o, (ex.BinaryOp, ex.UnaryOp)):
-            out[o.op] += 1
+            out[ex.unsigned_op(o.op)] += 1
             for x in o.operands:
                 self._bag(x, d, max_depth, out)
             return

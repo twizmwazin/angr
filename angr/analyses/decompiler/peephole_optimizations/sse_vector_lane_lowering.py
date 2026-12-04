@@ -26,6 +26,10 @@ _CMP_OPS: frozenset[str] = frozenset(
         "CmpLE",
         "CmpGT",
         "CmpGE",
+        "CmpLTS",
+        "CmpLES",
+        "CmpGTS",
+        "CmpGES",
         "CmpEQF",
         "CmpNEF",
         "CmpLTF",
@@ -103,16 +107,13 @@ def lower_lane0(expr: BinaryOp | Convert, manager: Manager) -> Expression | None
         # the shift amount is a single 8-bit immediate shared by all lanes
         if rhs.bits > lane:
             return None
-        return BinaryOp(
-            expr.idx, _SHIFT_OPS[generic], [lane0(lhs, lane, manager), rhs], generic == "SarN", bits=lane, **expr.tags
-        )
+        return BinaryOp(expr.idx, _SHIFT_OPS[generic], [lane0(lhs, lane, manager), rhs], bits=lane, **expr.tags)
 
     if generic in _ARITH_OPS:
         return BinaryOp(
             expr.idx,
             generic,
             [lane0(lhs, lane, manager), lane0(rhs, lane, manager)],
-            expr.signed,
             bits=lane,
             rounding_mode=expr.rounding_mode,
             **expr.tags,
@@ -123,7 +124,6 @@ def lower_lane0(expr: BinaryOp | Convert, manager: Manager) -> Expression | None
             expr.idx,
             generic,
             [lane0(lhs, lane, manager), lane0(rhs, lane, manager)],
-            False,
             bits=lane,
             **expr.tags,
         )
@@ -134,7 +134,6 @@ def lower_lane0(expr: BinaryOp | Convert, manager: Manager) -> Expression | None
             manager.next_atom(),
             generic,
             [lane0(lhs, lane, manager), lane0(rhs, lane, manager)],
-            expr.signed,
             bits=1,
             **expr.tags,
         )

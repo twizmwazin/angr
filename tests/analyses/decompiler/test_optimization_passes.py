@@ -80,7 +80,7 @@ class TestFlipBooleanCmp(unittest.TestCase):
             statements=[
                 Assignment(0, r(0), c(0x123)),
                 ConditionalJump(
-                    1, BinaryOp(2, "CmpLE", [r(0), c(0x1000)], False), c(0x400023), c(0x400037), ins_addr=0x400001
+                    1, BinaryOp(2, "CmpLE", [r(0), c(0x1000)]), c(0x400023), c(0x400037), ins_addr=0x400001
                 ),
             ],
         )
@@ -149,7 +149,7 @@ class TestFlipBooleanCmp(unittest.TestCase):
             statements=[
                 Assignment(0, r(0), c(0x123)),
                 ConditionalJump(
-                    1, BinaryOp(2, "CmpLE", [r(0), c(0x1000)], False), c(0x400023), c(0x400037), ins_addr=0x400001
+                    1, BinaryOp(2, "CmpLE", [r(0), c(0x1000)]), c(0x400023), c(0x400037), ins_addr=0x400001
                 ),
             ],
         )
@@ -228,7 +228,7 @@ class TestDetermineLoadSizes(unittest.TestCase):
         proj, func = self._make_project_and_func()
         vvar = VirtualVariable(0, 0, 64, VirtualVariableCategory.REGISTER, oident=16)
         load = Load(1, Const(2, self.STRING_ADDR, 64), UNDETERMINED_SIZE, "Iend_LE")
-        addition = BinaryOp(3, "Add", [vvar, load], False)
+        addition = BinaryOp(3, "Add", [vvar, load])
         graph = networkx.DiGraph()
         graph.add_node(
             Block(self.STRING_ADDR, 1, statements=[WeakAssignment(0, vvar, addition, ins_addr=self.STRING_ADDR)])
@@ -283,10 +283,10 @@ class TestConditionalJumpWithNonConstTarget(unittest.TestCase):
         """
         index = VirtualVariable(0, 1, 32, VirtualVariableCategory.REGISTER, oident=12)
         fallthrough = VirtualVariable(1, 2, 32, VirtualVariableCategory.REGISTER, oident=68)
-        cond = BinaryOp(2, "CmpLE", [index, c(6)], False)
+        cond = BinaryOp(2, "CmpLE", [index, c(6)])
         table_entry = Load(
             3,
-            BinaryOp(4, "Add", [c(self.TABLE), BinaryOp(5, "Mul", [index, c(4)], False)], False),
+            BinaryOp(4, "Add", [c(self.TABLE), BinaryOp(5, "Mul", [index, c(4)])]),
             4,
             "Iend_LE",
         )

@@ -235,7 +235,7 @@ class LoopSimplifier(SequenceWalker):
         # Also update the condition to reference the post-modification variable
         new_const = ailment.Expr.Const(cond_const.idx, new_k, cond_const.bits, **cond_const.tags)
         new_var = mod_stmt.dst
-        return ailment.Expr.BinaryOp(cond.idx, cond.op, [new_var, new_const], cond.signed, **cond.tags)
+        return ailment.Expr.BinaryOp(cond.idx, cond.op, [new_var, new_const], **cond.tags)
 
     def _handle_multinode(self, node, predecessor=None, successor=None, loop=None, loop_successor=None, **kwargs):
         for n0, n1, n2 in zip(node.nodes, [*node.nodes[1:], successor], [predecessor, *node.nodes[:-1]]):

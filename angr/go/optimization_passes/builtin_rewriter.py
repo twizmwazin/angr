@@ -23,6 +23,8 @@ from angr.ailment.expression import (
     Struct,
     UnaryOp,
     VirtualVariable,
+    is_signed_op,
+    unsigned_op,
 )
 from angr.ailment.expression import VirtualVariableCategory as VVC
 from angr.ailment.statement import (
@@ -148,7 +150,7 @@ class _Base:
             return None
         if not self.off:
             return self.addr
-        return BinaryOp(manager.next_atom(), "Add", [self.addr, Const(manager.next_atom(), self.off, arch.bits)], False)
+        return BinaryOp(manager.next_atom(), "Add", [self.addr, Const(manager.next_atom(), self.off, arch.bits)])
 
     def value(self, manager, arch, size: int | None, tags, name: str | None = None) -> Expression | None:
         if self.conv is not None:
@@ -781,7 +783,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         return Convert(self.manager.next_atom(), expr.bits, bits, False, expr, **expr.tags)
 
     def compare(self, op: str, lhs: Expression, rhs: Expression, bits: int | None, tags) -> Expression:
-        cmp = BinaryOp(self.manager.next_atom(), op, [lhs, rhs], False, bits=1, **tags)
+        cmp = BinaryOp(self.manager.next_atom(), op, [lhs, rhs], bits=1, **tags)
         return self.to_bits(cmp, bits)
 
     #
@@ -1363,13 +1365,13 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                 return self.compare(_NEGATED[inner.op], inner.operands[0], inner.operands[1], expr.bits, expr.tags)
             return None
         # cmpstring(a, b) <op> 0  ->  a <op> b
-        if expr.op not in _COMPARISONS:
+        op = unsigned_op(expr.op)
+        if op not in _COMPARISONS:
             return None
-        if expr.op not in ("CmpEQ", "CmpNE") and not expr.signed:
+        if op not in ("CmpEQ", "CmpNE") and not is_signed_op(expr.op):
             # cmpstring returns -1, 0, or 1: only a signed comparison against 0 orders the strings (unsigned,
             # cmpstring(a, b) > 0 is a != b)
             return None
-        op = expr.op
         if _const(lhs) == 0 and isinstance(_strip_converts(rhs), Call):
             lhs, rhs = rhs, lhs
             op = _SWAPPED[op]
@@ -1385,7 +1387,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
 
     def _contains(self, call: Call, op: str, expr: BinaryOp) -> Expression | None:
         """``strings.Index(s, sub) >= 0`` is ``strings.Contains(s, sub)`` (``< 0``: its negation)."""
-        if op not in ("CmpGE", "CmpLT") or not expr.signed or len(call.args or ()) != 2:
+        if op not in ("CmpGE", "CmpLT") or not is_signed_op(expr.op) or len(call.args or ()) != 2:
             return None
         contains = self.builtin(
             call, "strings.Contains", list(call.args), bits=1, arg_types=["string", "string"], go_result_type="bool"
@@ -1733,7 +1735,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             return Const(self.manager.next_atom(), n - count, bits)
         if self.values.same(new_len, num):
             return Const(self.manager.next_atom(), 0, bits)
-        return BinaryOp(self.manager.next_atom(), "Sub", [new_len, num], False, bits=bits, **new_len.tags)
+        return BinaryOp(self.manager.next_atom(), "Sub", [new_len, num], bits=bits, **new_len.tags)
 
     def _match_diamond(self, g: _Growth, base: _Base, old_cap, new_len) -> None:
         """
@@ -1845,7 +1847,14 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         ) and not any(find_call(st) is not None for st in block.statements)
 
     def _is_grow_check(self, cond, base: _Base, old_cap, new_len) -> bool:
-        if not isinstance(cond, BinaryOp) or cond.op not in ("CmpLT", "CmpLE", "CmpGT", "CmpGE", "CmpEQ", "CmpNE"):
+        if not isinstance(cond, BinaryOp) or unsigned_op(cond.op) not in (
+            "CmpLT",
+            "CmpLE",
+            "CmpGT",
+            "CmpGE",
+            "CmpEQ",
+            "CmpNE",
+        ):
             return False
         a, b = cond.operands
         if cond.op in ("CmpEQ", "CmpNE"):

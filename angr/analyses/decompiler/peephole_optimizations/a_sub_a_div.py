@@ -14,7 +14,7 @@ class ASubADiv(PeepholeOptimizationExprBase):
     def optimize(self, expr: BinaryOp, **kwargs):
         if expr.op == "Sub" and len(expr.operands) == 2:
             expr0, expr1 = expr.operands
-            if isinstance(expr1, BinaryOp) and expr1.op == "Div" and isinstance(expr1.operands[1], Const):
+            if isinstance(expr1, BinaryOp) and expr1.op in {"Div", "DivS"} and isinstance(expr1.operands[1], Const):
                 a = expr0
                 if expr1.operands[0].likes(a):
                     N = expr1.operands[1].value
@@ -22,14 +22,12 @@ class ASubADiv(PeepholeOptimizationExprBase):
                         expr.idx,
                         "Mul",
                         [a, Const(self.manager.next_atom(), N - 1, expr.bits)],
-                        False,
                         **expr.tags,
                     )
                     return BinaryOp(
                         expr1.idx,
                         "Div",
                         [mul, Const(self.manager.next_atom(), N, expr.bits, **expr1.tags)],
-                        False,
                         **expr1.tags,
                     )
 

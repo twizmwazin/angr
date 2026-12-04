@@ -48,7 +48,6 @@ class ExtendedByteAndMask(PeepholeOptimizationExprBase):
                         self.manager.next_atom(),
                         binop_expr.op,
                         (atom, binop_expr.operands[1]),
-                        binop_expr.signed,
                         **binop_expr.tags,
                     )
                     return Convert(

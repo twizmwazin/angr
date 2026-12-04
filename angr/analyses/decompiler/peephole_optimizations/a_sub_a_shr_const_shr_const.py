@@ -35,6 +35,6 @@ class ASubAShrConstShrConst(PeepholeOptimizationExprBase):
             ):
                 dividend = 2 ** expr.operands[1].value
                 return BinaryOp(
-                    expr.idx, "Div", [a0, Const(self.manager.next_atom(), dividend, expr.bits)], True, **expr.tags
+                    expr.idx, "DivS", [a0, Const(self.manager.next_atom(), dividend, expr.bits)], **expr.tags
                 )
         return None

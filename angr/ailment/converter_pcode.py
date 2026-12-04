@@ -26,8 +26,8 @@ opcode_to_generic_name = {
     # OpCode.SUBPIECE          : '',
     OpCode.INT_EQUAL: "CmpEQ",
     OpCode.INT_NOTEQUAL: "CmpNE",
-    OpCode.INT_SLESS: "CmpLTs",
-    OpCode.INT_SLESSEQUAL: "CmpLEs",
+    OpCode.INT_SLESS: "CmpLTS",
+    OpCode.INT_SLESSEQUAL: "CmpLES",
     OpCode.INT_LESS: "CmpLT",
     OpCode.INT_LESSEQUAL: "CmpLE",
     # OpCode.INT_ZEXT          : '',
@@ -224,11 +224,7 @@ class PCodeIRSBConverter(Converter):
                 bits=self._current_op.output.size * 8 if self._current_op.output is not None else 1,
             )
         else:
-            # fix op name for signed comparisons
-            signed = op.startswith("Cmp") and op.endswith("s")
-            if signed and op.endswith("s"):
-                op = op[:-1]
-            out = BinaryOp(self._manager.next_atom(), op, [in1, in2], signed, ins_addr=self._manager.ins_addr)
+            out = BinaryOp(self._manager.next_atom(), op, [in1, in2], ins_addr=self._manager.ins_addr)
 
         # Zero-extend 1-bit results
         zextend_ops = {
@@ -323,7 +319,6 @@ class PCodeIRSBConverter(Converter):
                         self._manager.next_atom(),
                         "Shr",
                         [t, Const(self._manager.next_atom(), right_shift_amount * 8, 8)],
-                        False,
                         ins_addr=self._manager.ins_addr,
                     )
                 return Convert(self._manager.next_atom(), t.bits, size, False, t, ins_addr=self._manager.ins_addr)
@@ -431,7 +426,7 @@ class PCodeIRSBConverter(Converter):
 
         cval = Const(self._manager.next_atom(), 0, self._current_op.inputs[0].size * 8)
 
-        expr = BinaryOp(self._manager.next_atom(), "CmpEQ", [inp, cval], signed=False, ins_addr=self._manager.ins_addr)
+        expr = BinaryOp(self._manager.next_atom(), "CmpEQ", [inp, cval], ins_addr=self._manager.ins_addr)
 
         stmt = self._set_value(out, expr)
         self._statements.append(stmt)
@@ -518,7 +513,7 @@ class PCodeIRSBConverter(Converter):
         dest_addr = self._current_op.inputs[0].offset
         cond = self._get_value(self._current_op.inputs[1])
         cval = Const(self._manager.next_atom(), 0, cond.bits)
-        condition = BinaryOp(self._manager.next_atom(), "CmpNE", [cond, cval], signed=False)
+        condition = BinaryOp(self._manager.next_atom(), "CmpNE", [cond, cval])
         dest = Const(self._manager.next_atom(), dest_addr, self._irsb.arch.bits)
         if self._irsb._ops[-1] is self._current_op:
             # if the cbranch op is the last op, then we need to generate a fallthru target

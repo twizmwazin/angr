@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import angr
 from angr import ailment, claripy, errors
+from angr.ailment.expression import is_signed_op
 from angr.engines.ail.callstack import AILCallStack
 from angr.engines.light.engine import SimEngineLightAIL, ail_binop_handler, ail_unop_handler
 from angr.engines.successors import SimSuccessors
@@ -872,7 +873,7 @@ class SimEngineAILSimState(SimEngineLightAIL[StateType, DataType, bool, None]):
     def _handle_binop_Mull(self, expr: ailment.expression.BinaryOp) -> DataType:
         a = self._expr_bv(expr.operands[0])
         b = self._expr_bv(expr.operands[1])
-        op = claripy.SignExt if expr.signed else claripy.ZeroExt
+        op = claripy.SignExt if is_signed_op(expr.op) else claripy.ZeroExt
         return op(expr.bits - len(a), a) * op(expr.bits - len(b), b)
 
     @ail_binop_handler
@@ -1005,7 +1006,7 @@ class SimEngineAILSimState(SimEngineLightAIL[StateType, DataType, bool, None]):
 
     @ail_binop_handler
     def _handle_binop_SCarry(self, expr: ailment.expression.BinaryOp) -> DataType:
-        # TODO am I wrong here? why is this not just expr.signed??
+        # TODO am I wrong here? why is this not just a signed op??
         a = self._expr_bv(expr.operands[0])
         b = self._expr_bv(expr.operands[1])
         res = a + b
@@ -1105,7 +1106,7 @@ class SimEngineAILSimState(SimEngineLightAIL[StateType, DataType, bool, None]):
     @ail_binop_handler
     def _handle_binop_HAddV(self, expr: ailment.expression.BinaryOp) -> DataType:
         assert expr.vector_size is not None
-        extend = claripy.SignExt if expr.signed else claripy.ZeroExt
+        extend = claripy.SignExt if is_signed_op(expr.op) else claripy.ZeroExt
         return claripy.Concat(
             *(
                 (extend(expr.vector_size, a) + extend(expr.vector_size, b))[expr.vector_size : 1]

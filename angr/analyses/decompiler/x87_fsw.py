@@ -40,6 +40,7 @@ from angr.ailment.expression import (
     UnaryOp,
     VEXCCallExpression,
     VirtualVariable,
+    is_signed_op,
 )
 from angr.ailment.manager import Manager
 from angr.ailment.statement import Assignment, Label, NoOp, Statement, Store
@@ -100,6 +101,10 @@ _INT_ORDER_CMPS: dict[str, Callable[[int, int], bool]] = {
     "CmpLE": lambda a, b: a <= b,
     "CmpGT": lambda a, b: a > b,
     "CmpGE": lambda a, b: a >= b,
+    "CmpLTS": lambda a, b: a < b,
+    "CmpLES": lambda a, b: a <= b,
+    "CmpGTS": lambda a, b: a > b,
+    "CmpGES": lambda a, b: a >= b,
 }
 _FP_CMP_MIRROR = {"CmpLTF": "CmpGTF", "CmpLEF": "CmpGEF", "CmpGTF": "CmpLTF", "CmpGEF": "CmpLEF"}
 
@@ -457,7 +462,7 @@ class _KnownBitsEvaluator:
             width = lhs.bits
             if k0 != self._mask(width) or k1 != self._mask(width):
                 return _UNKNOWN
-            if expr.signed:
+            if is_signed_op(expr.op):
                 top = 1 << (width - 1)
                 v0, v1 = (v0 ^ top) - top, (v1 ^ top) - top
             return mask, int(_INT_ORDER_CMPS[expr.op](v0, v1))
@@ -593,7 +598,7 @@ def fxam_predicate(
     if op == "CmpEQF":
         zero = Const(ail_manager.next_atom(), 0.0, x.bits, **tags)
         # x != 0.0 is exactly the complement (NaN != 0.0 holds)
-        return BinaryOp(idx, "CmpNEF" if negate else "CmpEQF", [x, zero], False, bits=bits, **tags)
+        return BinaryOp(idx, "CmpNEF" if negate else "CmpEQF", [x, zero], bits=bits, **tags)
     if not negate:
         return UnaryOp(idx, op, x, bits=bits, **tags)
     pred = UnaryOp(ail_manager.next_atom(), op, x, bits=bits, **tags)
@@ -636,7 +641,7 @@ def fp_predicate_from_outcomes(
             return unordered
         return UnaryOp(idx, "Not", unordered, bits=bits, **tags)
 
-    return BinaryOp(idx, _ORDERED_PREDICATES[ordered], [a, b], False, bits=bits, **tags)
+    return BinaryOp(idx, _ORDERED_PREDICATES[ordered], [a, b], bits=bits, **tags)
 
 
 def fold_fp_logic(
@@ -683,7 +688,7 @@ def lower_cmpf_value(expr: Expression, ail_manager: Manager) -> Expression | Non
             lowered = lower_cmpf_value(other, ail_manager)
             if lowered is None:
                 return None
-            return BinaryOp(expr.idx, "Or", [const, lowered], False, bits=expr.bits, **expr.tags)
+            return BinaryOp(expr.idx, "Or", [const, lowered], bits=expr.bits, **expr.tags)
 
     table = evaluate_over_fsw([expr])
     if table is None or table.source != SOURCE_CMPF:
@@ -710,7 +715,7 @@ def lower_cmpf_value(expr: Expression, ail_manager: Manager) -> Expression | Non
             assert cond is not None
         else:
             op = "CmpEQF" if o == CMPF_EQ else "CmpLTF"
-            cond = BinaryOp(ail_manager.next_atom(), op, [a, b], False, bits=1, **tags)
+            cond = BinaryOp(ail_manager.next_atom(), op, [a, b], bits=1, **tags)
         if isinstance(result, Const) and result.value == 0 and v == 1:
             # c ? 1 : 0 -> c
             result = cond if expr.bits == 1 else Convert(ail_manager.next_atom(), 1, expr.bits, False, cond, **tags)
@@ -730,7 +735,7 @@ def _unordered(
         return None
     if len(terms) == 1:
         return UnaryOp(idx, "IsNaN", terms[0], bits=bits, **tags)
-    return BinaryOp(idx, "CmpUN", terms, False, bits=bits, **tags)
+    return BinaryOp(idx, "CmpUN", terms, bits=bits, **tags)
 
 
 def _strip_fp_widening(expr: Expression) -> Expression:

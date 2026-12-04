@@ -36,4 +36,4 @@ class SignBitTest(PeepholeOptimizationExprBase):
         if e.operands[1].value != x.bits - 1 or x.bits < 8:
             return None
         zero = Const(self.manager.next_atom(), 0, x.bits)
-        return BinaryOp(expr.idx, "CmpLT" if is_neg else "CmpGE", [x, zero], True, bits=1, **expr.tags)
+        return BinaryOp(expr.idx, "CmpLTS" if is_neg else "CmpGES", [x, zero], bits=1, **expr.tags)

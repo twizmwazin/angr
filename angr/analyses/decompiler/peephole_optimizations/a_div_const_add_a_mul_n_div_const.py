@@ -16,10 +16,10 @@ class ADivConstAddAMulNDivConst(PeepholeOptimizationExprBase):
             op0, op1 = expr.operands
             if (
                 isinstance(op0, BinaryOp)
-                and op0.op == "Div"
+                and op0.op in {"Div", "DivS"}
                 and isinstance(op0.operands[1], Const)
                 and isinstance(op1, BinaryOp)
-                and op1.op == "Div"
+                and op1.op in {"Div", "DivS"}
                 and isinstance(op1.operands[1], Const)
                 and isinstance(op1.operands[0], BinaryOp)
                 and op1.operands[0].op == "Mul"
@@ -43,9 +43,8 @@ class ADivConstAddAMulNDivConst(PeepholeOptimizationExprBase):
                                     **expr.operands[0].operands[1].tags,
                                 ),
                             ],
-                            False,
                             **op0.tags,
                         )
-                        return BinaryOp(expr.idx, "Div", [mul, N0], False, **expr.tags)
+                        return BinaryOp(expr.idx, "Div", [mul, N0], **expr.tags)
 
         return None

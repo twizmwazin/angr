@@ -70,7 +70,6 @@ class FloatConstBits(PeepholeOptimizationExprBase):
             expr.idx,
             expr.op,
             operands,
-            expr.signed,
             bits=expr.bits,
             rounding_mode=expr.rounding_mode,
             vector_count=expr.vector_count,

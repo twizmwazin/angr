@@ -22,24 +22,24 @@ class _FakeRewriter:
         return op, lhs, rhs
 
 
-def _cmpstring_compared_to_zero(op: str, signed: bool) -> BinaryOp:
+def _cmpstring_compared_to_zero(op: str) -> BinaryOp:
     a = VirtualVariable(1, 1, 128, VirtualVariableCategory.STACK, oident=0)
     b = VirtualVariable(2, 2, 128, VirtualVariableCategory.STACK, oident=16)
     call = Call(3, Const(4, 0x401000, 64), args=[a, b], bits=64)
-    return BinaryOp(5, op, [call, Const(6, 0, 64)], signed, bits=1)
+    return BinaryOp(5, op, [call, Const(6, 0, 64)], bits=1)
 
 
 class TestGoCmpstringRewrite(unittest.TestCase):
     def test_signed_comparison_orders_the_strings(self):
-        for op in ("CmpLT", "CmpLE", "CmpGT", "CmpGE"):
+        for op, base_op in (("CmpLTS", "CmpLT"), ("CmpLES", "CmpLE"), ("CmpGTS", "CmpGT"), ("CmpGES", "CmpGE")):
             with self.subTest(op=op):
-                r = GoBuiltinRewriter.rewrite_binop(_FakeRewriter(), _cmpstring_compared_to_zero(op, True))
-                assert r is not None and r[0] == op
+                r = GoBuiltinRewriter.rewrite_binop(_FakeRewriter(), _cmpstring_compared_to_zero(op))
+                assert r is not None and r[0] == base_op
 
     def test_equality_is_signedness_agnostic(self):
         for op in ("CmpEQ", "CmpNE"):
             with self.subTest(op=op):
-                r = GoBuiltinRewriter.rewrite_binop(_FakeRewriter(), _cmpstring_compared_to_zero(op, False))
+                r = GoBuiltinRewriter.rewrite_binop(_FakeRewriter(), _cmpstring_compared_to_zero(op))
                 assert r is not None and r[0] == op
 
     def test_unsigned_comparison_is_not_a_string_order(self):
@@ -47,7 +47,7 @@ class TestGoCmpstringRewrite(unittest.TestCase):
         # not a > b
         for op in ("CmpLT", "CmpLE", "CmpGT", "CmpGE"):
             with self.subTest(op=op):
-                assert GoBuiltinRewriter.rewrite_binop(_FakeRewriter(), _cmpstring_compared_to_zero(op, False)) is None
+                assert GoBuiltinRewriter.rewrite_binop(_FakeRewriter(), _cmpstring_compared_to_zero(op)) is None
 
 
 if __name__ == "__main__":

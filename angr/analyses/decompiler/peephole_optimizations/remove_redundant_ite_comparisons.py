@@ -20,7 +20,7 @@ class RemoveRedundantITEComparisons(PeepholeOptimizationExprBase):
         #   ITE(cond, m, 0) & 1  ==>  cond        ITE(cond, m, 0) & k  ==>  ITE(cond, m & k, 0)
         #   ITE(cond, m, 0) >u 0 ==>  cond        ITE(cond, m, 0) <=u 0 ==>  !cond
         # (also through a truncating Conv of the mask, as long as the truncated mask is nonzero)
-        if expr.op in {"And", "CmpGT", "CmpLE"} and not expr.signed:
+        if expr.op in {"And", "CmpGT", "CmpLE"}:
             ite, const = expr.operands
             ite = self._truncated_ite(ite)
             if (

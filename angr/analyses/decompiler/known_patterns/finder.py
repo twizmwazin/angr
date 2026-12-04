@@ -1869,7 +1869,6 @@ class KnownPatternFinder(Analysis):
                 self._next_idx(),
                 "Add",
                 [root.copy(), Const(self._next_idx(), off.value, off.bits)],
-                False,
                 ins_addr=ins_addr,
             )
             pre.append(Assignment(self._next_idx(), tmp, src, ins_addr=ins_addr))
@@ -2040,7 +2039,7 @@ class KnownPatternFinder(Analysis):
                 repl: Expression = new_tmp
             else:
                 repl = BinaryOp(
-                    self._next_idx(), "Add", [new_tmp, Const(self._next_idx(), delta, const.bits)], False, **occ.tags
+                    self._next_idx(), "Add", [new_tmp, Const(self._next_idx(), delta, const.bits)], **occ.tags
                 )
             replaced, obj = obj.replace(occ, repl)
             left = len(self._rebase_occurrences(obj, root_varid, obj_off))
@@ -2064,9 +2063,7 @@ class KnownPatternFinder(Analysis):
             repl: Expression = (
                 new_tmp
                 if delta == 0
-                else BinaryOp(
-                    self._next_idx(), "Add", [new_tmp, Const(self._next_idx(), delta, tmp.bits)], False, **occ.tags
-                )
+                else BinaryOp(self._next_idx(), "Add", [new_tmp, Const(self._next_idx(), delta, tmp.bits)], **occ.tags)
             )
             replaced, obj = obj.replace(occ, repl)
             left = len(occurrences(obj))

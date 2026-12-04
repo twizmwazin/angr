@@ -24,7 +24,6 @@ class RemoveRedundantNots(PeepholeOptimizationExprBase):
                     inner.idx,
                     negated_op,
                     inner.operands,
-                    inner.signed,
                     bits=inner.bits,
                     rounding_mode=inner.rounding_mode,
                     vector_count=inner.vector_count,
