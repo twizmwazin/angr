@@ -1365,6 +1365,10 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         # cmpstring(a, b) <op> 0  ->  a <op> b
         if expr.op not in _COMPARISONS:
             return None
+        if expr.op not in ("CmpEQ", "CmpNE") and not expr.signed:
+            # cmpstring returns -1, 0, or 1: only a signed comparison against 0 orders the strings (unsigned,
+            # cmpstring(a, b) > 0 is a != b)
+            return None
         op = expr.op
         if _const(lhs) == 0 and isinstance(_strip_converts(rhs), Call):
             lhs, rhs = rhs, lhs
