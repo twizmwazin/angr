@@ -67,7 +67,7 @@ class RemoveRedundantReinterprets(PeepholeOptimizationExprBase):
     def _optimize_Op(self, expr: BinaryOp | UnaryOp):
         if expr.vector_count is not None if isinstance(expr, BinaryOp) else False:
             return None
-        operands = list(expr.operands)
+        operands = [expr.operand] if isinstance(expr, UnaryOp) else list(expr.operands)
         changed = False
         for i, operand in enumerate(operands):
             stripped = self._consistent(operand, expr.op in FLOAT_OPS)

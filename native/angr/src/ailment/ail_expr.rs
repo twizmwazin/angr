@@ -3880,12 +3880,11 @@ impl Expression {
     }
 
     /// DirtyExpression.operands / VEXCCallExpression.operands /
-    /// BinaryOp.operands / UnaryOp.operands (single-element list,
-    /// legacy quirk) / Convert.operands / Reinterpret.operands (same
-    /// single-element wrap for legacy compat). DirtyExpression returns
-    /// a list; VEXCCall returns a tuple; BinaryOp returns a 2-tuple;
-    /// the single-operand variants return a 1-element list mirroring
-    /// the legacy per-class pyclass contract.
+    /// BinaryOp.operands. DirtyExpression returns a list; VEXCCall
+    /// returns a tuple; BinaryOp returns a 2-tuple (see also
+    /// ``left_operand`` / ``right_operand``). The single-operand
+    /// variants (UnaryOp / Convert / Reinterpret) only expose
+    /// ``operand``.
     #[getter]
     fn operands<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         match &self.expr.inner {
@@ -3898,14 +3897,6 @@ impl Expression {
             }
             ExprInner::BinaryOp { operands, .. } => {
                 Ok(PyTuple::new(py, [&*operands[0], &*operands[1]])?.into_any())
-            }
-            ExprInner::UnaryOp { operand, .. }
-            | ExprInner::Convert { operand, .. }
-            | ExprInner::Reinterpret { operand, .. } => {
-                // Legacy quirk: per-class pyclass exposed ``operands``
-                // as ``[self.operand]`` so callers doing
-                // ``expr.operands[0]`` could uniformly index.
-                Ok(PyList::new(py, [&**operand])?.into_any())
             }
             _ => Err(PyAttributeError::new_err(
                 "no 'operands' on this Expression",
@@ -3944,6 +3935,56 @@ impl Expression {
             }
             _ => Err(PyAttributeError::new_err(
                 "no 'operands' on this Expression",
+            )),
+        }
+    }
+
+    /// BinaryOp.left_operand
+    #[getter]
+    fn left_operand(&self) -> PyResult<&AilExpression> {
+        match &self.expr.inner {
+            ExprInner::BinaryOp { operands, .. } => Ok(&*operands[0]),
+            _ => Err(PyAttributeError::new_err(
+                "no 'left_operand' on this Expression",
+            )),
+        }
+    }
+    #[setter]
+    fn set_left_operand(&mut self, value: AilExpression) -> PyResult<()> {
+        match &mut self.expr.inner {
+            ExprInner::BinaryOp { operands, .. } => {
+                self.expr.header.cached_hash.clear();
+                operands[0] = Arc::new(value);
+                self.expr.header.depth = self.expr.compute_depth();
+                Ok(())
+            }
+            _ => Err(PyAttributeError::new_err(
+                "no 'left_operand' on this Expression",
+            )),
+        }
+    }
+
+    /// BinaryOp.right_operand
+    #[getter]
+    fn right_operand(&self) -> PyResult<&AilExpression> {
+        match &self.expr.inner {
+            ExprInner::BinaryOp { operands, .. } => Ok(&*operands[1]),
+            _ => Err(PyAttributeError::new_err(
+                "no 'right_operand' on this Expression",
+            )),
+        }
+    }
+    #[setter]
+    fn set_right_operand(&mut self, value: AilExpression) -> PyResult<()> {
+        match &mut self.expr.inner {
+            ExprInner::BinaryOp { operands, .. } => {
+                self.expr.header.cached_hash.clear();
+                operands[1] = Arc::new(value);
+                self.expr.header.depth = self.expr.compute_depth();
+                Ok(())
+            }
+            _ => Err(PyAttributeError::new_err(
+                "no 'right_operand' on this Expression",
             )),
         }
     }

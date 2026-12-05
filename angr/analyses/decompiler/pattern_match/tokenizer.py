@@ -257,8 +257,10 @@ class AILCanonicalizer:
             return f"Cv{o.from_bits}_{o.to_bits}({self._expr(o.operand, d)})"
         if isinstance(o, ex.Reinterpret):
             return f"Ri{o.from_bits}_{o.to_bits}({self._expr(o.operand, d)})"
-        if isinstance(o, (ex.BinaryOp, ex.UnaryOp)):
-            return f"{o.op}({','.join(self._expr(x, d) for x in o.operands)})"
+        if isinstance(o, ex.UnaryOp):
+            return f"{o.op}({self._expr(o.operand, d)})"
+        if isinstance(o, ex.BinaryOp):
+            return f"{o.op}({self._expr(o.left_operand, d)},{self._expr(o.right_operand, d)})"
         if isinstance(o, ex.Call):
             nargs = len(o.args) if o.args else 0
             return f"Call[{self._call_target(o)}]/{nargs}"
@@ -319,10 +321,14 @@ class AILCanonicalizer:
         if isinstance(o, (ex.VirtualVariable, ex.Register, ex.Tmp)):
             out["V"] += 1
             return
-        if isinstance(o, (ex.BinaryOp, ex.UnaryOp)):
+        if isinstance(o, ex.UnaryOp):
             out[o.op] += 1
-            for x in o.operands:
-                self._bag(x, d, max_depth, out)
+            self._bag(o.operand, d, max_depth, out)
+            return
+        if isinstance(o, ex.BinaryOp):
+            out[o.op] += 1
+            self._bag(o.left_operand, d, max_depth, out)
+            self._bag(o.right_operand, d, max_depth, out)
             return
         out[type(o).__name__] += 1
         for attr in ("addr", "data", "src", "dst", "operand", "base", "value", "condition", "expr", "cond"):

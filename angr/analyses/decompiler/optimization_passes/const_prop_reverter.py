@@ -184,7 +184,7 @@ class ConstPropOptReverter(OptimizationPass):
                 if const_arg is None or sym_arg is None:
                     continue
 
-                unwrapped_sym_arg = sym_arg.operands[0] if isinstance(sym_arg, Convert) else sym_arg
+                unwrapped_sym_arg = sym_arg.operand if isinstance(sym_arg, Convert) else sym_arg
                 if (
                     isinstance(unwrapped_sym_arg, Load)
                     and isinstance(unwrapped_sym_arg.addr, Const)
@@ -255,7 +255,7 @@ class ConstPropOptReverter(OptimizationPass):
         for expr in ret_exprs:
             unpacked_expr = expr
             if isinstance(expr, Convert):
-                unpacked_expr = expr.operands[0]
+                unpacked_expr = expr.operand
 
             if isinstance(unpacked_expr, (Const, Call)):
                 const_expr = expr
@@ -365,7 +365,7 @@ class ConstPropOptReverter(OptimizationPass):
                 sym_arg = arg
         if const_arg is None or sym_arg is None:
             return False
-        unwrapped = sym_arg.operands[0] if isinstance(sym_arg, Convert) else sym_arg
+        unwrapped = sym_arg.operand if isinstance(sym_arg, Convert) else sym_arg
         return (
             isinstance(unwrapped, Load) and isinstance(unwrapped.addr, Const) and isinstance(unwrapped.addr.value, int)
         )

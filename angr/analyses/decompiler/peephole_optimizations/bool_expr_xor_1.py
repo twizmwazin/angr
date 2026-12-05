@@ -21,7 +21,7 @@ class BoolExprXor1(PeepholeOptimizationExprBase):
                     1,
                     arg0.to_bits,
                     arg0.is_signed,
-                    UnaryOp(self.manager.next_atom(), "Not", arg0.operands[0], **expr.tags),
+                    UnaryOp(self.manager.next_atom(), "Not", arg0.operand, **expr.tags),
                     **arg0.tags,
                 )
 

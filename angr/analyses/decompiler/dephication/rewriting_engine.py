@@ -405,16 +405,16 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
         pass
 
     def _handle_expr_BinaryOp(self, expr):
-        new_op0 = self._expr(expr.operands[0])
-        new_op1 = self._expr(expr.operands[1])
+        new_op0 = self._expr(expr.left_operand)
+        new_op1 = self._expr(expr.right_operand)
 
         if new_op0 is not None or new_op1 is not None:
             return BinaryOp(
                 expr.idx,
                 expr.op,
                 [
-                    expr.operands[0] if new_op0 is None else new_op0,
-                    expr.operands[1] if new_op1 is None else new_op1,
+                    expr.left_operand if new_op0 is None else new_op0,
+                    expr.right_operand if new_op1 is None else new_op1,
                 ],
                 expr.signed,
                 bits=expr.bits,
@@ -426,13 +426,13 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
         return None
 
     def _handle_expr_UnaryOp(self, expr):
-        new_op0 = self._expr(expr.operands[0])
+        new_op0 = self._expr(expr.operand)
 
         if new_op0 is not None:
             return UnaryOp(
                 expr.idx,
                 expr.op,
-                expr.operands[0] if new_op0 is None else new_op0,
+                new_op0,
                 bits=expr.bits,
                 **expr.tags,
             )

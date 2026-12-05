@@ -90,6 +90,8 @@ class IRegReplacer(OptimizationPass):
                 return True
             if hasattr(expr, "operands"):
                 worklist.extend(expr.operands)
+            elif hasattr(expr, "operand"):
+                worklist.append(expr.operand)
         return False
 
     def _analyze(self, cache=None):

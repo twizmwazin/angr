@@ -764,8 +764,6 @@ class Phi(Atom):
 class UnaryOp(Op):
     operand: Expression
     """UnaryOp.operand"""
-    operands: Any
-    """UnaryOp.operands (single-element list, legacy quirk)"""
     @property
     def op(self) -> str:
         """UnaryOp.op"""
@@ -780,8 +778,12 @@ class UnaryOp(Op):
 
 class BinaryOp(Op):
     COMPARISON_NEGATION: ClassVar[dict[str, str]]
+    left_operand: Expression
+    """BinaryOp.left_operand"""
+    right_operand: Expression
+    """BinaryOp.right_operand"""
     operands: Any
-    """BinaryOp.operands"""
+    """BinaryOp.operands (2-tuple of ``(left_operand, right_operand)``)"""
     @property
     def op(self) -> str:
         """BinaryOp.op"""
@@ -816,8 +818,6 @@ class Convert(Op):
     TYPE_FP: ClassVar[ConvertType]
     operand: Expression
     """Convert.operand"""
-    operands: Any
-    """Convert.operands"""
     @property
     def from_bits(self) -> int:
         """Convert.from_bits"""
@@ -856,8 +856,6 @@ class Convert(Op):
 class Reinterpret(Op):
     operand: Expression
     """Reinterpret.operand"""
-    operands: Any
-    """Reinterpret.operands (same single-element wrap for legacy compat)"""
     @property
     def from_bits(self) -> int:
         """Reinterpret.from_bits"""

@@ -100,9 +100,9 @@ def _const(expr: Expression) -> int | None:
 def _has_node(expr: Expression, pred) -> bool:
     if pred(expr):
         return True
-    if isinstance(expr, (BinaryOp, UnaryOp)):
-        return any(_has_node(op, pred) for op in expr.operands)
-    if isinstance(expr, Convert):
+    if isinstance(expr, BinaryOp):
+        return _has_node(expr.left_operand, pred) or _has_node(expr.right_operand, pred)
+    if isinstance(expr, (UnaryOp, Convert)):
         return _has_node(expr.operand, pred)
     return False
 

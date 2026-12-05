@@ -516,5 +516,46 @@ class TestBinaryOpFloatingPoint(unittest.TestCase):
         assert isinstance(neg, ailment.expression.UnaryOp) and neg.op == "Not" and neg.operand == disj
 
 
+class TestOperandAccessors(unittest.TestCase):
+    """Tests for the typed operand accessors of UnaryOp and BinaryOp."""
+
+    def test_binary_op_left_and_right_operand(self):
+        a = Register(0, 0, 32)
+        b = Register(1, 8, 32)
+        c = Const(2, 5, 32)
+        add = ailment.expression.BinaryOp(3, "Add", [a, b], False, bits=32)
+
+        assert add.left_operand == a
+        assert add.right_operand == b
+        assert add.operands == (add.left_operand, add.right_operand)
+
+        h = hash(add)
+        add.left_operand = c
+        assert add.left_operand == c and add.right_operand == b
+        assert hash(add) != h
+
+        deep = ailment.expression.BinaryOp(4, "Mul", [a, c], False, bits=32)
+        add.right_operand = deep
+        assert add.operands == (c, deep)
+        assert add.depth == deep.depth + 1
+
+    def test_single_operand_expressions_have_no_operands(self):
+        a = Register(0, 0, 32)
+        neg = ailment.expression.UnaryOp(1, "Neg", a, bits=32)
+        conv = ailment.expression.Convert(2, 32, 64, False, a)
+        reinterpret = ailment.expression.Reinterpret(3, 32, "I", 32, "F", a)
+
+        for expr in (neg, conv, reinterpret):
+            assert expr.operand == a
+            assert not hasattr(expr, "operands")
+            assert not hasattr(expr, "left_operand")
+            assert not hasattr(expr, "right_operand")
+
+    def test_binary_op_has_no_operand(self):
+        a = Register(0, 0, 32)
+        add = ailment.expression.BinaryOp(1, "Add", [a, a], False, bits=32)
+        assert not hasattr(add, "operand")
+
+
 if __name__ == "__main__":
     unittest.main()

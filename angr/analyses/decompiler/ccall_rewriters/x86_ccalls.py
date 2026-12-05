@@ -402,7 +402,7 @@ class X86CCallRewriter(CCallRewriterBase):
             seg_selector = ccall.operands[2]
             virtual_addr = ccall.operands[3]
             while isinstance(seg_selector, Convert):
-                seg_selector = seg_selector.operands[0]
+                seg_selector = seg_selector.operand
             if (
                 self.project.simos.name == "Win32"
                 and isinstance(seg_selector, VirtualVariable)

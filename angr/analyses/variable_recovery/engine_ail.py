@@ -1804,7 +1804,7 @@ class SimEngineVRAIL(
 
     @ail_unop_handler
     def _handle_unop_Not(self, expr):
-        arg = expr.operands[0]
+        arg = expr.operand
         expr = self._expr_bv(arg)
 
         result_size = arg.bits
@@ -1822,7 +1822,7 @@ class SimEngineVRAIL(
     @ail_unop_handler
     def _handle_unop_Neg(self, expr):
         unop = expr
-        arg = unop.operands[0]
+        arg = unop.operand
         r_inner = self._expr_bv(arg)
 
         result_size = arg.bits
@@ -1839,7 +1839,7 @@ class SimEngineVRAIL(
 
     @ail_unop_handler
     def _handle_unop_NegF(self, expr):
-        arg = expr.operands[0]
+        arg = expr.operand
         r_inner = self._expr_bv(arg)
 
         result_size = arg.bits
@@ -1864,7 +1864,7 @@ class SimEngineVRAIL(
 
     @ail_unop_handler
     def _handle_unop_BitwiseNeg(self, expr):
-        arg = expr.operands[0]
+        arg = expr.operand
         expr = self._expr_bv(arg)
 
         result_size = arg.bits
@@ -1891,7 +1891,7 @@ class SimEngineVRAIL(
 
     @ail_unop_handler
     def _handle_unop_Default(self, expr: ailment.expression.UnaryOp) -> RichR[claripy.ast.BV | claripy.ast.FP]:
-        r = self._expr(expr.operands[0])
+        r = self._expr(expr.operand)
         if expr.op in _FP_MATH_UNOPS:
             return self._fp_math_result(expr, (r,))
         return cast(RichR[claripy.ast.BV | claripy.ast.FP], RichR(self.state.top(expr.bits)))
