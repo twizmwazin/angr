@@ -233,6 +233,32 @@ class SimplifierAILEngine(
             return ailment.expression.BinaryOp(expr.idx, "Mull", [operand_0, operand_1], expr.signed, **expr.tags)
         return expr
 
+    @staticmethod
+    def _truncation_commutes_with(convert: ailment.expression.Convert, binop: ailment.expression.BinaryOp) -> bool:
+        """
+        Whether ``convert(binop(x, c))`` equals ``binop(convert(x), convert(c))`` for every x, where ``c`` is the
+        constant second operand of ``binop``.
+
+        This holds only when ``convert`` truncates. A widening Convert keeps the bits that the operation at the narrow
+        width would have overflowed into (``(long)(a + 1)`` is not ``(long)a + 1`` when ``a`` is INT_MAX), and
+        sign-extending the constant would be needed on top of that. Truncation commutes with addition, subtraction,
+        multiplication and left shifts by an amount below the narrow width, but not with division or remainder:
+        ``(uint32)(x / 2)`` is not ``(uint32)x / 2`` when x is 2**32. The narrow division would be the same only if x
+        were known to fit in the narrow width, which nothing tells us about an arbitrary register.
+        """
+        if convert.to_bits >= convert.from_bits:
+            return False
+        if binop.op in {"Add", "Sub", "Mul"}:
+            return True
+        if binop.op == "Shl":
+            amount = binop.operands[1]
+            return (
+                isinstance(amount, ailment.expression.Const)
+                and isinstance(amount.value, int)
+                and 0 <= amount.value < convert.to_bits
+            )
+        return False
+
     def _handle_expr_Convert(self, expr):
         operand_expr = self._expr(expr.operand)
 
@@ -284,75 +310,51 @@ class SimplifierAILEngine(
         if (
             is_scalar_int_convert(expr)
             and isinstance(operand_expr, ailment.expression.BinaryOp)
-            and operand_expr.op
-            in {
-                "Mul",
-                "Shl",
-                "Div",
-                "Mod",
-                "Add",
-                "Sub",
-            }
+            and operand_expr.op in {"Mul", "Shl", "Div", "Mod", "Add", "Sub"}
         ):
-            if isinstance(operand_expr.operands[1], ailment.expression.Const):
-                if (
-                    isinstance(operand_expr.operands[0], ailment.expression.Register)
-                    and expr.from_bits == operand_expr.operands[0].bits
-                ):
-                    converted = ailment.expression.Convert(
-                        expr.idx, expr.from_bits, expr.to_bits, expr.is_signed, operand_expr.operands[0]
-                    )
-                    converted_const = ailment.expression.Const(
-                        operand_expr.operands[1].idx,
-                        operand_expr.operands[1].value,
-                        expr.to_bits,
-                        **operand_expr.operands[1].tags,
-                    )
-                    return ailment.expression.BinaryOp(
-                        operand_expr.idx,
-                        operand_expr.op,
-                        [converted, converted_const],
-                        operand_expr.signed,
-                        **expr.tags,
-                    )
-                # TODO: the below optimization was unsound
-                # Conv(32->64, (Conv(64->32, r14<8>) + 0x1<32>)) became Add(r14<8>, 0x1<32>)
-                # ideally it should become Conv(32->64, Conv(64->32, r14<8> + 0x1<64>))
-                # and then the double convert can be pretty-printed away
-                # elif isinstance(operand_expr.operands[0], ailment.expression.Convert) and \
-                #        expr.from_bits == operand_expr.operands[0].to_bits and \
-                #        expr.to_bits == operand_expr.operands[0].from_bits:
-                #    return ailment.expression.BinaryOp(operand_expr.idx, operand_expr.op,
-                #                         [operand_expr.operands[0].operand, operand_expr.operands[1]],
-                #                         operand_expr.signed,
-                #                         **operand_expr.tags)
-            elif (
-                (
-                    isinstance(operand_expr.operands[0], ailment.expression.Convert)
-                    and isinstance(operand_expr.operands[1], ailment.expression.Convert)
-                    and operand_expr.operands[0].from_bits == operand_expr.operands[1].from_bits
+            op0, op1 = operand_expr.operands
+            if (
+                isinstance(op0, ailment.expression.Register)
+                and isinstance(op1, ailment.expression.Const)
+                and isinstance(op1.value, int)
+                and expr.from_bits == op0.bits
+                and self._truncation_commutes_with(expr, operand_expr)
+            ):
+                # (T)(reg op c) == (T)reg op (T)c: truncation commutes with modular arithmetic, so the operation can
+                # be computed at the narrow width
+                converted = ailment.expression.Convert(expr.idx, expr.from_bits, expr.to_bits, expr.is_signed, op0)
+                converted_const = ailment.expression.Const(
+                    op1.idx, op1.value & ((1 << expr.to_bits) - 1), expr.to_bits, **op1.tags
                 )
-                and (
-                    operand_expr.operands[0].to_bits == operand_expr.operands[1].to_bits
-                    and expr.from_bits == operand_expr.operands[0].to_bits
-                    and expr.to_bits == operand_expr.operands[1].from_bits
+                return ailment.expression.BinaryOp(
+                    operand_expr.idx,
+                    operand_expr.op,
+                    [converted, converted_const],
+                    operand_expr.signed,
+                    **expr.tags,
+                )
+            if (
+                isinstance(op0, ailment.expression.Convert)
+                and isinstance(op1, ailment.expression.Convert)
+                and expr.to_bits == op0.from_bits == op1.from_bits
+                and expr.from_bits == op0.to_bits == op1.to_bits
+                and all(
+                    # both operands must be widened from the narrow width: if they were truncated, the operation at
+                    # the narrow width loses the high bits that the outer (widening) Convert would have kept
+                    is_scalar_int_convert(operand) and operand.from_bits < operand.to_bits
+                    for operand in (op0, op1)
                 )
                 and (
                     # a narrowed division is the same division only when both operands were extended the way the
                     # division reads them: (int)((long)a /u (long)b) is not a /u b when a and b were sign-extended
-                    operand_expr.op not in {"Div", "Mod"}
-                    or all(
-                        is_scalar_int_convert(operand)
-                        and operand.from_bits < operand.to_bits
-                        and operand.is_signed == operand_expr.signed
-                        for operand in operand_expr.operands
-                    )
+                    operand_expr.op not in {"Div", "Mod"} or op0.is_signed == op1.is_signed == operand_expr.signed
                 )
             ):
+                # (T)((F)a op (F)b) == a op b
                 return ailment.expression.BinaryOp(
                     operand_expr.idx,
                     operand_expr.op,
-                    [operand_expr.operands[0].operand, operand_expr.operands[1].operand],
+                    [op0.operand, op1.operand],
                     operand_expr.signed,
                     **operand_expr.tags,
                 )

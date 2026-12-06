@@ -334,6 +334,108 @@ class TestSimplifierNarrowedDivision(TestCase):
                             assert isinstance(result, ailment.Expr.Convert) and result.to_bits == 32
 
 
+class TestSimplifierNarrowedArithmetic(TestCase):
+    """
+    SimplifierAILEngine moves a Convert into the operation below it only where the conversion commutes with the
+    operation: truncation commutes with Add/Sub/Mul/Shl, but not with Div/Mod, and widening commutes with none of them.
+    """
+
+    @staticmethod
+    def _engine() -> SimplifierAILEngine:
+        engine = SimplifierAILEngine(SimpleNamespace(arch=archinfo.ArchAMD64()))  # pyright: ignore[reportArgumentType]
+        engine.state = SimplifierAILState(engine.arch)
+        return engine
+
+    def test_truncation_moves_into_modular_arithmetic(self):
+        # (int)(rax + 0x100000003) is (int)rax + 3: the constant is truncated along with the register
+        engine = self._engine()
+        for op, const, narrow_const in (
+            ("Add", 0x1_0000_0003, 3),
+            ("Sub", 0x1_0000_0003, 3),
+            ("Mul", 0x1_0000_0003, 3),
+            ("Shl", 3, 3),
+        ):
+            with self.subTest(op=op):
+                rax = ailment.Expr.Register(1, 16, 64)
+                binop = BinaryOp(2, op, [rax, ailment.Expr.Const(3, const, 64)], False, bits=64)
+                result = engine._handle_expr_Convert(ailment.Expr.Convert(4, 64, 32, False, binop))
+                assert isinstance(result, BinaryOp) and result.op == op and result.bits == 32
+                narrowed, narrowed_const = result.operands
+                assert isinstance(narrowed, ailment.Expr.Convert)
+                assert (narrowed.from_bits, narrowed.to_bits) == (64, 32) and narrowed.operand.likes(rax)
+                assert isinstance(narrowed_const, ailment.Expr.Const)
+                assert narrowed_const.value == narrow_const and narrowed_const.bits == 32
+
+    def test_truncation_does_not_move_into_division(self):
+        # (uint32)(rax / 2) is 0x80000000 when rax is 2**32, but (uint32)rax / 2 is 0
+        engine = self._engine()
+        for op in ("Div", "Mod"):
+            for signed in (False, True):
+                with self.subTest(op=op, signed=signed):
+                    rax = ailment.Expr.Register(1, 16, 64)
+                    binop = BinaryOp(2, op, [rax, ailment.Expr.Const(3, 2, 64)], signed, bits=64)
+                    result = engine._handle_expr_Convert(ailment.Expr.Convert(4, 64, 32, False, binop))
+                    assert isinstance(result, ailment.Expr.Convert) and result.to_bits == 32
+                    assert result.operand.likes(binop)
+
+    def test_truncation_does_not_move_into_a_shift_by_the_narrow_width_or_more(self):
+        # (int)(rax << 40) is 0, but (int)rax << 40 shifts a 32-bit value by more than its width
+        engine = self._engine()
+        rax = ailment.Expr.Register(1, 16, 64)
+        binop = BinaryOp(2, "Shl", [rax, ailment.Expr.Const(3, 40, 8)], False, bits=64)
+        result = engine._handle_expr_Convert(ailment.Expr.Convert(4, 64, 32, False, binop))
+        assert isinstance(result, ailment.Expr.Convert) and result.operand.likes(binop)
+
+    def test_widening_does_not_move_into_arithmetic(self):
+        # (unsigned long)(eax + 1) is 0 when eax is 0xffffffff, but (unsigned long)eax + 1 is 0x100000000: the 32-bit
+        # operation wraps around before the widening, the 64-bit one does not. A sign-extending Convert would also
+        # need the constant sign-extended: 0xffffffff<32> stands for -1, not for 0xffffffff<64>.
+        engine = self._engine()
+        for op in ("Add", "Sub", "Mul", "Shl", "Div", "Mod"):
+            for signed in (False, True):
+                with self.subTest(op=op, signed=signed):
+                    eax = ailment.Expr.Register(1, 16, 32)
+                    binop = BinaryOp(2, op, [eax, ailment.Expr.Const(3, 0xFFFF_FFFF, 32)], signed, bits=32)
+                    result = engine._handle_expr_Convert(ailment.Expr.Convert(4, 32, 64, signed, binop))
+                    assert isinstance(result, ailment.Expr.Convert)
+                    assert (result.from_bits, result.to_bits) == (32, 64) and result.operand.likes(binop)
+
+    def test_narrowing_requires_widened_operands(self):
+        # (long)((int)a + (int)b) keeps only the low 32 bits of the sum, a + b keeps all 64 of them
+        engine = self._engine()
+        for op in ("Add", "Sub", "Mul", "Shl"):
+            for signed in (False, True):
+                with self.subTest(op=op, signed=signed):
+                    operands = [
+                        VirtualVariable(10, 1, 64, VirtualVariableCategory.REGISTER, oident=16),
+                        VirtualVariable(11, 2, 64, VirtualVariableCategory.REGISTER, oident=24),
+                    ]
+                    truncated = [ailment.Expr.Convert(20 + i, 64, 32, False, v) for i, v in enumerate(operands)]
+                    binop = BinaryOp(30, op, truncated, False, bits=32)
+                    result = engine._handle_expr_Convert(ailment.Expr.Convert(31, 32, 64, signed, binop))
+                    assert isinstance(result, ailment.Expr.Convert)
+                    assert (result.from_bits, result.to_bits) == (32, 64) and result.operand.likes(binop)
+
+    def test_narrowing_of_widened_operands(self):
+        # (int)((long)a + (long)b) is a + b, however a and b were widened
+        engine = self._engine()
+        for op in ("Add", "Sub", "Mul", "Shl"):
+            for lhs_signed, rhs_signed in ((False, False), (False, True), (True, False), (True, True)):
+                with self.subTest(op=op, lhs_signed=lhs_signed, rhs_signed=rhs_signed):
+                    operands = [
+                        VirtualVariable(10, 1, 32, VirtualVariableCategory.REGISTER, oident=16),
+                        VirtualVariable(11, 2, 32, VirtualVariableCategory.REGISTER, oident=24),
+                    ]
+                    widened = [
+                        ailment.Expr.Convert(20 + i, 32, 64, extension_signed, operand)
+                        for i, (extension_signed, operand) in enumerate(zip((lhs_signed, rhs_signed), operands))
+                    ]
+                    binop = BinaryOp(30, op, widened, False, bits=64)
+                    result = engine._handle_expr_Convert(ailment.Expr.Convert(31, 64, 32, False, binop))
+                    assert isinstance(result, BinaryOp) and result.op == op and result.bits == 32
+                    assert list(result.operands) == operands
+
+
 class TestVectorConversionUnops(TestCase):
     """
     A lane-wise VEX conversion spells lane widths in its name, so the widths parsed out of the name
