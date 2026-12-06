@@ -237,7 +237,9 @@ class ReturnDuplicatorBase:
             else:
                 node_copy = node.deep_copy(self._manager)
                 if node is region_head:
-                    node_copy = self._copy_node_and_update_phi_variables(node_copy, pred)
+                    # every node in pred_nodes is redirected to this one copy, so its phi variables must keep the
+                    # sources of all of them, not only of the predecessor that happens to be dequeued first
+                    node_copy = self._copy_node_and_update_phi_variables(node_copy, pred_nodes)
                 node_copy = self._use_fresh_virtual_variables(node_copy, vvar_mapping)
                 node_copy.idx = self.next_node_idx(node.addr, graph)
                 self._fix_copied_node_labels(node_copy)
@@ -257,26 +259,38 @@ class ReturnDuplicatorBase:
             self._update_phi_variables_after_removing_predecessor(region_head, pred_node)
 
     @staticmethod
-    def _copy_node_and_update_phi_variables(node: Block, pred: Block) -> Block:
+    def _copy_node_and_update_phi_variables(node: Block, preds: list[Block]) -> Block:
+        """
+        Restrict the phi variables at the beginning of a copy of a region head to the given predecessors, which are the
+        only predecessors of the copy.
+        """
+        pred_keys = {(pred.addr, pred.idx) for pred in preds}
         stmts = []
         for stmt in node.statements:
             if isinstance(stmt, Assignment) and isinstance(stmt.src, Phi) and isinstance(stmt.dst, VirtualVariable):
-                # pick the variable from the correct source
-                vvar_src = next(iter(vvar for src, vvar in stmt.src.src_and_vvars if src == (pred.addr, pred.idx)), ...)
-                if vvar_src is ...:
+                # pick the variables from the correct sources
+                src_and_vvars = [(src, vvar) for src, vvar in stmt.src.src_and_vvars if src in pred_keys]
+                if not src_and_vvars:
                     _l.warning(
-                        "Cannot find the virtual variable in Phi expression %r that corresponds with node %#x-%s.",
+                        "Cannot find the virtual variable in Phi expression %r that corresponds with nodes %s.",
                         stmt.src,
-                        pred.addr,
-                        pred.idx,
+                        ", ".join(f"{pred.addr:#x}-{pred.idx}" for pred in preds),
                     )
-                elif vvar_src is None:
-                    # not used in this branch. drop this statement
+                    stmts.append(stmt)
                     continue
-                else:
-                    new_stmt = Assignment(stmt.idx, stmt.dst, vvar_src, **stmt.tags)
-                    stmts.append(new_stmt)
+                vvars = {vvar.varid if vvar is not None else None: vvar for _, vvar in src_and_vvars}
+                if len(vvars) == 1:
+                    vvar_src = next(iter(vvars.values()))
+                    if vvar_src is None:
+                        # not used in these branches. drop this statement
+                        continue
+                    # all remaining sources agree: a plain copy
+                    stmts.append(Assignment(stmt.idx, stmt.dst, vvar_src, **stmt.tags))
                     continue
+                # the copy still merges values from several predecessors
+                new_phi = Phi(stmt.src.idx, stmt.src.bits, src_and_vvars, **stmt.src.tags)
+                stmts.append(Assignment(stmt.idx, stmt.dst, new_phi, **stmt.tags))
+                continue
             stmts.append(stmt)
 
         return Block(node.addr, node.original_size, statements=stmts, idx=node.idx)
