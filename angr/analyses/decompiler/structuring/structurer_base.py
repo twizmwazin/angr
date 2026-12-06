@@ -196,15 +196,15 @@ class StructurerBase(Analysis):
 
     def _switch_handle_gotos(
         self, cases: dict[int, BaseNode], default, switch_end_addr: int, rewrite_to_breaks: bool = True
-    ) -> None:
+    ):
         """
         For each case, convert the goto that goes outside of the switch-case to a break statement.
 
-        :param cases:              A dict of switch-cases.
+        :param cases:              A dict of switch-cases. Updated in place.
         :param default:                 The default node.
         :param node_b_addr:    Address of the end of the switch.
         :param rewrite_to_breaks:  Whether to rewrite the gotos to the end into breaks.
-        :return:                        None
+        :return:                        The default node, which may have been replaced by a new node.
         """
 
         # ensure every case node ends with a control-flow transition statement
@@ -230,7 +230,7 @@ class StructurerBase(Analysis):
                     case_node.nodes.append(ailment.Block(cond_node.addr, 0, statements=[goto_stmt], idx=0))
 
         if not rewrite_to_breaks:
-            return
+            return default
 
         # rewrite all _goto switch_end_addr_ to _break_
 
@@ -269,12 +269,18 @@ class StructurerBase(Analysis):
             SwitchCaseNode: _handle_SwitchCase,
         }
 
+        # a case that is a MultiNode is replaced by a SequenceNode when it gets a break node
         walker = SequenceWalker(handlers=handlers)
-        for case_node in cases.values():
-            walker.walk(case_node)
+        for case_idx, case_node in list(cases.items()):
+            new_case_node = walker.walk(case_node)
+            if new_case_node is not None:
+                cases[case_idx] = new_case_node
 
         if default is not None:
-            walker.walk(default)
+            new_default = walker.walk(default)
+            if new_default is not None:
+                default = new_default
+        return default
 
     @staticmethod
     def _remove_all_jumps(seq):

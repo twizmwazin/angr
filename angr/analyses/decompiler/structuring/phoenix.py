@@ -2756,16 +2756,16 @@ class PhoenixStructurer(StructurerBase):
 
     def _switch_handle_gotos(
         self, cases: dict[int, BaseNode], default, switch_end_addr: int, rewrite_to_breaks: bool = True
-    ) -> None:
+    ):
         # gotos to the loop head become continues, which stay right however deeply the switch ends up nested. breaks
         # would not: once the switch is a case of another switch, they fall through into the next outer case
-        super()._switch_handle_gotos(
+        return super()._switch_handle_gotos(
             cases, default, switch_end_addr, rewrite_to_breaks and switch_end_addr != self._region.head.addr
         )
 
     def _switch_finalize(self, head, cases: OrderedDict, node_default, switch_end_addr: int | None) -> None:
         if switch_end_addr is not None:
-            self._switch_handle_gotos(cases, node_default, switch_end_addr)
+            node_default = self._switch_handle_gotos(cases, node_default, switch_end_addr)
             full_graph = self._region.graph_with_successors
             end_nodes = [nn for nn in self._region.graph if nn.addr == switch_end_addr]
             if switch_end_addr != self._region.head.addr and (

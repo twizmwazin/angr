@@ -586,7 +586,7 @@ class DreamStructurer(StructurerBase):
             else self._switch_find_switch_end_addr(cases, node_default, {nn.addr for nn in self._region.graph})
         )
         if switch_end_addr is not None:
-            self._switch_handle_gotos(cases, node_default, switch_end_addr)
+            node_default = self._switch_handle_gotos(cases, node_default, switch_end_addr)
 
         assert last_stmt.tags["ins_addr"] is not None
         self._make_switch_cases_core(
