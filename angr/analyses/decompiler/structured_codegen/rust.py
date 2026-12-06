@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 import archinfo
 
 from angr import ailment
-from angr.ailment import Block, Expr, Stmt, Tmp
+from angr.ailment import BinaryOpKind, Block, Expr, Stmt, Tmp
 from angr.ailment.block_walker import _dispatch_key
 from angr.ailment.expression import (
     Array,
@@ -53,6 +53,7 @@ from angr.rust.sim_type import (
     RustSimTypeFunction,
     RustSimTypeInt,
     RustSimTypeReference,
+    RustSimTypeSize,
     RustSimTypeStrRef,
 )
 from angr.rust.structuring.structurer_nodes import IfLetNode, PatternMatchNode
@@ -62,6 +63,7 @@ from angr.sim_type import (
     SimStruct,
     SimType,
     SimTypeArray,
+    SimTypeBool,
     SimTypeBottom,
     SimTypeChar,
     SimTypeDouble,
@@ -83,6 +85,7 @@ from angr.sim_variable import (
     SimTemporaryVariable,
     SimVariable,
 )
+from angr.utils.bits import u2s
 from angr.utils.constants import should_use_hex
 from angr.utils.loader import is_in_readonly_section, is_in_readonly_segment
 
@@ -2167,20 +2170,78 @@ class RustUnaryOp(RustExpression, UnaryOpNode):
         yield ")", paren
 
 
+# integer comparisons whose result depends on the operands' signedness, as the node spells them and as AIL does
+_RUST_ORDERED_INT_CMPS = frozenset({"CmpLT", "CmpLE", "CmpGT", "CmpGE"})
+_RUST_ORDERED_INT_CMP_KINDS = frozenset(
+    {BinaryOpKind.CmpLT, BinaryOpKind.CmpLE, BinaryOpKind.CmpGT, BinaryOpKind.CmpGE}
+)
+# arithmetic whose result Rust types as its (identical) operand type
+_RUST_SIGN_PROPAGATING_OPS = frozenset({"Add", "Sub", "Mul", "Div", "Mod", "And", "Or", "Xor", "Shl"})
+
+
+def _rust_int_width_and_signedness(ty: SimType | None) -> tuple[int, bool] | None:
+    """The (bits, signed) of an integer type, or None for a non-integer (bool included) or an unsized type."""
+    ty = unpack_typeref(ty)
+    if isinstance(ty, SimTypeBool) or not isinstance(ty, (SimTypeInt, SimTypeChar, SimTypeNum)):
+        return None
+    try:
+        size = ty.size
+    except ValueError:
+        # arch-dependent width without an arch attached
+        return None
+    if not size:
+        return None
+    return size, bool(ty.signed)
+
+
+def _rust_int_operand_signedness(expr: RustExpression) -> bool | None:
+    """
+    The signedness Rust reads an integer operand with. Constants take the type of the other operand, so they are
+    neutral (None).
+    """
+    if isinstance(expr, RustConstant):
+        return None
+    if isinstance(expr, RustBinaryOp):
+        if expr.op.startswith(("Cmp", "Logical")):
+            # a bool
+            return None
+        if expr.op in _RUST_SIGN_PROPAGATING_OPS:
+            lhs = _rust_int_operand_signedness(expr.lhs)
+            rhs = _rust_int_operand_signedness(expr.rhs)
+            if lhs is None:
+                return rhs
+            if rhs is None:
+                return lhs
+            return lhs and rhs
+    ws = _rust_int_width_and_signedness(expr.type)
+    return None if ws is None else ws[1]
+
+
+def _rust_int_type_with_signedness(ty: SimType | None, bits: int, signed: bool, arch) -> RustSimTypeInt:
+    """The integer type ``ty`` would be with the given signedness: usize and isize swap, others become iN/uN."""
+    ty = unpack_typeref(ty)
+    if isinstance(ty, RustSimTypeSize) and arch.bits == bits:
+        return RustSimTypeSize(signed=signed).with_arch(arch)
+    return RustSimTypeInt(size=bits, signed=signed).with_arch(arch)
+
+
 class RustBinaryOp(RustExpression, BinaryOpNode):
     """
     Binary operations.
     """
 
-    __slots__ = ("_cstyle_null_cmp", "common_type", "lhs", "op", "rhs", "tags")
+    __slots__ = ("_cstyle_null_cmp", "common_type", "lhs", "op", "rhs", "signed", "signed_bits", "tags")
 
-    def __init__(self, op, lhs, rhs, tags=None, **kwargs):
+    def __init__(self, op, lhs, rhs, tags=None, signed: bool | None = None, signed_bits: int | None = None, **kwargs):
         super().__init__(**kwargs)
 
         self.op = str(op)
         self.lhs = lhs
         self.rhs = rhs
         self.tags = tags
+        # signedness of an ordered integer comparison, and the operand width it applies to; None when unknown
+        self.signed: bool | None = signed
+        self.signed_bits: int | None = signed_bits
         self._cstyle_null_cmp = self.codegen.cstyle_null_cmp
 
         self.common_type = self.compute_common_type(self.op, self.lhs.type, self.rhs.type)
@@ -2332,7 +2393,86 @@ class RustBinaryOp(RustExpression, BinaryOpNode):
         yield from RustExpression._try_c_repr_chunks(self.rhs)
         yield ")", paren
 
+    def _sign_fixed_operand(self, operand) -> tuple[SimType | None, RustExpression]:
+        """
+        How an ordered comparison's operand must print to be read with the comparison's signedness: (the integer type
+        to cast it to, or None to print it as is; the expression to print). Rust compares with the operands' type, so
+        a non-constant operand of the comparison's width whose type has the other signedness is cast. A cast the
+        operand already has is replaced rather than stacked: an integer casts to the same bits whatever the signedness
+        of the target, so `x as u64` under a signed comparison is x itself for an i64 x and `x as i64` for any other
+        integer x. Constants are retyped when the comparison is generated (see ``_signed_cmp_constant``).
+        """
+        signed = self.signed
+        bits = self.signed_bits
+        assert signed is not None and bits is not None
+        if isinstance(operand, RustConstant):
+            return None, operand
+        ws = _rust_int_width_and_signedness(operand.type)
+        if ws is None or ws[0] != bits:
+            return None, operand
+        sign = _rust_int_operand_signedness(operand)
+        if sign is None or sign == signed:
+            return None, operand
+        arch = self.codegen.project.arch
+        if isinstance(operand, RustTypeCast) and _rust_int_operand_signedness(operand.expr) is not None:
+            inner = operand.expr
+            if _rust_int_width_and_signedness(inner.type) == (bits, signed):
+                return None, inner
+            return _rust_int_type_with_signedness(operand.type, bits, signed, arch), inner
+        return _rust_int_type_with_signedness(operand.type, bits, signed, arch), operand
+
+    def _sign_fixed_operands(self) -> list[tuple[SimType | None, RustExpression]]:
+        """``_sign_fixed_operand`` of both operands, casting them to one type: Rust compares only identical types."""
+        fixed = [self._sign_fixed_operand(self.lhs), self._sign_fixed_operand(self.rhs)]
+        (lhs_ty, lhs), (rhs_ty, rhs) = fixed
+        if lhs_ty is not None and rhs_ty is not None:
+            fixed[1] = lhs_ty, rhs
+        elif (lhs_ty is None) != (rhs_ty is None):
+            # cast to the type of the other side when it already compares as wanted, e.g. (x as usize) < y.len()
+            i, other = (0, rhs) if lhs_ty is not None else (1, lhs)
+            other_ty = unpack_typeref(other.type)
+            if (
+                not isinstance(other, RustConstant)
+                and isinstance(other_ty, RustSimTypeInt)
+                and _rust_int_width_and_signedness(other_ty) == (self.signed_bits, self.signed)
+            ):
+                fixed[i] = other_ty, fixed[i][1]
+        return fixed
+
+    def _c_repr_chunks_signed_cmp(self, op):
+        # Rust picks a signed or unsigned comparison from the operand type: cast the operands whose type disagrees
+        for i, (cast_ty, inner) in enumerate(self._sign_fixed_operands()):
+            if i == 1:
+                yield op, self
+            if cast_ty is not None:
+                # `x as i64 < y` would parse `<` as the start of generic arguments: always parenthesize the cast
+                paren = RustClosingObject("(")
+                yield "(", paren
+                if isinstance(inner, RustBinaryOp):
+                    inner_paren = RustClosingObject("(")
+                    yield "(", inner_paren
+                    yield from self._try_c_repr_chunks(inner)
+                    yield ")", inner_paren
+                else:
+                    yield from self._try_c_repr_chunks(inner)
+                yield " as ", None
+                yield cast_ty.c_repr(name=None), cast_ty
+                yield ")", paren
+            elif (i == 0 and isinstance(inner, RustTypeCast) and self.codegen.show_casts) or (
+                isinstance(inner, RustBinaryOp) and self.op_precedence > inner.op_precedence - (1 if i == 1 else 0)
+            ):
+                # likewise for a cast the left operand already has
+                paren = RustClosingObject("(")
+                yield "(", paren
+                yield from self._try_c_repr_chunks(inner)
+                yield ")", paren
+            else:
+                yield from self._try_c_repr_chunks(inner)
+
     def _c_repr_chunks(self, op):
+        if self.signed is not None and self.signed_bits is not None and self.op in _RUST_ORDERED_INT_CMPS:
+            yield from self._c_repr_chunks_signed_cmp(op)
+            return
         skip_op_and_rhs = False
         if self._cstyle_null_cmp and self._has_const_null_rhs():
             if self.op in ("CmpEQ", "CmpEQF"):
@@ -2567,7 +2707,8 @@ class RustConstant(RustExpression, ConstantNode):
         result = self.fmt.get("neg", None)
         if result is None:
             result = False
-            if isinstance(self.value, int):
+            # an unsigned literal cannot be negative
+            if isinstance(self.value, int) and not (isinstance(self._type, SimTypeInt) and self._type.signed is False):
                 value_size = self._type.size if self._type is not None else None
                 if (value_size == 32 and 0xF000_0000 <= self.value <= 0xFFFF_FFFF) or (
                     value_size == 64 and 0xF000_0000_0000_0000 <= self.value <= 0xFFFF_FFFF_FFFF_FFFF
@@ -4405,14 +4546,46 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
         lhs = self._handle(expr.operands[0])
         rhs = self._handle(expr.operands[1])
 
+        signed = None
+        signed_bits = None
+        if expr.op in _RUST_ORDERED_INT_CMP_KINDS:
+            signed = expr.signed
+            signed_bits = expr.operands[0].bits
+            lhs = self._signed_cmp_constant(lhs, signed_bits, signed)
+            rhs = self._signed_cmp_constant(rhs, signed_bits, signed)
+
         return RustBinaryOp(
             expr.op,
             lhs,
             rhs,
             tags=expr.tags,
+            signed=signed,
+            signed_bits=signed_bits,
             codegen=self,
             collapsed=expr.depth > self.binop_depth_cutoff,
         )
+
+    def _signed_cmp_constant(self, operand: RustExpression, bits: int, signed: bool) -> RustExpression:
+        """
+        Retype an integer constant of an ordered comparison so that it prints with the comparison's signedness, e.g.
+        0xffffffff as -1 under a signed 32-bit comparison. Constants that print the same either way are kept.
+        """
+        if not isinstance(operand, RustConstant) or type(operand.value) is not int:
+            return operand
+        ws = _rust_int_width_and_signedness(operand.type)
+        if ws is None or ws[0] != bits:
+            return operand
+        refs = operand.reference_values
+        if refs and any(type(v) is not int for v in refs.values()):
+            return operand
+        uval = operand.value & ((1 << bits) - 1)
+        if uval < 1 << (bits - 1):
+            # prints the same either way
+            return operand
+        ty = _rust_int_type_with_signedness(operand.type, bits, signed, self.project.arch)
+        # the signed value itself, so that the default negative-literal formatting does not flip it back
+        value = u2s(uval, bits) if signed else uval
+        return RustConstant(value, ty, reference_values={ty: value}, tags=operand.tags, codegen=self)
 
     def _handle_Expr_Convert(self, expr: Expr.Convert, **kwargs):
         if expr.vector_count is not None:

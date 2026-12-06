@@ -46,6 +46,7 @@ from angr.go.codegen_builtins_values import call_tag, render_builtin_call_value
 from angr.go.optimization_passes.closure_context import CLOSURE_CONTEXT_NAME
 from angr.go.runtime_types import CONTEXT_REGISTERS
 from angr.go.sim_type import (
+    WORD_SIZED_NAMES,
     GoSimStruct,
     GoSimType,
     GoSimTypeBool,
@@ -1354,6 +1355,61 @@ def _go_is_nilable(ty) -> bool:
         ty,
         (SimTypePointer, GoSimTypeInterface, GoSimTypeSlice, GoSimTypeMap, GoSimTypeChan, GoSimTypeFunc),
     )
+
+
+# integer comparisons whose result depends on the operands' signedness, as the node spells them and as AIL does
+_GO_ORDERED_INT_CMPS = frozenset({"CmpLT", "CmpLE", "CmpGT", "CmpGE"})
+_GO_ORDERED_INT_CMP_KINDS = frozenset({BinaryOpKind.CmpLT, BinaryOpKind.CmpLE, BinaryOpKind.CmpGT, BinaryOpKind.CmpGE})
+# arithmetic whose result Go types as its (identical) operand type
+_GO_SIGN_PROPAGATING_OPS = frozenset({"Add", "Sub", "Mul", "Div", "Mod", "And", "Or", "Xor", "Shl"})
+
+
+def _go_int_width_and_signedness(ty: SimType | None) -> tuple[int, bool] | None:
+    """The (bits, signed) of an integer type as Go prints it, or None for a non-integer (bool included) or unsized."""
+    ty = unpack_typeref(ty)
+    if isinstance(ty, (GoSimTypeBool, SimTypeBool)) or not isinstance(ty, (SimTypeInt, SimTypeChar, SimTypeNum)):
+        return None
+    try:
+        size = ty.size
+    except ValueError:
+        # arch-dependent width without an arch attached
+        return None
+    if size is None:
+        return None
+    return size, bool(ty.signed)
+
+
+def _go_int_operand_signedness(expr: GoExpression) -> bool | None:
+    """
+    The signedness Go reads an integer operand with. Constants are untyped in Go, so they are neutral (None).
+    """
+    if isinstance(expr, GoConstant):
+        return None
+    if isinstance(expr, GoBinaryOp) and expr.op.startswith(("Cmp", "Logical")):
+        # a bool
+        return None
+    if isinstance(expr, GoBinaryOp) and expr.op in _GO_SIGN_PROPAGATING_OPS:
+        lhs = _go_int_operand_signedness(expr.lhs)
+        rhs = _go_int_operand_signedness(expr.rhs)
+        if lhs is None:
+            return rhs
+        if rhs is None:
+            return lhs
+        return lhs and rhs
+    ws = _go_int_width_and_signedness(expr.type)
+    return None if ws is None else ws[1]
+
+
+def _go_int_type_with_signedness(ty: SimType | None, bits: int, signed: bool, codegen) -> SimType:
+    """
+    The integer type ``ty`` would be with the given signedness: int and uint swap with each other (as do uintptr and
+    int) so that a converted operand still matches the other side of a comparison; any other type maps to the
+    explicitly sized ``intN``/``uintN``.
+    """
+    ty = unpack_typeref(ty)
+    if isinstance(ty, GoSimTypeInt) and ty.go_name in WORD_SIZED_NAMES and ty.size == bits:
+        return GoSimTypeInt(bits, signed, "int" if signed else "uint").with_arch(codegen.project.arch)
+    return codegen.default_simtype_from_bits(bits, signed=signed)
 
 
 class GoStatement(GoConstruct):  # pylint:disable=abstract-method
@@ -2765,7 +2821,15 @@ class GoUnaryOp(GoExpression, UnaryOpNode):
                 ty = unpack_typeref(side.type) if side.type is not None else None
                 if ty is None or isinstance(ty, (SimTypeFloat, SimTypeDouble)):
                     return None
-        return GoBinaryOp(self._CMP_NEGATION[cmp.op], cmp.lhs, cmp.rhs, tags=cmp.tags, codegen=self.codegen)
+        return GoBinaryOp(
+            self._CMP_NEGATION[cmp.op],
+            cmp.lhs,
+            cmp.rhs,
+            signed=cmp.signed,
+            signed_bits=cmp.signed_bits,
+            tags=cmp.tags,
+            codegen=self.codegen,
+        )
 
     def _c_repr_chunks_bitwiseneg(self):
         yield "^", self
@@ -2808,18 +2872,20 @@ class GoBinaryOp(GoExpression, BinaryOpNode):
     Binary operations.
     """
 
-    __slots__ = ("_cstyle_null_cmp", "common_type", "lhs", "op", "rhs", "signed")
+    __slots__ = ("_cstyle_null_cmp", "common_type", "lhs", "op", "rhs", "signed", "signed_bits")
 
     _ASSOCIATIVE_OPS = frozenset(("Add", "Mul", "And", "Or", "Xor", "LogicalAnd", "LogicalOr"))
 
-    def __init__(self, op, lhs, rhs, **kwargs):
+    def __init__(self, op, lhs, rhs, signed: bool | None = None, signed_bits: int | None = None, **kwargs):
         super().__init__(**kwargs)
 
         self.op = str(op)
         self.lhs = lhs
         self.rhs = rhs
-        # signedness of Div/Mod; None when unknown
-        self.signed: bool | None = None
+        # signedness of Div/Mod or of an ordered integer comparison; None when unknown
+        self.signed: bool | None = signed
+        # the operand width an ordered comparison's signedness applies to; None when unknown
+        self.signed_bits: int | None = signed_bits
         self._cstyle_null_cmp = self.codegen.cstyle_null_cmp
 
         self.common_type = self.compute_common_type(self.op, self.lhs.type, self.rhs.type)
@@ -3003,11 +3069,79 @@ class GoBinaryOp(GoExpression, BinaryOpNode):
             yield from self._try_c_repr_chunks(operand)
 
     def _c_repr_chunks(self, op):
+        if self.signed is not None and self.signed_bits is not None and self.op in _GO_ORDERED_INT_CMPS:
+            yield from self._c_repr_chunks_signed_cmp(op)
+            return
         yield from self._operand_chunks(
             self.lhs, isinstance(self.lhs, GoBinaryOp) and self.op_precedence > self.lhs.op_precedence
         )
         yield op, self
         yield from self._operand_chunks(self.rhs, self._rhs_needs_parens())
+
+    def _sign_fixed_operand(self, operand) -> tuple[SimType | None, GoExpression]:
+        """
+        How an ordered comparison's operand must print to be read with the comparison's signedness: (the integer type
+        to convert it to, or None to print it as is; the expression to print). Go compares with the operands' type, so
+        a non-constant operand of the comparison's width whose type has the other signedness is converted. A
+        conversion the operand already has is replaced rather than stacked: an integer converts to the same bits
+        whatever the signedness of the target, so uint64(x) under a signed comparison is x itself for an int64 x and
+        int64(x) for any other integer x. Constants are retyped when the comparison is generated (see
+        ``_signed_cmp_constant``).
+        """
+        signed = self.signed
+        bits = self.signed_bits
+        assert signed is not None and bits is not None
+        if isinstance(operand, GoConstant):
+            return None, operand
+        ws = _go_int_width_and_signedness(operand.type)
+        if ws is None or ws[0] != bits:
+            return None, operand
+        sign = _go_int_operand_signedness(operand)
+        if sign is None or sign == signed:
+            return None, operand
+        if isinstance(operand, GoTypeCast) and _go_int_operand_signedness(operand.expr) is not None:
+            inner = operand.expr
+            if _go_int_width_and_signedness(inner.type) == (bits, signed):
+                return None, inner
+            return _go_int_type_with_signedness(operand.type, bits, signed, self.codegen), inner
+        return _go_int_type_with_signedness(operand.type, bits, signed, self.codegen), operand
+
+    def _sign_fixed_operands(self) -> list[tuple[SimType | None, GoExpression]]:
+        """``_sign_fixed_operand`` of both operands, converting them to one type: Go compares only identical types."""
+        fixed = [self._sign_fixed_operand(self.lhs), self._sign_fixed_operand(self.rhs)]
+        (lhs_ty, lhs), (rhs_ty, rhs) = fixed
+        if lhs_ty is not None and rhs_ty is not None:
+            fixed[1] = lhs_ty, rhs
+        elif (lhs_ty is None) != (rhs_ty is None):
+            # convert to the type of the other side when it already compares as wanted, e.g. int(x) < len(s)
+            i, other = (0, rhs) if lhs_ty is not None else (1, lhs)
+            if not isinstance(other, GoConstant) and _go_int_width_and_signedness(other.type) == (
+                self.signed_bits,
+                self.signed,
+            ):
+                fixed[i] = other.type, fixed[i][1]
+        return fixed
+
+    def _c_repr_chunks_signed_cmp(self, op):
+        # Go picks a signed or unsigned comparison from the operand type: convert the operands whose type disagrees
+        for i, (cast_ty, inner) in enumerate(self._sign_fixed_operands()):
+            if i == 1:
+                yield op, self
+            if cast_ty is not None:
+                paren = GoClosingObject("(")
+                yield go_type_str(cast_ty), cast_ty
+                yield "(", paren
+                yield from self._try_c_repr_chunks(inner)
+                yield ")", paren
+            elif i == 0:
+                yield from self._operand_chunks(
+                    inner, isinstance(inner, GoBinaryOp) and self.op_precedence > inner.op_precedence
+                )
+            else:
+                # a comparison is not associative: an equal-precedence right operand keeps its parentheses
+                yield from self._operand_chunks(
+                    inner, isinstance(inner, GoBinaryOp) and self.op_precedence >= inner.op_precedence
+                )
 
     def _c_repr_chunks_opfirst(self, op):
         yield op, self
@@ -5829,17 +5963,47 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
                 ):
                     const._type = other.type
 
-        r = GoBinaryOp(
+        signed = None
+        signed_bits = None
+        if expr.op in {BinaryOpKind.Div, BinaryOpKind.Mod, BinaryOpKind.DivF}:
+            signed = expr.signed
+        elif expr.op in _GO_ORDERED_INT_CMP_KINDS:
+            signed = expr.signed
+            signed_bits = expr.operands[0].bits
+            lhs = self._signed_cmp_constant(lhs, signed_bits, signed)
+            rhs = self._signed_cmp_constant(rhs, signed_bits, signed)
+
+        return GoBinaryOp(
             op,
             lhs,
             rhs,
+            signed=signed,
+            signed_bits=signed_bits,
             tags=expr.tags,
             codegen=self,
             collapsed=expr.depth > self.binop_depth_cutoff,
         )
-        if expr.op in {BinaryOpKind.Div, BinaryOpKind.Mod, BinaryOpKind.DivF}:
-            r.signed = expr.signed
-        return r
+
+    def _signed_cmp_constant(self, operand: GoExpression, bits: int, signed: bool) -> GoExpression:
+        """
+        Retype an integer constant of an ordered comparison so that it prints with the comparison's signedness, e.g.
+        0xffffffff as -1 under a signed 32-bit comparison. Constants that print the same either way are kept.
+        """
+        if not isinstance(operand, GoConstant) or type(operand.value) is not int:
+            return operand
+        ws = _go_int_width_and_signedness(operand.type)
+        if ws is None or ws[0] != bits:
+            return operand
+        refs = operand.raw_reference_values
+        if refs is not None and any(type(v) is not int for v in refs.values()):
+            return operand
+        uval = operand.value & ((1 << bits) - 1)
+        if uval < 1 << (bits - 1):
+            # prints the same either way
+            return operand
+        ty = _go_int_type_with_signedness(operand.type, bits, signed, self)
+        value = u2s(uval, bits) if signed else uval
+        return GoConstant(operand.value, ty, reference_values={ty: value}, tags=operand.tags, codegen=self)
 
     def _handle_Expr_Convert(self, expr: Expr.Convert, **kwargs):
         child = self._handle(expr.operand)
@@ -9475,6 +9639,15 @@ class SingleTripLoops(GoStructuredCodeWalker):
             return stmt.rhs.value
         return None
 
+    @staticmethod
+    def _cmp_value(cond: GoBinaryOp, value: int) -> int:
+        """``value`` as the comparison ``cond`` reads it: in its signedness, when known."""
+        bits = cond.signed_bits
+        if cond.signed is None or bits is None:
+            return value
+        value &= (1 << bits) - 1
+        return u2s(value, bits) if cond.signed else value
+
     def _try_collapse(self, loop: GoForLoop):
         cond = loop.condition
         if not (isinstance(cond, GoBinaryOp) and cond.op in _CMP_EVAL):
@@ -9490,18 +9663,19 @@ class SingleTripLoops(GoStructuredCodeWalker):
             return None
         if type(bound) is not int:
             return None
+        bound = self._cmp_value(cond, bound)
         key = _UseCounter.key(var)
         init = self._const_store(loop.initializer, key) if loop.initializer is not None else None
-        if init is None or not _CMP_EVAL[op](init, bound):
+        if init is None or not _CMP_EVAL[op](self._cmp_value(cond, init), bound):
             return None
 
         body = _go_stmt_list(loop.body)
         stores = [st for st in body if self._const_store(st, key) is not None]
         iter_store = self._const_store(loop.iterator, key) if loop.iterator is not None else None
-        exits = [self._const_store(st, key) for st in stores]
+        exits = [v for st in stores if (v := self._const_store(st, key)) is not None]
         if iter_store is not None:
             exits.append(iter_store)
-        if not exits or any(_CMP_EVAL[op](v, bound) for v in exits):
+        if not exits or any(_CMP_EVAL[op](self._cmp_value(cond, v), bound) for v in exits):
             return None
         # the variable occurs only in the initializer, the condition and the stores
         if cast(Counter, self._counts)[key] != 2 + len(exits):

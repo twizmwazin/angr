@@ -7,6 +7,7 @@ __package__ = __package__ or "tests.analyses.decompiler"  # pylint:disable=redef
 import os
 import unittest
 from collections import OrderedDict
+from unittest import mock
 
 import archinfo
 
@@ -26,8 +27,14 @@ from angr.ailment.expression import (
 )
 from angr.ailment.statement import CAS, DirtyStatement, WeakAssignment
 from angr.analyses.decompiler.structured_codegen.c import CStructuredCodeGenerator
-from angr.analyses.decompiler.structured_codegen.go import GoStructuredCodeGenerator, GoVariable, go_type_str
-from angr.go.sim_type import GoSimStruct
+from angr.analyses.decompiler.structured_codegen.go import (
+    GoStructuredCodeGenerator,
+    GoTypeCast,
+    GoVariable,
+    SingleTripLoops,
+    go_type_str,
+)
+from angr.go.sim_type import GoSimStruct, GoSimTypeInt
 from angr.sim_type import (
     SimStruct,
     SimTypeBottom,
@@ -203,6 +210,167 @@ class TestGoCodegenHandlers(unittest.TestCase):
         ]
         for expr, expected in cases:
             assert render(expr) == expected
+
+    def _typed_operands(self, m, ty, y_ty=None):
+        """Two vvars the code generator renders as variables x and y of type ``ty``, and a _handle that does so."""
+        arch = self.proj.arch
+        bits = ty.with_arch(arch).size
+        cvars = {}
+        vvars = []
+        for i, (name, reg, var_ty) in enumerate((("x", "rdi", ty), ("y", "rsi", y_ty or ty)), start=0x7FFF0001):
+            var = SimRegisterVariable(arch.registers[reg][0], bits // arch.byte_width, name=name)
+            cvars[i] = GoVariable(var, variable_type=var_ty, codegen=self.codegen)
+            vvars.append(VirtualVariable(m.next_atom(), i, bits, VirtualVariableCategory.REGISTER))
+        real_handle = self.codegen._handle
+
+        def handle(expr, *args, **kwargs):
+            # the AIL layer does not preserve object identity, so key on the vvar id
+            if isinstance(expr, VirtualVariable) and expr.varid in cvars:
+                return cvars[expr.varid]
+            return real_handle(expr, *args, **kwargs)
+
+        return vvars, bits, handle
+
+    def _render_cmp(self, handle, m, op, lhs, rhs, signed, negate=False):
+        expr = BinaryOp(m.next_atom(), op, [lhs, rhs], signed, bits=1)
+        if negate:
+            expr = UnaryOp(m.next_atom(), UnaryOpKind.Not, expr, bits=1)
+        with mock.patch.object(self.codegen, "_handle", side_effect=handle):
+            if negate:
+                node = GoStructuredCodeGenerator._handle_Expr_UnaryOp(self.codegen, expr)
+            else:
+                node = GoStructuredCodeGenerator._handle_Expr_BinaryOp(self.codegen, expr)
+        return _render(node)
+
+    def test_ordered_comparison_signedness(self):
+        # Go compares with the operands' type, so a signed and an unsigned comparison of the same operands must not
+        # print the same: an operand whose type disagrees with the comparison is converted
+        arch = self.proj.arch
+        m = Manager()
+        cases = [
+            (SimTypeLongLong(signed=False), "int64"),
+            (SimTypeLongLong(signed=True), "uint64"),
+            (SimTypeInt(signed=False), "int32"),
+            (SimTypeInt(signed=True), "uint32"),
+            # word-sized int and uint convert to each other, keeping the type of the other side
+            (GoSimTypeInt(64, False, "uint"), "int"),
+            (GoSimTypeInt(64, True, "int"), "uint"),
+        ]
+        for ty, other in cases:
+            with self.subTest(ty=go_type_str(ty.with_arch(arch))):
+                (x, y), _, handle = self._typed_operands(m, ty)
+                ty_signed = ty.signed
+                for op, sym in (
+                    (BinaryOpKind.CmpLT, "<"),
+                    (BinaryOpKind.CmpLE, "<="),
+                    (BinaryOpKind.CmpGT, ">"),
+                    (BinaryOpKind.CmpGE, ">="),
+                ):
+                    same = self._render_cmp(handle, m, op, x, y, ty_signed)
+                    flipped = self._render_cmp(handle, m, op, x, y, not ty_signed)
+                    assert same == f"x {sym} y"
+                    assert flipped == f"{other}(x) {sym} {other}(y)"
+
+    def test_ordered_comparison_signedness_of_constants(self):
+        # a constant with the top bit set prints in the comparison's signedness; small ones need no change
+        m = Manager()
+        for ty, bits_name in ((SimTypeLongLong(signed=False), "64"), (SimTypeInt(signed=True), "32")):
+            with self.subTest(bits=bits_name):
+                (x, _), bits, handle = self._typed_operands(m, ty)
+                conv = "" if ty.signed else f"int{bits}"
+
+                def signed_lhs(conv=conv):
+                    return f"{conv}(x)" if conv else "x"
+
+                def unsigned_lhs(ty=ty, bits=bits):
+                    return f"uint{bits}(x)" if ty.signed else "x"
+
+                all_ones = Const(m.next_atom(), (1 << bits) - 1, bits)
+                top_bit = Const(m.next_atom(), 1 << (bits - 1), bits)
+                five = Const(m.next_atom(), 5, bits)
+                top_hex = hex(1 << (bits - 1))
+                all_hex = hex((1 << bits) - 1)
+                assert self._render_cmp(handle, m, BinaryOpKind.CmpLT, x, all_ones, True) == f"{signed_lhs()} < -1"
+                assert (
+                    self._render_cmp(handle, m, BinaryOpKind.CmpLT, x, all_ones, False)
+                    == f"{unsigned_lhs()} < {all_hex}"
+                )
+                assert (
+                    self._render_cmp(handle, m, BinaryOpKind.CmpGE, x, top_bit, True) == f"{signed_lhs()} >= -{top_hex}"
+                )
+                assert (
+                    self._render_cmp(handle, m, BinaryOpKind.CmpGE, x, top_bit, False)
+                    == f"{unsigned_lhs()} >= {top_hex}"
+                )
+                assert self._render_cmp(handle, m, BinaryOpKind.CmpGT, x, five, True) == f"{signed_lhs()} > 5"
+                assert self._render_cmp(handle, m, BinaryOpKind.CmpGT, x, five, False) == f"{unsigned_lhs()} > 5"
+                # `0x10 > x` is swapped into `x < 0x10`, keeping the signedness
+                assert self._render_cmp(handle, m, BinaryOpKind.CmpGT, all_ones, x, True) == f"{signed_lhs()} < -1"
+
+    def test_ordered_comparison_signedness_drops_sign_flipping_conversion(self):
+        # uint64(x) of an int64 x under a signed comparison compares x itself
+        m = Manager()
+        (x, y), bits, handle = self._typed_operands(m, SimTypeLongLong(signed=True))
+        u64 = SimTypeLongLong(signed=False)
+        casts = {}
+        ux, uy = (
+            VirtualVariable(m.next_atom(), 0x7FFF0010 + i, bits, VirtualVariableCategory.REGISTER) for i in (0, 1)
+        )
+        casts[ux.varid] = GoTypeCast(None, u64, handle(x), codegen=self.codegen)
+        casts[uy.varid] = GoTypeCast(None, u64, handle(y), codegen=self.codegen)
+
+        def handle_casts(expr, *args, **kwargs):
+            if isinstance(expr, VirtualVariable) and expr.varid in casts:
+                return casts[expr.varid]
+            return handle(expr, *args, **kwargs)
+
+        assert self._render_cmp(handle_casts, m, BinaryOpKind.CmpLT, ux, uy, True) == "x < y"
+        assert self._render_cmp(handle_casts, m, BinaryOpKind.CmpLT, ux, uy, False) == "uint64(x) < uint64(y)"
+        # only the side that needs it changes
+        assert self._render_cmp(handle_casts, m, BinaryOpKind.CmpLT, ux, y, True) == "x < y"
+        assert self._render_cmp(handle_casts, m, BinaryOpKind.CmpLT, ux, y, False) == "uint64(x) < uint64(y)"
+
+    def test_ordered_comparison_signedness_replaces_conversion(self):
+        # uint8(x) of an int32 x under a signed 8-bit comparison is int8(x), not int8(uint8(x))
+        m = Manager()
+        (x, _), _, handle = self._typed_operands(m, SimTypeInt(signed=True))
+        narrowed = VirtualVariable(m.next_atom(), 0x7FFF0020, 8, VirtualVariableCategory.REGISTER)
+        cast = GoTypeCast(None, SimTypeChar(signed=False), handle(x), codegen=self.codegen)
+
+        def handle_cast(expr, *args, **kwargs):
+            if isinstance(expr, VirtualVariable) and expr.varid == narrowed.varid:
+                return cast
+            return handle(expr, *args, **kwargs)
+
+        zero = Const(m.next_atom(), 0, 8)
+        assert self._render_cmp(handle_cast, m, BinaryOpKind.CmpGE, narrowed, zero, True) == "int8(x) >= 0"
+        assert self._render_cmp(handle_cast, m, BinaryOpKind.CmpGE, narrowed, zero, False) == "byte(x) >= 0"
+
+    def test_ordered_comparison_signedness_converts_to_the_other_operands_type(self):
+        # Go compares only identical types: a uint64 x compared signed with an int y is converted to int
+        m = Manager()
+        (x, y), _, handle = self._typed_operands(m, SimTypeLongLong(signed=False), y_ty=GoSimTypeInt(64, True, "int"))
+        assert self._render_cmp(handle, m, BinaryOpKind.CmpLT, x, y, True) == "int(x) < y"
+        assert self._render_cmp(handle, m, BinaryOpKind.CmpLT, x, y, False) == "x < uint64(y)"
+
+    def test_negated_ordered_comparison_keeps_signedness(self):
+        # !(x < y) prints as x >= y, which must still compare with the original signedness
+        m = Manager()
+        (x, y), _, handle = self._typed_operands(m, SimTypeLongLong(signed=False))
+        assert self._render_cmp(handle, m, BinaryOpKind.CmpLT, x, y, True, negate=True) == "int64(x) >= int64(y)"
+        assert self._render_cmp(handle, m, BinaryOpKind.CmpLT, x, y, False, negate=True) == "x >= y"
+
+    def test_single_trip_loop_evaluates_bounds_with_the_comparison_signedness(self):
+        # `for i := 0; i < 0xffffffff; ...` runs under an unsigned comparison but not under a signed one (-1)
+        m = Manager()
+        (x, _), bits, handle = self._typed_operands(m, SimTypeInt(signed=True))
+        bound = Const(m.next_atom(), 0xFFFFFFFF, bits)
+        for signed, expected in ((True, -1), (False, 0xFFFFFFFF)):
+            expr = BinaryOp(m.next_atom(), BinaryOpKind.CmpLT, [x, bound], signed, bits=1)
+            with mock.patch.object(self.codegen, "_handle", side_effect=handle):
+                cond = GoStructuredCodeGenerator._handle_Expr_BinaryOp(self.codegen, expr)
+            assert SingleTripLoops._cmp_value(cond, 0xFFFFFFFF) == expected
+            assert (SingleTripLoops._cmp_value(cond, 0) < SingleTripLoops._cmp_value(cond, 0xFFFFFFFF)) is not signed
 
     def test_access_before_first_field(self):
         # a struct whose first field sits past offset 0 (e.g. layouts read with go1.18's doubled offsetAnon) once

@@ -816,6 +816,8 @@ def _ser_binop(node, pb, ctx):
     body.binop.common_type_ref = ctx.intern_type(node.common_type)
     if node.signed is not None:
         body.signed = node.signed
+    if node.signed_bits is not None:
+        body.signed_bits = node.signed_bits
 
 
 def _parse_binop(pb, ctx):
@@ -826,6 +828,7 @@ def _parse_binop(pb, ctx):
     obj.rhs = ctx.resolve(body.binop.rhs_id)
     obj.common_type = ctx.resolve_type(body.binop.common_type_ref)
     obj.signed = body.signed if body.HasField("signed") else None
+    obj.signed_bits = body.signed_bits if body.HasField("signed_bits") else None
     obj._cstyle_null_cmp = False  # rebuilt from the codegen by set_codegen
     return obj
 

@@ -296,6 +296,22 @@ class TestCIsmsGo127AArch64(GoDecompilationTarget):
         assert "if p.x >= 0 {" in manhattan and "0 <=" not in manhattan, manhattan
 
 
+class TestSignedComparisonGo122(GoDecompilationTarget):
+    BINARY = go_binary("go1.22.5", "basics")
+    FUNCS = ("main.manhattan",)
+
+    def test_signed_comparison_of_unsigned_typed_variable(self):
+        # `if p.y < 0` compares signed, but the variable holding p.y is typed uint64: printed without a conversion,
+        # the comparison could never be true
+        text = self.texts["main.manhattan"]
+        assert re.search(r"if int64\(\w+\) < 0 \{", text), text
+        # the comparison's signedness survives a round trip through the serialized codegen
+        func = self.proj.kb.functions[self.addrs["main.manhattan"]]
+        msg = self.codegens["main.manhattan"].serialize_to_cmessage()
+        parsed = GoStructuredCodeGenerator.parse_from_cmessage(msg, project=self.proj, kb=self.proj.kb, func=func)
+        assert parsed.text == text
+
+
 class TestEndlessLoopGo127(GoDecompilationTarget):
     BINARY = go_binary("go1.27.1", "basics")
     FUNCS = ("os.ignoringEINTR",)

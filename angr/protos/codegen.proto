@@ -421,10 +421,12 @@ message GoFunctionCallMsg {
     uint32 site_returnty_ref = 2;                 // index+1 into Codegen.type_pool, 0 = absent
 }
 
-// GoBinaryOp: CBinaryOpMsg plus the signedness of Div/Mod (absent when unknown).
+// GoBinaryOp: CBinaryOpMsg plus the signedness of Div/Mod or of an ordered integer comparison (absent when unknown),
+// and the operand width a comparison's signedness applies to (absent when unknown).
 message GoBinaryOpMsg {
     CBinaryOpMsg binop = 1;
     optional bool signed = 2;
+    optional uint32 signed_bits = 3;
 }
 
 // GoConstant: CConstantMsg plus the Go string a constant data pointer starts, once its length is known.

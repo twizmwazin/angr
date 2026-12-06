@@ -506,7 +506,8 @@ class TestJqlNicheDecodedSwitches(unittest.TestCase):
     tables without bounds checks: `idx = (d <s 0) ? d ^ 0x8000000000000000 : 5`."""
 
     FUNC_ADDR = 0x4E63B0
-    ENTRY_CHECK = r"if v\d+ == 9223372036854775812 && a1 < \*\(\(a2 \+ 24\) as &i64\) \{"
+    # `cmp rsi, [rdx + 0x18]; jae`: an unsigned bounds check of an i64 index
+    ENTRY_CHECK = r"if v\d+ == 9223372036854775812 && \(a1 as u64\) < \(\*\(\(a2 \+ 24\) as &i64\) as u64\) \{"
 
     @classmethod
     def _project_and_cfg(cls, **cfg_kwargs):
