@@ -630,6 +630,10 @@ def insert_node(parent, insert_location: str, node, node_idx: int, label=None):
             seq = SequenceNode(parent.addr, nodes=[parent.node, node])
         parent.node = seq
     elif isinstance(parent, MultiNode):
+        # a MultiNode only holds Blocks, and other nodes cannot be made its siblings without replacing the MultiNode.
+        # SequenceWalker walks the blocks of a MultiNode as the children of a SequenceNode for this reason.
+        if not isinstance(node, ailment.Block):
+            raise TypeError(f"Cannot insert a {type(node).__name__} into a MultiNode.")
         if insert_location == "before":
             parent.nodes.insert(node_idx, node)
         else:

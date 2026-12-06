@@ -139,29 +139,37 @@ class SequenceWalker:
         return SequenceNode(node.addr, nodes=nodes_copy)
 
     def _handle_MultiNode(self, node, **kwargs):
-        changed = False
-        nodes = node.nodes if self._update_seqnode_in_place else list(node.nodes)
+        # A MultiNode only holds Blocks, but handlers are free to insert arbitrary nodes next to a block (see
+        # insert_node()) or to replace a block with a node of another type. So the blocks are walked as the children of
+        # a SequenceNode, which takes the place of the MultiNode if it ends up holding anything that is not a Block.
+        seq = SequenceNode(node.addr, nodes=list(node.nodes))
+        replaced = False
 
         if self._force_forward_scan:
-            for i, node_ in enumerate(nodes):
-                new_node = self._handle(node_, parent=node, index=i)
+            for i, node_ in enumerate(list(seq.nodes)):
+                new_node = self._handle(node_, parent=seq, index=i)
                 if new_node is not None:
-                    changed = True
-                    nodes[i] = new_node
+                    replaced = True
+                    seq.nodes[i] = new_node
         else:
-            i = len(nodes) - 1
+            # iterate backwards for the same reason as in _handle_Sequence()
+            i = len(seq.nodes) - 1
             while i > -1:
-                node_ = nodes[i]
-                new_node = self._handle(node_, parent=node, index=i)
+                new_node = self._handle(seq.nodes[i], parent=seq, index=i)
                 if new_node is not None:
-                    changed = True
-                    nodes[i] = new_node
+                    replaced = True
+                    seq.nodes[i] = new_node
                 i -= 1
-        if not changed:
+
+        if any(not isinstance(node_, ailment.Block) for node_ in seq.nodes):
+            return seq
+        if not replaced and len(seq.nodes) == len(node.nodes):
             return None
         if self._update_seqnode_in_place:
-            return node
-        return MultiNode(nodes, addr=node.addr, idx=node.idx)
+            node.nodes = seq.nodes
+            # as with SequenceNodes, nodes that handlers only inserted do not count as a change to report
+            return node if replaced else None
+        return MultiNode(seq.nodes, addr=node.addr, idx=node.idx)
 
     def _handle_SwitchCase(self, node, **kwargs):
         self._handle(node.switch_expr, parent=node, label="switch_expr")

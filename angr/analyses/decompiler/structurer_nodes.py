@@ -27,14 +27,15 @@ class MultiNode:
     )
 
     def __init__(self, nodes: Iterable[Block], addr: int | None = None, idx: int | None = None):
-        # delayed import
         self.nodes: list[Block] = []
 
         for node in nodes:
-            if isinstance(node, (MultiNode, angr.analyses.decompiler.RegionOverlay)):
+            if isinstance(node, MultiNode):
                 self.nodes += node.nodes
-            else:
+            elif isinstance(node, Block):
                 self.nodes.append(node)
+            else:
+                raise TypeError(f"A MultiNode only holds Blocks, not {type(node).__name__}.")
 
         self.addr = addr if addr is not None else self.nodes[0].addr
         self.idx = idx if idx is not None else self.nodes[0].idx
@@ -47,8 +48,7 @@ class MultiNode:
         addrs = []
         s = ""
         for node in self.nodes:
-            if hasattr(node, "addr"):
-                addrs.append(node.addr)
+            addrs.append(node.addr)
             s = f": {min(addrs):#x}-{max(addrs):#x}"
 
         return f"<MultiNode {self.addr:#x} of {len(self.nodes)} nodes{s}>"
