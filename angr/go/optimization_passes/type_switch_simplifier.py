@@ -458,7 +458,9 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
         # the root keeps its statements and jumps straight to the first descriptor test
         first = leaves[0]
         last = root.statements[-1]
-        root.statements[-1] = Jump(last.idx, Const(0, first.addr, self.project.arch.bits), first.idx, **last.tags)
+        root.statements[-1] = Jump(
+            last.idx, Const(self.manager.next_atom(), first.addr, self.project.arch.bits), first.idx, **last.tags
+        )
         for succ in list(self._graph.successors(root)):
             self._graph.remove_edge(root, succ)
         self._graph.add_edge(root, first)
@@ -471,7 +473,7 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
                 continue
             # the edge to drop is the direct one (a jump-only block in between becomes unreachable)
             old = self._block_by_addr_and_idx.get((fail.value, fail_idx)) if isinstance(fail, Const) else None
-            nxt_const = Const(0, nxt.addr, self.project.arch.bits)
+            nxt_const = Const(self.manager.next_atom(), nxt.addr, self.project.arch.bits)
             if cast(BinaryOp, jump.condition).op == BinaryOpKind.CmpNE:
                 leaf.statements[-1] = ConditionalJump(
                     jump.idx,

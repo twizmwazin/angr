@@ -490,7 +490,7 @@ class DuplicationReverter(StructuringOptimizationPass):
         old_stmt_tags.pop("extra_defs", None)
         old_stmt_tags.pop("clobber_defs", None)
         cond_jump = ConditionalJump(
-            1,
+            self.manager.next_atom(),
             best_condition.copy() if best_condition is not None else None,
             Const(self.manager.next_atom(), 0, self.project.arch.bits),
             Const(self.manager.next_atom(), 0, self.project.arch.bits),
@@ -807,7 +807,14 @@ class DuplicationReverter(StructuringOptimizationPass):
                 nop_blk = Block(
                     self.new_block_addr(),
                     0,
-                    statements=[Jump(0, Const(0, 0, self.project.arch.bits), 0, ins_addr=self.new_block_addr())],
+                    statements=[
+                        Jump(
+                            self.manager.next_atom(),
+                            Const(self.manager.next_atom(), 0, self.project.arch.bits),
+                            0,
+                            ins_addr=self.new_block_addr(),
+                        )
+                    ],
                 )
                 # point src -> nop -> dst
                 graph.add_edge(src, nop_blk)

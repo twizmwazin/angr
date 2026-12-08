@@ -130,7 +130,7 @@ class StructBuilder:
                     elements.append(ele_expr)
             else:
                 return None
-            return Array(0, elements, struct_ty.size)
+            return Array(self.context.manager.next_atom(), elements, struct_ty.size)
         return None
 
     def build(self, field_exprs, struct_ty) -> Struct | Array | None:
@@ -157,7 +157,7 @@ class StructBuilder:
                 if field_offset in field_exprs:
                     fields[field_offset] = field_exprs[field_offset]
         fields = OrderedDict(sorted(fields.items(), key=lambda t: t[0]))
-        return Struct(0, struct_ty.name, fields, struct_ty.offsets, struct_ty.size)
+        return Struct(self.context.manager.next_atom(), struct_ty.name, fields, struct_ty.offsets, struct_ty.size)
 
 
 class StructInstantiationSimplifier(OptimizationPass, SRDAMixin, CFAMixin, DFAMixin, SSAVariableMixin):

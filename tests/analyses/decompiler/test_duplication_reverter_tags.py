@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import unittest
 from types import SimpleNamespace
 from typing import cast
@@ -31,7 +32,7 @@ class TestDuplicationReverterTags(unittest.TestCase):
         )
         true_block = Block(0x2000, 1)
         condition = Const(1, 1, 1)
-        atom_ids = iter((2, 3))
+        atom_ids = itertools.count(2)
         reverter = cast(
             DuplicationReverter,
             SimpleNamespace(

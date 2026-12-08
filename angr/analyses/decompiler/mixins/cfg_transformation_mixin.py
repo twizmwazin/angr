@@ -137,7 +137,7 @@ class CFGTransformationMixin:
                 and last_stmt.target_idx == old_target_idx
             ):
                 block.statements[-1] = last_stmt.copy_with(
-                    target=Const(0, new_target, last_stmt.target.bits), target_idx=new_target_idx
+                    target=Const(last_stmt.target.idx, new_target, last_stmt.target.bits), target_idx=new_target_idx
                 )
         elif isinstance(last_stmt, ConditionalJump):
             true_tgt = last_stmt.true_target
@@ -151,11 +151,14 @@ class CFGTransformationMixin:
                 )
             ):
                 if isinstance(true_tgt, Const) and isinstance(false_tgt, Const):
-                    target = Const(0, new_target, true_tgt.bits)
+                    # the new jump keeps the idx of the target that survives
                     if true_tgt.value_int == old_target and false_tgt.value_int == new_target:
+                        kept_tgt = false_tgt
                         new_target_idx = last_stmt.false_target_idx
                     else:
+                        kept_tgt = true_tgt
                         new_target_idx = last_stmt.true_target_idx
+                    target = Const(kept_tgt.idx, new_target, true_tgt.bits)
                     block.statements[-1] = Jump(
                         last_stmt.idx,
                         target,

@@ -786,7 +786,7 @@ class StringSwitchFlattener:
         last = entry.statements[-1]
         entry.statements = [
             *entry.statements[:-1],
-            Jump(last.idx, Const(0, first.addr, bits), first.idx, **last.tags),
+            Jump(last.idx, Const(r.manager.next_atom(), first.addr, bits), first.idx, **last.tags),
         ]
         self._g.add_edge(entry, first)
         for i, t in enumerate(order):
@@ -803,8 +803,8 @@ class StringSwitchFlattener:
                 ConditionalJump(
                     cj.idx,
                     new_cond,
-                    Const(0, t.match.addr, bits),
-                    Const(0, nxt.addr, bits),
+                    Const(r.manager.next_atom(), t.match.addr, bits),
+                    Const(r.manager.next_atom(), nxt.addr, bits),
                     true_target_idx=t.match.idx,
                     false_target_idx=nxt.idx,
                     **cj.tags,

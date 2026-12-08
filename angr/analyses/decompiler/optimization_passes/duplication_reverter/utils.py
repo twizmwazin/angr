@@ -107,28 +107,35 @@ def ail_block_from_stmts(stmts, idx=None, block_addr=None) -> Block | None:
     )
 
 
-def deepcopy_ail_jump(stmt: Jump, idx=1):
+def deepcopy_ail_jump(stmt: Jump, idx: int | None = None):
+    """A copy of a jump. The copy keeps the idx of the original statement (and of its target) unless ``idx`` is given."""
     target: Const = stmt.target
     tags = stmt.tags.copy()
 
-    return Jump(idx, Const(1, target.value, target.bits, **target.tags.copy()), **tags)
+    return Jump(
+        stmt.idx if idx is None else idx,
+        Const(target.idx, target.value, target.bits, **target.tags.copy()),
+        **tags,
+    )
 
 
-def deepcopy_ail_condjump(stmt: ConditionalJump, idx=1):
+def deepcopy_ail_condjump(stmt: ConditionalJump, idx: int | None = None):
+    """A copy of a conditional jump. The copy keeps the idx of the original statement (and of its targets) unless
+    ``idx`` is given."""
     true_target: Const = stmt.true_target
     false_target: Const = stmt.false_target
     tags = stmt.tags.copy()
 
     return ConditionalJump(
-        idx,
+        stmt.idx if idx is None else idx,
         stmt.condition.copy(),
-        Const(1, true_target.value, true_target.bits, **true_target.tags.copy()),
-        Const(1, false_target.value, false_target.bits, **false_target.tags.copy()),
+        Const(true_target.idx, true_target.value, true_target.bits, **true_target.tags.copy()),
+        Const(false_target.idx, false_target.value, false_target.bits, **false_target.tags.copy()),
         **tags,
     )
 
 
-def deepcopy_ail_anyjump(stmt: Jump | ConditionalJump, idx=1):
+def deepcopy_ail_anyjump(stmt: Jump | ConditionalJump, idx: int | None = None):
     if isinstance(stmt, Jump):
         return deepcopy_ail_jump(stmt, idx=idx)
     if isinstance(stmt, ConditionalJump):
