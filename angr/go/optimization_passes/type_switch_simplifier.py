@@ -29,9 +29,13 @@ _HASH_COMPARES = frozenset(
         BinaryOpKind.CmpEQ,
         BinaryOpKind.CmpNE,
         BinaryOpKind.CmpLT,
+        BinaryOpKind.CmpLTS,
         BinaryOpKind.CmpLE,
+        BinaryOpKind.CmpLES,
         BinaryOpKind.CmpGT,
+        BinaryOpKind.CmpGTS,
         BinaryOpKind.CmpGE,
+        BinaryOpKind.CmpGES,
     }
 )
 # runtime calls whose first argument is a descriptor starting with an inline cache the caller probes first

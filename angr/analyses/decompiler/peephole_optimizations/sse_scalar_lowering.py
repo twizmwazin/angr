@@ -216,7 +216,6 @@ class SSEScalarLowering(PeepholeOptimizationExprBase):
             expr.idx,
             scalar_op,
             [a, b],
-            False,
             bits=n_bits,
             **expr.tags,
         )

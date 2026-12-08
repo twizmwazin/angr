@@ -39,7 +39,7 @@ def _vv(varid: int, bits: int = 32) -> VirtualVariable:
 
 
 def _binop(op: BinaryOpKind, lhs: Expression, rhs: Expression, bits: int | None = None) -> BinaryOp:
-    return BinaryOp(None, op, [lhs, rhs], False, bits=bits if bits is not None else lhs.bits)
+    return BinaryOp(None, op, [lhs, rhs], bits=bits if bits is not None else lhs.bits)
 
 
 def _masked(expr: Expression, mask: int) -> BinaryOp:

@@ -33,7 +33,18 @@ GROUND_TRUTH_KEY = "vvar_ground_truth"
 # with the stack vvars that carry its words
 STACK_REGIONS_KEY = "stack_regions"
 
-_ORDERED = frozenset({BinaryOpKind.CmpLT, BinaryOpKind.CmpLE, BinaryOpKind.CmpGT, BinaryOpKind.CmpGE})
+_ORDERED = frozenset(
+    {
+        BinaryOpKind.CmpLT,
+        BinaryOpKind.CmpLTS,
+        BinaryOpKind.CmpLE,
+        BinaryOpKind.CmpLES,
+        BinaryOpKind.CmpGT,
+        BinaryOpKind.CmpGTS,
+        BinaryOpKind.CmpGE,
+        BinaryOpKind.CmpGES,
+    }
+)
 _HEADER_WORDS = frozenset({"len", "cap"})
 
 

@@ -90,9 +90,9 @@ class TestPeepholeExprDispatch(unittest.TestCase):
         def vvar(varid: int) -> VirtualVariable:
             return VirtualVariable(varid, varid, 32, VirtualVariableCategory.REGISTER, oident=varid * 8)
 
-        add = BinaryOp(10, BinaryOpKind.Add, [vvar(1), vvar(2)], False, bits=32)
-        sub = BinaryOp(11, BinaryOpKind.Sub, [add, Const(12, 1, 32)], False, bits=32)
-        mul = BinaryOp(13, BinaryOpKind.Mul, [sub, vvar(3)], False, bits=32)
+        add = BinaryOp(10, BinaryOpKind.Add, [vvar(1), vvar(2)], bits=32)
+        sub = BinaryOp(11, BinaryOpKind.Sub, [add, Const(12, 1, 32)], bits=32)
+        mul = BinaryOp(13, BinaryOpKind.Mul, [sub, vvar(3)], bits=32)
         not_ = UnaryOp(14, UnaryOpKind.Not, mul, bits=32)
         neg = UnaryOp(15, UnaryOpKind.Neg, not_, bits=32)
         block = Block(0x400000, 4, statements=[Assignment(16, vvar(4), neg, ins_addr=0x400000)])

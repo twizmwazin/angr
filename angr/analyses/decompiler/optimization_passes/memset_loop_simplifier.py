@@ -194,8 +194,20 @@ class MemsetLoopSimplifier(OptimizationPass):
         if (exit_target.value, exit_target_idx) == block_key:
             return None
         op0, op1 = cond.operands
-        continue_ops = {BinaryOpKind.CmpLT: (0, 1), BinaryOpKind.CmpGT: (1, 0), BinaryOpKind.CmpNE: (0, 1)}
-        exit_ops = {BinaryOpKind.CmpGE: (0, 1), BinaryOpKind.CmpLE: (1, 0), BinaryOpKind.CmpEQ: (0, 1)}
+        continue_ops = {
+            BinaryOpKind.CmpLT: (0, 1),
+            BinaryOpKind.CmpLTS: (0, 1),
+            BinaryOpKind.CmpGT: (1, 0),
+            BinaryOpKind.CmpGTS: (1, 0),
+            BinaryOpKind.CmpNE: (0, 1),
+        }
+        exit_ops = {
+            BinaryOpKind.CmpGE: (0, 1),
+            BinaryOpKind.CmpGES: (0, 1),
+            BinaryOpKind.CmpLE: (1, 0),
+            BinaryOpKind.CmpLES: (1, 0),
+            BinaryOpKind.CmpEQ: (0, 1),
+        }
         order = (continue_ops if continues_when else exit_ops).get(cond.op)
         if order is None:
             return None

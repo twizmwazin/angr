@@ -64,7 +64,6 @@ class StructBuilder:
                     self.context.manager.next_atom(),
                     BinaryOpKind.Add,
                     (data.addr, size_expr),
-                    signed=False,
                     bits=data.addr.bits,
                     **data.tags,
                 )

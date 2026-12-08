@@ -104,7 +104,12 @@ _INT_ORDER_CMPS: dict[BinaryOpKind, Callable[[int, int], bool]] = {
     BinaryOpKind.CmpLE: lambda a, b: a <= b,
     BinaryOpKind.CmpGT: lambda a, b: a > b,
     BinaryOpKind.CmpGE: lambda a, b: a >= b,
+    BinaryOpKind.CmpLTS: lambda a, b: a < b,
+    BinaryOpKind.CmpLES: lambda a, b: a <= b,
+    BinaryOpKind.CmpGTS: lambda a, b: a > b,
+    BinaryOpKind.CmpGES: lambda a, b: a >= b,
 }
+_SIGNED_INT_ORDER_CMPS = {BinaryOpKind.CmpLTS, BinaryOpKind.CmpLES, BinaryOpKind.CmpGTS, BinaryOpKind.CmpGES}
 _FP_CMP_MIRROR = {
     BinaryOpKind.CmpLTF: BinaryOpKind.CmpGTF,
     BinaryOpKind.CmpLEF: BinaryOpKind.CmpGEF,
@@ -473,7 +478,7 @@ class _KnownBitsEvaluator:
             width = lhs.bits
             if k0 != self._mask(width) or k1 != self._mask(width):
                 return _UNKNOWN
-            if expr.signed:
+            if expr.op in _SIGNED_INT_ORDER_CMPS:
                 top = 1 << (width - 1)
                 v0, v1 = (v0 ^ top) - top, (v1 ^ top) - top
             return mask, int(_INT_ORDER_CMPS[expr.op](v0, v1))
@@ -610,9 +615,7 @@ def _fxam_class_predicate(
     if isinstance(op, BinaryOpKind):
         zero = Const(ail_manager.next_atom(), 0.0, x.bits, **tags)
         # x != 0.0 is exactly the complement (NaN != 0.0 holds)
-        return BinaryOp(
-            idx, BinaryOpKind.CmpNEF if negate else BinaryOpKind.CmpEQF, [x, zero], False, bits=bits, **tags
-        )
+        return BinaryOp(idx, BinaryOpKind.CmpNEF if negate else BinaryOpKind.CmpEQF, [x, zero], bits=bits, **tags)
     if not negate:
         return UnaryOp(idx, op, x, bits=bits, **tags)
     pred = UnaryOp(ail_manager.next_atom(), op, x, bits=bits, **tags)
@@ -651,7 +654,7 @@ def fxam_predicate(
     pred = _fxam_class_predicate(classes, x, ail_manager.next_atom(), ail_manager, bits, tags)
     if pred is None:
         return None
-    return BinaryOp(idx, BinaryOpKind.LogicalAnd, [pred, sign], False, bits=bits, **tags)
+    return BinaryOp(idx, BinaryOpKind.LogicalAnd, [pred, sign], bits=bits, **tags)
 
 
 def fp_predicate_from_outcomes(
@@ -690,7 +693,7 @@ def fp_predicate_from_outcomes(
             return unordered
         return UnaryOp(idx, UnaryOpKind.Not, unordered, bits=bits, **tags)
 
-    return BinaryOp(idx, _ORDERED_PREDICATES[ordered], [a, b], False, bits=bits, **tags)
+    return BinaryOp(idx, _ORDERED_PREDICATES[ordered], [a, b], bits=bits, **tags)
 
 
 def fold_fp_logic(
@@ -732,8 +735,8 @@ def resolve_vvar(expr: Expression, vvar_defs: Mapping[int, Expression], depth: i
 def ordered_eq(expr: ITE, a: Expression, b: Expression, ail_manager: Manager) -> Expression:
     """a == b, zero-extended to the width of the ITE that it replaces."""
     if expr.bits == 1:
-        return BinaryOp(expr.idx, BinaryOpKind.CmpEQF, [a, b], False, bits=1, **expr.tags)
-    cmp = BinaryOp(ail_manager.next_atom(), BinaryOpKind.CmpEQF, [a, b], False, bits=1, **expr.tags)
+        return BinaryOp(expr.idx, BinaryOpKind.CmpEQF, [a, b], bits=1, **expr.tags)
+    cmp = BinaryOp(ail_manager.next_atom(), BinaryOpKind.CmpEQF, [a, b], bits=1, **expr.tags)
     return Convert(expr.idx, 1, expr.bits, False, cmp, **expr.tags)
 
 
@@ -838,7 +841,7 @@ def _drop_redundant_unordered_guards(expr: BinaryOp, ail_manager: Manager) -> Ex
     kept = [term for i, term in enumerate(terms) if i not in dropped]
     result = kept[0]
     for term in kept[1:]:
-        result = BinaryOp(ail_manager.next_atom(), expr.op, [result, term], False, bits=expr.bits, **expr.tags)
+        result = BinaryOp(ail_manager.next_atom(), expr.op, [result, term], bits=expr.bits, **expr.tags)
     return result if result.bits == expr.bits else None
 
 
@@ -908,7 +911,7 @@ def lower_cmpf_value(expr: Expression, ail_manager: Manager) -> Expression | Non
             lowered = lower_cmpf_value(other, ail_manager)
             if lowered is None:
                 return None
-            return BinaryOp(expr.idx, BinaryOpKind.Or, [const, lowered], False, bits=expr.bits, **expr.tags)
+            return BinaryOp(expr.idx, BinaryOpKind.Or, [const, lowered], bits=expr.bits, **expr.tags)
 
     table = evaluate_over_fsw([expr])
     if table is None or table.source != SOURCE_CMPF:
@@ -935,7 +938,7 @@ def lower_cmpf_value(expr: Expression, ail_manager: Manager) -> Expression | Non
             assert cond is not None
         else:
             op = BinaryOpKind.CmpEQF if o == CMPF_EQ else BinaryOpKind.CmpLTF
-            cond = BinaryOp(ail_manager.next_atom(), op, [a, b], False, bits=1, **tags)
+            cond = BinaryOp(ail_manager.next_atom(), op, [a, b], bits=1, **tags)
         if isinstance(result, Const) and result.value == 0 and v == 1:
             # c ? 1 : 0 -> c
             result = cond if expr.bits == 1 else Convert(ail_manager.next_atom(), 1, expr.bits, False, cond, **tags)
@@ -955,7 +958,7 @@ def _unordered(
         return None
     if len(terms) == 1:
         return UnaryOp(idx, UnaryOpKind.IsNaN, terms[0], bits=bits, **tags)
-    return BinaryOp(idx, BinaryOpKind.CmpUN, terms, False, bits=bits, **tags)
+    return BinaryOp(idx, BinaryOpKind.CmpUN, terms, bits=bits, **tags)
 
 
 def _strip_fp_widening(expr: Expression) -> Expression:

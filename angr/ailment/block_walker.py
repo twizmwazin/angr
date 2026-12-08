@@ -1095,7 +1095,6 @@ class AILBlockRewriter(AILBlockWalker[Expression, Statement, Block]):
                 expr.idx,
                 expr.op,
                 (operand_0, operand_1),
-                expr.signed,
                 bits=expr.bits,
                 rounding_mode=expr.rounding_mode,
                 vector_count=expr.vector_count,

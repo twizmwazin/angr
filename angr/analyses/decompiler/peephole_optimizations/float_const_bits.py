@@ -73,7 +73,6 @@ class FloatConstBits(PeepholeOptimizationExprBase):
             expr.idx,
             expr.op,
             operands,
-            expr.signed,
             bits=expr.bits,
             rounding_mode=expr.rounding_mode,
             vector_count=expr.vector_count,
@@ -132,4 +131,4 @@ class FloatCompareConstBits(PeepholeOptimizationExprBase):
                     changed = True
         if not changed:
             return None
-        return BinaryOp(expr.idx, expr.op, operands, expr.signed, bits=expr.bits, **expr.tags)
+        return BinaryOp(expr.idx, expr.op, operands, bits=expr.bits, **expr.tags)

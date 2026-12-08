@@ -30,7 +30,7 @@ class TestExpressionFoldingMultiStatement(unittest.TestCase):
             m.next_atom(), VirtualVariable(m.next_atom(), 7, 32, VirtualVariableCategory.REGISTER, oident=16), call
         )
         use = VirtualVariable(m.next_atom(), 7, 32, VirtualVariableCategory.REGISTER, oident=16)
-        cond = BinaryOp(m.next_atom(), BinaryOpKind.CmpNE, [use, Const(m.next_atom(), 0, 32)], False, bits=1)
+        cond = BinaryOp(m.next_atom(), BinaryOpKind.CmpNE, [use, Const(m.next_atom(), 0, 32)], bits=1)
         mse = MultiStatementExpression(m.next_atom(), [definition], cond)
 
         variable_map = SimpleNamespace(variable=lambda atom: "v")

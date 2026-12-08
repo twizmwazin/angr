@@ -1036,12 +1036,9 @@ impl<'py> Engine<'py> {
                 Ok(R::typed(self.top(bits)?, Some(tv)))
             }
             ExprInner::UnaryOp { op, operand } => self.unop(e, *op, operand),
-            ExprInner::BinaryOp {
-                op,
-                operands,
-                signed,
-                ..
-            } => self.binop(e, *op, &operands[0], &operands[1], *signed),
+            ExprInner::BinaryOp { op, operands, .. } => {
+                self.binop(e, *op, &operands[0], &operands[1])
+            }
             ExprInner::Convert { .. } => self.convert(e),
             ExprInner::Reinterpret {
                 operand,
@@ -1579,7 +1576,6 @@ impl<'py> Engine<'py> {
         op: AilBinaryOp,
         arg0: &AilExpression,
         arg1: &AilExpression,
-        signed: bool,
     ) -> PyResult<R> {
         let bits = e.bits;
         let (bits0, bits1) = (arg0.bits, arg1.bits);
@@ -1697,7 +1693,8 @@ impl<'py> Engine<'py> {
                 }
                 Ok(R::typed(self.top(bits)?, r0.tv))
             }
-            AilBinaryOp::Mull => {
+            AilBinaryOp::Mull | AilBinaryOp::MullS => {
+                let signed = op == AilBinaryOp::MullS;
                 let r0 = self.operand(arg0, true)?;
                 let r1 = self.operand(arg1, true)?;
                 self.signedness(&r0, signed, bits0);
@@ -1728,7 +1725,8 @@ impl<'py> Engine<'py> {
                 }
                 Ok(R::typed(self.top(bits)?, r0.tv))
             }
-            AilBinaryOp::Div => {
+            AilBinaryOp::Div | AilBinaryOp::DivS => {
+                let signed = op == AilBinaryOp::DivS;
                 let r0 = self.operand(arg0, true)?;
                 let r1 = self.operand(arg1, true)?;
                 let from_size = bits;
@@ -1756,7 +1754,8 @@ impl<'py> Engine<'py> {
                 let r1 = self.operand(arg1, true)?;
                 self.fp_div_result(bits, &r0, &r1)
             }
-            AilBinaryOp::Mod => {
+            AilBinaryOp::Mod | AilBinaryOp::ModS => {
+                let signed = op == AilBinaryOp::ModS;
                 let r0 = self.operand(arg0, true)?;
                 let r1 = self.operand(arg1, true)?;
                 self.signedness(&r0, signed, bits0);
@@ -1860,7 +1859,21 @@ impl<'py> Engine<'py> {
                 self.cmp_equivalence(&r0, &r1);
                 self.top_r(bits)
             }
-            AilBinaryOp::CmpLT | AilBinaryOp::CmpLE | AilBinaryOp::CmpGT | AilBinaryOp::CmpGE => {
+            AilBinaryOp::CmpLT
+            | AilBinaryOp::CmpLE
+            | AilBinaryOp::CmpGT
+            | AilBinaryOp::CmpGE
+            | AilBinaryOp::CmpLTS
+            | AilBinaryOp::CmpLES
+            | AilBinaryOp::CmpGTS
+            | AilBinaryOp::CmpGES => {
+                let signed = matches!(
+                    op,
+                    AilBinaryOp::CmpLTS
+                        | AilBinaryOp::CmpLES
+                        | AilBinaryOp::CmpGTS
+                        | AilBinaryOp::CmpGES
+                );
                 let r0 = self.expr(arg0)?;
                 let r1 = self.expr(arg1)?;
                 self.cmp_equivalence(&r0, &r1);

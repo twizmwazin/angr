@@ -41,7 +41,7 @@ class TestPhoenixSwitchEndOutSuccessor(unittest.TestCase):
 
         def cond(reg):
             return BinaryOp(
-                manager.next_atom(), BinaryOpKind.CmpEQ, [Register(manager.next_atom(), reg, 32), constant(0)], False
+                manager.next_atom(), BinaryOpKind.CmpEQ, [Register(manager.next_atom(), reg, 32), constant(0)]
             )
 
         def cond_block(addr, target, reg, true_addr, false_addr):
@@ -64,7 +64,7 @@ class TestPhoenixSwitchEndOutSuccessor(unittest.TestCase):
         index = Register(manager.next_atom(), 8, 32)
         out_addr = 0x400100
         end_addr = 0x400080
-        check_cond = BinaryOp(manager.next_atom(), BinaryOpKind.CmpLE, [index, constant(1)], False, bits=1)
+        check_cond = BinaryOp(manager.next_atom(), BinaryOpKind.CmpLE, [index, constant(1)], bits=1)
         head = Block(
             0x400000,
             4,
@@ -74,8 +74,8 @@ class TestPhoenixSwitchEndOutSuccessor(unittest.TestCase):
                 )
             ],
         )
-        offset = BinaryOp(manager.next_atom(), BinaryOpKind.Mul, [index, constant(4)], False, bits=32)
-        address = BinaryOp(manager.next_atom(), BinaryOpKind.Add, [offset, constant(0x600000)], False, bits=32)
+        offset = BinaryOp(manager.next_atom(), BinaryOpKind.Mul, [index, constant(4)], bits=32)
+        address = BinaryOp(manager.next_atom(), BinaryOpKind.Add, [offset, constant(0x600000)], bits=32)
         dispatch = Block(
             0x400010,
             4,
@@ -175,7 +175,7 @@ class TestPhoenixSwitchEndOutSuccessor(unittest.TestCase):
             return Block(addr, 4, statements=[call(addr, target), Return(manager.next_atom(), [], ins_addr=addr)])
 
         index = Register(manager.next_atom(), 8, 32)
-        check_cond = BinaryOp(manager.next_atom(), BinaryOpKind.CmpLE, [index, constant(1)], False, bits=1)
+        check_cond = BinaryOp(manager.next_atom(), BinaryOpKind.CmpLE, [index, constant(1)], bits=1)
         head = Block(
             0x400000,
             4,
@@ -185,8 +185,8 @@ class TestPhoenixSwitchEndOutSuccessor(unittest.TestCase):
                 )
             ],
         )
-        offset = BinaryOp(manager.next_atom(), BinaryOpKind.Mul, [index, constant(4)], False, bits=32)
-        address = BinaryOp(manager.next_atom(), BinaryOpKind.Add, [offset, constant(0x600000)], False, bits=32)
+        offset = BinaryOp(manager.next_atom(), BinaryOpKind.Mul, [index, constant(4)], bits=32)
+        address = BinaryOp(manager.next_atom(), BinaryOpKind.Add, [offset, constant(0x600000)], bits=32)
         dispatch = Block(
             0x400010,
             4,
@@ -194,9 +194,7 @@ class TestPhoenixSwitchEndOutSuccessor(unittest.TestCase):
         )
         case0 = ret_block(0x400020, 0x500000)
         case1 = ret_block(0x400030, 0x500010)
-        cond = BinaryOp(
-            manager.next_atom(), BinaryOpKind.CmpEQ, [Register(manager.next_atom(), 12, 32), constant(0)], False
-        )
+        cond = BinaryOp(manager.next_atom(), BinaryOpKind.CmpEQ, [Register(manager.next_atom(), 12, 32), constant(0)])
         default = Block(
             0x400040,
             4,

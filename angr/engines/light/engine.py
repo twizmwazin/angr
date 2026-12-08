@@ -646,13 +646,18 @@ _AIL_BINOP_HANDLER_NAMES: dict[ailment.BinaryOpKind, str] = {
     ailment.BinaryOpKind.SubV: "_handle_binop_SubV",
     ailment.BinaryOpKind.Mul: "_handle_binop_Mul",
     ailment.BinaryOpKind.Mull: "_handle_binop_Mull",
+    ailment.BinaryOpKind.MullS: "_handle_binop_MullS",
     ailment.BinaryOpKind.MulF: "_handle_binop_MulF",
     ailment.BinaryOpKind.MulV: "_handle_binop_MulV",
     ailment.BinaryOpKind.MulHiV: "_handle_binop_MulHiV",
+    ailment.BinaryOpKind.MulHiSV: "_handle_binop_MulHiSV",
     ailment.BinaryOpKind.Div: "_handle_binop_Div",
+    ailment.BinaryOpKind.DivS: "_handle_binop_DivS",
     ailment.BinaryOpKind.DivF: "_handle_binop_DivF",
     ailment.BinaryOpKind.DivV: "_handle_binop_DivV",
+    ailment.BinaryOpKind.DivSV: "_handle_binop_DivSV",
     ailment.BinaryOpKind.Mod: "_handle_binop_Mod",
+    ailment.BinaryOpKind.ModS: "_handle_binop_ModS",
     ailment.BinaryOpKind.Xor: "_handle_binop_Xor",
     ailment.BinaryOpKind.And: "_handle_binop_And",
     ailment.BinaryOpKind.LogicalAnd: "_handle_binop_LogicalAnd",
@@ -665,9 +670,13 @@ _AIL_BINOP_HANDLER_NAMES: dict[ailment.BinaryOpKind, str] = {
     ailment.BinaryOpKind.CmpEQ: "_handle_binop_CmpEQ",
     ailment.BinaryOpKind.CmpNE: "_handle_binop_CmpNE",
     ailment.BinaryOpKind.CmpLT: "_handle_binop_CmpLT",
+    ailment.BinaryOpKind.CmpLTS: "_handle_binop_CmpLTS",
     ailment.BinaryOpKind.CmpLE: "_handle_binop_CmpLE",
+    ailment.BinaryOpKind.CmpLES: "_handle_binop_CmpLES",
     ailment.BinaryOpKind.CmpGT: "_handle_binop_CmpGT",
+    ailment.BinaryOpKind.CmpGTS: "_handle_binop_CmpGTS",
     ailment.BinaryOpKind.CmpGE: "_handle_binop_CmpGE",
+    ailment.BinaryOpKind.CmpGES: "_handle_binop_CmpGES",
     ailment.BinaryOpKind.CmpEQF: "_handle_binop_CmpEQF",
     ailment.BinaryOpKind.CmpNEF: "_handle_binop_CmpNEF",
     ailment.BinaryOpKind.CmpLTF: "_handle_binop_CmpLTF",
@@ -675,6 +684,7 @@ _AIL_BINOP_HANDLER_NAMES: dict[ailment.BinaryOpKind, str] = {
     ailment.BinaryOpKind.CmpGTF: "_handle_binop_CmpGTF",
     ailment.BinaryOpKind.CmpGEF: "_handle_binop_CmpGEF",
     ailment.BinaryOpKind.CmpORD: "_handle_binop_CmpORD",
+    ailment.BinaryOpKind.CmpORDS: "_handle_binop_CmpORDS",
     ailment.BinaryOpKind.Concat: "_handle_binop_Concat",
     ailment.BinaryOpKind.Ror: "_handle_binop_Ror",
     ailment.BinaryOpKind.Rol: "_handle_binop_Rol",
@@ -694,17 +704,27 @@ _AIL_BINOP_HANDLER_NAMES: dict[ailment.BinaryOpKind, str] = {
     ailment.BinaryOpKind.CmpEQV: "_handle_binop_CmpEQV",
     ailment.BinaryOpKind.CmpNEV: "_handle_binop_CmpNEV",
     ailment.BinaryOpKind.CmpGEV: "_handle_binop_CmpGEV",
+    ailment.BinaryOpKind.CmpGESV: "_handle_binop_CmpGESV",
     ailment.BinaryOpKind.CmpGTV: "_handle_binop_CmpGTV",
+    ailment.BinaryOpKind.CmpGTSV: "_handle_binop_CmpGTSV",
     ailment.BinaryOpKind.CmpLEV: "_handle_binop_CmpLEV",
+    ailment.BinaryOpKind.CmpLESV: "_handle_binop_CmpLESV",
     ailment.BinaryOpKind.CmpLTV: "_handle_binop_CmpLTV",
+    ailment.BinaryOpKind.CmpLTSV: "_handle_binop_CmpLTSV",
     ailment.BinaryOpKind.MinV: "_handle_binop_MinV",
+    ailment.BinaryOpKind.MinSV: "_handle_binop_MinSV",
     ailment.BinaryOpKind.MaxV: "_handle_binop_MaxV",
+    ailment.BinaryOpKind.MaxSV: "_handle_binop_MaxSV",
     ailment.BinaryOpKind.HAddV: "_handle_binop_HAddV",
+    ailment.BinaryOpKind.HAddSV: "_handle_binop_HAddSV",
     ailment.BinaryOpKind.MinF: "_handle_binop_MinF",
     ailment.BinaryOpKind.MaxF: "_handle_binop_MaxF",
     ailment.BinaryOpKind.QAddV: "_handle_binop_QAddV",
+    ailment.BinaryOpKind.QAddSV: "_handle_binop_QAddSV",
     ailment.BinaryOpKind.QSubV: "_handle_binop_QSubV",
+    ailment.BinaryOpKind.QSubSV: "_handle_binop_QSubSV",
     ailment.BinaryOpKind.QNarrowBinV: "_handle_binop_QNarrowBinV",
+    ailment.BinaryOpKind.QNarrowBinSV: "_handle_binop_QNarrowBinSV",
     ailment.BinaryOpKind.PermV: "_handle_binop_PermV",
     ailment.BinaryOpKind.Set: "_handle_binop_Set",
 }
@@ -1111,6 +1131,10 @@ class SimEngineLightAIL[StateType, DataType_co, StmtDataType, ResultType](
 
     @ail_binop_handler
     @abstractmethod
+    def _handle_binop_MullS(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
+
+    @ail_binop_handler
+    @abstractmethod
     def _handle_binop_MulF(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
 
     @ail_binop_handler
@@ -1123,7 +1147,15 @@ class SimEngineLightAIL[StateType, DataType_co, StmtDataType, ResultType](
 
     @ail_binop_handler
     @abstractmethod
+    def _handle_binop_MulHiSV(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
+
+    @ail_binop_handler
+    @abstractmethod
     def _handle_binop_Div(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
+
+    @ail_binop_handler
+    @abstractmethod
+    def _handle_binop_DivS(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
 
     @ail_binop_handler
     @abstractmethod
@@ -1135,7 +1167,15 @@ class SimEngineLightAIL[StateType, DataType_co, StmtDataType, ResultType](
 
     @ail_binop_handler
     @abstractmethod
+    def _handle_binop_DivSV(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
+
+    @ail_binop_handler
+    @abstractmethod
     def _handle_binop_Mod(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
+
+    @ail_binop_handler
+    @abstractmethod
+    def _handle_binop_ModS(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
 
     @ail_binop_handler
     @abstractmethod
@@ -1187,7 +1227,15 @@ class SimEngineLightAIL[StateType, DataType_co, StmtDataType, ResultType](
 
     @ail_binop_handler
     @abstractmethod
+    def _handle_binop_CmpLTS(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
+
+    @ail_binop_handler
+    @abstractmethod
     def _handle_binop_CmpLE(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
+
+    @ail_binop_handler
+    @abstractmethod
+    def _handle_binop_CmpLES(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
 
     @ail_binop_handler
     @abstractmethod
@@ -1195,11 +1243,23 @@ class SimEngineLightAIL[StateType, DataType_co, StmtDataType, ResultType](
 
     @ail_binop_handler
     @abstractmethod
+    def _handle_binop_CmpGTS(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
+
+    @ail_binop_handler
+    @abstractmethod
     def _handle_binop_CmpGE(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
 
     @ail_binop_handler
     @abstractmethod
+    def _handle_binop_CmpGES(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
+
+    @ail_binop_handler
+    @abstractmethod
     def _handle_binop_CmpORD(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
+
+    @ail_binop_handler
+    @abstractmethod
+    def _handle_binop_CmpORDS(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
 
     @ail_binop_handler
     @abstractmethod
@@ -1279,7 +1339,15 @@ class SimEngineLightAIL[StateType, DataType_co, StmtDataType, ResultType](
 
     @ail_binop_handler
     @abstractmethod
+    def _handle_binop_CmpGESV(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
+
+    @ail_binop_handler
+    @abstractmethod
     def _handle_binop_CmpGTV(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
+
+    @ail_binop_handler
+    @abstractmethod
+    def _handle_binop_CmpGTSV(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
 
     @ail_binop_handler
     @abstractmethod
@@ -1287,7 +1355,15 @@ class SimEngineLightAIL[StateType, DataType_co, StmtDataType, ResultType](
 
     @ail_binop_handler
     @abstractmethod
+    def _handle_binop_CmpLESV(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
+
+    @ail_binop_handler
+    @abstractmethod
     def _handle_binop_CmpLTV(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
+
+    @ail_binop_handler
+    @abstractmethod
+    def _handle_binop_CmpLTSV(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
 
     @ail_binop_handler
     @abstractmethod
@@ -1295,7 +1371,15 @@ class SimEngineLightAIL[StateType, DataType_co, StmtDataType, ResultType](
 
     @ail_binop_handler
     @abstractmethod
+    def _handle_binop_MinSV(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
+
+    @ail_binop_handler
+    @abstractmethod
     def _handle_binop_MaxV(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
+
+    @ail_binop_handler
+    @abstractmethod
+    def _handle_binop_MaxSV(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
 
     @ail_binop_handler
     def _handle_binop_MinF(self, expr: ailment.expression.BinaryOp) -> DataType_co:
@@ -1311,7 +1395,15 @@ class SimEngineLightAIL[StateType, DataType_co, StmtDataType, ResultType](
 
     @ail_binop_handler
     @abstractmethod
+    def _handle_binop_HAddSV(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
+
+    @ail_binop_handler
+    @abstractmethod
     def _handle_binop_QAddV(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
+
+    @ail_binop_handler
+    @abstractmethod
+    def _handle_binop_QAddSV(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
 
     @ail_binop_handler
     @abstractmethod
@@ -1319,7 +1411,15 @@ class SimEngineLightAIL[StateType, DataType_co, StmtDataType, ResultType](
 
     @ail_binop_handler
     @abstractmethod
+    def _handle_binop_QSubSV(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
+
+    @ail_binop_handler
+    @abstractmethod
     def _handle_binop_QNarrowBinV(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
+
+    @ail_binop_handler
+    @abstractmethod
+    def _handle_binop_QNarrowBinSV(self, expr: ailment.expression.BinaryOp) -> DataType_co: ...
 
     @ail_binop_handler
     @abstractmethod
@@ -1501,6 +1601,10 @@ class SimEngineNoexprAIL[StateType, DataType_co, StmtDataType, ResultType](
         pass
 
     @ail_binop_handler
+    def _handle_binop_MullS(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
+        pass
+
+    @ail_binop_handler
     def _handle_binop_MulF(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
         pass
 
@@ -1513,7 +1617,15 @@ class SimEngineNoexprAIL[StateType, DataType_co, StmtDataType, ResultType](
         pass
 
     @ail_binop_handler
+    def _handle_binop_MulHiSV(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
+        pass
+
+    @ail_binop_handler
     def _handle_binop_Div(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
+        pass
+
+    @ail_binop_handler
+    def _handle_binop_DivS(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
         pass
 
     @ail_binop_handler
@@ -1525,7 +1637,15 @@ class SimEngineNoexprAIL[StateType, DataType_co, StmtDataType, ResultType](
         pass
 
     @ail_binop_handler
+    def _handle_binop_DivSV(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
+        pass
+
+    @ail_binop_handler
     def _handle_binop_Mod(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
+        pass
+
+    @ail_binop_handler
+    def _handle_binop_ModS(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
         pass
 
     @ail_binop_handler
@@ -1577,7 +1697,15 @@ class SimEngineNoexprAIL[StateType, DataType_co, StmtDataType, ResultType](
         pass
 
     @ail_binop_handler
+    def _handle_binop_CmpLTS(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
+        pass
+
+    @ail_binop_handler
     def _handle_binop_CmpLE(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
+        pass
+
+    @ail_binop_handler
+    def _handle_binop_CmpLES(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
         pass
 
     @ail_binop_handler
@@ -1585,11 +1713,23 @@ class SimEngineNoexprAIL[StateType, DataType_co, StmtDataType, ResultType](
         pass
 
     @ail_binop_handler
+    def _handle_binop_CmpGTS(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
+        pass
+
+    @ail_binop_handler
     def _handle_binop_CmpGE(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
         pass
 
     @ail_binop_handler
+    def _handle_binop_CmpGES(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
+        pass
+
+    @ail_binop_handler
     def _handle_binop_CmpORD(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
+        pass
+
+    @ail_binop_handler
+    def _handle_binop_CmpORDS(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
         pass
 
     @ail_binop_handler
@@ -1669,7 +1809,15 @@ class SimEngineNoexprAIL[StateType, DataType_co, StmtDataType, ResultType](
         pass
 
     @ail_binop_handler
+    def _handle_binop_CmpGESV(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
+        pass
+
+    @ail_binop_handler
     def _handle_binop_CmpGTV(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
+        pass
+
+    @ail_binop_handler
+    def _handle_binop_CmpGTSV(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
         pass
 
     @ail_binop_handler
@@ -1677,7 +1825,15 @@ class SimEngineNoexprAIL[StateType, DataType_co, StmtDataType, ResultType](
         pass
 
     @ail_binop_handler
+    def _handle_binop_CmpLESV(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
+        pass
+
+    @ail_binop_handler
     def _handle_binop_CmpLTV(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
+        pass
+
+    @ail_binop_handler
+    def _handle_binop_CmpLTSV(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
         pass
 
     @ail_binop_handler
@@ -1685,7 +1841,15 @@ class SimEngineNoexprAIL[StateType, DataType_co, StmtDataType, ResultType](
         pass
 
     @ail_binop_handler
+    def _handle_binop_MinSV(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
+        pass
+
+    @ail_binop_handler
     def _handle_binop_MaxV(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
+        pass
+
+    @ail_binop_handler
+    def _handle_binop_MaxSV(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
         pass
 
     @ail_binop_handler
@@ -1693,7 +1857,15 @@ class SimEngineNoexprAIL[StateType, DataType_co, StmtDataType, ResultType](
         pass
 
     @ail_binop_handler
+    def _handle_binop_HAddSV(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
+        pass
+
+    @ail_binop_handler
     def _handle_binop_QAddV(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
+        pass
+
+    @ail_binop_handler
+    def _handle_binop_QAddSV(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
         pass
 
     @ail_binop_handler
@@ -1701,7 +1873,15 @@ class SimEngineNoexprAIL[StateType, DataType_co, StmtDataType, ResultType](
         pass
 
     @ail_binop_handler
+    def _handle_binop_QSubSV(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
+        pass
+
+    @ail_binop_handler
     def _handle_binop_QNarrowBinV(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
+        pass
+
+    @ail_binop_handler
+    def _handle_binop_QNarrowBinSV(self, expr: ailment.expression.BinaryOp) -> DataType_co | None:
         pass
 
     @ail_binop_handler

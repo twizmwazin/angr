@@ -308,14 +308,12 @@ class PConst(PatternExpr):
 class PBinOp(PatternExpr):
     """Matches a BinaryOp. ``op`` may be a single operator or a set of
     acceptable operators. Commutative ops try both operand orders unless
-    ``commutative`` is explicitly False. ``signed`` is the signedness the
-    BinaryOp must have."""
+    ``commutative`` is explicitly False."""
 
     op: BinaryOpKind | frozenset[BinaryOpKind]
     operands: tuple[PatternExpr, PatternExpr]
     commutative: bool | None = None
     name: str | None = None
-    signed: bool = False
 
     def __post_init__(self):
         if not isinstance(self.op, (BinaryOpKind, frozenset)):
@@ -332,8 +330,6 @@ class PBinOp(PatternExpr):
             return None
         expr, state = prepared
         if not isinstance(expr, BinaryOp) or not self._op_matches(expr.op):
-            return None
-        if expr.signed != self.signed:
             return None
         commutative = self.commutative if self.commutative is not None else expr.op in COMMUTATIVE_OPS
         orders = ((0, 1), (1, 0)) if commutative else ((0, 1),)
@@ -674,7 +670,6 @@ class PField(PatternExpr):
                 ctx.next_idx(),
                 BinaryOpKind.Add,
                 [root, Const(ctx.next_idx(), obj_off, root.bits)],
-                False,
                 bits=root.bits,
             )
         )

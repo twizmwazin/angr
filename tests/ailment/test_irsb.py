@@ -210,15 +210,16 @@ class TestVectorSignedness(unittest.TestCase):
         return next(
             stmt.src
             for stmt in block.statements
-            if isinstance(getattr(stmt, "src", None), ailment.Expr.BinaryOp) and stmt.src.op == BinaryOpKind.HAddV
+            if isinstance(getattr(stmt, "src", None), ailment.Expr.BinaryOp)
+            and stmt.src.op in {BinaryOpKind.HAddV, BinaryOpKind.HAddSV}
         )
 
     def test_haddv_signedness(self):
         arch = archinfo.arch_from_id("armel")
 
-        for name, block_bytes, expected_signed in (
-            ("sadd8", bytes.fromhex("920f11e6"), True),
-            ("uadd8", bytes.fromhex("920f51e6"), False),
+        for name, block_bytes, expected_op in (
+            ("sadd8", bytes.fromhex("920f11e6"), BinaryOpKind.HAddSV),
+            ("uadd8", bytes.fromhex("920f51e6"), BinaryOpKind.HAddV),
         ):
             with self.subTest(instruction=name):
                 irsb = pyvex.IRSB(block_bytes, 0x1000, _vex_arch(arch), opt_level=0)
@@ -230,7 +231,7 @@ class TestVectorSignedness(unittest.TestCase):
                 assert from_py == from_lift
                 for block in (from_py, from_lift):
                     haddv = self._find_haddv(block)
-                    assert haddv.signed is expected_signed
+                    assert haddv.op == expected_op
                     assert haddv.vector_count == 4
                     assert haddv.vector_size == 8
 

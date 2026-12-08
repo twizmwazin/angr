@@ -107,6 +107,17 @@ class TestMatchShape(unittest.TestCase):
         assert _fit(node, "Asn(V,Sar(V,C))") is Fit.KLASS
         assert _fit(node, "Asn(V,Add(V,C))") is Fit.NONE
 
+    def test_signed_operators_have_their_own_tokens(self):
+        node = PAssign(PVVar(), PBinOp(BinaryOpKind.CmpLT, (PVVar(), PConst())))
+        assert shape_of(node) == "Asn(V,CmpLT(V,C))"
+        assert _fit(node, "Asn(V,CmpLT(V,C))") is Fit.EXACT
+        assert _fit(node, "Asn(V,CmpLTS(V,C))") is Fit.KLASS
+        signed = PAssign(PVVar(), PBinOp(BinaryOpKind.CmpLTS, (PVVar(), PConst())))
+        assert shape_of(signed) == "Asn(V,CmpLTS(V,C))"
+        both = PAssign(PVVar(), PBinOp(frozenset({BinaryOpKind.CmpLT, BinaryOpKind.CmpLTS}), (PVVar(), PConst())))
+        assert _fit(both, "Asn(V,CmpLT(V,C))") is Fit.EXACT
+        assert _fit(both, "Asn(V,CmpLTS(V,C))") is Fit.EXACT
+
     def test_wildcards_accept_anything(self):
         assert _fit(PAnyStmt(), "St8(V,Ld4(V))") is Fit.EXACT
         assert _fit(PAssign(PVVar(), PAny()), "Asn(V,Call[f]/3)") is Fit.EXACT

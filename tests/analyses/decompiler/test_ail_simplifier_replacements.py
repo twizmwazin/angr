@@ -43,7 +43,6 @@ class _Case:
             self.manager.next_atom(),
             BinaryOpKind.CmpEQ,
             [self.cond_use, self.other_use if compare_with_vvar else Const(self.manager.next_atom(), 0, 64)],
-            False,
             bits=1,
         )
         self.head = Block(
@@ -73,7 +72,7 @@ class _Case:
         return VirtualVariable(self.manager.next_atom(), varid, 64, VirtualVariableCategory.REGISTER, oident=16)
 
     def _add(self, lhs: Expression, rhs: Expression) -> BinaryOp:
-        return BinaryOp(self.manager.next_atom(), BinaryOpKind.Add, [lhs, rhs], False, bits=64)
+        return BinaryOp(self.manager.next_atom(), BinaryOpKind.Add, [lhs, rhs], bits=64)
 
     def simplifier(self) -> AILSimplifier:
         graph = networkx.DiGraph()

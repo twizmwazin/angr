@@ -44,8 +44,14 @@ if TYPE_CHECKING:
     from angr.knowledge_plugins.variables.variable_manager import VariableManagerInternal
     from angr.sim_variable import SimVariable
 
-_SWAPPED_RELATIONS = {BinaryOpKind.CmpLT: BinaryOpKind.CmpGT, BinaryOpKind.CmpLE: BinaryOpKind.CmpGE}
-_RELATIONS = {BinaryOpKind.CmpEQ, BinaryOpKind.CmpNE, BinaryOpKind.CmpGT, BinaryOpKind.CmpGE}
+_SWAPPED_RELATIONS = {
+    BinaryOpKind.CmpLT: BinaryOpKind.CmpGT,
+    BinaryOpKind.CmpLE: BinaryOpKind.CmpGE,
+    BinaryOpKind.CmpLTS: BinaryOpKind.CmpGTS,
+    BinaryOpKind.CmpLES: BinaryOpKind.CmpGES,
+}
+_SIGNED_RELATIONS = {BinaryOpKind.CmpGTS, BinaryOpKind.CmpGES}
+_RELATIONS = {BinaryOpKind.CmpEQ, BinaryOpKind.CmpNE, BinaryOpKind.CmpGT, BinaryOpKind.CmpGE} | _SIGNED_RELATIONS
 
 
 class VVarCollector(AILBlockViewer):
@@ -151,9 +157,9 @@ class _Substitution(AILBlockRewriter):
         return stmt if new is None else new
 
 
-def _canonical_test(expr: Expression) -> tuple[BinaryOpKind, Expression, Expression | int, bool] | bool | None:
+def _canonical_test(expr: Expression) -> tuple[BinaryOpKind, Expression, Expression | int] | bool | None:
     """
-    A comparison as (op, lhs, rhs, signed) with `<` and `<=` swapped and an unsigned `x > 0` or `x >= 1` as `x != 0`;
+    A comparison as (op, lhs, rhs) with `<` and `<=` swapped and an unsigned `x > 0` or `x >= 1` as `x != 0`;
     its value if both sides are constants.
     """
     if not isinstance(expr, BinaryOp):
@@ -165,11 +171,11 @@ def _canonical_test(expr: Expression) -> tuple[BinaryOpKind, Expression, Express
         lhs, rhs = rhs, lhs
     if op not in _RELATIONS or lhs.bits != rhs.bits:
         return None
-    signed = expr.signed and op in (BinaryOpKind.CmpGT, BinaryOpKind.CmpGE)
+    signed = op in _SIGNED_RELATIONS
     if isinstance(lhs, Const) and not isinstance(rhs, Const) and op in (BinaryOpKind.CmpEQ, BinaryOpKind.CmpNE):
         lhs, rhs = rhs, lhs
     if not isinstance(rhs, Const):
-        return op, lhs, rhs, signed
+        return op, lhs, rhs
     if not isinstance(rhs.value, int):
         return None
     mask = (1 << rhs.bits) - 1
@@ -188,10 +194,10 @@ def _canonical_test(expr: Expression) -> tuple[BinaryOpKind, Expression, Express
             return a == b
         if op == BinaryOpKind.CmpNE:
             return a != b
-        return a > b if op == BinaryOpKind.CmpGT else a >= b
-    if not signed and ((op == BinaryOpKind.CmpGT and b == 0) or (op == BinaryOpKind.CmpGE and b == 1)):
-        return BinaryOpKind.CmpNE, lhs, 0, False
-    return op, lhs, b, signed
+        return a > b if op in (BinaryOpKind.CmpGT, BinaryOpKind.CmpGTS) else a >= b
+    if (op == BinaryOpKind.CmpGT and b == 0) or (op == BinaryOpKind.CmpGE and b == 1):
+        return BinaryOpKind.CmpNE, lhs, 0
+    return op, lhs, b
 
 
 def _same_test(a: Expression, b: Expression) -> bool:
@@ -202,7 +208,7 @@ def _same_test(a: Expression, b: Expression) -> bool:
     test_b = _canonical_test(b)
     if test_a is None or test_b is None or isinstance(test_a, bool) or isinstance(test_b, bool):
         return False
-    if test_a[0] != test_b[0] or test_a[3] != test_b[3] or not test_a[1].likes(test_b[1]):
+    if test_a[0] != test_b[0] or not test_a[1].likes(test_b[1]):
         return False
     rhs_a, rhs_b = test_a[2], test_b[2]
     if isinstance(rhs_a, int) or isinstance(rhs_b, int):
@@ -773,9 +779,12 @@ class RotatedLoopSimplifier(SequenceWalker):
         if step is None or bound.bits != counter.bits or not self._is_invariant(bound, lv):
             return None
 
-        if not (isinstance(guard, BinaryOp) and guard.op in (BinaryOpKind.CmpLT, BinaryOpKind.CmpGT)):
+        if not (
+            isinstance(guard, BinaryOp)
+            and guard.op in (BinaryOpKind.CmpLT, BinaryOpKind.CmpGT, BinaryOpKind.CmpLTS, BinaryOpKind.CmpGTS)
+        ):
             return None
-        low, high = guard.operands if guard.op == BinaryOpKind.CmpLT else guard.operands[::-1]
+        low, high = guard.operands if guard.op in (BinaryOpKind.CmpLT, BinaryOpKind.CmpLTS) else guard.operands[::-1]
         start, limit = (low, high) if step == 1 else (high, low)
         if not limit.likes(bound):
             return None
@@ -784,11 +793,14 @@ class RotatedLoopSimplifier(SequenceWalker):
             init = self._constant_entry_value(counter, lv, pre)
             if init is None or not (isinstance(start, Const) and start.value == init.value):
                 return None
+        if guard.op in (BinaryOpKind.CmpLTS, BinaryOpKind.CmpGTS):
+            op = BinaryOpKind.CmpLTS if step == 1 else BinaryOpKind.CmpGTS
+        else:
+            op = BinaryOpKind.CmpLT if step == 1 else BinaryOpKind.CmpGT
         return BinaryOp(
             self._manager.next_atom(),
-            BinaryOpKind.CmpLT if step == 1 else BinaryOpKind.CmpGT,
+            op,
             [counter, bound],
-            guard.signed,
             bits=guard.bits,
             **guard.tags,
         )

@@ -37,8 +37,7 @@ class SignedModPow2(PeepholeOptimizationExprBase):
         cond = expr.cond
         if not (
             isinstance(cond, BinaryOp)
-            and cond.op == BinaryOpKind.CmpGE
-            and cond.signed
+            and cond.op == BinaryOpKind.CmpGES
             and isinstance(cond.operands[1], Const)
             and cond.operands[1].value == 0
         ):
@@ -62,9 +61,8 @@ class SignedModPow2(PeepholeOptimizationExprBase):
             return None
         return BinaryOp(
             expr.idx,
-            BinaryOpKind.Mod,
+            BinaryOpKind.ModS,
             [a, Const(self.manager.next_atom(), mask + 1, a.bits)],
-            signed=True,
             bits=expr.bits,
             **expr.tags,
         )

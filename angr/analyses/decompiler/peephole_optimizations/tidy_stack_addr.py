@@ -117,7 +117,6 @@ class TidyStackAddr(PeepholeOptimizationExprBase):
                         new_expr,
                         obj,
                     ],
-                    False,
                     **obj.tags,
                 )
 
@@ -135,7 +134,6 @@ class TidyStackAddr(PeepholeOptimizationExprBase):
                         new_expr,
                         obj,
                     ],
-                    False,
                     **obj.tags,
                 )
 

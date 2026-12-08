@@ -280,7 +280,6 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
                 self.manager.next_atom(),
                 BinaryOpKind.Add,
                 [base, Const(self.manager.next_atom(), self._ws, base.bits)],
-                False,
             )
             return holder, Load(self.manager.next_atom(), data_addr, self._ws, resolved.endness, **resolved.tags)
         return None
@@ -1143,7 +1142,6 @@ class _BoxingRewriter:
                     expr.idx,
                     expr.op,
                     new_ops,
-                    expr.signed,
                     bits=expr.bits,
                     rounding_mode=expr.rounding_mode,
                     vector_count=expr.vector_count,

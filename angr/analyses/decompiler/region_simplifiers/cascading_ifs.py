@@ -88,7 +88,6 @@ class CascadingIfsRemover(SequenceWalker):
                         self.manager.next_atom(),
                         ailment.BinaryOpKind.LogicalAnd,
                         (node.condition, true_node.condition),
-                        False,
                         **node.condition.tags,
                     ),
                     self._cond_opts,
