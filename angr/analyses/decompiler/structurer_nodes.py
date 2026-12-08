@@ -5,8 +5,6 @@ from collections import OrderedDict
 from collections.abc import Iterable
 from typing import Any
 
-import angr
-import angr.ailment.utils
 from angr import ailment, claripy
 from angr.ailment.block import Block
 from angr.utils.hashing import stable_hash
@@ -27,11 +25,10 @@ class MultiNode:
     )
 
     def __init__(self, nodes: Iterable[Block], addr: int | None = None, idx: int | None = None):
-        # delayed import
         self.nodes: list[Block] = []
 
         for node in nodes:
-            if isinstance(node, (MultiNode, angr.analyses.decompiler.RegionOverlay)):
+            if isinstance(node, MultiNode):
                 self.nodes += node.nodes
             else:
                 self.nodes.append(node)
@@ -47,8 +44,7 @@ class MultiNode:
         addrs = []
         s = ""
         for node in self.nodes:
-            if hasattr(node, "addr"):
-                addrs.append(node.addr)
+            addrs.append(node.addr)
             s = f": {min(addrs):#x}-{max(addrs):#x}"
 
         return f"<MultiNode {self.addr:#x} of {len(self.nodes)} nodes{s}>"
