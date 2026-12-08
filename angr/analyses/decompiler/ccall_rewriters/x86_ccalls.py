@@ -480,7 +480,11 @@ class X86CCallRewriter(CCallRewriterBase):
             if needed is None:
                 return None
             dep_1 = Expr.BinaryOp(
-                None, Expr.BinaryOpKind.And, [dep_1, Expr.Const(None, needed, dep_1.bits)], False, bits=dep_1.bits
+                self.ail_manager.next_atom(),
+                Expr.BinaryOpKind.And,
+                [dep_1, Expr.Const(self.ail_manager.next_atom(), needed, dep_1.bits)],
+                False,
+                bits=dep_1.bits,
             )
         table = evaluate_over_fsw([dep_1, dep_2, ndep])
         if table is None:

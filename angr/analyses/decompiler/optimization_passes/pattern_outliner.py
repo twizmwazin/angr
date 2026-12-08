@@ -203,6 +203,7 @@ class PatternOutliner(OptimizationPass):
                 min_step=2 if auto else 1,
                 vvar_id_start=max(self.vvar_id_start, 1),
                 block_addr_start=block_addr_start,
+                idx_alloc=self.manager.next_atom,
             )
         except Exception as ex:  # pylint:disable=broad-except
             _l.debug("outlining %s failed", pattern.name, exc_info=True)

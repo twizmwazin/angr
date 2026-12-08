@@ -279,13 +279,15 @@ class DataTransformationEmbedder(Analysis):
                 buf_size = len(data)
                 # TODO: Ensure the source of the return value is from malloc
                 alloc_expr = Call(
-                    None,
+                    self.clinic._ail_manager.next_atom(),
                     "malloc",
-                    args=[Const(None, buf_size, self.project.arch.bits)],
+                    args=[Const(self.clinic._ail_manager.next_atom(), buf_size, self.project.arch.bits)],
                     bits=self.project.arch.bits,
                     ins_addr=callsite_insaddr,
                 )
-                alloc_stmt = Assignment(None, dst, alloc_expr, ins_addr=callsite_insaddr)
+                alloc_stmt = Assignment(
+                    self.clinic._ail_manager.next_atom(), dst, alloc_expr, ins_addr=callsite_insaddr
+                )
 
                 str_id = self.project.kb.custom_strings.allocate(data)
                 src_expr = Const(
@@ -296,11 +298,15 @@ class DataTransformationEmbedder(Analysis):
                 )
                 self.clinic.variable_map.set_custom_string(src_expr)
                 assign_stmt = SideEffectStatement(
-                    None,
+                    self.clinic._ail_manager.next_atom(),
                     Call(
-                        None,
+                        self.clinic._ail_manager.next_atom(),
                         "memcpy",
-                        args=[dst, src_expr, Const(None, len(data), self.project.arch.bits)],
+                        args=[
+                            dst,
+                            src_expr,
+                            Const(self.clinic._ail_manager.next_atom(), len(data), self.project.arch.bits),
+                        ],
                         ins_addr=callsite_insaddr,
                     ),
                     ins_addr=callsite_insaddr,
@@ -322,9 +328,9 @@ class DataTransformationEmbedder(Analysis):
                     )
                     if value.symbolic:
                         return False
-                    value_expr = Const(None, value.concrete_value, arg.operand.bits)
+                    value_expr = Const(self.clinic._ail_manager.next_atom(), value.concrete_value, arg.operand.bits)
                     alloc_stmt = Assignment(
-                        None,
+                        self.clinic._ail_manager.next_atom(),
                         arg.operand,
                         value_expr,
                         ins_addr=callsite_insaddr,
@@ -507,6 +513,7 @@ class DataTransformationEmbedder(Analysis):
             vvar_id_start=self._outliner_vvar_id,
             block_addr_start=self._outliner_block_addr,
             min_step=2,
+            idx_alloc=self.clinic._ail_manager.next_atom,
         )
         self._outliner_vvar_id = outliner.vvar_id_start
         self._outliner_block_addr = outliner.block_addr_start
@@ -602,20 +609,29 @@ class DataTransformationEmbedder(Analysis):
         for vvar_id, v in var_values.items():
             old_vvar, old_assignment = var_assignments[vvar_id]
             if isinstance(old_assignment, Call):  # TODO: Ensure it's a buffer-allocating call
-                assign_stmt = Assignment(None, old_vvar, old_assignment, ins_addr=addr)
+                assign_stmt = Assignment(self.clinic._ail_manager.next_atom(), old_vvar, old_assignment, ins_addr=addr)
                 stmts.append(assign_stmt)
                 buffer_addr = v.concrete_value
                 str_id = self.project.kb.custom_strings.allocate(known_buffers[buffer_addr])
                 src_expr = Const(self.clinic._ail_manager.next_atom(), str_id, v.size(), ins_addr=addr)
                 self.clinic.variable_map.set_custom_string(src_expr)
-                size_expr = Const(None, len(known_buffers[buffer_addr]), v.size(), ins_addr=addr)
+                size_expr = Const(
+                    self.clinic._ail_manager.next_atom(), len(known_buffers[buffer_addr]), v.size(), ins_addr=addr
+                )
                 memcpy_stmt = SideEffectStatement(
-                    None, Call(None, "memcpy", args=[old_vvar, src_expr, size_expr], ins_addr=addr), ins_addr=addr
+                    self.clinic._ail_manager.next_atom(),
+                    Call(
+                        self.clinic._ail_manager.next_atom(),
+                        "memcpy",
+                        args=[old_vvar, src_expr, size_expr],
+                        ins_addr=addr,
+                    ),
+                    ins_addr=addr,
                 )
                 stmts.append(memcpy_stmt)
             else:
-                const_expr = Const(None, v.concrete_value, v.size(), ins_addr=addr)
-                assign_stmt = Assignment(None, old_vvar, const_expr, ins_addr=addr)
+                const_expr = Const(self.clinic._ail_manager.next_atom(), v.concrete_value, v.size(), ins_addr=addr)
+                assign_stmt = Assignment(self.clinic._ail_manager.next_atom(), old_vvar, const_expr, ins_addr=addr)
                 stmts.append(assign_stmt)
 
         return Block(addr, 0, statements=stmts)

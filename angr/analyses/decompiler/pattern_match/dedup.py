@@ -28,6 +28,7 @@ outlined but unmerged and reported, never merged approximately.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -40,7 +41,7 @@ from angr.analyses.outliner import Outliner
 from angr.utils.ail import same_statements
 
 from .align import Interval
-from .region import materialize, snap
+from .region import fallback_idx_alloc, materialize, snap
 from .tokenizer import AILCanonicalizer, linearize
 
 if TYPE_CHECKING:
@@ -431,6 +432,7 @@ class PatternDeduplicator(Analysis):
         frontier_mode: str = "fallback",
         max_auto_blocks: int = 3,
         min_auto_ratio: float = 0.5,
+        idx_alloc: Callable[[], int] | None = None,
     ):
         if granularity not in ("core", "occurrence"):
             raise ValueError(f"unknown granularity {granularity!r}")
@@ -452,6 +454,8 @@ class PatternDeduplicator(Analysis):
         self.min_auto_ratio = min_auto_ratio
 
         graph = Clinic._copy_graph(ail_graph)
+        # without an AIL manager to draw from, allocate past every idx that the graph already holds
+        self._idx_alloc = idx_alloc if idx_alloc is not None else fallback_idx_alloc(graph)
         self.result = DedupResult(graph=graph)
         self._outline_all(graph, patterns)
         if merge:
@@ -514,7 +518,9 @@ class PatternDeduplicator(Analysis):
             snapshot = _snapshot(graph) if self.validate else None
             saved_ids = (self.vvar_id_start, self.block_addr_start)
             try:
-                src_loc, frontier = materialize(graph, self.stream, region, self._next_block_addr, split_tail=not auto)
+                src_loc, frontier = materialize(
+                    graph, self.stream, region, self._next_block_addr, split_tail=not auto, idx_alloc=self._idx_alloc
+                )
                 outliner = self.project.analyses[Outliner].prep(kb=self.kb)(
                     self.func,
                     graph,
@@ -523,6 +529,7 @@ class PatternDeduplicator(Analysis):
                     min_step=2 if auto else 1,
                     vvar_id_start=self.vvar_id_start,
                     block_addr_start=self.block_addr_start,
+                    idx_alloc=self._idx_alloc,
                 )
             except Exception as ex:  # pylint:disable=broad-except
                 _l.debug("outlining [%d,%d) failed", interval.start, interval.end, exc_info=True)
@@ -646,7 +653,7 @@ class PatternDeduplicator(Analysis):
         for const_idx in lifted:
             width = max((_const_bits(m, const_idx) for m in members), default=64)
             vvar = VirtualVariable(
-                None,
+                self._idx_alloc(),
                 self._next_vvar_id(),
                 width,
                 VirtualVariableCategory.PARAMETER,
@@ -676,7 +683,7 @@ class PatternDeduplicator(Analysis):
         rep.child_func.name = name
 
         for member in members:
-            extra_args = [Const(None, member.consts[i], _const_bits(member, i)) for i in lifted]
+            extra_args = [Const(self._idx_alloc(), member.consts[i], _const_bits(member, i)) for i in lifted]
             if not self._rewrite_call(graph, member, name, extra_args):
                 return rollback()
         return True

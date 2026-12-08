@@ -84,7 +84,7 @@ class X87CmpF(PeepholeOptimizationExprBase):
             return None
         load_resolver = None
         if block is not None and stmt_idx is not None:
-            load_resolver = store_forwarder(block.statements, stmt_idx, defs.stmt_has_call)
+            load_resolver = store_forwarder(block.statements, stmt_idx, self.manager, defs.stmt_has_call)
         if isinstance(expr, ITE):
             r = self._optimize_ite(expr, defs.vvars)
             return r if r is not None else fold_fp_logic(expr, self.manager, defs.vvars, defs.tmps)

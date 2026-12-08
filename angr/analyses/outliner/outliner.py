@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
+from collections.abc import Callable
 
 import networkx
 
@@ -37,12 +38,20 @@ class Outliner(Analysis):
         block_addr_start: int = 0xAABB_0000,
         min_step: int = 1,
         liveness: SLivenessAnalysis | None = None,
+        idx_alloc: Callable[[], int] | None = None,
     ):
         self.parent_func = func
         self.parent_graph = ail_graph
         self.vvar_id_start = vvar_id_start
         self.block_addr_start = block_addr_start
         self.min_step = min_step
+        if idx_alloc is None:
+            # no AIL manager to draw from: allocate past every idx that the graph already holds
+            from angr.analyses.decompiler.pattern_match.region import fallback_idx_alloc
+
+            idx_alloc = fallback_idx_alloc(ail_graph)
+        #: allocates the idx of each AIL expression and statement that the outliner creates
+        self._idx_alloc = idx_alloc
         self.nodes_dict = {(node.addr, node.idx): node for node in self.parent_graph}
 
         self.src_loc = src_loc
@@ -241,7 +250,7 @@ class Outliner(Analysis):
         vvar_id = self._next_vvar_id()
         callee_arg_vvars_copy = [arg_vvar.copy() for arg_vvar in callee_arg_vvars]
         call_expr = Call(
-            None,
+            self._idx_alloc(),
             f"outlined_func_{src_node.addr:x}",
             # Const(None, None, src_node.addr, 64),
             args=callee_arg_vvars_copy,
@@ -249,9 +258,13 @@ class Outliner(Analysis):
             ins_addr=src_node.addr,
         )
         switch_vvar = VirtualVariable(
-            None, vvar_id, self.project.arch.bits, VirtualVariableCategory.REGISTER, oident=self.project.arch.ret_offset
+            self._idx_alloc(),
+            vvar_id,
+            self.project.arch.bits,
+            VirtualVariableCategory.REGISTER,
+            oident=self.project.arch.ret_offset,
         )
-        call_stmt = Assignment(None, switch_vvar, call_expr, ins_addr=src_node.addr)
+        call_stmt = Assignment(self._idx_alloc(), switch_vvar, call_expr, ins_addr=src_node.addr)
         new_src_node = Block(
             src_node.addr, src_node.original_size, statements=[*head_phis, call_stmt], idx=src_node.idx
         )
@@ -282,10 +295,12 @@ class Outliner(Analysis):
 
         for ret_node, frontier_node in out_edges:
             if retval_to_target:
-                new_ret_exprs = [*ret_exprs[:-1], Const(None, frontier_node.addr, self.project.arch.bits)]
+                new_ret_exprs = [*ret_exprs[:-1], Const(self._idx_alloc(), frontier_node.addr, self.project.arch.bits)]
             else:
                 new_ret_exprs = ret_exprs
-            ret_stmt = Return(None, new_ret_exprs, ins_addr=max(stmt.tags["ins_addr"] for stmt in ret_node.statements))
+            ret_stmt = Return(
+                self._idx_alloc(), new_ret_exprs, ins_addr=max(stmt.tags["ins_addr"] for stmt in ret_node.statements)
+            )
 
             ret_node_succs = list(subgraph.successors(ret_node))
             if len(ret_node_succs) == 0:
@@ -300,12 +315,12 @@ class Outliner(Analysis):
                     cond_jump = ret_node.statements[-1]
                     if isinstance(cond_jump.true_target, Const) and cond_jump.true_target.value == frontier_node.addr:
                         _, cond_jump = cond_jump.replace(
-                            cond_jump.true_target, Const(None, new_ret_node.addr, self.project.arch.bits)
+                            cond_jump.true_target, Const(self._idx_alloc(), new_ret_node.addr, self.project.arch.bits)
                         )
                     assert isinstance(cond_jump, ConditionalJump)
                     if isinstance(cond_jump.false_target, Const) and cond_jump.false_target.value == frontier_node.addr:
                         _, cond_jump = cond_jump.replace(
-                            cond_jump.false_target, Const(None, new_ret_node.addr, self.project.arch.bits)
+                            cond_jump.false_target, Const(self._idx_alloc(), new_ret_node.addr, self.project.arch.bits)
                         )
                     ret_node.statements[-1] = cond_jump
                     subgraph.add_edge(ret_node, new_ret_node)
@@ -321,13 +336,13 @@ class Outliner(Analysis):
                     dispatcher_node_addr = next_dispatcher_node_addr
                     next_dispatcher_node_addr = self._next_block_addr(), 0
 
-                    retval_const = Const(None, retval, self.project.arch.bits)
-                    cmp = BinaryOp(None, BinaryOpKind.CmpEQ, [switch_vvar, retval_const])
+                    retval_const = Const(self._idx_alloc(), retval, self.project.arch.bits)
+                    cmp = BinaryOp(self._idx_alloc(), BinaryOpKind.CmpEQ, [switch_vvar, retval_const])
                     stmt = ConditionalJump(
-                        None,
+                        self._idx_alloc(),
                         cmp,
-                        Const(None, jump_target[0], self.project.arch.bits),
-                        Const(None, next_dispatcher_node_addr[0], self.project.arch.bits),
+                        Const(self._idx_alloc(), jump_target[0], self.project.arch.bits),
+                        Const(self._idx_alloc(), next_dispatcher_node_addr[0], self.project.arch.bits),
                         true_target_idx=jump_target[1],
                         false_target_idx=next_dispatcher_node_addr[1],
                         ins_addr=dispatcher_node_addr[0],
@@ -379,10 +394,12 @@ class Outliner(Analysis):
                 None,
             )
             if ret_bits is not None:
-                call_expr = Call(None, call_expr.target, args=call_expr.args, bits=ret_bits, ins_addr=src_node.addr)
-                new_src_node.statements = [*head_phis, Return(None, [call_expr], ins_addr=src_node.addr)]
+                call_expr = Call(
+                    self._idx_alloc(), call_expr.target, args=call_expr.args, bits=ret_bits, ins_addr=src_node.addr
+                )
+                new_src_node.statements = [*head_phis, Return(self._idx_alloc(), [call_expr], ins_addr=src_node.addr)]
             else:
-                new_src_node.statements.append(Return(None, [], ins_addr=src_node.addr))
+                new_src_node.statements.append(Return(self._idx_alloc(), [], ins_addr=src_node.addr))
 
         return callee_func, subgraph, callee_arg_vvars
 
@@ -398,7 +415,14 @@ class Outliner(Analysis):
         entry_block = Block(
             self._next_block_addr(),
             0,
-            statements=[Jump(None, Const(None, head.addr, bits), target_idx=head.idx, ins_addr=head.addr)],
+            statements=[
+                Jump(
+                    self._idx_alloc(),
+                    Const(self._idx_alloc(), head.addr, bits),
+                    target_idx=head.idx,
+                    ins_addr=head.addr,
+                )
+            ],
         )
         subgraph.add_edge(entry_block, head)
         entry_loc = entry_block.addr, entry_block.idx
@@ -419,7 +443,7 @@ class Outliner(Analysis):
                 value = out_vvars[0]
             else:
                 value = VirtualVariable(
-                    None,
+                    self._idx_alloc(),
                     self._next_vvar_id(),
                     stmt.dst.bits,
                     stmt.dst.category,
@@ -427,7 +451,11 @@ class Outliner(Analysis):
                     reg_vvars=stmt.dst.reg_vvars,
                     ins_addr=head.addr,
                 )
-                caller_phis.append(Assignment(None, value, Phi(None, stmt.src.bits, out_pairs), ins_addr=head.addr))
+                caller_phis.append(
+                    Assignment(
+                        self._idx_alloc(), value, Phi(self._idx_alloc(), stmt.src.bits, out_pairs), ins_addr=head.addr
+                    )
+                )
             new_phi = Phi(stmt.src.idx, stmt.src.bits, [*in_pairs, (entry_loc, value)], **stmt.src.tags)
             head.statements[i] = Assignment(stmt.idx, stmt.dst, new_phi, **stmt.tags)
         return entry_block

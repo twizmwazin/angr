@@ -86,7 +86,7 @@ class StringObfType3Rewriter(OptimizationPass):
             args=[
                 old_call_expr.args[0],
                 str_const,
-                Const(None, len(deobf_content), self.project.arch.bits),
+                Const(self.manager.next_atom(), len(deobf_content), self.project.arch.bits),
             ],
             bits=old_call_expr.bits,
             **old_call_expr.tags,

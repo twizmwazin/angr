@@ -2716,6 +2716,7 @@ class KnownPatternFinder(Analysis):
             frontier={frontier_loc},
             vvar_id_start=self.vvar_id_start,
             block_addr_start=self.block_addr_start,
+            idx_alloc=self._ail_manager.next_atom,
         )
         self.vvar_id_start = outliner.vvar_id_start
         self.block_addr_start = outliner.block_addr_start

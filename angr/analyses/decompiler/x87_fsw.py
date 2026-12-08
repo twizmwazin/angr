@@ -825,7 +825,10 @@ def _split_addr(addr: Expression) -> tuple[Expression | None, int] | None:
 
 
 def store_forwarder(
-    statements: Sequence[Statement], stmt_idx: int, has_call_memo: dict[int, bool] | None = None
+    statements: Sequence[Statement],
+    stmt_idx: int,
+    ail_manager: Manager,
+    has_call_memo: dict[int, bool] | None = None,
 ) -> LoadResolver:
     """
     Resolve a Load in statement ``stmt_idx`` to the data of an earlier Store in the same block that fully covers it,
@@ -873,7 +876,13 @@ def store_forwarder(
                 return None
             if delta == 0 and load.size == stmt.size:
                 return stmt.data
-            return Extract(None, load.size * 8, stmt.data, Const(None, delta, 64), stmt.endness)
+            return Extract(
+                ail_manager.next_atom(),
+                load.size * 8,
+                stmt.data,
+                Const(ail_manager.next_atom(), delta, 64),
+                stmt.endness,
+            )
         return None
 
     return resolve
