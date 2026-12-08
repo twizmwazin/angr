@@ -1124,7 +1124,8 @@ class LoweredSwitchSimplifier(StructuringOptimizationPass):
                         le_node_idx = stmt.false_target_idx
                     elif op == BinaryOpKind.CmpGE:
                         op_str = "gt"
-                        value += 1
+                        # x >= v is x > v - 1
+                        value -= 1
                         gt_node_addr = stmt.true_target.value
                         gt_node_idx = stmt.true_target_idx
                         le_node_addr = stmt.false_target.value

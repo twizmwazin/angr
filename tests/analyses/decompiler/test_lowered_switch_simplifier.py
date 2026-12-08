@@ -9,8 +9,12 @@ import re
 import unittest
 
 import angr
+from angr.ailment import Block
+from angr.ailment.expression import BinaryOp, BinaryOpKind, Const, VirtualVariable, VirtualVariableCategory
+from angr.ailment.statement import ConditionalJump
 from angr.analyses.decompiler.optimization_passes import LoweredSwitchSimplifier
 from angr.analyses.decompiler.presets import DECOMPILATION_PRESETS
+from angr.analyses.decompiler.variable_map import VariableMap
 from tests.common import bin_location, load_project_with_scoped_cfg
 
 test_location = os.path.join(bin_location, "tests")
@@ -53,6 +57,14 @@ SWITCH_TREE_CODE = bytes.fromhex(
     "742381ff800000007422eb2781ffa0000000740a81ffb00000007409eb15b801000000eb10b802000000eb09b8030000"
     "00eb0231c00306c3"
 )
+
+
+def _ordered_comparison_block(op: BinaryOpKind, value: int, signed: bool) -> Block:
+    """A block ending in ``if (v <op> value) goto 0x1000; else goto 0x2000;`` on a 32-bit variable ``v``."""
+    v = VirtualVariable(1, 1, 32, VirtualVariableCategory.REGISTER, oident=16)
+    cond = BinaryOp(2, op, [v, Const(3, value, 32)], signed, bits=1)
+    stmt = ConditionalJump(4, cond, Const(5, 0x1000, 64), Const(6, 0x2000, 64), ins_addr=0x400000)
+    return Block(0x400000, 4, statements=[stmt])
 
 
 class TestLoweredSwitchSimplifier(unittest.TestCase):
@@ -153,6 +165,17 @@ class TestLoweredSwitchSimplifier(unittest.TestCase):
             assert not dec.errors
             assert dec.codegen is not None and dec.codegen.text is not None
             assert "switch (" not in dec.codegen.text
+
+    def test_greater_or_equal_threshold(self):
+        # v >= 10 is the greater-than split v > 9: 10 goes to the greater-than side, 9 to the other one
+        r = LoweredSwitchSimplifier._find_switch_variable_comparison_type_c(
+            _ordered_comparison_block(BinaryOpKind.CmpGE, 10, False), VariableMap()
+        )
+        assert r is not None
+        _, op_str, _, threshold, _, gt_addr, _, le_addr, _ = r
+        assert op_str == "gt"
+        assert threshold == 9
+        assert (gt_addr, le_addr) == (0x1000, 0x2000)
 
 
 if __name__ == "__main__":
