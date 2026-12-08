@@ -378,7 +378,7 @@ class GoAtomicRewriter(OptimizationPass, CFGTransformationMixin):
                 new[k] = Assignment(
                     cas.idx,
                     cas.old_lo,
-                    BinaryOp(self.manager.next_atom(), BinaryOpKind.Sub, [call, operand], False, bits=bits, **tags),
+                    BinaryOp(self.manager.next_atom(), BinaryOpKind.Sub, [call, operand], bits=bits, **tags),
                     **tags,
                 )
         else:

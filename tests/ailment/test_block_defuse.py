@@ -39,7 +39,7 @@ def make_blocks() -> list[Block]:
         16,
         statements=[
             Assignment(1, vv(10, 1), Const(11, 5, 64), **ins),
-            Assignment(2, vv(12, 2), BinaryOp(13, BinaryOpKind.Add, [vv(14, 1), Const(15, 1, 64)], False), **ins),
+            Assignment(2, vv(12, 2), BinaryOp(13, BinaryOpKind.Add, [vv(14, 1), Const(15, 1, 64)]), **ins),
             Assignment(3, Tmp(16, 0, 64), vv(17, 2), **ins),
             Store(4, vv(18, 2), Tmp(19, 0, 64), 8, "Iend_LE", **ins),
             # extra def: vvar_3 is first seen as the operand of a tagged Reference
@@ -71,7 +71,7 @@ def make_blocks() -> list[Block]:
             Assignment(
                 8,
                 vv(44, 10),
-                MultiStatementExpression(45, nested, BinaryOp(46, BinaryOpKind.Sub, [vv(47, 9), vv(48, 5)], False)),
+                MultiStatementExpression(45, nested, BinaryOp(46, BinaryOpKind.Sub, [vv(47, 9), vv(48, 5)])),
             ),
             Return(9, [vv(49, 10)]),
         ],

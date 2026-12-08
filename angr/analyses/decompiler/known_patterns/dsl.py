@@ -307,8 +307,10 @@ class PConst(PatternExpr):
 @dataclass(frozen=True)
 class PBinOp(PatternExpr):
     """Matches a BinaryOp. ``op`` may be a single operator or a set of
-    acceptable operators. Commutative ops try both operand orders unless
-    ``commutative`` is explicitly False."""
+    acceptable operators; an expression matches only if its operator is one
+    of those listed (``CmpLT`` does not match ``CmpLTS``: a pattern that
+    accepts both lists both). Commutative ops try both operand orders unless ``commutative`` is
+    explicitly False."""
 
     op: BinaryOpKind | frozenset[BinaryOpKind]
     operands: tuple[PatternExpr, PatternExpr]
@@ -670,7 +672,6 @@ class PField(PatternExpr):
                 ctx.next_idx(),
                 BinaryOpKind.Add,
                 [root, Const(ctx.next_idx(), obj_off, root.bits)],
-                False,
                 bits=root.bits,
             )
         )

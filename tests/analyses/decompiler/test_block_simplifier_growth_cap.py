@@ -22,7 +22,7 @@ def _wide(manager, leaves):
     level = [Const(manager.next_atom(), i + 1, 64) for i in range(leaves)]
     while len(level) > 1:
         level = [
-            BinaryOp(manager.next_atom(), BinaryOpKind.Add, [level[i], level[i + 1]], False, bits=64)
+            BinaryOp(manager.next_atom(), BinaryOpKind.Add, [level[i], level[i + 1]], bits=64)
             if i + 1 < len(level)
             else level[i]
             for i in range(0, len(level), 2)
@@ -39,7 +39,7 @@ class TestBlockSimplifierReplacementGrowthCap(unittest.TestCase):
         level = list(regs)
         while len(level) > 1:
             level = [
-                BinaryOp(manager.next_atom(), BinaryOpKind.Add, [level[i], level[i + 1]], False, bits=64)
+                BinaryOp(manager.next_atom(), BinaryOpKind.Add, [level[i], level[i + 1]], bits=64)
                 if i + 1 < len(level)
                 else level[i]
                 for i in range(0, len(level), 2)

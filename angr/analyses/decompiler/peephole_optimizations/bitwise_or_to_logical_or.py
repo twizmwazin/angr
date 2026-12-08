@@ -27,9 +27,9 @@ class BitwiseOrToLogicalOr(PeepholeOptimizationExprBase):
             and expr.operands[1].value == 0
         ):
             inner = expr.operands[0]
-            new_left = BinaryOp(inner.idx, expr.op, (inner.operands[0], expr.operands[1]), False, bits=1, **inner.tags)
-            new_right = BinaryOp(inner.idx, expr.op, (inner.operands[1], expr.operands[1]), False, bits=1, **inner.tags)
+            new_left = BinaryOp(inner.idx, expr.op, (inner.operands[0], expr.operands[1]), bits=1, **inner.tags)
+            new_right = BinaryOp(inner.idx, expr.op, (inner.operands[1], expr.operands[1]), bits=1, **inner.tags)
             op = BinaryOpKind.LogicalOr if expr.op == BinaryOpKind.CmpNE else BinaryOpKind.LogicalAnd
-            return BinaryOp(expr.idx, op, (new_left, new_right), False, bits=expr.bits, **expr.tags)
+            return BinaryOp(expr.idx, op, (new_left, new_right), bits=expr.bits, **expr.tags)
 
         return expr

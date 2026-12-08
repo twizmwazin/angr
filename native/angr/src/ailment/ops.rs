@@ -8,6 +8,10 @@
 //! floating-point one carries an `F` suffix (`Add` / `AddF`), ahead of the `V`
 //! of a lane-wise vector operator (`AddV` / `AddFV`).
 //!
+//! Signed integer operations are operators of their own, named with an `S`
+//! suffix (`DivS`, `CmpLTS`), again ahead of the `V` (`MaxSV`). `Div` and
+//! `CmpLT` are the unsigned operations.
+//!
 //! The sets are the union of what the producers emit (the VEX converter, where
 //! a name is the op's generic name plus a `V` suffix for lane-wise ops; the
 //! p-code converter; the decompiler passes) and what the consumers dispatch on
@@ -152,9 +156,13 @@ pub enum AilBinaryOp {
     Mul,
     /// Widening multiplication: the result is twice as wide as the operands.
     Mull,
+    MullS,
     Div,
+    DivS,
     Mod,
+    ModS,
     DivMod,
+    DivModS,
     Max,
     /// Saturating addition.
     QAdd,
@@ -184,8 +192,13 @@ pub enum AilBinaryOp {
     CmpLE,
     CmpGT,
     CmpGE,
+    CmpLTS,
+    CmpLES,
+    CmpGTS,
+    CmpGES,
     /// PPC three-way compare.
     CmpORD,
+    CmpORDS,
     /// VEX floating-point compare, yielding an `IRCmpFResult`.
     CmpF,
     CasCmpEQ,
@@ -227,14 +240,23 @@ pub enum AilBinaryOp {
     SubV,
     MulV,
     MullV,
+    MullSV,
     MulHiV,
+    MulHiSV,
     DivV,
+    DivSV,
     MaxV,
+    MaxSV,
     MinV,
+    MinSV,
     QAddV,
+    QAddSV,
     QSubV,
+    QSubSV,
     HAddV,
+    HAddSV,
     HSubV,
+    HSubSV,
     /// Shift every lane by the matching lane of the second operand.
     ShlV,
     ShrV,
@@ -252,6 +274,10 @@ pub enum AilBinaryOp {
     CmpLEV,
     CmpGTV,
     CmpGEV,
+    CmpLTSV,
+    CmpLESV,
+    CmpGTSV,
+    CmpGESV,
     CmpUNV,
 
     // vectors, lane-wise floating point
@@ -276,8 +302,10 @@ pub enum AilBinaryOp {
     PermV,
     PermOrZeroV,
     GetElemV,
-    /// Saturating narrow of both operands' lanes, concatenated.
+    /// Saturating narrow of both operands' lanes, concatenated. The operands' lanes are read as signed either
+    /// way; the signedness is the one of the saturated result (`packuswb` / `packsswb`).
     QNarrowBinV,
+    QNarrowBinSV,
     /// `Iop_SetV128lo32` / `Iop_SetV128lo64`.
     Set,
     /// `Iop_ExpandBitsToV128` and wider: one mask bit per lane, expanded to the lane.

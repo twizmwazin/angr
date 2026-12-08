@@ -56,7 +56,6 @@ class BTRflagsMergeBitExtraction(PeepholeOptimizationExprBase):
                     expr.idx,
                     BinaryOpKind.And,
                     (bit, expr.operands[1]),
-                    False,
                     bits=expr.bits,
                     **expr.tags,
                 )

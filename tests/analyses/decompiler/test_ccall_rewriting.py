@@ -437,8 +437,7 @@ def _eval(expr):
         left, lbits = _eval(expr.operands[0])
         right, rbits = _eval(expr.operands[1])
         bits = max(lbits, rbits)
-        if expr.signed:
-            left, right = _sext(left, lbits), _sext(right, rbits)
+        sleft, sright = _sext(left, lbits), _sext(right, rbits)
         cmps = {
             BinaryOpKind.CmpEQ: lambda: (int(left == right), 1),
             BinaryOpKind.CmpNE: lambda: (int(left != right), 1),
@@ -446,6 +445,10 @@ def _eval(expr):
             BinaryOpKind.CmpLE: lambda: (int(left <= right), 1),
             BinaryOpKind.CmpGT: lambda: (int(left > right), 1),
             BinaryOpKind.CmpGE: lambda: (int(left >= right), 1),
+            BinaryOpKind.CmpLTS: lambda: (int(sleft < sright), 1),
+            BinaryOpKind.CmpLES: lambda: (int(sleft <= sright), 1),
+            BinaryOpKind.CmpGTS: lambda: (int(sleft > sright), 1),
+            BinaryOpKind.CmpGES: lambda: (int(sleft >= sright), 1),
             BinaryOpKind.And: lambda: (_mask(left & right, bits), bits),
             BinaryOpKind.Xor: lambda: (_mask(left ^ right, bits), bits),
             BinaryOpKind.Add: lambda: (_mask(left + right, bits), bits),
@@ -490,15 +493,13 @@ class TestAMD64CCallRewriterCondNL(unittest.TestCase):
         for op in ("G_CC_OP_SUBB", "G_CC_OP_SUBW", "G_CC_OP_SUBL", "G_CC_OP_SUBQ"):
             cmp = _unwrap_convert(_rewrite(_make_ccall(AMD64_CondTypes["CondNL"], AMD64_OpTypes[op])))
             assert isinstance(cmp, Expr.BinaryOp), f"{op}: not rewritten"
-            assert cmp.op == BinaryOpKind.CmpGE, f"{op}: got {cmp.op}"
-            assert cmp.signed is True, f"{op}: expected signed"
+            assert cmp.op == BinaryOpKind.CmpGES, f"{op}: got {cmp.op}"
 
     def test_condnl_logic_is_signed_ge_zero(self):
         for op in ("G_CC_OP_LOGICB", "G_CC_OP_LOGICW", "G_CC_OP_LOGICL", "G_CC_OP_LOGICQ"):
             cmp = _unwrap_convert(_rewrite(_make_ccall(AMD64_CondTypes["CondNL"], AMD64_OpTypes[op])))
             assert isinstance(cmp, Expr.BinaryOp), f"{op}: not rewritten"
-            assert cmp.op == BinaryOpKind.CmpGE, f"{op}: got {cmp.op}"
-            assert cmp.signed is True, f"{op}: expected signed"
+            assert cmp.op == BinaryOpKind.CmpGES, f"{op}: got {cmp.op}"
             assert cmp.operands[1].value_int == 0, f"{op}: expected comparison against 0"
 
 
@@ -511,7 +512,6 @@ class TestAMD64CCallRewriterCondBE(unittest.TestCase):
             result = _unwrap_convert(_rewrite(ccall))
             assert isinstance(result, Expr.BinaryOp), f"{op}: not rewritten"
             assert result.op == BinaryOpKind.CmpLE, f"{op}: got {result.op}"
-            assert result.signed is False, f"{op}: expected unsigned"
 
     def test_condb_sub_still_unsigned_lt(self):
         # control: CondB must be unchanged by the CondBE addition
@@ -520,7 +520,6 @@ class TestAMD64CCallRewriterCondBE(unittest.TestCase):
             result = _unwrap_convert(_rewrite(ccall))
             assert isinstance(result, Expr.BinaryOp), f"{op}: not rewritten"
             assert result.op == BinaryOpKind.CmpLT, f"{op}: got {result.op}"
-            assert result.signed is False, f"{op}: expected unsigned"
 
     def test_condb_add_still_uses_cfadd(self):
         # control: CondB x ADD must keep emitting __CFADD__, not a comparison
@@ -551,7 +550,6 @@ class TestAMD64CCallRewriterCondBE(unittest.TestCase):
             result = _unwrap_convert(_rewrite(ccall))
             assert isinstance(result, Expr.BinaryOp), f"{op}: not rewritten"
             assert result.op == BinaryOpKind.CmpGE, f"{op}: got {result.op}"
-            assert result.signed is False, f"{op}: expected unsigned"
 
     def test_condnb_add_is_negated_cfadd(self):
         # CondNB (jae) is !CF, the negation of the __CFADD__ carry test CondB emits.
@@ -859,7 +857,7 @@ class TestAdcSbbCarryRewriting(unittest.TestCase):
             1,
             32,
             False,
-            Expr.BinaryOp(4, Expr.BinaryOpKind.CmpLT, (Expr.Register(1, 8, 32), Expr.Const(6, 7, 32)), False, bits=1),
+            Expr.BinaryOp(4, Expr.BinaryOpKind.CmpLT, (Expr.Register(1, 8, 32), Expr.Const(6, 7, 32)), bits=1),
         )
         ccall = Expr.VEXCCallExpression(
             idx=0,
@@ -869,7 +867,7 @@ class TestAdcSbbCarryRewriting(unittest.TestCase):
         )
         proj = angr.load_shellcode(b"\x90", arch="X86")
         r = _unwrap_convert(_adc_sbb_rewriter("X86")(ccall, proj, Manager()).result)
-        assert isinstance(r, Expr.BinaryOp) and r.op == BinaryOpKind.CmpLT and r.signed is False
+        assert isinstance(r, Expr.BinaryOp) and r.op == BinaryOpKind.CmpLT
         add, x = r.operands
         assert isinstance(add, Expr.BinaryOp) and add.op == BinaryOpKind.Add and add.operands[0].likes(x)
         assert add.operands[1].likes(old_c)
@@ -877,7 +875,7 @@ class TestAdcSbbCarryRewriting(unittest.TestCase):
     def test_sbb_with_zero_is_oldc_and_zero_test(self):
         # sbb x, 0: borrow iff oldC && x == 0; the 1-bit carry is unwrapped from its zero extension
         ops = cast("dict[str, int]", data["AMD64"]["OpTypes"])
-        cmp = Expr.BinaryOp(4, Expr.BinaryOpKind.CmpLT, (Expr.Register(1, 8, 64), Expr.Const(6, 7, 64)), False, bits=1)
+        cmp = Expr.BinaryOp(4, Expr.BinaryOpKind.CmpLT, (Expr.Register(1, 8, 64), Expr.Const(6, 7, 64)), bits=1)
         old_c = Expr.Convert(5, 1, 64, False, cmp)
         ccall = Expr.VEXCCallExpression(
             idx=0,
@@ -899,7 +897,7 @@ class TestAdcSbbCarryRewriting(unittest.TestCase):
             1,
             32,
             False,
-            Expr.BinaryOp(4, Expr.BinaryOpKind.CmpLT, (Expr.Register(1, 8, 32), Expr.Const(6, 7, 32)), False, bits=1),
+            Expr.BinaryOp(4, Expr.BinaryOpKind.CmpLT, (Expr.Register(1, 8, 32), Expr.Const(6, 7, 32)), bits=1),
         )
         arg_r = Expr.Register(7, 24, 16)
         dep_2 = Expr.Convert(
@@ -907,7 +905,7 @@ class TestAdcSbbCarryRewriting(unittest.TestCase):
             16,
             32,
             False,
-            Expr.BinaryOp(8, Expr.BinaryOpKind.Xor, (arg_r, Expr.Convert(10, 32, 16, False, old_c)), False, bits=16),
+            Expr.BinaryOp(8, Expr.BinaryOpKind.Xor, (arg_r, Expr.Convert(10, 32, 16, False, old_c)), bits=16),
         )
         ccall = Expr.VEXCCallExpression(
             idx=0,

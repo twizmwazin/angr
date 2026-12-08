@@ -143,9 +143,39 @@ type RenderResult = tuple[str, PositionMapping, PositionMapping, InstructionMapp
 
 INDENT_DELTA = 4
 
-_SIGNED_INT_OPS = frozenset(
-    {BinaryOpKind.CmpLT, BinaryOpKind.CmpLE, BinaryOpKind.CmpGT, BinaryOpKind.CmpGE, BinaryOpKind.Div, BinaryOpKind.Mod}
-)
+# The CBinaryOp (op, signed) of each AIL op that is not rendered under its own name with unknown signedness. C spells
+# the signedness of an integer ordering compare, division, or remainder in the operand types, so those carry it.
+_C_BINOPS: dict[BinaryOpKind, tuple[str, bool | None]] = {
+    BinaryOpKind.Div: ("Div", False),
+    BinaryOpKind.DivS: ("Div", True),
+    BinaryOpKind.Mod: ("Mod", False),
+    BinaryOpKind.ModS: ("Mod", True),
+    BinaryOpKind.CmpLT: ("CmpLT", False),
+    BinaryOpKind.CmpLTS: ("CmpLT", True),
+    BinaryOpKind.CmpLE: ("CmpLE", False),
+    BinaryOpKind.CmpLES: ("CmpLE", True),
+    BinaryOpKind.CmpGT: ("CmpGT", False),
+    BinaryOpKind.CmpGTS: ("CmpGT", True),
+    BinaryOpKind.CmpGE: ("CmpGE", False),
+    BinaryOpKind.CmpGES: ("CmpGE", True),
+    BinaryOpKind.MullS: ("Mull", None),
+    BinaryOpKind.DivModS: ("DivMod", None),
+    BinaryOpKind.CmpORDS: ("CmpORD", None),
+    BinaryOpKind.MullSV: ("MullV", None),
+    BinaryOpKind.MulHiSV: ("MulHiV", None),
+    BinaryOpKind.DivSV: ("DivV", None),
+    BinaryOpKind.MaxSV: ("MaxV", None),
+    BinaryOpKind.MinSV: ("MinV", None),
+    BinaryOpKind.QAddSV: ("QAddV", None),
+    BinaryOpKind.QSubSV: ("QSubV", None),
+    BinaryOpKind.HAddSV: ("HAddV", None),
+    BinaryOpKind.HSubSV: ("HSubV", None),
+    BinaryOpKind.CmpLTSV: ("CmpLTV", None),
+    BinaryOpKind.CmpLESV: ("CmpLEV", None),
+    BinaryOpKind.CmpGTSV: ("CmpGTV", None),
+    BinaryOpKind.CmpGESV: ("CmpGEV", None),
+    BinaryOpKind.QNarrowBinSV: ("QNarrowBinV", None),
+}
 _INT_TYPES = (SimTypeInt, SimTypeChar, SimTypeNum)
 _FP_TYPES_BY_BITS: dict[int, type[SimTypeFloat]] = {
     32: SimTypeFloat,
@@ -2556,9 +2586,7 @@ class CBinaryOp(CExpression, BinaryOpNode):
 
     __slots__ = ("_cstyle_null_cmp", "common_type", "lhs", "op", "rhs", "signed")
 
-    def __init__(
-        self, op: str | BinaryOpKind, lhs: CExpression, rhs: CExpression, signed: bool | None = None, **kwargs
-    ):
+    def __init__(self, op: str, lhs: CExpression, rhs: CExpression, signed: bool | None = None, **kwargs):
         super().__init__(**kwargs)
 
         self.op = str(op)
@@ -5810,15 +5838,14 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             lhs = self._fp_operand_bits(lhs, expr.operands[0].bits)
             rhs = self._fp_operand_bits(rhs, expr.operands[1].bits)
 
-        op_signed = None
-        if expr.op in _SIGNED_INT_OPS:
-            op_signed = expr.signed
+        op, op_signed = _C_BINOPS.get(expr.op, (expr.op.name, None))
+        if op_signed is not None:
             bits = expr.operands[0].bits
             lhs = self._signed_operand(lhs, bits, op_signed)
             rhs = self._signed_operand(rhs, bits, op_signed)
 
         return CBinaryOp(
-            expr.op,
+            op,
             lhs,
             rhs,
             signed=op_signed,

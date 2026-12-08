@@ -10,11 +10,11 @@ from angr.analyses.decompiler.peephole_optimizations.vector_rol_ror import Vecto
 
 
 def _shift(op: BinaryOpKind, a: Expression, amount: Expression, lane_bits: int = 32) -> BinaryOp:
-    return BinaryOp(None, op, [a, amount], False, bits=a.bits, vector_count=a.bits // lane_bits, vector_size=lane_bits)
+    return BinaryOp(None, op, [a, amount], bits=a.bits, vector_count=a.bits // lane_bits, vector_size=lane_bits)
 
 
 def _or(a: Expression, b: Expression) -> BinaryOp:
-    return BinaryOp(None, BinaryOpKind.Or, [a, b], False, bits=a.bits)
+    return BinaryOp(None, BinaryOpKind.Or, [a, b], bits=a.bits)
 
 
 def _decompile(code: bytes) -> str:
@@ -91,7 +91,6 @@ class TestVectorRolRorRewriter(unittest.TestCase):
             None,
             BinaryOpKind.Xor,
             [_shift(shr, self.x, self._amount(12)), _shift(shl, self.x, self._amount(20))],
-            False,
             bits=256,
         )
         assert self.opt.optimize(xor) is None

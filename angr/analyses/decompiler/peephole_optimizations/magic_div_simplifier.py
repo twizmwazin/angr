@@ -69,9 +69,8 @@ class MagicDivisionSimplifier(PeepholeOptimizationExprBase):
     def _div(self, expr: Expression, x: Expression, divisor: int, signed: bool) -> Expression:
         r = BinaryOp(
             expr.idx,
-            BinaryOpKind.Div,
+            BinaryOpKind.DivS if signed else BinaryOpKind.Div,
             [x, Const(self.manager.next_atom(), divisor, x.bits)],
-            signed,
             bits=x.bits,
             **expr.tags,
         )
@@ -135,9 +134,8 @@ class MagicDivisionSimplifier(PeepholeOptimizationExprBase):
             if a.likes(x) and self._is_sign_bias(bias, x, k):
                 return BinaryOp(
                     expr.idx,
-                    BinaryOpKind.Mod,
+                    BinaryOpKind.ModS,
                     [x, Const(self.manager.next_atom(), 1 << k, n)],
-                    True,
                     bits=n,
                     **expr.tags,
                 )
@@ -162,7 +160,7 @@ class MagicDivisionSimplifier(PeepholeOptimizationExprBase):
         if extra < 0:
             return None
         mul = sh.operands[0]
-        if not (isinstance(mul, BinaryOp) and mul.op == BinaryOpKind.Mull and mul.bits == 2 * n):
+        if not (isinstance(mul, BinaryOp) and mul.op in {BinaryOpKind.Mull, BinaryOpKind.MullS} and mul.bits == 2 * n):
             return None
         a, b = mul.operands
         if _is_const(a) and not _is_const(b):
@@ -175,7 +173,7 @@ class MagicDivisionSimplifier(PeepholeOptimizationExprBase):
             x = x.operand
         if x.bits != n:
             return None
-        return x, m, bool(mul.signed), extra
+        return x, m, mul.op == BinaryOpKind.MullS, extra
 
     def _match_signed_magic(self, expr: BinaryOp):
         lhs, rhs = expr.operands

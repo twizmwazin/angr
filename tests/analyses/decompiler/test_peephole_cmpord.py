@@ -21,20 +21,28 @@ class TestCmpORDRewriter(unittest.TestCase):
         manager = Manager()
         opt = CmpORDRewriter(project, project.kb, manager)
         processor = ConditionProcessor(project.arch, manager)
-        for mask, signed, wrapper, outer, xor, value in itertools.product(
+        # (CmpORD op, tested bit) -> (the comparison the bit stands for, its negation)
+        tested_cmps = {
+            (BinaryOpKind.CmpORD, 2): (BinaryOpKind.CmpEQ, BinaryOpKind.CmpNE),
+            (BinaryOpKind.CmpORD, 4): (BinaryOpKind.CmpGT, BinaryOpKind.CmpLE),
+            (BinaryOpKind.CmpORD, 8): (BinaryOpKind.CmpLT, BinaryOpKind.CmpGE),
+            (BinaryOpKind.CmpORDS, 2): (BinaryOpKind.CmpEQ, BinaryOpKind.CmpNE),
+            (BinaryOpKind.CmpORDS, 4): (BinaryOpKind.CmpGTS, BinaryOpKind.CmpLES),
+            (BinaryOpKind.CmpORDS, 8): (BinaryOpKind.CmpLTS, BinaryOpKind.CmpGES),
+        }
+        for mask, cmpord, wrapper, outer, xor, value in itertools.product(
             (2, 4, 8),
-            (False, True),
+            (BinaryOpKind.CmpORD, BinaryOpKind.CmpORDS),
             ("bare", "convert", "mask", "nested"),
             (BinaryOpKind.CmpEQ, BinaryOpKind.CmpNE),
             (False, True),
             (9, 10, 11, -1),
         ):
-            with self.subTest(mask=mask, signed=signed, wrapper=wrapper, outer=outer, xor=xor, value=value):
+            with self.subTest(mask=mask, cmpord=cmpord, wrapper=wrapper, outer=outer, xor=xor, value=value):
                 compare = BinaryOp(
                     manager.next_atom(),
-                    BinaryOpKind.CmpORD,
+                    cmpord,
                     [Const(manager.next_atom(), value & 0xFFFFFFFF, 32), Const(manager.next_atom(), 10, 32)],
-                    signed,
                     ins_addr=0x1000,
                 )
                 operand = compare
@@ -73,15 +81,13 @@ class TestCmpORDRewriter(unittest.TestCase):
                 result = opt.optimize(stmt, 0, None)
                 assert result is not None
                 assert result.condition.bits == 1
-                assert result.condition.signed == (
-                    signed and result.condition.op not in {BinaryOpKind.CmpEQ, BinaryOpKind.CmpNE}
-                )
+                assert result.condition.op == tested_cmps[cmpord, mask][xor ^ (outer == BinaryOpKind.CmpEQ)]
                 assert result.condition.operands == compare.operands
                 assert result.condition.tags == compare.tags
                 assert result.tags == stmt.tags
                 assert (result.true_target, result.false_target) == (stmt.true_target, stmt.false_target)
                 assert (result.true_target_idx, result.false_target_idx) == (1, 2)
-                lhs = value if signed else value & 0xFFFFFFFF
+                lhs = value if cmpord == BinaryOpKind.CmpORDS else value & 0xFFFFFFFF
                 field = 2 if lhs == 10 else 8 if lhs < 10 else 4
                 expected = bool(field & mask) ^ xor ^ (outer == BinaryOpKind.CmpEQ)
                 actual = processor.claripy_ast_from_ail_condition(result.condition)
@@ -90,7 +96,7 @@ class TestCmpORDRewriter(unittest.TestCase):
     def test_destructive_wrappers_are_not_removed(self):
         manager = Manager()
         opt = CmpORDRewriter(None, None, manager)
-        compare = BinaryOp(None, BinaryOpKind.CmpORD, [Const(None, 11, 32), Const(None, 10, 32)], True)
+        compare = BinaryOp(None, BinaryOpKind.CmpORDS, [Const(None, 11, 32), Const(None, 10, 32)])
         for operand, mask in (
             (Convert(None, 32, 2, False, compare), 4),
             (Convert(None, 3, 32, True, Convert(None, 32, 3, False, compare)), 8),
@@ -104,13 +110,13 @@ class TestCmpORDRewriter(unittest.TestCase):
                 assert opt.optimize(stmt, 0, None) is None
 
     def test_vex_comparison_signedness(self):
-        for arch, encoding, bits, signed in (
-            ("ppc", "2c03000a", 32, True),
-            ("ppc", "2803000a", 32, False),
-            ("ppc64", "2c23000a", 64, True),
-            ("ppc64", "2823000a", 64, False),
+        for arch, encoding, bits, cmpord in (
+            ("ppc", "2c03000a", 32, BinaryOpKind.CmpORDS),
+            ("ppc", "2803000a", 32, BinaryOpKind.CmpORD),
+            ("ppc64", "2c23000a", 64, BinaryOpKind.CmpORDS),
+            ("ppc64", "2823000a", 64, BinaryOpKind.CmpORD),
         ):
-            with self.subTest(arch=arch, signed=signed):
+            with self.subTest(arch=arch, cmpord=cmpord):
                 data = bytes.fromhex(encoding + "41810008")  # compare r3, 10; bgt
                 project = angr.load_shellcode(data, arch, load_address=0x1000)
                 irsb = project.factory.block(0x1000, opt_level=1).vex
@@ -122,9 +128,9 @@ class TestCmpORDRewriter(unittest.TestCase):
                     for stmt in from_py.statements
                     if isinstance(stmt, ailment.Stmt.Assignment)
                     and isinstance(stmt.src, BinaryOp)
-                    and stmt.src.op == BinaryOpKind.CmpORD
+                    and stmt.src.op in {BinaryOpKind.CmpORD, BinaryOpKind.CmpORDS}
                 )
-                assert compare.signed == signed
+                assert compare.op == cmpord
                 assert compare.operands[0].bits == bits
 
     def test_decompile_comparison(self):

@@ -71,12 +71,11 @@ class SarToSignedDiv(PeepholeOptimizationExprBase):
                             converted_innerexpr = inner_expr
                         r = BinaryOp(
                             op0.idx,
-                            BinaryOpKind.Div,
+                            BinaryOpKind.DivS,
                             [
                                 converted_innerexpr,
                                 Const(self.manager.next_atom(), 2**const_value, converted_innerexpr.bits),
                             ],
-                            True,
                             **inner_expr.tags,
                         )
                         if conv is not None:
@@ -93,7 +92,11 @@ class SarToSignedDiv(PeepholeOptimizationExprBase):
         # return a tuple of ( is_signed (False for is_unsigned), bits of the expression to test for signedness, and the
         # expression itself ).
         if isinstance(expr, BinaryOp):
-            if expr.op == BinaryOpKind.CmpGE and isinstance(expr.operands[1], Const) and expr.operands[1].value == 0:
+            if (
+                expr.op in {BinaryOpKind.CmpGE, BinaryOpKind.CmpGES}
+                and isinstance(expr.operands[1], Const)
+                and expr.operands[1].value == 0
+            ):
                 # >= 0
                 return False, expr.operands[1].bits, expr.operands[0]
 

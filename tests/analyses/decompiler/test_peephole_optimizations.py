@@ -68,40 +68,39 @@ class TestPeepholeOptimizations(unittest.TestCase):
     def test_narrow_division_preserves_signedness(self):
         manager = Manager()
         opt = RemoveRedundantConversions(None, None, manager)
-        for op in (BinaryOpKind.Div, BinaryOpKind.Mod):
-            for signed in (False, True):
-                for lhs_signed, rhs_signed in ((False, False), (False, True), (True, False), (True, True)):
-                    with self.subTest(op=op, signed=signed, lhs_signed=lhs_signed, rhs_signed=rhs_signed):
-                        operands = (Register(manager.next_atom(), 0, 32), Register(manager.next_atom(), 8, 32))
-                        widened = [
-                            Convert(manager.next_atom(), 32, 64, extension_signed, operand)
-                            for extension_signed, operand in zip((lhs_signed, rhs_signed), operands)
-                        ]
-                        div = BinaryOp(manager.next_atom(), op, widened, signed, bits=64)
-                        result = opt.optimize(Convert(manager.next_atom(), 64, 32, not signed, div))
-                        if lhs_signed == rhs_signed == signed:
-                            assert isinstance(result, BinaryOp) and result.op == op
-                            assert result.signed == signed and result.bits == 32
-                            assert result.operands == operands
-                        else:
-                            assert result is None
+        for op, signed in (
+            (BinaryOpKind.Div, False),
+            (BinaryOpKind.DivS, True),
+            (BinaryOpKind.Mod, False),
+            (BinaryOpKind.ModS, True),
+        ):
+            for lhs_signed, rhs_signed in ((False, False), (False, True), (True, False), (True, True)):
+                with self.subTest(op=op, signed=signed, lhs_signed=lhs_signed, rhs_signed=rhs_signed):
+                    operands = (Register(manager.next_atom(), 0, 32), Register(manager.next_atom(), 8, 32))
+                    widened = [
+                        Convert(manager.next_atom(), 32, 64, extension_signed, operand)
+                        for extension_signed, operand in zip((lhs_signed, rhs_signed), operands)
+                    ]
+                    div = BinaryOp(manager.next_atom(), op, widened, bits=64)
+                    result = opt.optimize(Convert(manager.next_atom(), 64, 32, not signed, div))
+                    if lhs_signed == rhs_signed == signed:
+                        assert isinstance(result, BinaryOp) and result.op == op
+                        assert result.bits == 32
+                        assert result.operands == operands
+                    else:
+                        assert result is None
 
     def test_a_sub_a_shr_const_shr_const_preserves_root_atom_id(self):
         manager = Manager()
         value = Register(manager.next_atom(), 16, 32)
-        sign = BinaryOp(
-            manager.next_atom(), BinaryOpKind.Sar, [value, Const(manager.next_atom(), 31, 8)], True, bits=32
-        )
-        adjusted = BinaryOp(manager.next_atom(), BinaryOpKind.Sub, [value, sign], True, bits=32)
-        expr = BinaryOp(
-            manager.next_atom(), BinaryOpKind.Sar, [adjusted, Const(manager.next_atom(), 1, 8)], True, bits=32
-        )
+        sign = BinaryOp(manager.next_atom(), BinaryOpKind.Sar, [value, Const(manager.next_atom(), 31, 8)], bits=32)
+        adjusted = BinaryOp(manager.next_atom(), BinaryOpKind.Sub, [value, sign], bits=32)
+        expr = BinaryOp(manager.next_atom(), BinaryOpKind.Sar, [adjusted, Const(manager.next_atom(), 1, 8)], bits=32)
 
         result = ASubAShrConstShrConst(None, None, manager).optimize(expr)
 
         # A replacement root keeps the replaced expression's ID; reusing the operand's ID aliases VariableMap entries.
-        assert isinstance(result, BinaryOp) and result.op == BinaryOpKind.Div
-        assert result.signed is True
+        assert isinstance(result, BinaryOp) and result.op == BinaryOpKind.DivS
         assert result.idx == expr.idx
         assert result.idx != result.operands[0].idx
 
@@ -110,46 +109,51 @@ class TestPeepholeOptimizations(unittest.TestCase):
         opt = ADivConstAddAMulNDivConst(None, None, manager)
         a = Register(manager.next_atom(), 16, 32)
 
-        def build(signed0: bool, signed1: bool) -> BinaryOp:
+        def build(div_op0: BinaryOpKind, div_op1: BinaryOpKind) -> BinaryOp:
             div0 = BinaryOp(
-                manager.next_atom(), BinaryOpKind.Div, [a, Const(manager.next_atom(), 10, 32)], signed0, bits=32
+                manager.next_atom(),
+                div_op0,
+                [a, Const(manager.next_atom(), 10, 32)],
+                bits=32,
             )
-            mul = BinaryOp(
-                manager.next_atom(), BinaryOpKind.Mul, [a, Const(manager.next_atom(), 3, 32)], False, bits=32
-            )
+            mul = BinaryOp(manager.next_atom(), BinaryOpKind.Mul, [a, Const(manager.next_atom(), 3, 32)], bits=32)
             div1 = BinaryOp(
-                manager.next_atom(), BinaryOpKind.Div, [mul, Const(manager.next_atom(), 10, 32)], signed1, bits=32
+                manager.next_atom(),
+                div_op1,
+                [mul, Const(manager.next_atom(), 10, 32)],
+                bits=32,
             )
-            return BinaryOp(manager.next_atom(), BinaryOpKind.Add, [div0, div1], False, bits=32)
+            return BinaryOp(manager.next_atom(), BinaryOpKind.Add, [div0, div1], bits=32)
 
-        for signed in (False, True):
-            with self.subTest(signed=signed):
-                result = opt.optimize(build(signed, signed))
-                assert isinstance(result, BinaryOp) and result.op == BinaryOpKind.Div
-                assert result.signed is signed
+        for div_op in (BinaryOpKind.Div, BinaryOpKind.DivS):
+            with self.subTest(div_op=div_op):
+                result = opt.optimize(build(div_op, div_op))
+                assert isinstance(result, BinaryOp) and result.op == div_op
                 assert isinstance(result.operands[0], BinaryOp) and result.operands[0].op == BinaryOpKind.Mul
                 assert result.operands[0].operands[1].value == 4
                 assert result.operands[1].value == 10
 
         # a signed division and an unsigned division cannot be merged into one division
-        for signed0, signed1 in ((False, True), (True, False)):
-            with self.subTest(signed0=signed0, signed1=signed1):
-                assert opt.optimize(build(signed0, signed1)) is None
+        for div_op0, div_op1 in ((BinaryOpKind.Div, BinaryOpKind.DivS), (BinaryOpKind.DivS, BinaryOpKind.Div)):
+            with self.subTest(div_op0=div_op0, div_op1=div_op1):
+                assert opt.optimize(build(div_op0, div_op1)) is None
 
     def test_a_sub_a_div_preserves_signedness(self):
         manager = Manager()
         opt = ASubADiv(None, None, manager)
         a = Register(manager.next_atom(), 16, 32)
 
-        for signed in (False, True):
-            with self.subTest(signed=signed):
+        for div_op in (BinaryOpKind.Div, BinaryOpKind.DivS):
+            with self.subTest(div_op=div_op):
                 div = BinaryOp(
-                    manager.next_atom(), BinaryOpKind.Div, [a, Const(manager.next_atom(), 5, 32)], signed, bits=32
+                    manager.next_atom(),
+                    div_op,
+                    [a, Const(manager.next_atom(), 5, 32)],
+                    bits=32,
                 )
-                expr = BinaryOp(manager.next_atom(), BinaryOpKind.Sub, [a, div], False, bits=32)
+                expr = BinaryOp(manager.next_atom(), BinaryOpKind.Sub, [a, div], bits=32)
                 result = opt.optimize(expr)
-                assert isinstance(result, BinaryOp) and result.op == BinaryOpKind.Div
-                assert result.signed is signed
+                assert isinstance(result, BinaryOp) and result.op == div_op
                 assert isinstance(result.operands[0], BinaryOp) and result.operands[0].op == BinaryOpKind.Mul
                 assert result.operands[0].operands[1].value == 4
                 assert result.operands[1].value == 5
@@ -159,20 +163,18 @@ class TestPeepholeOptimizations(unittest.TestCase):
         opt = AMulConstDivShrConst(None, None, manager)
         a = Register(manager.next_atom(), 16, 32)
 
-        for signed in (False, True):
-            with self.subTest(signed=signed):
-                mul = BinaryOp(
-                    manager.next_atom(), BinaryOpKind.Mul, [a, Const(manager.next_atom(), 8, 32)], False, bits=32
-                )
+        for div_op in (BinaryOpKind.Div, BinaryOpKind.DivS):
+            with self.subTest(div_op=div_op):
+                mul = BinaryOp(manager.next_atom(), BinaryOpKind.Mul, [a, Const(manager.next_atom(), 8, 32)], bits=32)
                 div = BinaryOp(
-                    manager.next_atom(), BinaryOpKind.Div, [mul, Const(manager.next_atom(), 3, 32)], signed, bits=32
+                    manager.next_atom(),
+                    div_op,
+                    [mul, Const(manager.next_atom(), 3, 32)],
+                    bits=32,
                 )
-                expr = BinaryOp(
-                    manager.next_atom(), BinaryOpKind.Shr, [div, Const(manager.next_atom(), 2, 8)], False, bits=32
-                )
+                expr = BinaryOp(manager.next_atom(), BinaryOpKind.Shr, [div, Const(manager.next_atom(), 2, 8)], bits=32)
                 result = opt.optimize(expr)
-                assert isinstance(result, BinaryOp) and result.op == BinaryOpKind.Div
-                assert result.signed is signed
+                assert isinstance(result, BinaryOp) and result.op == div_op
                 assert isinstance(result.operands[0], BinaryOp) and result.operands[0].op == BinaryOpKind.Mul
                 assert result.operands[0].operands[1].value == 2
                 assert result.operands[1].value == 3
@@ -183,23 +185,23 @@ class TestPeepholeOptimizations(unittest.TestCase):
         opt = EagerEvaluation(proj, proj.kb, manager)
         a = Register(manager.next_atom(), 16, 32)
 
-        def build(signed: bool) -> BinaryOp:
+        def build(div_op: BinaryOpKind) -> BinaryOp:
             div = BinaryOp(
-                manager.next_atom(), BinaryOpKind.Div, [a, Const(manager.next_atom(), 3, 32)], signed, bits=32
+                manager.next_atom(),
+                div_op,
+                [a, Const(manager.next_atom(), 3, 32)],
+                bits=32,
             )
-            return BinaryOp(
-                manager.next_atom(), BinaryOpKind.Shr, [div, Const(manager.next_atom(), 2, 8)], False, bits=32
-            )
+            return BinaryOp(manager.next_atom(), BinaryOpKind.Shr, [div, Const(manager.next_atom(), 2, 8)], bits=32)
 
         # (a /u 3) >> 2  ==>  a /u 12
-        result = opt.optimize(build(False))
+        result = opt.optimize(build(BinaryOpKind.Div))
         assert isinstance(result, BinaryOp) and result.op == BinaryOpKind.Div
-        assert result.signed is False
         assert result.operands[0].likes(a)
         assert result.operands[1].value == 12
 
         # a logical shift of a signed quotient is not a division
-        assert opt.optimize(build(True)) is None
+        assert opt.optimize(build(BinaryOpKind.DivS)) is None
 
     def test_constant_dereference(self):
         # a = *(A) :=> a = the variable at at A iff
@@ -275,7 +277,7 @@ class TestPeepholeOptimizations(unittest.TestCase):
         assert opt.optimize(expr).likes(a)
 
         # ITE(cond, 2, 2) --> 2
-        cond = BinaryOp(manager.next_atom(), BinaryOpKind.CmpEQ, [a, b], False, bits=1)
+        cond = BinaryOp(manager.next_atom(), BinaryOpKind.CmpEQ, [a, b], bits=1)
         expr = ITE(manager.next_atom(), cond, Const(manager.next_atom(), 2, 64), Const(manager.next_atom(), 2, 64))
         expr_opt = opt.optimize(expr)
         assert isinstance(expr_opt, Const) and expr_opt.value == 2
@@ -295,14 +297,12 @@ class TestPeepholeOptimizations(unittest.TestCase):
                 manager.next_atom(),
                 mul_op,
                 [x, Const(manager.next_atom(), multiplier, 32)],
-                False,
                 bits=32,
             )
             return BinaryOp(
                 manager.next_atom(),
                 div_op,
                 [mul, Const(manager.next_atom(), divisor, 32)],
-                False,
                 bits=32,
             )
 
@@ -344,7 +344,6 @@ class TestPeepholeOptimizations(unittest.TestCase):
                     manager.next_atom(),
                     op,
                     operands,
-                    False,
                     bits=bits,
                 )
                 assert opt.optimize(expr) is None
@@ -371,12 +370,9 @@ class TestPeepholeOptimizations(unittest.TestCase):
                 manager.next_atom(),
                 div_op,
                 [x, Const(manager.next_atom(), 4, 128)],
-                False,
                 bits=128,
             )
-            return BinaryOp(
-                manager.next_atom(), BinaryOpKind.Shr, [div, Const(manager.next_atom(), 64, 8)], False, bits=128
-            )
+            return BinaryOp(manager.next_atom(), BinaryOpKind.Shr, [div, Const(manager.next_atom(), 64, 8)], bits=128)
 
         folded = opt.optimize(div_shr(BinaryOpKind.Div))
         assert isinstance(folded, BinaryOp) and folded.op == BinaryOpKind.Div
@@ -389,7 +385,7 @@ class TestPeepholeOptimizations(unittest.TestCase):
         manager = Manager()
         opt = EagerEvaluation(None, None, manager)
         x = Register(manager.next_atom(), 16, 64)
-        expr = BinaryOp(manager.next_atom(), BinaryOpKind.Add, [x, x], False, bits=64)
+        expr = BinaryOp(manager.next_atom(), BinaryOpKind.Add, [x, x], bits=64)
 
         out = opt.optimize(expr)
         assert isinstance(out, BinaryOp) and out.op == BinaryOpKind.Mul and out.idx == expr.idx
@@ -421,10 +417,10 @@ class TestPeepholeOptimizations(unittest.TestCase):
         x = ailment.Expr.Register(manager.next_atom(), 0, 32)
 
         # Convert(32->28, x >> 4) == 0x184d2a5  ==>  (x & 0xfffffff0) == 0x184d2a50
-        shr = BinaryOp(manager.next_atom(), BinaryOpKind.Shr, [x, Const(manager.next_atom(), 4, 32)], False, bits=32)
+        shr = BinaryOp(manager.next_atom(), BinaryOpKind.Shr, [x, Const(manager.next_atom(), 4, 32)], bits=32)
         conv = ailment.Expr.Convert(manager.next_atom(), 32, 28, False, shr)
         expr = BinaryOp(
-            manager.next_atom(), BinaryOpKind.CmpEQ, [conv, Const(manager.next_atom(), 0x184D2A5, 28)], False, bits=1
+            manager.next_atom(), BinaryOpKind.CmpEQ, [conv, Const(manager.next_atom(), 0x184D2A5, 28)], bits=1
         )
         out = opt.optimize(expr)
         assert isinstance(out, BinaryOp) and out.op == BinaryOpKind.CmpEQ
@@ -434,10 +430,8 @@ class TestPeepholeOptimizations(unittest.TestCase):
         assert isinstance(rhs, Const) and rhs.value == 0x184D2A50
 
         # bare (x >> 8) != 0x12  ==>  (x & 0xffffff00) != 0x1200
-        shr = BinaryOp(manager.next_atom(), BinaryOpKind.Shr, [x, Const(manager.next_atom(), 8, 32)], False, bits=32)
-        expr = BinaryOp(
-            manager.next_atom(), BinaryOpKind.CmpNE, [shr, Const(manager.next_atom(), 0x12, 32)], False, bits=1
-        )
+        shr = BinaryOp(manager.next_atom(), BinaryOpKind.Shr, [x, Const(manager.next_atom(), 8, 32)], bits=32)
+        expr = BinaryOp(manager.next_atom(), BinaryOpKind.CmpNE, [shr, Const(manager.next_atom(), 0x12, 32)], bits=1)
         out = opt.optimize(expr)
         assert isinstance(out, BinaryOp) and out.op == BinaryOpKind.CmpNE
         and_expr, rhs = out.operands
@@ -451,19 +445,16 @@ class TestPeepholeOptimizations(unittest.TestCase):
             manager.next_atom(),
             BinaryOpKind.CmpEQ,
             [
-                BinaryOp(manager.next_atom(), BinaryOpKind.Shr, [x, Const(manager.next_atom(), 0, 32)], False, bits=32),
+                BinaryOp(manager.next_atom(), BinaryOpKind.Shr, [x, Const(manager.next_atom(), 0, 32)], bits=32),
                 Const(manager.next_atom(), 5, 32),
             ],
-            False,
             bits=1,
         )
         assert opt.optimize(expr) is None
 
         # arithmetic shift (Sar) is left alone
-        sar = BinaryOp(manager.next_atom(), BinaryOpKind.Sar, [x, Const(manager.next_atom(), 4, 32)], True, bits=32)
-        expr = BinaryOp(
-            manager.next_atom(), BinaryOpKind.CmpEQ, [sar, Const(manager.next_atom(), 5, 28)], False, bits=1
-        )
+        sar = BinaryOp(manager.next_atom(), BinaryOpKind.Sar, [x, Const(manager.next_atom(), 4, 32)], bits=32)
+        expr = BinaryOp(manager.next_atom(), BinaryOpKind.CmpEQ, [sar, Const(manager.next_atom(), 5, 28)], bits=1)
         assert opt.optimize(expr) is None
 
         # constant too wide for the compared width: not this pattern
@@ -472,10 +463,10 @@ class TestPeepholeOptimizations(unittest.TestCase):
             32,
             28,
             False,
-            BinaryOp(manager.next_atom(), BinaryOpKind.Shr, [x, Const(manager.next_atom(), 4, 32)], False, bits=32),
+            BinaryOp(manager.next_atom(), BinaryOpKind.Shr, [x, Const(manager.next_atom(), 4, 32)], bits=32),
         )
         expr = BinaryOp(
-            manager.next_atom(), BinaryOpKind.CmpEQ, [conv, Const(manager.next_atom(), 1 << 28, 32)], False, bits=1
+            manager.next_atom(), BinaryOpKind.CmpEQ, [conv, Const(manager.next_atom(), 1 << 28, 32)], bits=1
         )
         assert opt.optimize(expr) is None
 
@@ -487,60 +478,48 @@ class TestPeepholeOptimizations(unittest.TestCase):
         x = ailment.Expr.Register(manager.next_atom(), 0, 32)
 
         # (x - 50) == 0  ==>  x == 50
-        sub = BinaryOp(manager.next_atom(), BinaryOpKind.Sub, [x, Const(manager.next_atom(), 50, 32)], False, bits=32)
-        expr = BinaryOp(
-            manager.next_atom(), BinaryOpKind.CmpEQ, [sub, Const(manager.next_atom(), 0, 32)], False, bits=1
-        )
+        sub = BinaryOp(manager.next_atom(), BinaryOpKind.Sub, [x, Const(manager.next_atom(), 50, 32)], bits=32)
+        expr = BinaryOp(manager.next_atom(), BinaryOpKind.CmpEQ, [sub, Const(manager.next_atom(), 0, 32)], bits=1)
         out = opt.optimize(expr)
         assert isinstance(out, BinaryOp) and out.op == BinaryOpKind.CmpEQ
         assert out.operands[0] == x
         assert isinstance(out.operands[1], Const) and out.operands[1].value == 50
 
         # (x - 1) != 1  ==>  x != 2
-        sub = BinaryOp(manager.next_atom(), BinaryOpKind.Sub, [x, Const(manager.next_atom(), 1, 32)], False, bits=32)
-        expr = BinaryOp(
-            manager.next_atom(), BinaryOpKind.CmpNE, [sub, Const(manager.next_atom(), 1, 32)], False, bits=1
-        )
+        sub = BinaryOp(manager.next_atom(), BinaryOpKind.Sub, [x, Const(manager.next_atom(), 1, 32)], bits=32)
+        expr = BinaryOp(manager.next_atom(), BinaryOpKind.CmpNE, [sub, Const(manager.next_atom(), 1, 32)], bits=1)
         out = opt.optimize(expr)
         assert isinstance(out, BinaryOp) and out.op == BinaryOpKind.CmpNE
         assert out.operands[0] == x
         assert isinstance(out.operands[1], Const) and out.operands[1].value == 2
 
         # (x + 5) == 12  ==>  x == 7
-        add = BinaryOp(manager.next_atom(), BinaryOpKind.Add, [x, Const(manager.next_atom(), 5, 32)], False, bits=32)
-        expr = BinaryOp(
-            manager.next_atom(), BinaryOpKind.CmpEQ, [add, Const(manager.next_atom(), 12, 32)], False, bits=1
-        )
+        add = BinaryOp(manager.next_atom(), BinaryOpKind.Add, [x, Const(manager.next_atom(), 5, 32)], bits=32)
+        expr = BinaryOp(manager.next_atom(), BinaryOpKind.CmpEQ, [add, Const(manager.next_atom(), 12, 32)], bits=1)
         out = opt.optimize(expr)
         assert isinstance(out, BinaryOp) and out.op == BinaryOpKind.CmpEQ
         assert out.operands[0] == x
         assert isinstance(out.operands[1], Const) and out.operands[1].value == 7
 
         # (50 - x) == 0  ==>  x == 50  (constant minus variable)
-        sub = BinaryOp(manager.next_atom(), BinaryOpKind.Sub, [Const(manager.next_atom(), 50, 32), x], False, bits=32)
-        expr = BinaryOp(
-            manager.next_atom(), BinaryOpKind.CmpEQ, [sub, Const(manager.next_atom(), 0, 32)], False, bits=1
-        )
+        sub = BinaryOp(manager.next_atom(), BinaryOpKind.Sub, [Const(manager.next_atom(), 50, 32), x], bits=32)
+        expr = BinaryOp(manager.next_atom(), BinaryOpKind.CmpEQ, [sub, Const(manager.next_atom(), 0, 32)], bits=1)
         out = opt.optimize(expr)
         assert isinstance(out, BinaryOp) and out.op == BinaryOpKind.CmpEQ
         assert out.operands[0] == x
         assert isinstance(out.operands[1], Const) and out.operands[1].value == 50
 
         # the compared constant on the left is also handled: 0 == (x - 7) => x == 7
-        sub = BinaryOp(manager.next_atom(), BinaryOpKind.Sub, [x, Const(manager.next_atom(), 7, 32)], False, bits=32)
-        expr = BinaryOp(
-            manager.next_atom(), BinaryOpKind.CmpEQ, [Const(manager.next_atom(), 0, 32), sub], False, bits=1
-        )
+        sub = BinaryOp(manager.next_atom(), BinaryOpKind.Sub, [x, Const(manager.next_atom(), 7, 32)], bits=32)
+        expr = BinaryOp(manager.next_atom(), BinaryOpKind.CmpEQ, [Const(manager.next_atom(), 0, 32), sub], bits=1)
         out = opt.optimize(expr)
         assert isinstance(out, BinaryOp) and out.op == BinaryOpKind.CmpEQ
         assert out.operands[0] == x
         assert isinstance(out.operands[1], Const) and out.operands[1].value == 7
 
         # ordered comparisons must NOT be folded (unsound under wraparound)
-        sub = BinaryOp(manager.next_atom(), BinaryOpKind.Sub, [x, Const(manager.next_atom(), 1, 32)], False, bits=32)
-        expr = BinaryOp(
-            manager.next_atom(), BinaryOpKind.CmpLT, [sub, Const(manager.next_atom(), 0, 32)], False, bits=1
-        )
+        sub = BinaryOp(manager.next_atom(), BinaryOpKind.Sub, [x, Const(manager.next_atom(), 1, 32)], bits=32)
+        expr = BinaryOp(manager.next_atom(), BinaryOpKind.CmpLT, [sub, Const(manager.next_atom(), 0, 32)], bits=1)
         assert opt.optimize(expr) is None
 
         # both sides non-constant: nothing to fold
@@ -548,12 +527,9 @@ class TestPeepholeOptimizations(unittest.TestCase):
             manager.next_atom(),
             BinaryOpKind.Sub,
             [x, ailment.Expr.Register(manager.next_atom(), 8, 32)],
-            False,
             bits=32,
         )
-        expr = BinaryOp(
-            manager.next_atom(), BinaryOpKind.CmpEQ, [sub, Const(manager.next_atom(), 0, 32)], False, bits=1
-        )
+        expr = BinaryOp(manager.next_atom(), BinaryOpKind.CmpEQ, [sub, Const(manager.next_atom(), 0, 32)], bits=1)
         assert opt.optimize(expr) is None
 
     def test_cmp_sub_const_chain_canonicalization(self):
@@ -565,16 +541,10 @@ class TestPeepholeOptimizations(unittest.TestCase):
         opts = [cls(proj, proj.kb, manager) for cls in EXPR_OPTS]
 
         x = ailment.Expr.Register(manager.next_atom(), 0, 32)
-        chain = BinaryOp(manager.next_atom(), BinaryOpKind.Sub, [x, Const(manager.next_atom(), 50, 32)], False, bits=32)
-        chain = BinaryOp(
-            manager.next_atom(), BinaryOpKind.Sub, [chain, Const(manager.next_atom(), 1, 32)], False, bits=32
-        )
-        chain = BinaryOp(
-            manager.next_atom(), BinaryOpKind.Sub, [chain, Const(manager.next_atom(), 1, 32)], False, bits=32
-        )
-        expr = BinaryOp(
-            manager.next_atom(), BinaryOpKind.CmpEQ, [chain, Const(manager.next_atom(), 0, 32)], False, bits=1
-        )
+        chain = BinaryOp(manager.next_atom(), BinaryOpKind.Sub, [x, Const(manager.next_atom(), 50, 32)], bits=32)
+        chain = BinaryOp(manager.next_atom(), BinaryOpKind.Sub, [chain, Const(manager.next_atom(), 1, 32)], bits=32)
+        chain = BinaryOp(manager.next_atom(), BinaryOpKind.Sub, [chain, Const(manager.next_atom(), 1, 32)], bits=32)
+        expr = BinaryOp(manager.next_atom(), BinaryOpKind.CmpEQ, [chain, Const(manager.next_atom(), 0, 32)], bits=1)
 
         out = peephole_optimize_expr(expr, opts)
         assert isinstance(out, BinaryOp) and out.op == BinaryOpKind.CmpEQ
@@ -587,8 +557,8 @@ class TestPeepholeOptimizations(unittest.TestCase):
             with self.subTest(divisor=divisor):
                 mgr = Manager()
                 x = Register(mgr.next_atom(), 16, 64)
-                mul = BinaryOp(mgr.next_atom(), BinaryOpKind.Mul, [Const(mgr.next_atom(), magic, 64), x], False)
-                shr = BinaryOp(mgr.next_atom(), BinaryOpKind.Shr, [mul, Const(mgr.next_atom(), shift, 8)], False)
+                mul = BinaryOp(mgr.next_atom(), BinaryOpKind.Mul, [Const(mgr.next_atom(), magic, 64), x])
+                shr = BinaryOp(mgr.next_atom(), BinaryOpKind.Shr, [mul, Const(mgr.next_atom(), shift, 8)])
                 expr = Convert(mgr.next_atom(), 64, 32, False, shr)
                 r = OptimizedDivisionSimplifier(None, None, mgr).optimize(expr)
                 assert isinstance(r, Convert) and r.bits == expr.bits == 32
@@ -604,19 +574,18 @@ class TestPeepholeOptimizations(unittest.TestCase):
             mgr.next_atom(),
             BinaryOpKind.Mul,
             [Convert(mgr.next_atom(), 32, 64, True, x), Const(mgr.next_atom(), 0x2AAAAAAB, 64)],
-            False,
         )
         quotient = Convert(
             mgr.next_atom(),
             64,
             32,
             False,
-            BinaryOp(mgr.next_atom(), BinaryOpKind.Sar, [mul, Const(mgr.next_atom(), 33, 8)], False),
+            BinaryOp(mgr.next_atom(), BinaryOpKind.Sar, [mul, Const(mgr.next_atom(), 33, 8)]),
         )
-        sign = BinaryOp(mgr.next_atom(), BinaryOpKind.Sar, [x, Const(mgr.next_atom(), 31, 8)], False)
-        expr = BinaryOp(mgr.next_atom(), BinaryOpKind.Sub, [quotient, sign], False)
+        sign = BinaryOp(mgr.next_atom(), BinaryOpKind.Sar, [x, Const(mgr.next_atom(), 31, 8)])
+        expr = BinaryOp(mgr.next_atom(), BinaryOpKind.Sub, [quotient, sign])
         r = OptimizedDivisionSimplifier(None, None, mgr).optimize(expr)
-        assert isinstance(r, BinaryOp) and r.op == BinaryOpKind.Div and r.signed
+        assert isinstance(r, BinaryOp) and r.op == BinaryOpKind.DivS
         assert r.operands[0] == x
         assert isinstance(r.operands[1], Const) and r.operands[1].value == 12
 
@@ -628,8 +597,8 @@ class TestPeepholeOptimizations(unittest.TestCase):
 
         # Arithmetic shift, standard resulting width (32 - 16 = 16): sign-extend via a *signed* outer Convert.
         x = Register(mgr.next_atom(), 16, 32)
-        shl = BinaryOp(mgr.next_atom(), BinaryOpKind.Shl, [x, Const(mgr.next_atom(), 16, 8)], False, bits=32)
-        sar = BinaryOp(mgr.next_atom(), BinaryOpKind.Sar, [shl, Const(mgr.next_atom(), 16, 8)], True, bits=32)
+        shl = BinaryOp(mgr.next_atom(), BinaryOpKind.Shl, [x, Const(mgr.next_atom(), 16, 8)], bits=32)
+        sar = BinaryOp(mgr.next_atom(), BinaryOpKind.Sar, [shl, Const(mgr.next_atom(), 16, 8)], bits=32)
         r = RemoveRedundantShifts(None, None, mgr).optimize(sar)
         assert isinstance(r, Convert)
         assert r.from_bits == 16 and r.to_bits == 32
@@ -639,15 +608,15 @@ class TestPeepholeOptimizations(unittest.TestCase):
         # Arithmetic shift, non-standard resulting width (32 - 20 = 12): leave the Sar/Shl pair intact rather
         # than emit a zero-extend mask that would silently drop the sign bit (12 bits has no clean C type).
         x = Register(mgr.next_atom(), 16, 32)
-        shl = BinaryOp(mgr.next_atom(), BinaryOpKind.Shl, [x, Const(mgr.next_atom(), 20, 8)], False, bits=32)
-        sar = BinaryOp(mgr.next_atom(), BinaryOpKind.Sar, [shl, Const(mgr.next_atom(), 20, 8)], True, bits=32)
+        shl = BinaryOp(mgr.next_atom(), BinaryOpKind.Shl, [x, Const(mgr.next_atom(), 20, 8)], bits=32)
+        sar = BinaryOp(mgr.next_atom(), BinaryOpKind.Sar, [shl, Const(mgr.next_atom(), 20, 8)], bits=32)
         r = RemoveRedundantShifts(None, None, mgr).optimize(sar)
         assert r is None
 
         # Logical shift (Shr): the low-bit *zero*-extension is correct for any width -> unsigned outer Convert.
         x = Register(mgr.next_atom(), 16, 32)
-        shl = BinaryOp(mgr.next_atom(), BinaryOpKind.Shl, [x, Const(mgr.next_atom(), 20, 8)], False, bits=32)
-        shr = BinaryOp(mgr.next_atom(), BinaryOpKind.Shr, [shl, Const(mgr.next_atom(), 20, 8)], False, bits=32)
+        shl = BinaryOp(mgr.next_atom(), BinaryOpKind.Shl, [x, Const(mgr.next_atom(), 20, 8)], bits=32)
+        shr = BinaryOp(mgr.next_atom(), BinaryOpKind.Shr, [shl, Const(mgr.next_atom(), 20, 8)], bits=32)
         r = RemoveRedundantShifts(None, None, mgr).optimize(shr)
         assert isinstance(r, Convert)
         assert r.from_bits == 12 and r.to_bits == 32
@@ -664,43 +633,32 @@ class TestPeepholeOptimizations(unittest.TestCase):
         #   ((Conv(64->32, x) >> 0x18) & 0xff)
         # => __builtin_bswap32(Conv(64->32, x))
         conv = Convert(manager.next_atom(), 64, 32, False, Register(manager.next_atom(), 16, 64))
-        p0 = BinaryOp(
-            manager.next_atom(), BinaryOpKind.Shl, [conv, Const(manager.next_atom(), 0x18, 8)], False, bits=32
-        )
+        p0 = BinaryOp(manager.next_atom(), BinaryOpKind.Shl, [conv, Const(manager.next_atom(), 0x18, 8)], bits=32)
         p1 = BinaryOp(
             manager.next_atom(),
             BinaryOpKind.And,
             [
-                BinaryOp(
-                    manager.next_atom(), BinaryOpKind.Shl, [conv, Const(manager.next_atom(), 8, 8)], False, bits=32
-                ),
+                BinaryOp(manager.next_atom(), BinaryOpKind.Shl, [conv, Const(manager.next_atom(), 8, 8)], bits=32),
                 Const(manager.next_atom(), 0xFF0000, 32),
             ],
-            False,
             bits=32,
         )
         p2 = BinaryOp(
             manager.next_atom(),
             BinaryOpKind.And,
             [
-                BinaryOp(
-                    manager.next_atom(), BinaryOpKind.Shr, [conv, Const(manager.next_atom(), 8, 8)], False, bits=32
-                ),
+                BinaryOp(manager.next_atom(), BinaryOpKind.Shr, [conv, Const(manager.next_atom(), 8, 8)], bits=32),
                 Const(manager.next_atom(), 0xFF00, 32),
             ],
-            False,
             bits=32,
         )
         p3 = BinaryOp(
             manager.next_atom(),
             BinaryOpKind.And,
             [
-                BinaryOp(
-                    manager.next_atom(), BinaryOpKind.Shr, [conv, Const(manager.next_atom(), 0x18, 8)], False, bits=32
-                ),
+                BinaryOp(manager.next_atom(), BinaryOpKind.Shr, [conv, Const(manager.next_atom(), 0x18, 8)], bits=32),
                 Const(manager.next_atom(), 0xFF, 32),
             ],
-            False,
             bits=32,
         )
         expr = BinaryOp(
@@ -711,12 +669,10 @@ class TestPeepholeOptimizations(unittest.TestCase):
                 BinaryOp(
                     manager.next_atom(),
                     BinaryOpKind.Or,
-                    [p1, BinaryOp(manager.next_atom(), BinaryOpKind.Or, [p2, p3], False, bits=32)],
-                    False,
+                    [p1, BinaryOp(manager.next_atom(), BinaryOpKind.Or, [p2, p3], bits=32)],
                     bits=32,
                 ),
             ],
-            False,
             bits=32,
         )
 
@@ -738,14 +694,12 @@ class TestPeepholeOptimizations(unittest.TestCase):
             manager.next_atom(),
             BinaryOpKind.Shl,
             [Convert(manager.next_atom(), 16, 32, False, reg), Const(manager.next_atom(), 8, 8)],
-            False,
             bits=32,
         )
         shr = BinaryOp(
             manager.next_atom(),
             BinaryOpKind.Shr,
             [Convert(manager.next_atom(), 16, 32, False, reg), Const(manager.next_atom(), 8, 8)],
-            False,
             bits=32,
         )
         inner = BinaryOp(
@@ -756,23 +710,18 @@ class TestPeepholeOptimizations(unittest.TestCase):
                     manager.next_atom(),
                     BinaryOpKind.And,
                     [shl, Const(manager.next_atom(), 0xFF00FF00, 32)],
-                    False,
                     bits=32,
                 ),
                 BinaryOp(
                     manager.next_atom(),
                     BinaryOpKind.And,
                     [shr, Const(manager.next_atom(), 0x00FF00FF, 32)],
-                    False,
                     bits=32,
                 ),
             ],
-            False,
             bits=32,
         )
-        expr = BinaryOp(
-            manager.next_atom(), BinaryOpKind.And, [inner, Const(manager.next_atom(), 0xFFFF, 32)], False, bits=32
-        )
+        expr = BinaryOp(manager.next_atom(), BinaryOpKind.And, [inner, Const(manager.next_atom(), 0xFFFF, 32)], bits=32)
 
         out = opt.optimize(expr)
         assert isinstance(out, Call)
@@ -801,7 +750,6 @@ class TestPeepholeOptimizations(unittest.TestCase):
                     ),
                     Const(manager.next_atom(), 44570, 16),
                 ],
-                False,
             ),
             "Iend_LE",
         )
@@ -823,7 +771,6 @@ class TestPeepholeOptimizations(unittest.TestCase):
                     Convert(manager.next_atom(), 8, 16, False, Register(manager.next_atom(), 0, 8)),
                     Const(manager.next_atom(), 44570, 16),
                 ],
-                False,
             ),
             "Iend_LE",
         )
@@ -846,11 +793,10 @@ class TestPeepholeOptimizations(unittest.TestCase):
                     manager.next_atom(),
                     BinaryOpKind.Concat,
                     [low, Const(manager.next_atom(), 0, bits - low.bits)],
-                    False,
                     bits=bits,
                 ),
                 Const(manager.next_atom(), 0, 64),
-                BinaryOp(manager.next_atom(), BinaryOpKind.Xor, [low, other], False, bits=32),
+                BinaryOp(manager.next_atom(), BinaryOpKind.Xor, [low, other], bits=32),
                 "Iend_LE",
             )
 
@@ -929,7 +875,6 @@ class TestPeepholeBlockContextFixpoint(unittest.TestCase):
             manager.next_atom(),
             BinaryOpKind.Add,
             [Const(manager.next_atom(), 0x10, 8), Const(manager.next_atom(), 0xF, 8)],
-            False,
         )
 
     def test_concat_simplifier_reruns_after_its_definition_changes(self):
@@ -942,13 +887,13 @@ class TestPeepholeBlockContextFixpoint(unittest.TestCase):
         stmt0 = Assignment(
             manager.next_atom(),
             v10,
-            BinaryOp(manager.next_atom(), BinaryOpKind.Sar, [v5, self._unfolded_31(manager)], False, bits=32),
+            BinaryOp(manager.next_atom(), BinaryOpKind.Sar, [v5, self._unfolded_31(manager)], bits=32),
             ins_addr=0x400000,
         )
         stmt1 = Assignment(
             manager.next_atom(),
             v11,
-            BinaryOp(manager.next_atom(), BinaryOpKind.Concat, [v10, v5], False, bits=64),
+            BinaryOp(manager.next_atom(), BinaryOpKind.Concat, [v10, v5], bits=64),
             ins_addr=0x400004,
         )
         block = Block(0x400000, 8, statements=[stmt0, stmt1])
@@ -977,18 +922,15 @@ class TestPeepholeBlockContextFixpoint(unittest.TestCase):
             manager.next_atom(),
             BinaryOpKind.CmpEQ,
             [
-                BinaryOp(manager.next_atom(), BinaryOpKind.Shr, [v5, self._unfolded_31(manager)], False, bits=32),
+                BinaryOp(manager.next_atom(), BinaryOpKind.Shr, [v5, self._unfolded_31(manager)], bits=32),
                 Const(manager.next_atom(), 1, 32),
             ],
-            False,
             bits=1,
         )
         ite = ITE(
             manager.next_atom(),
             cond,
-            BinaryOp(
-                manager.next_atom(), BinaryOpKind.Add, [v5, Const(manager.next_atom(), 3, 32)], False, bits=32
-            ),  # iftrue
+            BinaryOp(manager.next_atom(), BinaryOpKind.Add, [v5, Const(manager.next_atom(), 3, 32)], bits=32),  # iftrue
             v5,  # iffalse
             bits=32,
         )
@@ -996,7 +938,7 @@ class TestPeepholeBlockContextFixpoint(unittest.TestCase):
         stmt1 = Assignment(
             manager.next_atom(),
             v11,
-            BinaryOp(manager.next_atom(), BinaryOpKind.Sar, [v10, Const(manager.next_atom(), 2, 8)], False, bits=32),
+            BinaryOp(manager.next_atom(), BinaryOpKind.Sar, [v10, Const(manager.next_atom(), 2, 8)], bits=32),
             ins_addr=0x400004,
         )
         block = Block(0x400000, 8, statements=[stmt0, stmt1])
@@ -1008,8 +950,7 @@ class TestPeepholeBlockContextFixpoint(unittest.TestCase):
 
         assert isinstance(result.statements[1], Assignment)
         src = result.statements[1].src
-        assert isinstance(src, BinaryOp) and src.op == BinaryOpKind.Div, f"Sar was not rewritten:\n{result.dbg_repr()}"
-        assert src.signed is True
+        assert isinstance(src, BinaryOp) and src.op == BinaryOpKind.DivS, f"Sar was not rewritten:\n{result.dbg_repr()}"
         assert src.operands[0].likes(v5)
         assert isinstance(src.operands[1], Const) and src.operands[1].value == 4
 
@@ -1022,33 +963,30 @@ class TestPeepholeBlockContextFixpoint(unittest.TestCase):
             return Const(manager.next_atom(), v, bits)
 
         x = Register(manager.next_atom(), 224, 64)
-        cmpf = BinaryOp(manager.next_atom(), BinaryOpKind.CmpF, [x, c(0, 64)], False, bits=32)
+        cmpf = BinaryOp(manager.next_atom(), BinaryOpKind.CmpF, [x, c(0, 64)], bits=32)
         # ucomisd + jbe: (CmpF & 69 | (CmpF & 69) >> 6) & 1 == 1 holds for unordered, less and equal
-        masked = BinaryOp(manager.next_atom(), BinaryOpKind.And, [cmpf, c(69)], False, bits=32)
-        shifted = BinaryOp(manager.next_atom(), BinaryOpKind.Shr, [masked, c(6, 8)], False, bits=32)
+        masked = BinaryOp(manager.next_atom(), BinaryOpKind.And, [cmpf, c(69)], bits=32)
+        shifted = BinaryOp(manager.next_atom(), BinaryOpKind.Shr, [masked, c(6, 8)], bits=32)
         test = BinaryOp(
             manager.next_atom(),
             BinaryOpKind.And,
-            [BinaryOp(manager.next_atom(), BinaryOpKind.Or, [masked, shifted], False, bits=32), c(1)],
-            False,
+            [BinaryOp(manager.next_atom(), BinaryOpKind.Or, [masked, shifted], bits=32), c(1)],
             bits=32,
         )
-        out = opt.optimize(BinaryOp(manager.next_atom(), BinaryOpKind.CmpEQ, [test, c(1)], False, bits=1))
+        out = opt.optimize(BinaryOp(manager.next_atom(), BinaryOpKind.CmpEQ, [test, c(1)], bits=1))
         assert isinstance(out, UnaryOp) and out.op == UnaryOpKind.Not
         inner = out.operand
         assert isinstance(inner, BinaryOp) and inner.op == BinaryOpKind.CmpGTF
         assert inner.operands[0].likes(x)
 
         # ucomisd + jb: CmpF & 1 == 0 is "not (unordered or less)" -> a >= b
-        bit0 = BinaryOp(manager.next_atom(), BinaryOpKind.And, [cmpf, c(1)], False, bits=32)
-        out = opt.optimize(BinaryOp(manager.next_atom(), BinaryOpKind.CmpEQ, [bit0, c(0)], False, bits=1))
+        bit0 = BinaryOp(manager.next_atom(), BinaryOpKind.And, [cmpf, c(1)], bits=32)
+        out = opt.optimize(BinaryOp(manager.next_atom(), BinaryOpKind.CmpEQ, [bit0, c(0)], bits=1))
         assert isinstance(out, BinaryOp) and out.op == BinaryOpKind.CmpGEF
 
         # a test that is not a function of the CmpF outcome alone is left alone
-        other = BinaryOp(
-            manager.next_atom(), BinaryOpKind.And, [cmpf, Register(manager.next_atom(), 16, 32)], False, bits=32
-        )
-        assert opt.optimize(BinaryOp(manager.next_atom(), BinaryOpKind.CmpEQ, [other, c(0)], False, bits=1)) is None
+        other = BinaryOp(manager.next_atom(), BinaryOpKind.And, [cmpf, Register(manager.next_atom(), 16, 32)], bits=32)
+        assert opt.optimize(BinaryOp(manager.next_atom(), BinaryOpKind.CmpEQ, [other, c(0)], bits=1)) is None
 
     def test_arm_cmpf_flag_tests(self):
         proj = angr.load_shellcode(b"\x00\xbf", "ARMCortexM")
@@ -1059,7 +997,7 @@ class TestPeepholeBlockContextFixpoint(unittest.TestCase):
             return Const(manager.next_atom(), v, bits)
 
         def fp_cmp(op, a, b):
-            return BinaryOp(manager.next_atom(), op, [a, b], False, bits=1)
+            return BinaryOp(manager.next_atom(), op, [a, b], bits=1)
 
         x = Register(manager.next_atom(), 128, 32)
         y = Register(manager.next_atom(), 132, 32)
@@ -1073,11 +1011,9 @@ class TestPeepholeBlockContextFixpoint(unittest.TestCase):
                     manager.next_atom(),
                     BinaryOpKind.Xor,
                     [fp_cmp(BinaryOpKind.CmpLTF, x, y), fp_cmp(BinaryOpKind.CmpUN, x, y)],
-                    False,
                     bits=1,
                 ),
             ],
-            False,
             bits=1,
         )
         out = opt.optimize(flags)
@@ -1090,7 +1026,6 @@ class TestPeepholeBlockContextFixpoint(unittest.TestCase):
             manager.next_atom(),
             BinaryOpKind.Or,
             [fp_cmp(BinaryOpKind.CmpLTF, x, c(0x437F0000)), fp_cmp(BinaryOpKind.CmpEQF, x64, c(255.0, 64))],
-            False,
             bits=1,
         )
         out = opt.optimize(mixed)
@@ -1101,7 +1036,6 @@ class TestPeepholeBlockContextFixpoint(unittest.TestCase):
             manager.next_atom(),
             BinaryOpKind.LogicalOr,
             [fp_cmp(BinaryOpKind.CmpLTF, x, y), fp_cmp(BinaryOpKind.CmpEQF, x, y)],
-            False,
             bits=1,
         )
         out = opt.optimize(lt_or_eq)
@@ -1112,7 +1046,6 @@ class TestPeepholeBlockContextFixpoint(unittest.TestCase):
             manager.next_atom(),
             BinaryOpKind.LogicalOr,
             [fp_cmp(BinaryOpKind.CmpUN, x, y), fp_cmp(BinaryOpKind.CmpLTF, x, y)],
-            False,
             bits=1,
         )
         assert opt.optimize(nan_or_lt) is None
@@ -1127,7 +1060,7 @@ class TestPeepholeBlockContextFixpoint(unittest.TestCase):
             return Const(manager.next_atom(), v, bits)
 
         def binop(op, a, b, bits=32):
-            return BinaryOp(manager.next_atom(), op, [a, b], False, bits=bits)
+            return BinaryOp(manager.next_atom(), op, [a, b], bits=bits)
 
         def vvar(varid, reg):
             return VirtualVariable(manager.next_atom(), varid, 32, VirtualVariableCategory.REGISTER, oident=reg)
@@ -1141,7 +1074,7 @@ class TestPeepholeBlockContextFixpoint(unittest.TestCase):
 
         def fpscr_def_block(addr, cmp_a, cmp_b):
             # the VEX lowering of vcmp: FPSCR = (FPSCR & 0x0fffffff) | nzcv(CmpF(a, b)) << 28
-            cmpf = BinaryOp(manager.next_atom(), BinaryOpKind.CmpF, [cmp_a, cmp_b], False, bits=32)
+            cmpf = BinaryOp(manager.next_atom(), BinaryOpKind.CmpF, [cmp_a, cmp_b], bits=32)
             ix = binop(
                 BinaryOpKind.Or,
                 binop(BinaryOpKind.And, binop(BinaryOpKind.Shr, tmp(0), c(5, 8)), c(3)),
@@ -1187,7 +1120,6 @@ class TestPeepholeBlockContextFixpoint(unittest.TestCase):
                 binop(BinaryOpKind.CmpEQ, binop(BinaryOpKind.And, cc_dep1, c(1 << 29)), c(0), bits=1),
                 binop(BinaryOpKind.CmpNE, binop(BinaryOpKind.And, cc_dep1, c(1 << 30)), c(0), bits=1),
             ],
-            False,
             bits=1,
         )
         graph = networkx.DiGraph()
@@ -1226,22 +1158,22 @@ class TestPeepholeBlockContextFixpoint(unittest.TestCase):
         def signed_div10(magic):
             # ((x + hi(M * x)) >>a 3) - (x >>a 63), as Go emits for x / 10
             x = Register(manager.next_atom(), 16, 64)
-            mull = BinaryOp(manager.next_atom(), BinaryOpKind.Mull, [c(magic), x], True, bits=128)
+            mull = BinaryOp(manager.next_atom(), BinaryOpKind.MullS, [c(magic), x], bits=128)
             hi = Convert(
                 manager.next_atom(),
                 128,
                 64,
                 False,
-                BinaryOp(manager.next_atom(), BinaryOpKind.Shr, [mull, c(64, 8)], False, bits=128),
+                BinaryOp(manager.next_atom(), BinaryOpKind.Shr, [mull, c(64, 8)], bits=128),
             )
-            add = BinaryOp(manager.next_atom(), BinaryOpKind.Add, [hi, x], False, bits=64)
-            q = BinaryOp(manager.next_atom(), BinaryOpKind.Sar, [add, c(3, 8)], True, bits=64)
-            sign = BinaryOp(manager.next_atom(), BinaryOpKind.Sar, [x, c(63, 8)], True, bits=64)
-            return x, BinaryOp(manager.next_atom(), BinaryOpKind.Sub, [q, sign], False, bits=64)
+            add = BinaryOp(manager.next_atom(), BinaryOpKind.Add, [hi, x], bits=64)
+            q = BinaryOp(manager.next_atom(), BinaryOpKind.Sar, [add, c(3, 8)], bits=64)
+            sign = BinaryOp(manager.next_atom(), BinaryOpKind.Sar, [x, c(63, 8)], bits=64)
+            return x, BinaryOp(manager.next_atom(), BinaryOpKind.Sub, [q, sign], bits=64)
 
         x, expr = signed_div10(0xCCCCCCCCCCCCCCCD)
         out = opt.optimize(expr)
-        assert isinstance(out, BinaryOp) and out.op == BinaryOpKind.Div and out.signed
+        assert isinstance(out, BinaryOp) and out.op == BinaryOpKind.DivS
         assert out.operands[0].likes(x) and out.operands[1].value == 10
         # a wrong magic number fails verification
         _, expr = signed_div10(0xCCCCCCCCCCCCCCCB)
@@ -1252,43 +1184,45 @@ class TestPeepholeBlockContextFixpoint(unittest.TestCase):
         bias = BinaryOp(
             manager.next_atom(),
             BinaryOpKind.Shr,
-            [BinaryOp(manager.next_atom(), BinaryOpKind.Sar, [x, c(63, 8)], True, bits=64), c(62, 8)],
-            False,
+            [BinaryOp(manager.next_atom(), BinaryOpKind.Sar, [x, c(63, 8)], bits=64), c(62, 8)],
             bits=64,
         )
-        add = BinaryOp(manager.next_atom(), BinaryOpKind.Add, [x, bias], False, bits=64)
-        out = opt.optimize(BinaryOp(manager.next_atom(), BinaryOpKind.Sar, [add, c(2, 8)], True, bits=64))
-        assert isinstance(out, BinaryOp) and out.op == BinaryOpKind.Div and out.signed and out.operands[1].value == 4
+        add = BinaryOp(manager.next_atom(), BinaryOpKind.Add, [x, bias], bits=64)
+        out = opt.optimize(BinaryOp(manager.next_atom(), BinaryOpKind.Sar, [add, c(2, 8)], bits=64))
+        assert isinstance(out, BinaryOp) and out.op == BinaryOpKind.DivS and out.operands[1].value == 4
         # x - ((x + bias) & -4)  =>  x %s 4
-        masked = BinaryOp(manager.next_atom(), BinaryOpKind.And, [add, c(0xFFFFFFFFFFFFFFFC)], False, bits=64)
-        out = opt.optimize(BinaryOp(manager.next_atom(), BinaryOpKind.Sub, [x, masked], False, bits=64))
-        assert isinstance(out, BinaryOp) and out.op == BinaryOpKind.Mod and out.signed and out.operands[1].value == 4
+        masked = BinaryOp(manager.next_atom(), BinaryOpKind.And, [add, c(0xFFFFFFFFFFFFFFFC)], bits=64)
+        out = opt.optimize(BinaryOp(manager.next_atom(), BinaryOpKind.Sub, [x, masked], bits=64))
+        assert isinstance(out, BinaryOp) and out.op == BinaryOpKind.ModS and out.operands[1].value == 4
         # a mismatched bias shift is not a division
-        add = BinaryOp(manager.next_atom(), BinaryOpKind.Add, [x, bias], False, bits=64)
-        assert opt.optimize(BinaryOp(manager.next_atom(), BinaryOpKind.Sar, [add, c(3, 8)], True, bits=64)) is None
+        add = BinaryOp(manager.next_atom(), BinaryOpKind.Add, [x, bias], bits=64)
+        assert opt.optimize(BinaryOp(manager.next_atom(), BinaryOpKind.Sar, [add, c(3, 8)], bits=64)) is None
 
 
 class TestRemoveRedundantITEBranches(unittest.TestCase):
     """ITE(cond, a, ITE(!cond, b, c)) only collapses when the inner condition really negates the outer one."""
 
     @staticmethod
-    def _nested_ite(outer_signed: bool, inner_signed: bool) -> ITE:
+    def _nested_ite(outer_op: BinaryOpKind, inner_op: BinaryOpKind) -> ITE:
         a, b = Register(None, 0, 32), Register(None, 8, 32)
-        outer = BinaryOp(None, BinaryOpKind.CmpLT, [a, b], outer_signed, bits=1)
-        inner = BinaryOp(None, BinaryOpKind.CmpGE, [a, b], inner_signed, bits=1)
+        outer = BinaryOp(None, outer_op, [a, b], bits=1)
+        inner = BinaryOp(None, inner_op, [a, b], bits=1)
         x, y, z = (Const(None, v, 32) for v in (1, 2, 3))
         return ITE(None, outer, x, ITE(None, inner, y, z))
 
     def test_matching_signedness_is_collapsed(self):
         opt = RemoveRedundantITEBranches(None, None, Manager())
-        for signed in (False, True):
-            result = opt.optimize(self._nested_ite(signed, signed))
+        for outer_op, inner_op in (
+            (BinaryOpKind.CmpLT, BinaryOpKind.CmpGE),
+            (BinaryOpKind.CmpLTS, BinaryOpKind.CmpGES),
+        ):
+            result = opt.optimize(self._nested_ite(outer_op, inner_op))
             assert isinstance(result, ITE) and not isinstance(result.iffalse, ITE)
 
     def test_mixed_signedness_is_left_alone(self):
         opt = RemoveRedundantITEBranches(None, None, Manager())
-        assert opt.optimize(self._nested_ite(True, False)) is None
-        assert opt.optimize(self._nested_ite(False, True)) is None
+        assert opt.optimize(self._nested_ite(BinaryOpKind.CmpLTS, BinaryOpKind.CmpGE)) is None
+        assert opt.optimize(self._nested_ite(BinaryOpKind.CmpLT, BinaryOpKind.CmpGES)) is None
 
 
 if __name__ == "__main__":

@@ -6,6 +6,16 @@ from angr.ailment.statement import ConditionalJump
 
 from .base import PeepholeOptimizationStmtBase
 
+# (CmpORD op, tested result bit) -> (the comparison the bit stands for, the negation of that comparison)
+_TESTED_CMPS = {
+    (BinaryOpKind.CmpORD, 2): (BinaryOpKind.CmpEQ, BinaryOpKind.CmpNE),
+    (BinaryOpKind.CmpORD, 4): (BinaryOpKind.CmpGT, BinaryOpKind.CmpLE),
+    (BinaryOpKind.CmpORD, 8): (BinaryOpKind.CmpLT, BinaryOpKind.CmpGE),
+    (BinaryOpKind.CmpORDS, 2): (BinaryOpKind.CmpEQ, BinaryOpKind.CmpNE),
+    (BinaryOpKind.CmpORDS, 4): (BinaryOpKind.CmpGTS, BinaryOpKind.CmpLES),
+    (BinaryOpKind.CmpORDS, 8): (BinaryOpKind.CmpLTS, BinaryOpKind.CmpGES),
+}
+
 
 class CmpORDRewriter(PeepholeOptimizationStmtBase):
     """
@@ -68,22 +78,16 @@ class CmpORDRewriter(PeepholeOptimizationStmtBase):
                 real_cmp = real_cmp.operands[0]
             else:
                 break
-        if not isinstance(real_cmp, BinaryOp) or real_cmp.op != BinaryOpKind.CmpORD:
+        if not isinstance(real_cmp, BinaryOp) or real_cmp.op not in {BinaryOpKind.CmpORD, BinaryOpKind.CmpORDS}:
             return None
 
         # determine the real comparison operator
-        match mask:
-            case 2:
-                cmp_op = BinaryOpKind.CmpEQ if not negated else BinaryOpKind.CmpNE
-            case 4:
-                cmp_op = BinaryOpKind.CmpGT if not negated else BinaryOpKind.CmpLE
-            case _:  # case 8
-                cmp_op = BinaryOpKind.CmpLT if not negated else BinaryOpKind.CmpGE
+        cmp_op, negated_cmp_op = _TESTED_CMPS[real_cmp.op, mask]
+        if negated:
+            cmp_op = negated_cmp_op
 
         # generate the new comparison
-        # equality has no signedness
-        signed = real_cmp.signed and mask != 2
-        new_cond = BinaryOp(stmt.condition.idx, cmp_op, real_cmp.operands[::], signed, bits=1, **real_cmp.tags)
+        new_cond = BinaryOp(stmt.condition.idx, cmp_op, real_cmp.operands[::], bits=1, **real_cmp.tags)
         return ConditionalJump(
             stmt.idx,
             new_cond,

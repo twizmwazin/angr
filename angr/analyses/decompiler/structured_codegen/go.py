@@ -1272,6 +1272,36 @@ def _go_round_unop(rm: Expr.Expression) -> str | None:
     return "Rint"
 
 
+# The GoBinaryOp (op, signed) of each AIL op that is not rendered under its own name with unknown signedness. Go
+# spells signedness in the operand types; only division and remainder record it on the node.
+_GO_BINOPS: dict[BinaryOpKind, tuple[str, bool | None]] = {
+    BinaryOpKind.Div: ("Div", False),
+    BinaryOpKind.DivS: ("Div", True),
+    BinaryOpKind.Mod: ("Mod", False),
+    BinaryOpKind.ModS: ("Mod", True),
+    BinaryOpKind.CmpLTS: ("CmpLT", None),
+    BinaryOpKind.CmpLES: ("CmpLE", None),
+    BinaryOpKind.CmpGTS: ("CmpGT", None),
+    BinaryOpKind.CmpGES: ("CmpGE", None),
+    BinaryOpKind.MullS: ("Mull", None),
+    BinaryOpKind.DivModS: ("DivMod", None),
+    BinaryOpKind.CmpORDS: ("CmpORD", None),
+    BinaryOpKind.MullSV: ("MullV", None),
+    BinaryOpKind.MulHiSV: ("MulHiV", None),
+    BinaryOpKind.DivSV: ("DivV", None),
+    BinaryOpKind.MaxSV: ("MaxV", None),
+    BinaryOpKind.MinSV: ("MinV", None),
+    BinaryOpKind.QAddSV: ("QAddV", None),
+    BinaryOpKind.QSubSV: ("QSubV", None),
+    BinaryOpKind.HAddSV: ("HAddV", None),
+    BinaryOpKind.HSubSV: ("HSubV", None),
+    BinaryOpKind.CmpLTSV: ("CmpLTV", None),
+    BinaryOpKind.CmpLESV: ("CmpLEV", None),
+    BinaryOpKind.CmpGTSV: ("CmpGTV", None),
+    BinaryOpKind.CmpGESV: ("CmpGEV", None),
+    BinaryOpKind.QNarrowBinSV: ("QNarrowBinV", None),
+}
+
 _GO_CMP_SWAP = {
     BinaryOpKind.CmpEQ: BinaryOpKind.CmpEQ,
     BinaryOpKind.CmpNE: BinaryOpKind.CmpNE,
@@ -1279,6 +1309,10 @@ _GO_CMP_SWAP = {
     BinaryOpKind.CmpGT: BinaryOpKind.CmpLT,
     BinaryOpKind.CmpLE: BinaryOpKind.CmpGE,
     BinaryOpKind.CmpGE: BinaryOpKind.CmpLE,
+    BinaryOpKind.CmpLTS: BinaryOpKind.CmpGTS,
+    BinaryOpKind.CmpGTS: BinaryOpKind.CmpLTS,
+    BinaryOpKind.CmpLES: BinaryOpKind.CmpGES,
+    BinaryOpKind.CmpGES: BinaryOpKind.CmpLES,
     BinaryOpKind.CmpEQF: BinaryOpKind.CmpEQF,
     BinaryOpKind.CmpNEF: BinaryOpKind.CmpNEF,
     BinaryOpKind.CmpLTF: BinaryOpKind.CmpGTF,
@@ -2812,7 +2846,7 @@ class GoBinaryOp(GoExpression, BinaryOpNode):
 
     _ASSOCIATIVE_OPS = frozenset(("Add", "Mul", "And", "Or", "Xor", "LogicalAnd", "LogicalOr"))
 
-    def __init__(self, op, lhs, rhs, **kwargs):
+    def __init__(self, op: str, lhs, rhs, **kwargs):
         super().__init__(**kwargs)
 
         self.op = str(op)
@@ -5811,12 +5845,12 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
         }:
             # a shift count is a number, never a rune
             rhs.fmt_char = False
-        if expr.op in _GO_CMP_SWAP and isinstance(lhs, GoConstant) and not isinstance(rhs, GoConstant):
+        ail_op = expr.op
+        if ail_op in _GO_CMP_SWAP and isinstance(lhs, GoConstant) and not isinstance(rhs, GoConstant):
             # `0x10 > x` reads as `x < 0x10`
             lhs, rhs = rhs, lhs
-            op = _GO_CMP_SWAP[expr.op]
-        else:
-            op = expr.op
+            ail_op = _GO_CMP_SWAP[ail_op]
+        op, op_signed = _GO_BINOPS.get(ail_op, (ail_op.name, None))
         if expr.op in Expr.COMPARISON_OPS:
             # `x > 0` with a nilable-typed zero on one side and an integer on the other is an integer comparison
             for const, other in ((lhs, rhs), (rhs, lhs)):
@@ -5837,8 +5871,7 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
             codegen=self,
             collapsed=expr.depth > self.binop_depth_cutoff,
         )
-        if expr.op in {BinaryOpKind.Div, BinaryOpKind.Mod}:
-            r.signed = expr.signed
+        r.signed = op_signed
         return r
 
     def _handle_Expr_Convert(self, expr: Expr.Convert, **kwargs):

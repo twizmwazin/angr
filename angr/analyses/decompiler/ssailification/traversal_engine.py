@@ -866,12 +866,17 @@ class SimEngineSSATraversal(SimEngineLightAIL[TraversalState, Value, None, None]
         assert False, "unreachable"
 
     _handle_binop_CmpLE = _unreachable
+    _handle_binop_CmpLES = _unreachable
     _handle_binop_CmpLT = _unreachable
+    _handle_binop_CmpLTS = _unreachable
     _handle_binop_CmpGE = _unreachable
+    _handle_binop_CmpGES = _unreachable
     _handle_binop_CmpGT = _unreachable
+    _handle_binop_CmpGTS = _unreachable
     _handle_binop_CmpEQ = _unreachable
     _handle_binop_CmpNE = _unreachable
     _handle_binop_CmpORD = _unreachable
+    _handle_binop_CmpORDS = _unreachable
     _handle_binop_Add = _unreachable
     _handle_binop_AddF = _unreachable
     _handle_binop_AddV = _unreachable
@@ -880,16 +885,21 @@ class SimEngineSSATraversal(SimEngineLightAIL[TraversalState, Value, None, None]
     _handle_binop_CmpF = _unreachable
     _handle_binop_Concat = _unreachable
     _handle_binop_Div = _unreachable
+    _handle_binop_DivS = _unreachable
     _handle_binop_DivF = _unreachable
     _handle_binop_DivV = _unreachable
+    _handle_binop_DivSV = _unreachable
     _handle_binop_LogicalAnd = _unreachable
     _handle_binop_LogicalOr = _unreachable
     _handle_binop_Mod = _unreachable
+    _handle_binop_ModS = _unreachable
     _handle_binop_Mul = _unreachable
     _handle_binop_Mull = _unreachable
+    _handle_binop_MullS = _unreachable
     _handle_binop_MulF = _unreachable
     _handle_binop_MulV = _unreachable
     _handle_binop_MulHiV = _unreachable
+    _handle_binop_MulHiSV = _unreachable
     _handle_binop_Or = _unreachable
     _handle_binop_Rol = _unreachable
     _handle_binop_Ror = _unreachable
@@ -915,15 +925,25 @@ class SimEngineSSATraversal(SimEngineLightAIL[TraversalState, Value, None, None]
     _handle_binop_CmpEQV = _unreachable
     _handle_binop_CmpNEV = _unreachable
     _handle_binop_CmpGEV = _unreachable
+    _handle_binop_CmpGESV = _unreachable
     _handle_binop_CmpGTV = _unreachable
+    _handle_binop_CmpGTSV = _unreachable
     _handle_binop_CmpLEV = _unreachable
+    _handle_binop_CmpLESV = _unreachable
     _handle_binop_CmpLTV = _unreachable
+    _handle_binop_CmpLTSV = _unreachable
     _handle_binop_MinV = _unreachable
+    _handle_binop_MinSV = _unreachable
     _handle_binop_MaxV = _unreachable
+    _handle_binop_MaxSV = _unreachable
     _handle_binop_HAddV = _unreachable
+    _handle_binop_HAddSV = _unreachable
     _handle_binop_QAddV = _unreachable
+    _handle_binop_QAddSV = _unreachable
     _handle_binop_QSubV = _unreachable
+    _handle_binop_QSubSV = _unreachable
     _handle_binop_QNarrowBinV = _unreachable
+    _handle_binop_QNarrowBinSV = _unreachable
     _handle_binop_PermV = _unreachable
     _handle_binop_Set = _unreachable
 

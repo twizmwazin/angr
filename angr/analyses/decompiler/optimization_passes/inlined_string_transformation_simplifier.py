@@ -471,12 +471,16 @@ class InlinedStringTransformationAILEngine(
             return claripy.BVV(1, 1) if op0.concrete_value < op1.concrete_value else claripy.BVV(0, 1)
         return None
 
+    _handle_binop_CmpLTS = _handle_binop_CmpLT
+
     @ail_binop_handler
     def _handle_binop_CmpLE(self, expr):
         op0, op1 = self._expr(expr.operands[0]), self._expr(expr.operands[1])
         if isinstance(op0, claripy.ast.Bits) and isinstance(op1, claripy.ast.Bits) and op0.concrete and op1.concrete:
             return claripy.BVV(1, 1) if op0.concrete_value <= op1.concrete_value else claripy.BVV(0, 1)
         return None
+
+    _handle_binop_CmpLES = _handle_binop_CmpLE
 
     @ail_binop_handler
     def _handle_binop_CmpGT(self, expr):
@@ -485,6 +489,8 @@ class InlinedStringTransformationAILEngine(
             return claripy.BVV(1, 1) if op0.concrete_value > op1.concrete_value else claripy.BVV(0, 1)
         return None
 
+    _handle_binop_CmpGTS = _handle_binop_CmpGT
+
     @ail_binop_handler
     def _handle_binop_CmpGE(self, expr):
         op0, op1 = self._expr(expr.operands[0]), self._expr(expr.operands[1])
@@ -492,9 +498,13 @@ class InlinedStringTransformationAILEngine(
             return claripy.BVV(1, 1) if op0.concrete_value >= op1.concrete_value else claripy.BVV(0, 1)
         return None
 
+    _handle_binop_CmpGES = _handle_binop_CmpGE
+
     @ail_binop_handler
     def _handle_binop_CmpORD(self, expr):
         return None
+
+    _handle_binop_CmpORDS = _handle_binop_CmpORD
 
     def _handle_stmt_SideEffectStatement(self, stmt):
         self._expr(stmt.expr)
@@ -553,9 +563,11 @@ class InlinedStringTransformationAILEngine(
     _handle_binop_And = _make_binop(lambda a, b: a & b)
     _handle_binop_Concat = _make_binop(lambda a, b: a.concat(b))
     _handle_binop_Div = _make_binop(lambda a, b: a // b)
+    _handle_binop_DivS = _handle_binop_Div
     _handle_binop_LogicalAnd = _make_binop(lambda a, b: a & b)
     _handle_binop_LogicalOr = _make_binop(lambda a, b: a | b)
     _handle_binop_Mod = _make_binop(lambda a, b: a % b)
+    _handle_binop_ModS = _handle_binop_Mod
     _handle_binop_Mul = _make_binop(lambda a, b: a * b)
     _handle_binop_Or = _make_binop(lambda a, b: a | b)
     _handle_binop_Rol = _make_binop(lambda a, b: claripy.RotateLeft(a, zeroextend_on_demand(a, b)))
@@ -566,15 +578,22 @@ class InlinedStringTransformationAILEngine(
     _handle_binop_Sub = _make_binop(lambda a, b: a - b)
     _handle_binop_Xor = _make_binop(lambda a, b: a ^ b)
 
-    @ail_binop_handler
-    def _handle_binop_Mull(self, expr):
+    def _widening_mul(self, expr, signed: bool):
         a, b = self._expr(expr.operands[0]), self._expr(expr.operands[1])
         if a is None or b is None:
             return None
         xt = a.size()
-        if expr.signed:
+        if signed:
             return a.sign_extend(xt) * b.sign_extend(xt)
         return a.zero_extend(xt) * b.zero_extend(xt)
+
+    @ail_binop_handler
+    def _handle_binop_Mull(self, expr):
+        return self._widening_mul(expr, False)
+
+    @ail_binop_handler
+    def _handle_binop_MullS(self, expr):
+        return self._widening_mul(expr, True)
 
     _handle_binop_AddF = _handle_binop_Default
     _handle_binop_AddV = _handle_binop_Default
@@ -582,6 +601,7 @@ class InlinedStringTransformationAILEngine(
     _handle_binop_CmpF = _handle_binop_Default
     _handle_binop_DivF = _handle_binop_Default
     _handle_binop_DivV = _handle_binop_Default
+    _handle_binop_DivSV = _handle_binop_Default
     _handle_binop_InterleaveLOV = _handle_binop_Default
     _handle_binop_InterleaveHIV = _handle_binop_Default
     _handle_binop_CasCmpEQ = _handle_binop_Default
@@ -595,22 +615,33 @@ class InlinedStringTransformationAILEngine(
     _handle_binop_CmpEQV = _handle_binop_Default
     _handle_binop_CmpNEV = _handle_binop_Default
     _handle_binop_CmpGEV = _handle_binop_Default
+    _handle_binop_CmpGESV = _handle_binop_Default
     _handle_binop_CmpGTV = _handle_binop_Default
+    _handle_binop_CmpGTSV = _handle_binop_Default
     _handle_binop_CmpLEV = _handle_binop_Default
+    _handle_binop_CmpLESV = _handle_binop_Default
     _handle_binop_CmpLTV = _handle_binop_Default
+    _handle_binop_CmpLTSV = _handle_binop_Default
     _handle_binop_MulF = _handle_binop_Default
     _handle_binop_MulV = _handle_binop_Default
     _handle_binop_MulHiV = _handle_binop_Default
+    _handle_binop_MulHiSV = _handle_binop_Default
     _handle_binop_SBorrow = _handle_binop_Default
     _handle_binop_SCarry = _handle_binop_Default
     _handle_binop_SubF = _handle_binop_Default
     _handle_binop_SubV = _handle_binop_Default
     _handle_binop_MinV = _handle_binop_Default
+    _handle_binop_MinSV = _handle_binop_Default
     _handle_binop_MaxV = _handle_binop_Default
+    _handle_binop_MaxSV = _handle_binop_Default
     _handle_binop_HAddV = _handle_binop_Default
+    _handle_binop_HAddSV = _handle_binop_Default
     _handle_binop_QAddV = _handle_binop_Default
+    _handle_binop_QAddSV = _handle_binop_Default
     _handle_binop_QSubV = _handle_binop_Default
+    _handle_binop_QSubSV = _handle_binop_Default
     _handle_binop_QNarrowBinV = _handle_binop_Default
+    _handle_binop_QNarrowBinSV = _handle_binop_Default
     _handle_binop_PermV = _handle_binop_Default
     _handle_binop_Set = _handle_binop_Default
 

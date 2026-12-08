@@ -1113,30 +1113,29 @@ class LoweredSwitchSimplifier(StructuringOptimizationPass):
                 ):
                     variable_hash = StableVarExprHasher(cond.operands[0], variable_map).hash
                     value = cond.operands[1].value
-                    op = cond.op
                     if stmt.true_target.value == stmt.false_target.value:
                         return None
-                    if op == BinaryOpKind.CmpGT:
+                    if cond.op in {BinaryOpKind.CmpGT, BinaryOpKind.CmpGTS}:
                         op_str = "gt"
                         gt_node_addr = stmt.true_target.value
                         gt_node_idx = stmt.true_target_idx
                         le_node_addr = stmt.false_target.value
                         le_node_idx = stmt.false_target_idx
-                    elif op == BinaryOpKind.CmpGE:
+                    elif cond.op in {BinaryOpKind.CmpGE, BinaryOpKind.CmpGES}:
                         op_str = "gt"
                         value += 1
                         gt_node_addr = stmt.true_target.value
                         gt_node_idx = stmt.true_target_idx
                         le_node_addr = stmt.false_target.value
                         le_node_idx = stmt.false_target_idx
-                    elif op == BinaryOpKind.CmpLT:
+                    elif cond.op in {BinaryOpKind.CmpLT, BinaryOpKind.CmpLTS}:
                         op_str = "gt"
                         value -= 1
                         gt_node_addr = stmt.false_target.value
                         gt_node_idx = stmt.false_target_idx
                         le_node_addr = stmt.true_target.value
                         le_node_idx = stmt.true_target_idx
-                    elif op == BinaryOpKind.CmpLE:
+                    elif cond.op in {BinaryOpKind.CmpLE, BinaryOpKind.CmpLES}:
                         op_str = "gt"
                         gt_node_addr = stmt.false_target.value
                         gt_node_idx = stmt.false_target_idx
@@ -1164,7 +1163,7 @@ class LoweredSwitchSimplifier(StructuringOptimizationPass):
         variable_map,
     ) -> tuple[int, str, Expression, int, int | None, int, int | None, int, int | None] | None:
         # type d matches an unsigned range check, (unsigned)(var - lo) <= hi - lo, which compilers emit for case
-        # labels with consecutive values. it means lo <= var <= hi. the signed form is just an upper bound (type c).
+        # labels with consecutive values. it means lo <= var <= hi. a signed comparison is just an upper bound (type c).
 
         if isinstance(node, Block):
             stmt = first_nonlabel_nonphi_statement(node)
@@ -1180,7 +1179,6 @@ class LoweredSwitchSimplifier(StructuringOptimizationPass):
                 cond = stmt.condition
                 if (
                     isinstance(cond, BinaryOp)
-                    and not cond.signed
                     and isinstance(cond.operands[0], BinaryOp)
                     and isinstance(cond.operands[1], Const)
                     and cond.operands[1].is_int

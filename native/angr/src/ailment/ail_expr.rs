@@ -252,7 +252,6 @@ pub enum ExprInner {
     BinaryOp {
         op: AilBinaryOp,
         operands: [Arc<AilExpression>; 2],
-        signed: bool,
         rounding_mode: Option<RoundingModeOrExpr>,
         vector_count: Option<i64>,
         vector_size: Option<i64>,
@@ -866,7 +865,6 @@ impl Hash for AilExpression {
             ExprInner::BinaryOp {
                 op,
                 operands,
-                signed,
                 rounding_mode,
                 ..
             } => {
@@ -874,7 +872,6 @@ impl Hash for AilExpression {
                 operands[0].cached_hash_or_compute().hash(h);
                 operands[1].cached_hash_or_compute().hash(h);
                 bits.hash(h);
-                signed.hash(h);
                 rounding_mode.hash(h);
             }
             ExprInner::Load { addr, endness, .. } => {
@@ -1252,7 +1249,6 @@ impl AilExpression {
             ExprInner::BinaryOp {
                 op,
                 operands,
-                signed,
                 rounding_mode,
                 vector_count,
                 vector_size,
@@ -1267,7 +1263,6 @@ impl AilExpression {
                     self.rebuilt(ExprInner::BinaryOp {
                         op: *op,
                         operands: [rl, rr],
-                        signed: *signed,
                         rounding_mode: rounding_mode.clone(),
                         vector_count: *vector_count,
                         vector_size: *vector_size,
@@ -1828,14 +1823,12 @@ impl AilExpression {
             ExprInner::BinaryOp {
                 op,
                 operands,
-                signed,
                 rounding_mode,
                 vector_count,
                 vector_size,
             } => ExprInner::BinaryOp {
                 op: *op,
                 operands: [recurse(&operands[0])?, recurse(&operands[1])?],
-                signed: *signed,
                 rounding_mode: rounding_mode.clone(),
                 vector_count: *vector_count,
                 vector_size: *vector_size,
@@ -2191,20 +2184,17 @@ impl AilExpression {
                 ExprInner::BinaryOp {
                     op: op_a,
                     operands: ops_a,
-                    signed: s_a,
                     rounding_mode: rm_a,
                     ..
                 },
                 ExprInner::BinaryOp {
                     op: op_b,
                     operands: ops_b,
-                    signed: s_b,
                     rounding_mode: rm_b,
                     ..
                 },
             ) => {
                 op_a == op_b
-                    && s_a == s_b
                     && self.header.bits == other.header.bits
                     && RoundingModeOrExpr::opt_cmp_ail::<MODE>(rm_a, rm_b)
                     && ops_a[0].cmp_ail::<MODE>(&ops_b[0])
@@ -2877,7 +2867,7 @@ impl Expression {
 
     #[staticmethod]
     #[pyo3(signature = (
-        idx, op, operands, signed=false, *,
+        idx, op, operands, *,
         bits=None, rounding_mode=None,
         vector_count=None, vector_size=None, **kwargs
     ))]
@@ -2886,7 +2876,6 @@ impl Expression {
         idx: i64,
         op: AilBinaryOp,
         operands: [AilExpression; 2],
-        signed: bool,
         bits: Option<u32>,
         rounding_mode: Option<RoundingModeOrExpr>,
         vector_count: Option<i64>,
@@ -2905,7 +2894,6 @@ impl Expression {
             inner: ExprInner::BinaryOp {
                 op,
                 operands: [Arc::new(lhs_ail), Arc::new(rhs_ail)],
-                signed,
                 rounding_mode,
                 vector_count,
                 vector_size,
@@ -4391,15 +4379,6 @@ impl Expression {
             ExprInner::Convert { rounding_mode, .. }
             | ExprInner::BinaryOp { rounding_mode, .. } => rounding_mode.as_ref(),
             _ => None,
-        }
-    }
-
-    /// BinaryOp.signed
-    #[getter]
-    fn signed(&self) -> PyResult<bool> {
-        match &self.expr.inner {
-            ExprInner::BinaryOp { signed, .. } => Ok(*signed),
-            _ => Err(PyAttributeError::new_err("no 'signed' on this Expression")),
         }
     }
 

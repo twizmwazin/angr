@@ -22,11 +22,15 @@ class RemoveRedundantShiftsAroundComparators(PeepholeOptimizationExprBase):
         # FIXME: This optimization is unsafe but seems to work for all existing case
         if expr.op in {
             BinaryOpKind.CmpLE,
+            BinaryOpKind.CmpLES,
             BinaryOpKind.CmpLT,
+            BinaryOpKind.CmpLTS,
             BinaryOpKind.CmpEQ,
             BinaryOpKind.CmpNE,
             BinaryOpKind.CmpGE,
+            BinaryOpKind.CmpGES,
             BinaryOpKind.CmpGT,
+            BinaryOpKind.CmpGTS,
         }:
             op0, op1 = expr.operands
             if (
@@ -42,7 +46,6 @@ class RemoveRedundantShiftsAroundComparators(PeepholeOptimizationExprBase):
                     expr.idx,
                     expr.op,
                     [op0.operands[0], op1.operands[0]],
-                    expr.signed,
                     bits=expr.bits,
                     rounding_mode=expr.rounding_mode,
                     **expr.tags,
@@ -77,13 +80,9 @@ class RemoveRedundantShiftsAroundComparators(PeepholeOptimizationExprBase):
                         op_bits = op0_op.bits
                         new_mul_0 = Const(self.manager.next_atom(), mul_0 >> common_shift_amount, op_bits)
                         new_mul_1 = Const(self.manager.next_atom(), mul_1 >> common_shift_amount, op_bits)
-                        new_cmp_0 = BinaryOp(
-                            op0.idx, BinaryOpKind.Mul, [op0_op, new_mul_0], op0.signed, bits=op0.bits, **op0.tags
-                        )
+                        new_cmp_0 = BinaryOp(op0.idx, BinaryOpKind.Mul, [op0_op, new_mul_0], bits=op0.bits, **op0.tags)
                         new_cmp_1 = (
-                            BinaryOp(
-                                op1.idx, BinaryOpKind.Mul, [op1_op, new_mul_1], op1.signed, bits=op1.bits, **op1.tags
-                            )
+                            BinaryOp(op1.idx, BinaryOpKind.Mul, [op1_op, new_mul_1], bits=op1.bits, **op1.tags)
                             if op1_op is not None
                             else new_mul_1
                         )
@@ -91,7 +90,6 @@ class RemoveRedundantShiftsAroundComparators(PeepholeOptimizationExprBase):
                             expr.idx,
                             expr.op,
                             [new_cmp_0, new_cmp_1],
-                            expr.signed,
                             bits=expr.bits,
                             rounding_mode=expr.rounding_mode,
                             **expr.tags,

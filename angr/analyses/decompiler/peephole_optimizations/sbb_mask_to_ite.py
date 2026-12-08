@@ -40,13 +40,7 @@ class SbbMaskToITE(PeepholeOptimizationExprBase):
 
         op0, op1 = expr.operands
 
-        if (
-            expr.op == BinaryOpKind.CmpLT
-            and not expr.signed
-            and op0.bits == 1
-            and isinstance(op1, Const)
-            and op1.value == 1
-        ):
+        if expr.op == BinaryOpKind.CmpLT and op0.bits == 1 and isinstance(op1, Const) and op1.value == 1:
             return UnaryOp(expr.idx, UnaryOpKind.Not, op0, bits=1, **expr.tags)
 
         if not (isinstance(op1, Const) and isinstance(op1.value, int)):

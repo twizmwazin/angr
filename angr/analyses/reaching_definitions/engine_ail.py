@@ -780,11 +780,15 @@ class SimEngineRDAIL(SimEngineNostmtAIL[ReachingDefinitionsState, MultiValues, N
 
     _handle_binop_AddV = _handle_binop_Add
     _handle_binop_Div = _handle_binop_Default
+    _handle_binop_DivS = _handle_binop_Default
     _handle_binop_MulV = _handle_binop_Default
     _handle_binop_MulHiV = _handle_binop_Default
+    _handle_binop_MulHiSV = _handle_binop_Default
     _handle_binop_Mod = _handle_binop_Default
+    _handle_binop_ModS = _handle_binop_Default
     _handle_binop_DivF = _handle_binop_Default
     _handle_binop_DivV = _handle_binop_Default
+    _handle_binop_DivSV = _handle_binop_Default
     _handle_binop_SubV = _handle_binop_Default
     _handle_binop_InterleaveLOV = _handle_binop_Default
     _handle_binop_InterleaveHIV = _handle_binop_Default
@@ -798,15 +802,25 @@ class SimEngineRDAIL(SimEngineNostmtAIL[ReachingDefinitionsState, MultiValues, N
     _handle_binop_CmpEQV = _handle_binop_Default
     _handle_binop_CmpNEV = _handle_binop_Default
     _handle_binop_CmpGEV = _handle_binop_Default
+    _handle_binop_CmpGESV = _handle_binop_Default
     _handle_binop_CmpGTV = _handle_binop_Default
+    _handle_binop_CmpGTSV = _handle_binop_Default
     _handle_binop_CmpLEV = _handle_binop_Default
+    _handle_binop_CmpLESV = _handle_binop_Default
     _handle_binop_CmpLTV = _handle_binop_Default
+    _handle_binop_CmpLTSV = _handle_binop_Default
     _handle_binop_MinV = _handle_binop_Default
+    _handle_binop_MinSV = _handle_binop_Default
     _handle_binop_MaxV = _handle_binop_Default
+    _handle_binop_MaxSV = _handle_binop_Default
     _handle_binop_HAddV = _handle_binop_Default
+    _handle_binop_HAddSV = _handle_binop_Default
     _handle_binop_QAddV = _handle_binop_Default
+    _handle_binop_QAddSV = _handle_binop_Default
     _handle_binop_QSubV = _handle_binop_Default
+    _handle_binop_QSubSV = _handle_binop_Default
     _handle_binop_QNarrowBinV = _handle_binop_Default
+    _handle_binop_QNarrowBinSV = _handle_binop_Default
     _handle_binop_PermV = _handle_binop_Default
     _handle_binop_Set = _handle_binop_Default
 
@@ -826,8 +840,7 @@ class SimEngineRDAIL(SimEngineNostmtAIL[ReachingDefinitionsState, MultiValues, N
 
         return r
 
-    @ail_binop_handler
-    def _handle_binop_Mull(self, expr):
+    def _widening_mul(self, expr, signed: bool) -> MultiValues:
         expr0 = self._expr(expr.operands[0])
         expr1 = self._expr(expr.operands[1])
         bits = expr.bits
@@ -837,7 +850,7 @@ class SimEngineRDAIL(SimEngineNostmtAIL[ReachingDefinitionsState, MultiValues, N
 
         if expr0_v is not None and expr1_v is not None and expr0_v.concrete and expr1_v.concrete:
             xt = expr.bits // 2
-            if expr.signed:
+            if signed:
                 r = MultiValues(expr0_v.sign_extend(xt) * expr1_v.sign_extend(xt))  # type: ignore
             else:
                 r = MultiValues(expr0_v.zero_extend(xt) * expr1_v.zero_extend(xt))  # type: ignore
@@ -845,6 +858,14 @@ class SimEngineRDAIL(SimEngineNostmtAIL[ReachingDefinitionsState, MultiValues, N
             r = MultiValues(self.state.top(bits))
 
         return r
+
+    @ail_binop_handler
+    def _handle_binop_Mull(self, expr):
+        return self._widening_mul(expr, False)
+
+    @ail_binop_handler
+    def _handle_binop_MullS(self, expr):
+        return self._widening_mul(expr, True)
 
     @ail_binop_handler
     def _handle_binop_Shr(self, expr) -> MultiValues:
@@ -1155,14 +1176,15 @@ class SimEngineRDAIL(SimEngineNostmtAIL[ReachingDefinitionsState, MultiValues, N
     _handle_binop_CmpEQ = _handle_binop_Cmp
     _handle_binop_CmpNE = _handle_binop_Cmp
     _handle_binop_CmpLE = _handle_binop_Cmp
-    _handle_binop_CmpLEs = _handle_binop_Cmp
+    _handle_binop_CmpLES = _handle_binop_Cmp
     _handle_binop_CmpLT = _handle_binop_Cmp
-    _handle_binop_CmpLTs = _handle_binop_Cmp
+    _handle_binop_CmpLTS = _handle_binop_Cmp
     _handle_binop_CmpGE = _handle_binop_Cmp
-    _handle_binop_CmpGEs = _handle_binop_Cmp
+    _handle_binop_CmpGES = _handle_binop_Cmp
     _handle_binop_CmpGT = _handle_binop_Cmp
-    _handle_binop_CmpGTs = _handle_binop_Cmp
+    _handle_binop_CmpGTS = _handle_binop_Cmp
     _handle_binop_CmpORD = _handle_binop_Cmp
+    _handle_binop_CmpORDS = _handle_binop_Cmp
 
     @ail_binop_handler
     def _handle_binop_ExpCmpNE(self, expr) -> MultiValues:

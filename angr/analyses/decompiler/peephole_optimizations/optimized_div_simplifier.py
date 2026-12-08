@@ -77,8 +77,7 @@ class OptimizedDivisionSimplifier(PeepholeOptimizationExprBase):
                     C: int | None = None
                     if (
                         isinstance(expr0_operand, BinaryOp)
-                        and expr0_operand.op == BinaryOpKind.Mull
-                        and expr0_operand.signed
+                        and expr0_operand.op == BinaryOpKind.MullS
                         and isinstance(expr0_operand.operands[1], Const)
                         and isinstance(expr1_operand, BinaryOp)
                     ):
@@ -87,8 +86,7 @@ class OptimizedDivisionSimplifier(PeepholeOptimizationExprBase):
                         C = expr0_operand.operands[1].value_int
                     elif (
                         isinstance(expr1_operand, BinaryOp)
-                        and expr1_operand.op == BinaryOpKind.Mull
-                        and expr1_operand.signed
+                        and expr1_operand.op == BinaryOpKind.MullS
                         and isinstance(expr1_operand.operands[1], Const)
                         and isinstance(expr0_operand, BinaryOp)
                     ):
@@ -109,9 +107,8 @@ class OptimizedDivisionSimplifier(PeepholeOptimizationExprBase):
                             new_const = Const(self.manager.next_atom(), divisor, X.bits)
                             r = BinaryOp(
                                 expr0_operand.idx,
-                                BinaryOpKind.Div,
+                                BinaryOpKind.DivS,
                                 [X, new_const],
-                                expr0_operand.signed,
                                 **expr0_operand.tags,
                             )
                             return self._reconvert(r, conv_expr) if conv_expr is not None else r
@@ -161,7 +158,7 @@ class OptimizedDivisionSimplifier(PeepholeOptimizationExprBase):
             C: int | None = None
             if (
                 isinstance(expr0.operands[0], BinaryOp)
-                and expr0.operands[0].op in {BinaryOpKind.Mull, BinaryOpKind.Mul}
+                and expr0.operands[0].op in {BinaryOpKind.Mull, BinaryOpKind.MullS, BinaryOpKind.Mul}
                 and isinstance(expr0.operands[0].operands[1], Const)
             ):
                 a0 = expr0.operands[0].operands[0]
@@ -169,7 +166,7 @@ class OptimizedDivisionSimplifier(PeepholeOptimizationExprBase):
                 C = expr0.operands[0].operands[1].value_int
             elif (
                 isinstance(expr1_op.operands[0], BinaryOp)
-                and expr1_op.operands[0].op in {BinaryOpKind.Mull, BinaryOpKind.Mul}
+                and expr1_op.operands[0].op in {BinaryOpKind.Mull, BinaryOpKind.MullS, BinaryOpKind.Mul}
                 and isinstance(expr1_op.operands[0].operands[1], Const)
                 and isinstance(expr0.operands[0], BinaryOp)
             ):
@@ -195,12 +192,12 @@ class OptimizedDivisionSimplifier(PeepholeOptimizationExprBase):
                     new_const = Const(self.manager.next_atom(), divisor, X.bits)
                     # A signed division subtracts the sign bit of the dividend from the quotient
                     sign_corrected = expr1_op.operands[1].value == a1.bits - 1
+                    signed_div = expr0.operands[0].op == BinaryOpKind.MullS or sign_corrected
                     # we cannot drop the convert in this case
                     return BinaryOp(
                         expr0.operands[0].idx,
-                        BinaryOpKind.Div,
+                        BinaryOpKind.DivS if signed_div else BinaryOpKind.Div,
                         [X, new_const],
-                        expr0.operands[0].signed or sign_corrected,
                         **expr0.operands[0].tags,
                     )
 
@@ -288,7 +285,10 @@ class OptimizedDivisionSimplifier(PeepholeOptimizationExprBase):
             and q.operands[1].value == 32
         ):
             return None
-        if not (isinstance(q.operands[0], BinaryOp) and q.operands[0].op in {BinaryOpKind.Mull, BinaryOpKind.Mul}):
+        if not (
+            isinstance(q.operands[0], BinaryOp)
+            and q.operands[0].op in {BinaryOpKind.Mull, BinaryOpKind.MullS, BinaryOpKind.Mul}
+        ):
             return None
         if isinstance(q.operands[0].operands[1], Const):
             n = q.operands[0].operands[0]
@@ -305,14 +305,14 @@ class OptimizedDivisionSimplifier(PeepholeOptimizationExprBase):
         if divisor == 0:
             return None
         divisor_expr = Const(self.manager.next_atom(), divisor, n.bits)
-        div = BinaryOp(expr.idx, BinaryOpKind.Div, [n, divisor_expr], signed=False, **expr.tags)
+        div = BinaryOp(expr.idx, BinaryOpKind.Div, [n, divisor_expr], **expr.tags)
         if expr.bits != div.bits:
             div = Convert(expr.idx, div.bits, expr.bits, False, div, **expr.tags)
         return div
 
     def _match_case_c(self, inner, m: int) -> BinaryOp | None:
         # (N * a) >> M  ==>  a / N1
-        if isinstance(inner, BinaryOp) and inner.op in {BinaryOpKind.Mull, BinaryOpKind.Mul} and not inner.signed:
+        if isinstance(inner, BinaryOp) and inner.op in {BinaryOpKind.Mull, BinaryOpKind.Mul}:
             if isinstance(inner.operands[0], Const) and not isinstance(inner.operands[1], Const):
                 C = inner.operands[0].value
                 X = inner.operands[1]
@@ -328,7 +328,7 @@ class OptimizedDivisionSimplifier(PeepholeOptimizationExprBase):
                 divisor = self._check_divisor(pow(2, V), C, ndigits)
                 if divisor is not None:
                     new_const = Const(self.manager.next_atom(), divisor, X.bits)
-                    return BinaryOp(inner.idx, BinaryOpKind.Div, [X, new_const], inner.signed, **inner.tags)
+                    return BinaryOp(inner.idx, BinaryOpKind.Div, [X, new_const], **inner.tags)
         return None
 
     @staticmethod
@@ -357,7 +357,6 @@ class OptimizedDivisionSimplifier(PeepholeOptimizationExprBase):
                 expr.idx,
                 expr.op,
                 (op0_inner, op1_inner),
-                expr.signed,
                 bits=op0.from_bits,
                 **expr.tags,
             )

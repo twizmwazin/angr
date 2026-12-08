@@ -106,7 +106,7 @@ class TestDoWhileLatchContinue(unittest.TestCase):
         arch = archinfo.arch_from_id("amd64")
         m = Manager()
         condition = BinaryOp(
-            m.next_atom(), BinaryOpKind.CmpEQ, [Register(m.next_atom(), 16, 64), Const(m.next_atom(), 0, 64)], False
+            m.next_atom(), BinaryOpKind.CmpEQ, [Register(m.next_atom(), 16, 64), Const(m.next_atom(), 0, 64)]
         )
         condjump = ConditionalJump(
             m.next_atom(),

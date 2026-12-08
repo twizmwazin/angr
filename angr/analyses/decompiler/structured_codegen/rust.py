@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 import archinfo
 
 from angr import ailment
-from angr.ailment import Block, Expr, Stmt, Tmp
+from angr.ailment import BinaryOpKind, Block, Expr, Stmt, Tmp
 from angr.ailment.block_walker import _dispatch_key
 from angr.ailment.expression import (
     Array,
@@ -2167,6 +2167,35 @@ class RustUnaryOp(RustExpression, UnaryOpNode):
         yield ")", paren
 
 
+# The RustBinaryOp op of each AIL op that is not rendered under its own name. Rust spells signedness in the
+# operand types.
+_RUST_BINOP_NAMES: dict[BinaryOpKind, str] = {
+    BinaryOpKind.DivS: "Div",
+    BinaryOpKind.ModS: "Mod",
+    BinaryOpKind.CmpLTS: "CmpLT",
+    BinaryOpKind.CmpLES: "CmpLE",
+    BinaryOpKind.CmpGTS: "CmpGT",
+    BinaryOpKind.CmpGES: "CmpGE",
+    BinaryOpKind.MullS: "Mull",
+    BinaryOpKind.DivModS: "DivMod",
+    BinaryOpKind.CmpORDS: "CmpORD",
+    BinaryOpKind.MullSV: "MullV",
+    BinaryOpKind.MulHiSV: "MulHiV",
+    BinaryOpKind.DivSV: "DivV",
+    BinaryOpKind.MaxSV: "MaxV",
+    BinaryOpKind.MinSV: "MinV",
+    BinaryOpKind.QAddSV: "QAddV",
+    BinaryOpKind.QSubSV: "QSubV",
+    BinaryOpKind.HAddSV: "HAddV",
+    BinaryOpKind.HSubSV: "HSubV",
+    BinaryOpKind.CmpLTSV: "CmpLTV",
+    BinaryOpKind.CmpLESV: "CmpLEV",
+    BinaryOpKind.CmpGTSV: "CmpGTV",
+    BinaryOpKind.CmpGESV: "CmpGEV",
+    BinaryOpKind.QNarrowBinSV: "QNarrowBinV",
+}
+
+
 class RustBinaryOp(RustExpression, BinaryOpNode):
     """
     Binary operations.
@@ -2174,7 +2203,7 @@ class RustBinaryOp(RustExpression, BinaryOpNode):
 
     __slots__ = ("_cstyle_null_cmp", "common_type", "lhs", "op", "rhs", "tags")
 
-    def __init__(self, op, lhs, rhs, tags=None, **kwargs):
+    def __init__(self, op: str, lhs, rhs, tags=None, **kwargs):
         super().__init__(**kwargs)
 
         self.op = str(op)
@@ -4406,7 +4435,7 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
         rhs = self._handle(expr.operands[1])
 
         return RustBinaryOp(
-            expr.op,
+            _RUST_BINOP_NAMES.get(expr.op, expr.op.name),
             lhs,
             rhs,
             tags=expr.tags,

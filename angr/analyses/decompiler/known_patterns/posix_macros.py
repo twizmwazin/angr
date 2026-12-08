@@ -82,8 +82,6 @@ from .pattern import KnownPattern, PatternParam
 from .templates import make_template
 
 if TYPE_CHECKING:
-    from angr.ailment.expression import Expression
-
     from .context import PatternContext
 
 # <sys/stat.h>: the file-type field mask and the seven legal type values
@@ -161,13 +159,8 @@ def _shifted_status() -> PChoice:
 
 def _wifsignaled_shifted_arms():
     """Both operand orders of the shifted comparison against 0x2000000."""
-    yield BinaryOpKind.CmpLE, (PConst(0x2000000), _shifted_status())
-    yield BinaryOpKind.CmpGE, (_shifted_status(), PConst(0x2000000))
-
-
-def _signed_cmp(bindings: dict[str, Expression]) -> bool:
-    cmp_expr = bindings.get("cmp")
-    return cmp_expr is not None and bool(getattr(cmp_expr, "signed", False))
+    yield BinaryOpKind.CmpLES, (PConst(0x2000000), _shifted_status())
+    yield BinaryOpKind.CmpGES, (_shifted_status(), PConst(0x2000000))
 
 
 def _build_wifsignaled(ctx: PatternContext) -> KnownPattern:  # pylint:disable=unused-argument
@@ -179,7 +172,7 @@ def _build_wifsignaled(ctx: PatternContext) -> KnownPattern:  # pylint:disable=u
         call_name="WIFSIGNALED",
         pattern=PChoice(
             PBinOp(
-                BinaryOpKind.CmpGT,
+                BinaryOpKind.CmpGTS,
                 (
                     PBinOp(
                         BinaryOpKind.Add, (PBinOp(BinaryOpKind.And, (macro_operand("status"), PConst(0x7F))), PConst(1))
@@ -206,7 +199,6 @@ def _build_wifsignaled(ctx: PatternContext) -> KnownPattern:  # pylint:disable=u
         ),
         params=(PatternParam("status", "int"),),
         returnty="int",
-        where=_signed_cmp,
     )
 
 

@@ -129,13 +129,15 @@ class TestAILExec(unittest.TestCase):
 
         left = ailment.expression.Const(None, 0xFF008877, 32)
         right = ailment.expression.Const(None, 0x11111111, 32)
-        for signed, expected in ((True, 0x0808CC44), (False, 0x88084C44)):
-            with self.subTest(signed=signed):
+        for op, expected in (
+            (ailment.expression.BinaryOpKind.HAddSV, 0x0808CC44),
+            (ailment.expression.BinaryOpKind.HAddV, 0x88084C44),
+        ):
+            with self.subTest(op=op):
                 expr = ailment.expression.BinaryOp(
                     None,
-                    ailment.expression.BinaryOpKind.HAddV,
+                    op,
                     (left, right),
-                    signed,
                     bits=32,
                     vector_count=4,
                     vector_size=8,

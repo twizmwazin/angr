@@ -19,9 +19,13 @@ _BOOL_OPS = frozenset(
         BinaryOpKind.CmpEQ,
         BinaryOpKind.CmpNE,
         BinaryOpKind.CmpLT,
+        BinaryOpKind.CmpLTS,
         BinaryOpKind.CmpLE,
+        BinaryOpKind.CmpLES,
         BinaryOpKind.CmpGT,
+        BinaryOpKind.CmpGTS,
         BinaryOpKind.CmpGE,
+        BinaryOpKind.CmpGES,
     }
 )
 _SOURCE_LOGIC_OPS = frozenset({BinaryOpKind.And, BinaryOpKind.Or, BinaryOpKind.LogicalAnd, BinaryOpKind.LogicalOr})
