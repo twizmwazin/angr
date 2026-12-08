@@ -9,8 +9,12 @@ import re
 import unittest
 
 import angr
+from angr.ailment import Block
+from angr.ailment.expression import BinaryOp, BinaryOpKind, Const, VirtualVariable, VirtualVariableCategory
+from angr.ailment.statement import ConditionalJump
 from angr.analyses.decompiler.optimization_passes import LoweredSwitchSimplifier
 from angr.analyses.decompiler.presets import DECOMPILATION_PRESETS
+from angr.analyses.decompiler.variable_map import VariableMap
 from tests.common import bin_location, load_project_with_scoped_cfg
 
 test_location = os.path.join(bin_location, "tests")
@@ -34,6 +38,24 @@ CHAR_SCAN_LOOP_CODE = bytes.fromhex(
     "b800000000c3eba590b801000000c3"
 )
 
+# an if-cascade on a signed variable: everything that is not positive (and not 3) takes the second branch.
+#
+# void f(int v, void (*g)(int)) {
+#     if (v == 3) { g(0x11); g(1); return; }
+#     if (v > 0) {
+#         if (v == 5) { g(0x22); g(2); return; }
+#         if (v == 7) { g(0x33); g(3); return; }
+#         if (v == 9) { g(0x44); g(4); return; }
+#         return;
+#     }
+#     g(0x55); g(5);
+# }
+SIGNED_CASCADE_CODE = bytes.fromhex(
+    "534889f383ff03742385ff7e4f83ff05742a83ff07743583ff09754ebf44000000ffd6bf04000000ffd3eb3ebf11000000ffd6bf01"
+    "000000ffd3eb2ebf22000000ffd6bf02000000ffd3eb1ebf33000000ffd6bf03000000ffd3eb0ebf55000000ffd6bf05000000ffd3"
+    "5bc3"
+)
+
 # a switch lowered into a binary search tree: the entry block compares the variable against a pivot and
 # each subtree is a "greater-than" node whose two eq-chains share the case bodies and the default.
 #
@@ -53,6 +75,14 @@ SWITCH_TREE_CODE = bytes.fromhex(
     "742381ff800000007422eb2781ffa0000000740a81ffb00000007409eb15b801000000eb10b802000000eb09b8030000"
     "00eb0231c00306c3"
 )
+
+
+def _ordered_comparison_block(op: BinaryOpKind, value: int, signed: bool) -> Block:
+    """A block ending in ``if (v <op> value) goto 0x1000; else goto 0x2000;`` on a 32-bit variable ``v``."""
+    v = VirtualVariable(1, 1, 32, VirtualVariableCategory.REGISTER, oident=16)
+    cond = BinaryOp(2, op, [v, Const(3, value, 32)], signed, bits=1)
+    stmt = ConditionalJump(4, cond, Const(5, 0x1000, 64), Const(6, 0x2000, 64), ins_addr=0x400000)
+    return Block(0x400000, 4, statements=[stmt])
 
 
 class TestLoweredSwitchSimplifier(unittest.TestCase):
@@ -93,6 +123,45 @@ class TestLoweredSwitchSimplifier(unittest.TestCase):
         dec = proj.analyses.Decompiler(func, cfg=cfg.model, optimization_passes=all_optimization_passes)
         assert dec.codegen is not None and dec.codegen.text is not None
         assert "while" in dec.codegen.text
+
+    def test_signed_ordered_comparison_bounds(self):
+        # a greater-than node splits the values of the variable at its threshold: (v > threshold) on one side,
+        # (v <= threshold) on the other. signed thresholds are sign-biased (the sign bit flipped), so they are ordered
+        # as signed values
+        for op, value, signed, threshold, gt_addr in (
+            (BinaryOpKind.CmpGT, 10, False, 10, 0x1000),
+            (BinaryOpKind.CmpLE, 10, False, 10, 0x2000),
+            (BinaryOpKind.CmpLT, 10, False, 9, 0x2000),
+            (BinaryOpKind.CmpGT, 0, True, 0x8000_0000, 0x1000),
+            (BinaryOpKind.CmpLE, 0xFFFF_FFFF, True, 0x7FFF_FFFF, 0x2000),
+            (BinaryOpKind.CmpLT, 0, True, 0x7FFF_FFFF, 0x2000),
+        ):
+            with self.subTest(op=op, value=value, signed=signed):
+                r = LoweredSwitchSimplifier._find_switch_variable_comparison_type_c(
+                    _ordered_comparison_block(op, value, signed), VariableMap()
+                )
+                assert r is not None
+                _, op_str, _, r_threshold, _, r_gt_addr, _, r_le_addr, _ = r
+                assert op_str == ("sgt" if signed else "gt")
+                assert r_threshold == threshold
+                assert r_gt_addr == gt_addr
+                assert r_le_addr == 0x3000 - gt_addr
+
+    def test_signed_cascade_keeps_negative_values(self):
+        # a signed (v > 0) split leaves every v <= 0 on its false side. tracking the bounds as unsigned values pinned
+        # that side to v == 0, and the cascade became a switch with a "case 0" that negative values never reach
+        proj = angr.load_shellcode(SIGNED_CASCADE_CODE, "AMD64", load_address=0x400000)
+        cfg = proj.analyses.CFGFast(normalize=True)
+        all_optimization_passes = DECOMPILATION_PRESETS["full"].get_optimization_passes(
+            "AMD64", "linux", additional_opts=[LoweredSwitchSimplifier]
+        )
+        dec = proj.analyses.Decompiler(
+            cfg.functions[0x400000], cfg=cfg.model, optimization_passes=all_optimization_passes, fail_fast=True
+        )
+        assert dec.codegen is not None and dec.codegen.text is not None
+        text = dec.codegen.text
+        assert "case 0:" not in text, text
+        assert re.search(r"if \(a0 <= 0\)\n\s+\{\n\s+a1\(0x55\);", text), text
 
     def test_gt_node_heading_a_cascade_keeps_its_in_edges(self):
         # each subtree of the tree is a cascade headed by a greater-than node. that node is the only entry into
