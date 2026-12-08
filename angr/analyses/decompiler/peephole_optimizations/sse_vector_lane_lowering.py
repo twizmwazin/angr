@@ -26,6 +26,7 @@ _ARITH_OPS: dict[BinaryOpKind, BinaryOpKind] = {
     BinaryOpKind.SubV: BinaryOpKind.Sub,
     BinaryOpKind.MulV: BinaryOpKind.Mul,
     BinaryOpKind.DivV: BinaryOpKind.Div,
+    BinaryOpKind.DivSV: BinaryOpKind.DivS,
     BinaryOpKind.AddFV: BinaryOpKind.AddF,
     BinaryOpKind.SubFV: BinaryOpKind.SubF,
     BinaryOpKind.MulFV: BinaryOpKind.MulF,
@@ -42,6 +43,10 @@ _CMP_OPS: dict[BinaryOpKind, BinaryOpKind] = {
     BinaryOpKind.CmpLEV: BinaryOpKind.CmpLE,
     BinaryOpKind.CmpGTV: BinaryOpKind.CmpGT,
     BinaryOpKind.CmpGEV: BinaryOpKind.CmpGE,
+    BinaryOpKind.CmpLTSV: BinaryOpKind.CmpLTS,
+    BinaryOpKind.CmpLESV: BinaryOpKind.CmpLES,
+    BinaryOpKind.CmpGTSV: BinaryOpKind.CmpGTS,
+    BinaryOpKind.CmpGESV: BinaryOpKind.CmpGES,
     BinaryOpKind.CmpEQFV: BinaryOpKind.CmpEQF,
     BinaryOpKind.CmpNEFV: BinaryOpKind.CmpNEF,
     BinaryOpKind.CmpLTFV: BinaryOpKind.CmpLTF,
@@ -118,14 +123,13 @@ def lower_lane0(expr: BinaryOp | Convert, manager: Manager) -> Expression | None
         # the shift amount is a single 8-bit immediate shared by all lanes
         if rhs.bits > lane:
             return None
-        return BinaryOp(expr.idx, _SHIFT_OPS[op], [lane0(lhs, lane, manager), rhs], False, bits=lane, **expr.tags)
+        return BinaryOp(expr.idx, _SHIFT_OPS[op], [lane0(lhs, lane, manager), rhs], bits=lane, **expr.tags)
 
     if op in _ARITH_OPS:
         return BinaryOp(
             expr.idx,
             _ARITH_OPS[op],
             [lane0(lhs, lane, manager), lane0(rhs, lane, manager)],
-            expr.signed,
             bits=lane,
             rounding_mode=expr.rounding_mode,
             **expr.tags,
@@ -136,7 +140,6 @@ def lower_lane0(expr: BinaryOp | Convert, manager: Manager) -> Expression | None
             expr.idx,
             _FP_MINMAX_OPS[op],
             [lane0(lhs, lane, manager), lane0(rhs, lane, manager)],
-            False,
             bits=lane,
             **expr.tags,
         )
@@ -147,7 +150,6 @@ def lower_lane0(expr: BinaryOp | Convert, manager: Manager) -> Expression | None
             manager.next_atom(),
             _CMP_OPS[op],
             [lane0(lhs, lane, manager), lane0(rhs, lane, manager)],
-            expr.signed,
             bits=1,
             **expr.tags,
         )

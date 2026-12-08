@@ -218,7 +218,7 @@ class InsertExtractReverter(OptimizationPass):
         else:
             high, low = lo_ins.value, hi_ins.value
         concat = BinaryOp(
-            outer_insert.idx, BinaryOpKind.Concat, [high, low], False, bits=outer_insert.bits, **outer_insert.tags
+            outer_insert.idx, BinaryOpKind.Concat, [high, low], bits=outer_insert.bits, **outer_insert.tags
         )
         return [Assignment(stmt1.idx, stmt1.dst, concat, **stmt1.tags)]
 

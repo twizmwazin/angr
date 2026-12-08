@@ -492,9 +492,9 @@ class TestBinaryOpFloatingPoint(unittest.TestCase):
         a = Register(0, 0, 32)
         b = Register(1, 8, 32)
         c = Const(2, 0, 32)
-        le = ailment.expression.BinaryOp(3, ailment.expression.BinaryOpKind.CmpLEF, [a, c], False, bits=1)
-        ge = ailment.expression.BinaryOp(4, ailment.expression.BinaryOpKind.CmpGE, [a, b], True, bits=1)
-        disj = ailment.expression.BinaryOp(5, ailment.expression.BinaryOpKind.LogicalOr, [le, ge], False, bits=1)
+        le = ailment.expression.BinaryOp(3, ailment.expression.BinaryOpKind.CmpLEF, [a, c], bits=1)
+        ge = ailment.expression.BinaryOp(4, ailment.expression.BinaryOpKind.CmpGES, [a, b], bits=1)
+        disj = ailment.expression.BinaryOp(5, ailment.expression.BinaryOpKind.LogicalOr, [le, ge], bits=1)
 
         # !(a <= c || a >= b) => a > c && a < b
         neg = ailment.expression.negate(disj, mgr)
@@ -502,18 +502,18 @@ class TestBinaryOpFloatingPoint(unittest.TestCase):
         assert neg.op == BinaryOpKind.LogicalAnd
         gt, lt = neg.operands
         assert gt.op == BinaryOpKind.CmpGTF and gt.operands[0] == a and gt.operands[1] == c
-        assert lt.op == BinaryOpKind.CmpLT and lt.signed is True and lt.operands[0] == a and lt.operands[1] == b
+        assert lt.op == BinaryOpKind.CmpLTS and lt.operands[0] == a and lt.operands[1] == b
 
         # nested: !((a <= c || a >= b) && !a) => (a > c && a < b) || a
         not_a = ailment.expression.UnaryOp(6, ailment.expression.UnaryOpKind.Not, a)
-        conj = ailment.expression.BinaryOp(7, ailment.expression.BinaryOpKind.LogicalAnd, [disj, not_a], False, bits=1)
+        conj = ailment.expression.BinaryOp(7, ailment.expression.BinaryOpKind.LogicalAnd, [disj, not_a], bits=1)
         neg = ailment.expression.negate(conj, mgr)
         assert neg.op == BinaryOpKind.LogicalOr
         assert neg.operands[0].op == BinaryOpKind.LogicalAnd and neg.operands[1] == a
 
         # a leaf that would need a raw Not keeps the whole negation outside
         call = ailment.expression.Call(8, "f", bits=32)
-        disj = ailment.expression.BinaryOp(9, ailment.expression.BinaryOpKind.LogicalOr, [le, call], False, bits=1)
+        disj = ailment.expression.BinaryOp(9, ailment.expression.BinaryOpKind.LogicalOr, [le, call], bits=1)
         neg = ailment.expression.negate(disj, mgr)
         assert isinstance(neg, ailment.expression.UnaryOp) and neg.op == UnaryOpKind.Not and neg.operand == disj
 

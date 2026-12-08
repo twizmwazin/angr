@@ -65,9 +65,7 @@ class OuterWalker(SequenceWalker):
     @staticmethod
     def _swap_expr_op(new_op: BinaryOpKind, atom: BinaryOp) -> Expression:
         # swap
-        return BinaryOp(
-            atom.idx, new_op, (atom.operands[1], atom.operands[0]), atom.signed, bits=atom.bits, **atom.tags
-        )
+        return BinaryOp(atom.idx, new_op, (atom.operands[1], atom.operands[0]), bits=atom.bits, **atom.tags)
 
 
 class ExpressionReplacer(AILBlockRewriter):

@@ -64,16 +64,22 @@ from .string_compares import LengthFacts, StringCompareFolder, StringSwitchFlatt
 
 l = logging.getLogger(__name__)
 
-_COMPARISONS = frozenset(
-    {
-        BinaryOpKind.CmpEQ,
-        BinaryOpKind.CmpNE,
-        BinaryOpKind.CmpLT,
-        BinaryOpKind.CmpLE,
-        BinaryOpKind.CmpGT,
-        BinaryOpKind.CmpGE,
-    }
-)
+# ``cmpstring(a, b) <op> 0`` -> the string comparison ``a <op'> b`` it stands for. Strings have one ordering, so the
+# signed and the unsigned integer comparison of the result both become the plain string comparison.
+_STRING_COMPARISON = {
+    BinaryOpKind.CmpEQ: BinaryOpKind.CmpEQ,
+    BinaryOpKind.CmpNE: BinaryOpKind.CmpNE,
+    BinaryOpKind.CmpLT: BinaryOpKind.CmpLT,
+    BinaryOpKind.CmpLTS: BinaryOpKind.CmpLT,
+    BinaryOpKind.CmpLE: BinaryOpKind.CmpLE,
+    BinaryOpKind.CmpLES: BinaryOpKind.CmpLE,
+    BinaryOpKind.CmpGT: BinaryOpKind.CmpGT,
+    BinaryOpKind.CmpGTS: BinaryOpKind.CmpGT,
+    BinaryOpKind.CmpGE: BinaryOpKind.CmpGE,
+    BinaryOpKind.CmpGES: BinaryOpKind.CmpGE,
+}
+# an integer compared with these is read as two's complement
+_SIGNED_ORDERINGS = frozenset({BinaryOpKind.CmpLTS, BinaryOpKind.CmpLES, BinaryOpKind.CmpGTS, BinaryOpKind.CmpGES})
 _PTR = 0
 
 
@@ -160,7 +166,7 @@ class _Base:
         if not self.off:
             return self.addr
         return BinaryOp(
-            manager.next_atom(), BinaryOpKind.Add, [self.addr, Const(manager.next_atom(), self.off, arch.bits)], False
+            manager.next_atom(), BinaryOpKind.Add, [self.addr, Const(manager.next_atom(), self.off, arch.bits)]
         )
 
     def value(self, manager, arch, size: int | None, tags, name: str | None = None) -> Expression | None:
@@ -798,7 +804,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         return Convert(self.manager.next_atom(), expr.bits, bits, False, expr, **expr.tags)
 
     def compare(self, op: BinaryOpKind, lhs: Expression, rhs: Expression, bits: int | None, tags) -> Expression:
-        cmp = BinaryOp(self.manager.next_atom(), op, [lhs, rhs], False, bits=1, **tags)
+        cmp = BinaryOp(self.manager.next_atom(), op, [lhs, rhs], bits=1, **tags)
         return self.to_bits(cmp, bits)
 
     #
@@ -1382,9 +1388,9 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                 return self.compare(_NEGATED[inner.op], inner.operands[0], inner.operands[1], expr.bits, expr.tags)
             return None
         # cmpstring(a, b) <op> 0  ->  a <op> b
-        if expr.op not in _COMPARISONS:
+        op = _STRING_COMPARISON.get(expr.op)
+        if op is None:
             return None
-        op = expr.op
         if _const(lhs) == 0 and isinstance(_strip_converts(rhs), Call):
             lhs, rhs = rhs, lhs
             op = _SWAPPED[op]
@@ -1400,7 +1406,11 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
 
     def _contains(self, call: Call, op: BinaryOpKind, expr: BinaryOp) -> Expression | None:
         """``strings.Index(s, sub) >= 0`` is ``strings.Contains(s, sub)`` (``< 0``: its negation)."""
-        if op not in (BinaryOpKind.CmpGE, BinaryOpKind.CmpLT) or not expr.signed or len(call.args or ()) != 2:
+        if (
+            op not in (BinaryOpKind.CmpGE, BinaryOpKind.CmpLT)
+            or expr.op not in _SIGNED_ORDERINGS
+            or len(call.args or ()) != 2
+        ):
             return None
         contains = self.builtin(
             call, "strings.Contains", list(call.args), bits=1, arg_types=["string", "string"], go_result_type="bool"
@@ -1752,7 +1762,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             return Const(self.manager.next_atom(), n - count, bits)
         if self.values.same(new_len, num):
             return Const(self.manager.next_atom(), 0, bits)
-        return BinaryOp(self.manager.next_atom(), BinaryOpKind.Sub, [new_len, num], False, bits=bits, **new_len.tags)
+        return BinaryOp(self.manager.next_atom(), BinaryOpKind.Sub, [new_len, num], bits=bits, **new_len.tags)
 
     def _match_diamond(self, g: _Growth, base: _Base, old_cap, new_len) -> None:
         """
@@ -1866,9 +1876,13 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
     def _is_grow_check(self, cond, base: _Base, old_cap, new_len) -> bool:
         if not isinstance(cond, BinaryOp) or cond.op not in (
             BinaryOpKind.CmpLT,
+            BinaryOpKind.CmpLTS,
             BinaryOpKind.CmpLE,
+            BinaryOpKind.CmpLES,
             BinaryOpKind.CmpGT,
+            BinaryOpKind.CmpGTS,
             BinaryOpKind.CmpGE,
+            BinaryOpKind.CmpGES,
             BinaryOpKind.CmpEQ,
             BinaryOpKind.CmpNE,
         ):

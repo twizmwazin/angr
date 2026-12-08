@@ -508,7 +508,7 @@ class TestPointerOffsetLabels(unittest.TestCase):
             RichR(claripy.BVS("ptr", bits), typevar=ptr_typevar),
             RichR(claripy.BVV(value, bits)),
         )
-        expr = ailment.Expr.BinaryOp(0, op, [ailment.Expr.Const(0, 0, bits), ailment.Expr.Const(1, value, bits)], False)
+        expr = ailment.Expr.BinaryOp(0, op, [ailment.Expr.Const(0, 0, bits), ailment.Expr.Const(1, value, bits)])
 
         result = engine._handle_binop_Add(expr) if op == BinaryOpKind.Add else engine._handle_binop_Sub(expr)
         assert isinstance(result.typevar, DerivedTypeVariable)

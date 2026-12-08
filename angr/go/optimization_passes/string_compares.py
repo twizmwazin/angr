@@ -39,6 +39,10 @@ _NEGATE = {
     BinaryOpKind.CmpGE: BinaryOpKind.CmpLT,
     BinaryOpKind.CmpLE: BinaryOpKind.CmpGT,
     BinaryOpKind.CmpGT: BinaryOpKind.CmpLE,
+    BinaryOpKind.CmpLTS: BinaryOpKind.CmpGES,
+    BinaryOpKind.CmpGES: BinaryOpKind.CmpLTS,
+    BinaryOpKind.CmpLES: BinaryOpKind.CmpGTS,
+    BinaryOpKind.CmpGTS: BinaryOpKind.CmpLES,
 }
 _SWAP = {
     BinaryOpKind.CmpEQ: BinaryOpKind.CmpEQ,
@@ -47,7 +51,13 @@ _SWAP = {
     BinaryOpKind.CmpGT: BinaryOpKind.CmpLT,
     BinaryOpKind.CmpLE: BinaryOpKind.CmpGE,
     BinaryOpKind.CmpGE: BinaryOpKind.CmpLE,
+    BinaryOpKind.CmpLTS: BinaryOpKind.CmpGTS,
+    BinaryOpKind.CmpGTS: BinaryOpKind.CmpLTS,
+    BinaryOpKind.CmpLES: BinaryOpKind.CmpGES,
+    BinaryOpKind.CmpGES: BinaryOpKind.CmpLES,
 }
+# the comparisons that read their operands as two's complement
+_SIGNED_CMPS = frozenset({BinaryOpKind.CmpLTS, BinaryOpKind.CmpLES, BinaryOpKind.CmpGTS, BinaryOpKind.CmpGES})
 
 
 def _strip(expr: Expression) -> Expression:
@@ -59,13 +69,16 @@ def _strip(expr: Expression) -> Expression:
 def _cmp_with_const(cond: Expression) -> tuple[BinaryOpKind, Expression, int] | None:
     """``x <op> c`` (either operand order, ``c`` an integer constant) -> (op, x, c)."""
     cond = _strip(cond)
-    if not isinstance(cond, BinaryOp) or cond.op not in _NEGATE:
+    if not isinstance(cond, BinaryOp):
+        return None
+    op = cond.op
+    if op not in _NEGATE:
         return None
     a, b = (_strip(o) for o in cond.operands)
     if isinstance(b, Const) and b.is_int and not isinstance(a, Const):
-        return cond.op, a, b.value_int
+        return op, a, b.value_int
     if isinstance(a, Const) and a.is_int and not isinstance(b, Const):
-        return _SWAP[cond.op], b, a.value_int
+        return _SWAP[op], b, a.value_int
     return None
 
 
@@ -89,13 +102,13 @@ class _Interval:
             self.lo, self.hi = max(self.lo, c), c if self.hi is None else min(self.hi, c)
         elif op == BinaryOpKind.CmpNE:
             self.excluded.add(c)
-        elif op == BinaryOpKind.CmpLT:
+        elif op in (BinaryOpKind.CmpLT, BinaryOpKind.CmpLTS):
             self.hi = c - 1 if self.hi is None else min(self.hi, c - 1)
-        elif op == BinaryOpKind.CmpLE:
+        elif op in (BinaryOpKind.CmpLE, BinaryOpKind.CmpLES):
             self.hi = c if self.hi is None else min(self.hi, c)
-        elif op == BinaryOpKind.CmpGT:
+        elif op in (BinaryOpKind.CmpGT, BinaryOpKind.CmpGTS):
             self.lo = max(self.lo, c + 1)
-        elif op == BinaryOpKind.CmpGE:
+        elif op in (BinaryOpKind.CmpGE, BinaryOpKind.CmpGES):
             self.lo = max(self.lo, c)
 
     def low(self) -> int:
@@ -605,13 +618,13 @@ class StringSwitchFlattener:
         x = hit[1]
         values = self._r.values
         if values.is_len_of(x, base):
-            return "len", hit, cast(BinaryOp, cond).signed
+            return "len", hit, hit[0] in _SIGNED_CMPS
         if isinstance(x, VirtualVariable):
             x = _strip(values.expand(x))
         if isinstance(x, Load):
             ptr, off = _addr_and_offset(x.addr)
             if ptr is not None and values.piece(ptr, base) == 0:
-                return "bytes", hit, cast(BinaryOp, cond).signed, off, x.size
+                return "bytes", hit, hit[0] in _SIGNED_CMPS, off, x.size
         return None
 
     def _jump_only(self, block: Block) -> bool:
@@ -847,6 +860,11 @@ def _eval_cmp(op: BinaryOpKind, a: int, b: int) -> bool:
         BinaryOpKind.CmpLE: a <= b,
         BinaryOpKind.CmpGT: a > b,
         BinaryOpKind.CmpGE: a >= b,
+        # the caller has already read both sides as signed
+        BinaryOpKind.CmpLTS: a < b,
+        BinaryOpKind.CmpLES: a <= b,
+        BinaryOpKind.CmpGTS: a > b,
+        BinaryOpKind.CmpGES: a >= b,
     }[op]
 
 

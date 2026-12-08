@@ -130,8 +130,7 @@ def _loop_carried_cycle(middle_src):
     mask = BinaryOp(
         None,
         BinaryOpKind.Or,
-        [BinaryOp(None, BinaryOpKind.And, [reg(1, rax), c(0xFF)], False, bits=32), c(1)],
-        False,
+        [BinaryOp(None, BinaryOpKind.And, [reg(1, rax), c(0xFF)], bits=32), c(1)],
         bits=32,
     )
     blocks = [
@@ -163,12 +162,12 @@ def _loop_carried_cycle(middle_src):
                 Assignment(
                     6,
                     reg(12, rbx),
-                    BinaryOp(None, BinaryOpKind.Add, [reg(11, rbx), c(1)], False, bits=32),
+                    BinaryOp(None, BinaryOpKind.Add, [reg(11, rbx), c(1)], bits=32),
                     ins_addr=loop + 8,
                 ),
                 ConditionalJump(
                     7,
-                    BinaryOp(None, BinaryOpKind.CmpNE, [reg(11, rbx), c(5)], False, bits=1),
+                    BinaryOp(None, BinaryOpKind.CmpNE, [reg(11, rbx), c(5)], bits=1),
                     Const(None, loop, 64),
                     Const(None, exit_, 64),
                     ins_addr=loop + 0xC,
@@ -220,7 +219,7 @@ class TestDeadCycleRemoval(unittest.TestCase):
         assert len(re.findall(rf"\b{call.group(1)} = ", text)) == 2, text
 
     def test_a_cycle_without_a_call_is_removed(self):
-        stmts = _loop_carried_cycle(lambda t: BinaryOp(None, BinaryOpKind.Add, [t, Const(None, 3, 32)], False, bits=32))
+        stmts = _loop_carried_cycle(lambda t: BinaryOp(None, BinaryOpKind.Add, [t, Const(None, 3, 32)], bits=32))
         rax_defs = {1, 2, 3}
         assert not any(
             isinstance(s, Assignment) and isinstance(s.dst, VirtualVariable) and s.dst.varid in rax_defs for s in stmts
@@ -247,7 +246,7 @@ def _loop_carried_cycle_through_a_temporary(extra_loop_stmts=()):
 
     rax, rbx = 16, 40
     t2 = VirtualVariable(None, 2, 32, VirtualVariableCategory.TMP, oident=2)
-    masked = BinaryOp(None, BinaryOpKind.And, [reg(1, rax), c(0xFF)], False, bits=32)
+    masked = BinaryOp(None, BinaryOpKind.And, [reg(1, rax), c(0xFF)], bits=32)
     blocks = [
         Block(
             entry,
@@ -272,20 +271,18 @@ def _loop_carried_cycle_through_a_temporary(extra_loop_stmts=()):
                     Phi(None, 32, [((entry, 0), reg(13, rbx)), ((loop, 0), reg(12, rbx))]),
                     ins_addr=loop,
                 ),
-                Assignment(4, t2, BinaryOp(None, BinaryOpKind.Or, [masked, c(1)], False, bits=32), ins_addr=loop + 3),
-                Assignment(
-                    5, reg(3, rax), BinaryOp(None, BinaryOpKind.Add, [t2, c(3)], False, bits=32), ins_addr=loop + 6
-                ),
+                Assignment(4, t2, BinaryOp(None, BinaryOpKind.Or, [masked, c(1)], bits=32), ins_addr=loop + 3),
+                Assignment(5, reg(3, rax), BinaryOp(None, BinaryOpKind.Add, [t2, c(3)], bits=32), ins_addr=loop + 6),
                 *extra_loop_stmts,
                 Assignment(
                     7,
                     reg(12, rbx),
-                    BinaryOp(None, BinaryOpKind.Add, [reg(11, rbx), c(1)], False, bits=32),
+                    BinaryOp(None, BinaryOpKind.Add, [reg(11, rbx), c(1)], bits=32),
                     ins_addr=loop + 8,
                 ),
                 ConditionalJump(
                     8,
-                    BinaryOp(None, BinaryOpKind.CmpNE, [reg(11, rbx), c(5)], False, bits=1),
+                    BinaryOp(None, BinaryOpKind.CmpNE, [reg(11, rbx), c(5)], bits=1),
                     Const(None, loop, 64),
                     Const(None, exit_, 64),
                     ins_addr=loop + 0xC,
@@ -370,7 +367,7 @@ def _nested(manager, depth):
     x = VirtualVariable(manager.next_atom(), 1, 64, VirtualVariableCategory.REGISTER, oident=16)
     expr = x
     for i in range(depth):
-        expr = BinaryOp(manager.next_atom(), BinaryOpKind.Add, [expr, Const(manager.next_atom(), i, 64)], False)
+        expr = BinaryOp(manager.next_atom(), BinaryOpKind.Add, [expr, Const(manager.next_atom(), i, 64)])
     return expr
 
 

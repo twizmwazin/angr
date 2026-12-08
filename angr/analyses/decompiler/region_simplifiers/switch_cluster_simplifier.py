@@ -123,9 +123,13 @@ class SwitchClusterFinder(SequenceWalker):
             cond = cond.operand
         if isinstance(cond, ailment.Expr.BinaryOp) and cond.op in {
             BinaryOpKind.CmpLE,
+            BinaryOpKind.CmpLES,
             BinaryOpKind.CmpLT,
+            BinaryOpKind.CmpLTS,
             BinaryOpKind.CmpGE,
+            BinaryOpKind.CmpGES,
             BinaryOpKind.CmpGT,
+            BinaryOpKind.CmpGTS,
             BinaryOpKind.CmpEQ,
             BinaryOpKind.CmpNE,
         }:
@@ -140,15 +144,15 @@ class SwitchClusterFinder(SequenceWalker):
             if v is not None and variable is not None:
                 real_op = ailment.Expr.BinaryOp.COMPARISON_NEGATION[cond.op] if negated else cond.op
                 # eliminate equal
-                if real_op == BinaryOpKind.CmpLE:
+                if real_op in {BinaryOpKind.CmpLE, BinaryOpKind.CmpLES}:
                     real_op = CmpOp.LT
                     v += 1
-                elif real_op == BinaryOpKind.CmpGE:
+                elif real_op in {BinaryOpKind.CmpGE, BinaryOpKind.CmpGES}:
                     real_op = CmpOp.GT
                     v -= 1
-                elif real_op == BinaryOpKind.CmpLT:
+                elif real_op in {BinaryOpKind.CmpLT, BinaryOpKind.CmpLTS}:
                     real_op = CmpOp.LT
-                elif real_op == BinaryOpKind.CmpGT:
+                elif real_op in {BinaryOpKind.CmpGT, BinaryOpKind.CmpGTS}:
                     real_op = CmpOp.GT
                 elif real_op == BinaryOpKind.CmpEQ:
                     real_op = CmpOp.EQ

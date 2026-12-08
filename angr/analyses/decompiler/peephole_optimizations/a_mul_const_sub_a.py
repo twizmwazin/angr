@@ -20,7 +20,6 @@ class AMulConstSubA(PeepholeOptimizationExprBase):
             and isinstance(expr.operands[0], BinaryOp)
             and expr.operands[0].op == BinaryOpKind.Mul
             and isinstance(expr.operands[0].operands[1], Const)
-            and expr.signed == expr.operands[0].signed
         ):
             a = expr.operands[1]
             if expr.operands[0].operands[0].likes(a):
@@ -29,7 +28,6 @@ class AMulConstSubA(PeepholeOptimizationExprBase):
                     expr.idx,
                     BinaryOpKind.Mul,
                     [a, Const(self.manager.next_atom(), N - 1, expr.bits, **expr.operands[0].operands[1].tags)],
-                    expr.signed,
                     **expr.tags,
                 )
 

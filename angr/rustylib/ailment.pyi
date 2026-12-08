@@ -135,9 +135,13 @@ class BinaryOpKind:
     Sub: ClassVar[BinaryOpKind]
     Mul: ClassVar[BinaryOpKind]
     Mull: ClassVar[BinaryOpKind]
+    MullS: ClassVar[BinaryOpKind]
     Div: ClassVar[BinaryOpKind]
+    DivS: ClassVar[BinaryOpKind]
     Mod: ClassVar[BinaryOpKind]
+    ModS: ClassVar[BinaryOpKind]
     DivMod: ClassVar[BinaryOpKind]
+    DivModS: ClassVar[BinaryOpKind]
     Max: ClassVar[BinaryOpKind]
     QAdd: ClassVar[BinaryOpKind]
     QSub: ClassVar[BinaryOpKind]
@@ -159,7 +163,12 @@ class BinaryOpKind:
     CmpLE: ClassVar[BinaryOpKind]
     CmpGT: ClassVar[BinaryOpKind]
     CmpGE: ClassVar[BinaryOpKind]
+    CmpLTS: ClassVar[BinaryOpKind]
+    CmpLES: ClassVar[BinaryOpKind]
+    CmpGTS: ClassVar[BinaryOpKind]
+    CmpGES: ClassVar[BinaryOpKind]
     CmpORD: ClassVar[BinaryOpKind]
+    CmpORDS: ClassVar[BinaryOpKind]
     CmpF: ClassVar[BinaryOpKind]
     CasCmpEQ: ClassVar[BinaryOpKind]
     CasCmpNE: ClassVar[BinaryOpKind]
@@ -189,14 +198,23 @@ class BinaryOpKind:
     SubV: ClassVar[BinaryOpKind]
     MulV: ClassVar[BinaryOpKind]
     MullV: ClassVar[BinaryOpKind]
+    MullSV: ClassVar[BinaryOpKind]
     MulHiV: ClassVar[BinaryOpKind]
+    MulHiSV: ClassVar[BinaryOpKind]
     DivV: ClassVar[BinaryOpKind]
+    DivSV: ClassVar[BinaryOpKind]
     MaxV: ClassVar[BinaryOpKind]
+    MaxSV: ClassVar[BinaryOpKind]
     MinV: ClassVar[BinaryOpKind]
+    MinSV: ClassVar[BinaryOpKind]
     QAddV: ClassVar[BinaryOpKind]
+    QAddSV: ClassVar[BinaryOpKind]
     QSubV: ClassVar[BinaryOpKind]
+    QSubSV: ClassVar[BinaryOpKind]
     HAddV: ClassVar[BinaryOpKind]
+    HAddSV: ClassVar[BinaryOpKind]
     HSubV: ClassVar[BinaryOpKind]
+    HSubSV: ClassVar[BinaryOpKind]
     ShlV: ClassVar[BinaryOpKind]
     ShrV: ClassVar[BinaryOpKind]
     SarV: ClassVar[BinaryOpKind]
@@ -211,6 +229,10 @@ class BinaryOpKind:
     CmpLEV: ClassVar[BinaryOpKind]
     CmpGTV: ClassVar[BinaryOpKind]
     CmpGEV: ClassVar[BinaryOpKind]
+    CmpLTSV: ClassVar[BinaryOpKind]
+    CmpLESV: ClassVar[BinaryOpKind]
+    CmpGTSV: ClassVar[BinaryOpKind]
+    CmpGESV: ClassVar[BinaryOpKind]
     CmpUNV: ClassVar[BinaryOpKind]
     AddFV: ClassVar[BinaryOpKind]
     SubFV: ClassVar[BinaryOpKind]
@@ -232,6 +254,7 @@ class BinaryOpKind:
     PermOrZeroV: ClassVar[BinaryOpKind]
     GetElemV: ClassVar[BinaryOpKind]
     QNarrowBinV: ClassVar[BinaryOpKind]
+    QNarrowBinSV: ClassVar[BinaryOpKind]
     Set: ClassVar[BinaryOpKind]
     ExpandBitsTo: ClassVar[BinaryOpKind]
     ExpandBitsToInt: ClassVar[BinaryOpKind]
@@ -430,7 +453,6 @@ class Expression:
         idx: int,
         op: BinaryOpKind,
         operands: Any,
-        signed: bool = ...,
         *,
         bits: int | None = ...,
         rounding_mode: RoundingMode | Expression | None = ...,
@@ -946,9 +968,6 @@ class BinaryOp(Op):
     def op(self) -> BinaryOpKind:
         """BinaryOp.op"""
     @property
-    def signed(self) -> bool:
-        """BinaryOp.signed"""
-    @property
     def rounding_mode(self) -> RoundingMode | Expression | None:
         """BinaryOp.rounding_mode"""
     @property
@@ -962,7 +981,6 @@ class BinaryOp(Op):
         idx: int | None,
         op: BinaryOpKind,
         operands: Any,
-        signed: bool = ...,
         *,
         bits: int | None = ...,
         rounding_mode: RoundingMode | Expression | None = ...,

@@ -223,7 +223,7 @@ class SimplifierAILEngine(
 
         if (operand_0, operand_1) != (expr.operands[0], expr.operands[1]):
             return ailment.expression.BinaryOp(
-                expr.idx, ailment.expression.BinaryOpKind.Mul, [operand_0, operand_1], expr.signed, **expr.tags
+                expr.idx, ailment.expression.BinaryOpKind.Mul, [operand_0, operand_1], **expr.tags
             )
         return expr
 
@@ -233,10 +233,10 @@ class SimplifierAILEngine(
         operand_1 = self._expr(expr.operands[1])
 
         if (operand_0, operand_1) != (expr.operands[0], expr.operands[1]):
-            return ailment.expression.BinaryOp(
-                expr.idx, ailment.expression.BinaryOpKind.Mull, [operand_0, operand_1], expr.signed, **expr.tags
-            )
+            return ailment.expression.BinaryOp(expr.idx, expr.op, [operand_0, operand_1], **expr.tags)
         return expr
+
+    _handle_binop_MullS = _handle_binop_Mull
 
     def _handle_expr_Convert(self, expr):
         operand_expr = self._expr(expr.operand)
@@ -294,7 +294,9 @@ class SimplifierAILEngine(
                 BinaryOpKind.Mul,
                 BinaryOpKind.Shl,
                 BinaryOpKind.Div,
+                BinaryOpKind.DivS,
                 BinaryOpKind.Mod,
+                BinaryOpKind.ModS,
                 BinaryOpKind.Add,
                 BinaryOpKind.Sub,
             }
@@ -317,7 +319,6 @@ class SimplifierAILEngine(
                         operand_expr.idx,
                         operand_expr.op,
                         [converted, converted_const],
-                        operand_expr.signed,
                         **expr.tags,
                     )
                 # TODO: the below optimization was unsound
@@ -329,7 +330,6 @@ class SimplifierAILEngine(
                 #        expr.to_bits == operand_expr.operands[0].from_bits:
                 #    return ailment.expression.BinaryOp(operand_expr.idx, operand_expr.op,
                 #                         [operand_expr.operands[0].operand, operand_expr.operands[1]],
-                #                         operand_expr.signed,
                 #                         **operand_expr.tags)
             elif (
                 isinstance(operand_expr.operands[0], ailment.expression.Convert)
@@ -340,11 +340,16 @@ class SimplifierAILEngine(
                 and expr.from_bits == operand_expr.operands[0].to_bits
                 and expr.to_bits == operand_expr.operands[1].from_bits
             ):
+                # the division and the remainder take the signedness of the conversion
+                op = operand_expr.op
+                if op in {BinaryOpKind.Div, BinaryOpKind.DivS}:
+                    op = BinaryOpKind.DivS if expr.is_signed else BinaryOpKind.Div
+                elif op in {BinaryOpKind.Mod, BinaryOpKind.ModS}:
+                    op = BinaryOpKind.ModS if expr.is_signed else BinaryOpKind.Mod
                 return ailment.expression.BinaryOp(
                     operand_expr.idx,
-                    operand_expr.op,
+                    op,
                     [operand_expr.operands[0].operand, operand_expr.operands[1].operand],
-                    expr.is_signed and operand_expr.op in {BinaryOpKind.Div, BinaryOpKind.Mod},
                     **operand_expr.tags,
                 )
 
@@ -442,7 +447,6 @@ class SimplifierAILEngine(
                 expr.idx,
                 expr.op,
                 (lhs, rhs),
-                expr.signed,
                 bits=expr.bits,
                 rounding_mode=expr.rounding_mode,
                 vector_count=expr.vector_count,
@@ -468,14 +472,18 @@ class SimplifierAILEngine(
     _handle_binop_MulV = _handle_binop_Default
 
     _handle_binop_MulHiV = _handle_binop_Default
+    _handle_binop_MulHiSV = _handle_binop_Default
 
     _handle_binop_Div = _handle_binop_Default
+    _handle_binop_DivS = _handle_binop_Default
 
     _handle_binop_DivV = _handle_binop_Default
+    _handle_binop_DivSV = _handle_binop_Default
 
     _handle_binop_DivF = _handle_binop_Default
 
     _handle_binop_Mod = _handle_binop_Default
+    _handle_binop_ModS = _handle_binop_Default
 
     _handle_binop_Xor = _handle_binop_Default
 
@@ -500,14 +508,19 @@ class SimplifierAILEngine(
     _handle_binop_CmpNE = _handle_binop_Default
 
     _handle_binop_CmpLT = _handle_binop_Default
+    _handle_binop_CmpLTS = _handle_binop_Default
 
     _handle_binop_CmpLE = _handle_binop_Default
+    _handle_binop_CmpLES = _handle_binop_Default
 
     _handle_binop_CmpGT = _handle_binop_Default
+    _handle_binop_CmpGTS = _handle_binop_Default
 
     _handle_binop_CmpGE = _handle_binop_Default
+    _handle_binop_CmpGES = _handle_binop_Default
 
     _handle_binop_CmpORD = _handle_binop_Default
+    _handle_binop_CmpORDS = _handle_binop_Default
 
     _handle_binop_Concat = _handle_binop_Default
 
@@ -544,24 +557,34 @@ class SimplifierAILEngine(
     _handle_binop_CmpNEV = _handle_binop_Default
 
     _handle_binop_CmpGEV = _handle_binop_Default
+    _handle_binop_CmpGESV = _handle_binop_Default
 
     _handle_binop_CmpGTV = _handle_binop_Default
+    _handle_binop_CmpGTSV = _handle_binop_Default
 
     _handle_binop_CmpLEV = _handle_binop_Default
+    _handle_binop_CmpLESV = _handle_binop_Default
 
     _handle_binop_CmpLTV = _handle_binop_Default
+    _handle_binop_CmpLTSV = _handle_binop_Default
 
     _handle_binop_MinV = _handle_binop_Default
+    _handle_binop_MinSV = _handle_binop_Default
 
     _handle_binop_MaxV = _handle_binop_Default
+    _handle_binop_MaxSV = _handle_binop_Default
 
     _handle_binop_HAddV = _handle_binop_Default
+    _handle_binop_HAddSV = _handle_binop_Default
 
     _handle_binop_QAddV = _handle_binop_Default
+    _handle_binop_QAddSV = _handle_binop_Default
 
     _handle_binop_QSubV = _handle_binop_Default
+    _handle_binop_QSubSV = _handle_binop_Default
 
     _handle_binop_QNarrowBinV = _handle_binop_Default
+    _handle_binop_QNarrowBinSV = _handle_binop_Default
 
     _handle_binop_PermV = _handle_binop_Default
 

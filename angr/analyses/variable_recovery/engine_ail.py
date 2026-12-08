@@ -1315,8 +1315,7 @@ class SimEngineVRAIL(
         r0, r1 = self._expr_pair(arg0, arg1, non_pointer=True)
         return self._fp_arith_result(expr, r0, r1)
 
-    @ail_binop_handler
-    def _handle_binop_Mull(self, expr):
+    def _widening_mul(self, expr, signed: bool):
         arg0, arg1 = expr.operands
 
         r0 = self._expr_bv(arg0, non_pointer=True)
@@ -1326,7 +1325,7 @@ class SimEngineVRAIL(
         operand_size = arg0.bits
 
         # emit signedness constraints based on signed/unsigned multiply
-        int_type_func = typeconsts.signed_int_type if expr.signed else typeconsts.unsigned_int_type
+        int_type_func = typeconsts.signed_int_type if signed else typeconsts.unsigned_int_type
         if isinstance(r0.typevar, typevars.TypeVariable):
             tc = typevars.Subtype(r0.typevar, int_type_func(operand_size))
             self.state.add_type_constraint(tc)
@@ -1337,12 +1336,12 @@ class SimEngineVRAIL(
         if r0.data.concrete and r1.data.concrete:
             # constants
             if r0.data.size() < result_size:
-                if expr.signed:
+                if signed:
                     r0.data = claripy.SignExt(result_size - r0.data.size(), r0.data)
                 else:
                     r0.data = claripy.ZeroExt(result_size - r0.data.size(), r0.data)
             if r1.data.size() < result_size:
-                if expr.signed:
+                if signed:
                     r1.data = claripy.SignExt(result_size - r1.data.size(), r1.data)
                 else:
                     r1.data = claripy.ZeroExt(result_size - r1.data.size(), r1.data)
@@ -1355,7 +1354,14 @@ class SimEngineVRAIL(
         )
 
     @ail_binop_handler
-    def _handle_binop_Div(self, expr):
+    def _handle_binop_Mull(self, expr):
+        return self._widening_mul(expr, False)
+
+    @ail_binop_handler
+    def _handle_binop_MullS(self, expr):
+        return self._widening_mul(expr, True)
+
+    def _int_div(self, expr, signed: bool):
         arg0, arg1 = expr.operands
 
         r0, r1 = self._expr_pair(arg0, arg1, non_pointer=True)
@@ -1363,7 +1369,7 @@ class SimEngineVRAIL(
         to_size = r1.bits
 
         # emit signedness constraints
-        int_type_func = typeconsts.signed_int_type if expr.signed else typeconsts.unsigned_int_type
+        int_type_func = typeconsts.signed_int_type if signed else typeconsts.unsigned_int_type
         if isinstance(r0.typevar, typevars.TypeVariable):
             tc = typevars.Subtype(r0.typevar, int_type_func(arg0.bits))
             self.state.add_type_constraint(tc)
@@ -1375,7 +1381,7 @@ class SimEngineVRAIL(
             return self._fp_div_result(expr, r0, r1)
         if (r1.data == 0).is_true():
             quotient = self.state.top(to_size)
-        elif expr.signed:
+        elif signed:
             quotient = claripy.SDiv(r0.data, claripy.SignExt(from_size - to_size, r1.data))
         else:
             quotient = r0.data // claripy.ZeroExt(from_size - to_size, r1.data)
@@ -1384,6 +1390,14 @@ class SimEngineVRAIL(
             quotient,
             # | typevar=r0.typevar,  # FIXME: Handle typevars for Div
         )
+
+    @ail_binop_handler
+    def _handle_binop_Div(self, expr):
+        return self._int_div(expr, False)
+
+    @ail_binop_handler
+    def _handle_binop_DivS(self, expr):
+        return self._int_div(expr, True)
 
     @ail_binop_handler
     def _handle_binop_DivF(self, expr):
@@ -1402,8 +1416,7 @@ class SimEngineVRAIL(
             self.state.add_type_constraint(typevars.Subtype(ft, r1.typevar))
         return RichR(self.state.top(r1.bits), typevar=typevar)
 
-    @ail_binop_handler
-    def _handle_binop_Mod(self, expr):
+    def _int_mod(self, expr, signed: bool):
         arg0, arg1 = expr.operands
 
         r0 = self._expr_bv(arg0, non_pointer=True)
@@ -1411,7 +1424,7 @@ class SimEngineVRAIL(
         result_size = expr.bits
 
         # emit signedness constraints
-        int_type_func = typeconsts.signed_int_type if expr.signed else typeconsts.unsigned_int_type
+        int_type_func = typeconsts.signed_int_type if signed else typeconsts.unsigned_int_type
         if isinstance(r0.typevar, typevars.TypeVariable):
             tc = typevars.Subtype(r0.typevar, int_type_func(arg0.bits))
             self.state.add_type_constraint(tc)
@@ -1421,7 +1434,7 @@ class SimEngineVRAIL(
 
         if (r1.data == 0).is_true():
             remainder = self.state.top(result_size)
-        elif expr.signed:
+        elif signed:
             remainder = r0.data.SMod(r1.data)
         else:
             remainder = r0.data % r1.data
@@ -1434,6 +1447,14 @@ class SimEngineVRAIL(
             remainder,
             # | typevar=r0.typevar,  # FIXME: Handle typevars for Mod
         )
+
+    @ail_binop_handler
+    def _handle_binop_Mod(self, expr):
+        return self._int_mod(expr, False)
+
+    @ail_binop_handler
+    def _handle_binop_ModS(self, expr):
+        return self._int_mod(expr, True)
 
     @ail_binop_handler
     def _handle_binop_Xor(self, expr):
@@ -1738,27 +1759,35 @@ class SimEngineVRAIL(
 
     @ail_binop_handler
     def _handle_binop_CmpLT(self, expr):
-        if expr.signed:
-            return self._handle_binop_Cmp_Signed(expr)
         return self._handle_binop_Cmp_Default(expr)
+
+    @ail_binop_handler
+    def _handle_binop_CmpLTS(self, expr):
+        return self._handle_binop_Cmp_Signed(expr)
 
     @ail_binop_handler
     def _handle_binop_CmpLE(self, expr):
-        if expr.signed:
-            return self._handle_binop_Cmp_Signed(expr)
         return self._handle_binop_Cmp_Default(expr)
+
+    @ail_binop_handler
+    def _handle_binop_CmpLES(self, expr):
+        return self._handle_binop_Cmp_Signed(expr)
 
     @ail_binop_handler
     def _handle_binop_CmpGT(self, expr):
-        if expr.signed:
-            return self._handle_binop_Cmp_Signed(expr)
         return self._handle_binop_Cmp_Default(expr)
 
     @ail_binop_handler
+    def _handle_binop_CmpGTS(self, expr):
+        return self._handle_binop_Cmp_Signed(expr)
+
+    @ail_binop_handler
     def _handle_binop_CmpGE(self, expr):
-        if expr.signed:
-            return self._handle_binop_Cmp_Signed(expr)
         return self._handle_binop_Cmp_Default(expr)
+
+    @ail_binop_handler
+    def _handle_binop_CmpGES(self, expr):
+        return self._handle_binop_Cmp_Signed(expr)
 
     @ail_binop_handler
     def _handle_binop_Default(self, expr):
@@ -1790,9 +1819,11 @@ class SimEngineVRAIL(
 
     _handle_binop_SubV = _handle_binop_Default
     _handle_binop_DivV = _handle_binop_Default
+    _handle_binop_DivSV = _handle_binop_Default
     _handle_binop_AddV = _handle_binop_Default
     _handle_binop_MulV = _handle_binop_Default
     _handle_binop_MulHiV = _handle_binop_Default
+    _handle_binop_MulHiSV = _handle_binop_Default
     _handle_binop_Carry = _handle_binop_Default
     _handle_binop_Borrow = _handle_binop_Default
     _handle_binop_SCarry = _handle_binop_Default
@@ -1810,25 +1841,37 @@ class SimEngineVRAIL(
     _handle_binop_PermV = _handle_binop_Default
     _handle_binop_Set = _handle_binop_Default
     _handle_binop_MaxV = _handle_binop_Default
+    _handle_binop_MaxSV = _handle_binop_Default
     _handle_binop_MinV = _handle_binop_Default
+    _handle_binop_MinSV = _handle_binop_Default
 
     @ail_binop_handler
     def _handle_binop_HAddV(self, expr: ailment.expression.BinaryOp) -> RichR[claripy.ast.BV | claripy.ast.FP]:
         return cast(RichR[claripy.ast.BV | claripy.ast.FP], self._handle_binop_Default(expr))
 
+    _handle_binop_HAddSV = _handle_binop_HAddV
+
     # scalar FP max/min (from SSEScalarLowering) behave like a float Add
     _handle_binop_MaxF = _handle_binop_AddF
     _handle_binop_MinF = _handle_binop_AddF
     _handle_binop_QAddV = _handle_binop_Default
+    _handle_binop_QAddSV = _handle_binop_Default
     _handle_binop_QSubV = _handle_binop_Default
+    _handle_binop_QSubSV = _handle_binop_Default
     _handle_binop_QNarrowBinV = _handle_binop_Default
+    _handle_binop_QNarrowBinSV = _handle_binop_Default
     _handle_binop_CmpORD = _handle_binop_Default
+    _handle_binop_CmpORDS = _handle_binop_Default
     _handle_binop_CmpEQV = _handle_binop_Default
     _handle_binop_CmpNEV = _handle_binop_Default
     _handle_binop_CmpGEV = _handle_binop_Default
+    _handle_binop_CmpGESV = _handle_binop_Default
     _handle_binop_CmpGTV = _handle_binop_Default
+    _handle_binop_CmpGTSV = _handle_binop_Default
     _handle_binop_CmpLEV = _handle_binop_Default
+    _handle_binop_CmpLESV = _handle_binop_Default
     _handle_binop_CmpLTV = _handle_binop_Default
+    _handle_binop_CmpLTSV = _handle_binop_Default
     _handle_binop_CmpF = _handle_binop_Default
 
     @ail_unop_handler

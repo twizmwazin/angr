@@ -60,7 +60,7 @@ def make_blocks() -> list[Block]:
         16,
         statements=[
             Assignment(1, vv(10, 1), Const(11, 5, 64), **ins),
-            Assignment(2, vv(12, 2), BinaryOp(13, BinaryOpKind.Add, [vv(14, 1), Const(15, 1, 64)], False), **ins),
+            Assignment(2, vv(12, 2), BinaryOp(13, BinaryOpKind.Add, [vv(14, 1), Const(15, 1, 64)]), **ins),
             Assignment(3, Tmp(16, 0, 64), vv(17, 2), **ins),
             Store(4, vv(18, 2), Tmp(19, 0, 64), 8, "Iend_LE", **ins),
             # extra def: vvar_3 is first seen as the operand of a tagged Reference
@@ -92,7 +92,7 @@ def make_blocks() -> list[Block]:
             Assignment(
                 8,
                 vv(44, 10),
-                MultiStatementExpression(45, nested, BinaryOp(46, BinaryOpKind.Sub, [vv(47, 9), vv(48, 5)], False)),
+                MultiStatementExpression(45, nested, BinaryOp(46, BinaryOpKind.Sub, [vv(47, 9), vv(48, 5)])),
             ),
             Return(9, [vv(49, 10)]),
         ],
@@ -292,7 +292,7 @@ class TestBlockDefUse(unittest.TestCase):
 
     def test_block_has_ccalls(self):
         ccall = VEXCCallExpression(80, "amd64g_calculate_condition", [vv(81, 1), Const(82, 4, 64)], 64)
-        nonzero = BinaryOp(83, BinaryOpKind.CmpNE, [ccall, Const(84, 0, 64)], False)
+        nonzero = BinaryOp(83, BinaryOpKind.CmpNE, [ccall, Const(84, 0, 64)])
         nested: list[tuple[Statement, ...]] = [
             (ConditionalJump(85, nonzero, Const(86, 0x2000, 64), Const(87, 0x3000, 64)),),
             (Store(85, Load(86, nonzero, 8, "Iend_LE"), Const(87, 0, 64), 8, "Iend_LE"),),
@@ -317,7 +317,7 @@ class TestBlockDefUse(unittest.TestCase):
         reinterpret = Reinterpret(82, 64, "I", 64, "F", Load(83, vv(84, 1), 8, "Iend_LE"))
         exprs: list[Expression] = [dirty, reinterpret]
         for expr in exprs:
-            add = BinaryOp(85, BinaryOpKind.Add, [expr, Const(86, 1, 64)], False)
+            add = BinaryOp(85, BinaryOpKind.Add, [expr, Const(86, 1, 64)])
             nested: list[Statement] = [
                 Assignment(87, vv(88, 2), add),
                 Store(87, vv(88, 2), add, 8, "Iend_LE"),
