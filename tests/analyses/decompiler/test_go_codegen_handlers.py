@@ -159,7 +159,7 @@ class TestGoCodegenHandlers(unittest.TestCase):
         names = {_render(self.codegen._handle(r, is_expr=True)): n for n, r in regs.items()}
 
         def bop(op, lhs, rhs):
-            return BinaryOp(m.next_atom(), op, [lhs, rhs], False, bits=1 if op in COMPARISON_OPS else 64)
+            return BinaryOp(m.next_atom(), op, [lhs, rhs], bits=1 if op in COMPARISON_OPS else 64)
 
         def render(expr):
             out = _render(self.codegen._handle(expr, is_expr=True))

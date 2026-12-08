@@ -85,7 +85,7 @@ class TestFlipBooleanCmp(unittest.TestCase):
                 Assignment(0, r(0), c(0x123)),
                 ConditionalJump(
                     1,
-                    BinaryOp(2, BinaryOpKind.CmpLE, [r(0), c(0x1000)], False),
+                    BinaryOp(2, BinaryOpKind.CmpLE, [r(0), c(0x1000)]),
                     c(0x400023),
                     c(0x400037),
                     ins_addr=0x400001,
@@ -158,7 +158,7 @@ class TestFlipBooleanCmp(unittest.TestCase):
                 Assignment(0, r(0), c(0x123)),
                 ConditionalJump(
                     1,
-                    BinaryOp(2, BinaryOpKind.CmpLE, [r(0), c(0x1000)], False),
+                    BinaryOp(2, BinaryOpKind.CmpLE, [r(0), c(0x1000)]),
                     c(0x400023),
                     c(0x400037),
                     ins_addr=0x400001,
@@ -240,7 +240,7 @@ class TestDetermineLoadSizes(unittest.TestCase):
         proj, func = self._make_project_and_func()
         vvar = VirtualVariable(0, 0, 64, VirtualVariableCategory.REGISTER, oident=16)
         load = Load(1, Const(2, self.STRING_ADDR, 64), UNDETERMINED_SIZE, "Iend_LE")
-        addition = BinaryOp(3, BinaryOpKind.Add, [vvar, load], False)
+        addition = BinaryOp(3, BinaryOpKind.Add, [vvar, load])
         graph = networkx.DiGraph()
         graph.add_node(
             Block(self.STRING_ADDR, 1, statements=[WeakAssignment(0, vvar, addition, ins_addr=self.STRING_ADDR)])
@@ -295,10 +295,10 @@ class TestConditionalJumpWithNonConstTarget(unittest.TestCase):
         """
         index = VirtualVariable(0, 1, 32, VirtualVariableCategory.REGISTER, oident=12)
         fallthrough = VirtualVariable(1, 2, 32, VirtualVariableCategory.REGISTER, oident=68)
-        cond = BinaryOp(2, BinaryOpKind.CmpLE, [index, c(6)], False)
+        cond = BinaryOp(2, BinaryOpKind.CmpLE, [index, c(6)])
         table_entry = Load(
             3,
-            BinaryOp(4, BinaryOpKind.Add, [c(self.TABLE), BinaryOp(5, BinaryOpKind.Mul, [index, c(4)], False)], False),
+            BinaryOp(4, BinaryOpKind.Add, [c(self.TABLE), BinaryOp(5, BinaryOpKind.Mul, [index, c(4)])]),
             4,
             "Iend_LE",
         )
@@ -432,26 +432,22 @@ class TestBlocksAreSimplifiedAfterOptimizationPasses(unittest.TestCase):
 
 class TestExprOpSwapper(unittest.TestCase):
     @staticmethod
-    def _swap(desc_signed: bool, cond_signed: bool) -> BinaryOp:
-        cond = BinaryOp(
-            1, BinaryOpKind.CmpGT, [Register(2, 0, 32), Const(3, 5, 32)], cond_signed, bits=1, ins_addr=0x400010
-        )
+    def _swap(desc_op: BinaryOpKind, new_op: BinaryOpKind, cond_op: BinaryOpKind) -> BinaryOp:
+        cond = BinaryOp(1, cond_op, [Register(2, 0, 32), Const(3, 5, 32)], bits=1, ins_addr=0x400010)
         node = ConditionNode(0x400000, None, cond, None)
-        desc = {OpDescriptor(0x400000, 0, 0x400010, BinaryOpKind.CmpGT, desc_signed): BinaryOpKind.CmpLT}
-        OuterWalker(desc).walk(node)
+        OuterWalker({OpDescriptor(0x400000, 0, 0x400010, desc_op): new_op}).walk(node)
         return node.condition
 
-    def test_swaps_an_operation_of_the_described_signedness(self):
-        for signed in (False, True):
-            cond = self._swap(signed, signed)
-            assert cond.op == BinaryOpKind.CmpLT
-            assert cond.signed is signed
+    def test_swaps_the_described_operation(self):
+        for op, new_op in ((BinaryOpKind.CmpGT, BinaryOpKind.CmpLT), (BinaryOpKind.CmpGTS, BinaryOpKind.CmpLTS)):
+            cond = self._swap(op, new_op, op)
+            assert cond.op == new_op
             assert isinstance(cond.operands[0], Const)
 
     def test_keeps_an_operation_of_the_other_signedness(self):
-        for signed in (False, True):
-            cond = self._swap(signed, not signed)
-            assert cond.op == BinaryOpKind.CmpGT
+        for op, other in ((BinaryOpKind.CmpGT, BinaryOpKind.CmpGTS), (BinaryOpKind.CmpGTS, BinaryOpKind.CmpGT)):
+            cond = self._swap(op, BinaryOpKind.CmpLT, other)
+            assert cond.op == other
             assert isinstance(cond.operands[1], Const)
 
 

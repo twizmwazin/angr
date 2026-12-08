@@ -63,6 +63,12 @@ if TYPE_CHECKING:
 # MSVC ``char`` SSO buffer capacity: a string with _Myres past this is heap-allocated.
 _SSO_BUF_SIZE = 16
 
+# The capacity test is seen with either the unsigned or the signed comparison, so each spelling of it accepts both.
+_CMP_LT = frozenset({BinaryOpKind.CmpLT, BinaryOpKind.CmpLTS})
+_CMP_LE = frozenset({BinaryOpKind.CmpLE, BinaryOpKind.CmpLES})
+_CMP_GE = frozenset({BinaryOpKind.CmpGE, BinaryOpKind.CmpGES})
+_CMP_GT = frozenset({BinaryOpKind.CmpGT, BinaryOpKind.CmpGTS})
+
 
 def _build_string_cstr(ctx: PatternContext) -> KnownPattern:
     ws = ctx.word_size
@@ -96,16 +102,10 @@ def _build_string_cstr(ctx: PatternContext) -> KnownPattern:
                         (
                             PCondJump(
                                 PChoice(
-                                    *(
-                                        PBinOp(op, (cap_load, PConst(bound)), signed=signed)
-                                        for signed in (False, True)
-                                        for op, bound in (
-                                            (BinaryOpKind.CmpLT, _SSO_BUF_SIZE),
-                                            (BinaryOpKind.CmpLE, _SSO_BUF_SIZE - 1),
-                                            (BinaryOpKind.CmpGE, _SSO_BUF_SIZE),
-                                            (BinaryOpKind.CmpGT, _SSO_BUF_SIZE - 1),
-                                        )
-                                    )
+                                    PBinOp(_CMP_LT, (cap_load, PConst(_SSO_BUF_SIZE))),
+                                    PBinOp(_CMP_LE, (cap_load, PConst(_SSO_BUF_SIZE - 1))),
+                                    PBinOp(_CMP_GE, (cap_load, PConst(_SSO_BUF_SIZE))),
+                                    PBinOp(_CMP_GT, (cap_load, PConst(_SSO_BUF_SIZE - 1))),
                                 )
                             ),
                         )

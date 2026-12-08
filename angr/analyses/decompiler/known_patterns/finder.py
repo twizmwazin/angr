@@ -1872,7 +1872,6 @@ class KnownPatternFinder(Analysis):
                 self._next_idx(),
                 BinaryOpKind.Add,
                 [root.copy(), Const(self._next_idx(), off.value, off.bits)],
-                False,
                 ins_addr=ins_addr,
             )
             pre.append(Assignment(self._next_idx(), tmp, src, ins_addr=ins_addr))
@@ -2050,7 +2049,6 @@ class KnownPatternFinder(Analysis):
                     self._next_idx(),
                     BinaryOpKind.Add,
                     [new_tmp, Const(self._next_idx(), delta, const.bits)],
-                    False,
                     **occ.tags,
                 )
             replaced, obj = obj.replace(occ, repl)
@@ -2079,7 +2077,6 @@ class KnownPatternFinder(Analysis):
                     self._next_idx(),
                     BinaryOpKind.Add,
                     [new_tmp, Const(self._next_idx(), delta, tmp.bits)],
-                    False,
                     **occ.tags,
                 )
             )

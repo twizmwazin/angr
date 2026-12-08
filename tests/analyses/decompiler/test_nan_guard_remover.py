@@ -42,7 +42,7 @@ class TestNaNGuardRemover(unittest.TestCase):
         project = angr.load_shellcode(b"\x90", arch="x86", load_address=A)
         function = project.kb.functions.function(addr=A, create=True)
         a, b = _vv(100, 64), _vv(101, 64)
-        eq = BinaryOp(None, BinaryOpKind.CmpEQF, [a, b], False, bits=1)
+        eq = BinaryOp(None, BinaryOpKind.CmpEQF, [a, b], bits=1)
         phi = Phi(None, 32, [((D, 0), _vv(1)), ((D, 1), _vv(2)), ((C, 0), _vv(3))])
         a_ = Block(A, 0x10, statements=[_cond_jump(eq, B, D)], idx=0)
         b_ = Block(B, 0x10, statements=[_cond_jump(UnaryOp(None, UnaryOpKind.IsNaN, a, bits=1), D, C)], idx=0)

@@ -219,9 +219,7 @@ class LoopConditionMSEWalker(SequenceWalker):
             stmts, inner = self._split_leading_statements(cond.operands[0])
             if not stmts:
                 return [], cond
-            return stmts, BinaryOp(
-                cond.idx, cond.op, [inner, cond.operands[1]], signed=cond.signed, bits=cond.bits, **dict(cond.tags)
-            )
+            return stmts, BinaryOp(cond.idx, cond.op, [inner, cond.operands[1]], bits=cond.bits, **dict(cond.tags))
         return [], cond
 
     def _materialize(self, items: list[_GuardItem], addr: int) -> list[ailment.Block | ConditionNode]:

@@ -20,43 +20,43 @@ LaneKind = Literal["int", "float", "double"]
 
 VECTOR_BITS = 128
 
-# (AIL op, lane bits, signed or None for either) -> (intrinsic, swap operands)
-_INT_INTRINSICS: dict[tuple[BinaryOpKind, int, bool | None], tuple[str, bool]] = {}
+# (AIL op, lane bits) -> (intrinsic, swap operands)
+_INT_INTRINSICS: dict[tuple[BinaryOpKind, int], tuple[str, bool]] = {}
 for _lane in (8, 16, 32, 64):
-    _INT_INTRINSICS[(BinaryOpKind.AddV, _lane, None)] = (f"_mm_add_epi{_lane}", False)
-    _INT_INTRINSICS[(BinaryOpKind.SubV, _lane, None)] = (f"_mm_sub_epi{_lane}", False)
-    _INT_INTRINSICS[(BinaryOpKind.CmpEQV, _lane, None)] = (f"_mm_cmpeq_epi{_lane}", False)
-    _INT_INTRINSICS[(BinaryOpKind.CmpGTV, _lane, True)] = (f"_mm_cmpgt_epi{_lane}", False)
+    _INT_INTRINSICS[(BinaryOpKind.AddV, _lane)] = (f"_mm_add_epi{_lane}", False)
+    _INT_INTRINSICS[(BinaryOpKind.SubV, _lane)] = (f"_mm_sub_epi{_lane}", False)
+    _INT_INTRINSICS[(BinaryOpKind.CmpEQV, _lane)] = (f"_mm_cmpeq_epi{_lane}", False)
+    _INT_INTRINSICS[(BinaryOpKind.CmpGTSV, _lane)] = (f"_mm_cmpgt_epi{_lane}", False)
     # VEX InterleaveLO(a, b) puts b in the even lanes; punpckl(a, b) puts a there
-    _INT_INTRINSICS[(BinaryOpKind.InterleaveLOV, _lane, None)] = (f"_mm_unpacklo_epi{_lane}", True)
-    _INT_INTRINSICS[(BinaryOpKind.InterleaveHIV, _lane, None)] = (f"_mm_unpackhi_epi{_lane}", True)
+    _INT_INTRINSICS[(BinaryOpKind.InterleaveLOV, _lane)] = (f"_mm_unpacklo_epi{_lane}", True)
+    _INT_INTRINSICS[(BinaryOpKind.InterleaveHIV, _lane)] = (f"_mm_unpackhi_epi{_lane}", True)
 for _lane in (8, 16, 32):
-    _INT_INTRINSICS[(BinaryOpKind.CmpLTV, _lane, True)] = (f"_mm_cmplt_epi{_lane}", False)
-    _INT_INTRINSICS[(BinaryOpKind.MaxV, _lane, True)] = (f"_mm_max_epi{_lane}", False)
-    _INT_INTRINSICS[(BinaryOpKind.MaxV, _lane, False)] = (f"_mm_max_epu{_lane}", False)
-    _INT_INTRINSICS[(BinaryOpKind.MinV, _lane, True)] = (f"_mm_min_epi{_lane}", False)
-    _INT_INTRINSICS[(BinaryOpKind.MinV, _lane, False)] = (f"_mm_min_epu{_lane}", False)
+    _INT_INTRINSICS[(BinaryOpKind.CmpLTSV, _lane)] = (f"_mm_cmplt_epi{_lane}", False)
+    _INT_INTRINSICS[(BinaryOpKind.MaxSV, _lane)] = (f"_mm_max_epi{_lane}", False)
+    _INT_INTRINSICS[(BinaryOpKind.MaxV, _lane)] = (f"_mm_max_epu{_lane}", False)
+    _INT_INTRINSICS[(BinaryOpKind.MinSV, _lane)] = (f"_mm_min_epi{_lane}", False)
+    _INT_INTRINSICS[(BinaryOpKind.MinV, _lane)] = (f"_mm_min_epu{_lane}", False)
 for _lane in (8, 16):
-    _INT_INTRINSICS[(BinaryOpKind.QAddV, _lane, True)] = (f"_mm_adds_epi{_lane}", False)
-    _INT_INTRINSICS[(BinaryOpKind.QAddV, _lane, False)] = (f"_mm_adds_epu{_lane}", False)
-    _INT_INTRINSICS[(BinaryOpKind.QSubV, _lane, True)] = (f"_mm_subs_epi{_lane}", False)
-    _INT_INTRINSICS[(BinaryOpKind.QSubV, _lane, False)] = (f"_mm_subs_epu{_lane}", False)
+    _INT_INTRINSICS[(BinaryOpKind.QAddSV, _lane)] = (f"_mm_adds_epi{_lane}", False)
+    _INT_INTRINSICS[(BinaryOpKind.QAddV, _lane)] = (f"_mm_adds_epu{_lane}", False)
+    _INT_INTRINSICS[(BinaryOpKind.QSubSV, _lane)] = (f"_mm_subs_epi{_lane}", False)
+    _INT_INTRINSICS[(BinaryOpKind.QSubV, _lane)] = (f"_mm_subs_epu{_lane}", False)
 for _lane in (16, 32, 64):
-    _INT_INTRINSICS[(BinaryOpKind.ShlNV, _lane, None)] = (f"_mm_slli_epi{_lane}", False)
-    _INT_INTRINSICS[(BinaryOpKind.ShrNV, _lane, None)] = (f"_mm_srli_epi{_lane}", False)
+    _INT_INTRINSICS[(BinaryOpKind.ShlNV, _lane)] = (f"_mm_slli_epi{_lane}", False)
+    _INT_INTRINSICS[(BinaryOpKind.ShrNV, _lane)] = (f"_mm_srli_epi{_lane}", False)
 for _lane in (32, 64):
-    _INT_INTRINSICS[(BinaryOpKind.RolNV, _lane, None)] = (f"_mm_rol_epi{_lane}", False)
-    _INT_INTRINSICS[(BinaryOpKind.RorNV, _lane, None)] = (f"_mm_ror_epi{_lane}", False)
+    _INT_INTRINSICS[(BinaryOpKind.RolNV, _lane)] = (f"_mm_rol_epi{_lane}", False)
+    _INT_INTRINSICS[(BinaryOpKind.RorNV, _lane)] = (f"_mm_ror_epi{_lane}", False)
 for _lane in (16, 32):
-    _INT_INTRINSICS[(BinaryOpKind.SarNV, _lane, None)] = (f"_mm_srai_epi{_lane}", False)
-    _INT_INTRINSICS[(BinaryOpKind.MulV, _lane, None)] = (f"_mm_mullo_epi{_lane}", False)
-_INT_INTRINSICS[(BinaryOpKind.MulHiV, 16, True)] = ("_mm_mulhi_epi16", False)
-_INT_INTRINSICS[(BinaryOpKind.MulHiV, 16, False)] = ("_mm_mulhi_epu16", False)
+    _INT_INTRINSICS[(BinaryOpKind.SarNV, _lane)] = (f"_mm_srai_epi{_lane}", False)
+    _INT_INTRINSICS[(BinaryOpKind.MulV, _lane)] = (f"_mm_mullo_epi{_lane}", False)
+_INT_INTRINSICS[(BinaryOpKind.MulHiSV, 16)] = ("_mm_mulhi_epi16", False)
+_INT_INTRINSICS[(BinaryOpKind.MulHiV, 16)] = ("_mm_mulhi_epu16", False)
 # QNarrowBin's lane is the narrowed one; VEX puts its first operand in the high half, packs puts it in the low half
-_INT_INTRINSICS[(BinaryOpKind.QNarrowBinV, 8, True)] = ("_mm_packs_epi16", True)
-_INT_INTRINSICS[(BinaryOpKind.QNarrowBinV, 8, False)] = ("_mm_packus_epi16", True)
-_INT_INTRINSICS[(BinaryOpKind.QNarrowBinV, 16, True)] = ("_mm_packs_epi32", True)
-_INT_INTRINSICS[(BinaryOpKind.QNarrowBinV, 16, False)] = ("_mm_packus_epi32", True)
+_INT_INTRINSICS[(BinaryOpKind.QNarrowBinSV, 8)] = ("_mm_packs_epi16", True)
+_INT_INTRINSICS[(BinaryOpKind.QNarrowBinV, 8)] = ("_mm_packus_epi16", True)
+_INT_INTRINSICS[(BinaryOpKind.QNarrowBinSV, 16)] = ("_mm_packs_epi32", True)
+_INT_INTRINSICS[(BinaryOpKind.QNarrowBinV, 16)] = ("_mm_packus_epi32", True)
 
 _FP_INTRINSICS: dict[BinaryOpKind, str] = {
     BinaryOpKind.AddFV: "add",
@@ -107,11 +107,11 @@ def vector_op_intrinsic(expr: BinaryOp) -> tuple[str, bool, int] | None:
         if name is None or sfx is None:
             return None
         return f"_mm_{name}_{sfx}", False, lane
-    entry = _INT_INTRINSICS.get((expr.op, lane, expr.signed)) or _INT_INTRINSICS.get((expr.op, lane, None))
+    entry = _INT_INTRINSICS.get((expr.op, lane))
     if entry is None:
         return None
     name, swap = entry
-    return name, swap, lane * 2 if expr.op == BinaryOpKind.QNarrowBinV else lane
+    return name, swap, lane * 2 if expr.op in {BinaryOpKind.QNarrowBinV, BinaryOpKind.QNarrowBinSV} else lane
 
 
 def lane_of(expr: Expression, lane_bits: int, any_offset: bool = False) -> tuple[Expression, int] | None:

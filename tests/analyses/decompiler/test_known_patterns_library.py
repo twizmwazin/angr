@@ -469,7 +469,7 @@ class TestWaitStatusMacros(TestCase):
             BinaryOpKind.Add,
             (BinaryOp(None, BinaryOpKind.And, (var, Const(None, 0x7F, 64))), Const(None, 1, 64)),
         )
-        signed = BinaryOp(None, BinaryOpKind.CmpGT, (byte, Const(None, 1, 64)), signed=True)
+        signed = BinaryOp(None, BinaryOpKind.CmpGTS, (byte, Const(None, 1, 64)))
         unsigned = BinaryOp(None, BinaryOpKind.CmpGT, (byte, Const(None, 1, 64)))
         assert isinstance(pat.pattern, PatternExpr)
         assert pat.pattern.match(signed, MatchState(), MatchCtx()) is not None
@@ -642,10 +642,7 @@ class TestKernelErrPatterns(TestCase):
         operands = (var, Const(None, (1 << 64) - 4095, 64))
         assert isinstance(pat.pattern, PatternExpr)
         assert pat.pattern.match(BinaryOp(None, BinaryOpKind.CmpGE, operands), MatchState(), MatchCtx()) is not None
-        assert (
-            pat.pattern.match(BinaryOp(None, BinaryOpKind.CmpGE, operands, signed=True), MatchState(), MatchCtx())
-            is None
-        )
+        assert pat.pattern.match(BinaryOp(None, BinaryOpKind.CmpGES, operands), MatchState(), MatchCtx()) is None
 
     def test_ptr_err_leaves_no_residue(self):
         # PTR_ERR/ERR_PTR are pure casts: nothing to match, and nothing must be

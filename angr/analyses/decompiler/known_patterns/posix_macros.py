@@ -159,8 +159,8 @@ def _shifted_status() -> PChoice:
 
 def _wifsignaled_shifted_arms():
     """Both operand orders of the shifted comparison against 0x2000000."""
-    yield BinaryOpKind.CmpLE, (PConst(0x2000000), _shifted_status())
-    yield BinaryOpKind.CmpGE, (_shifted_status(), PConst(0x2000000))
+    yield BinaryOpKind.CmpLES, (PConst(0x2000000), _shifted_status())
+    yield BinaryOpKind.CmpGES, (_shifted_status(), PConst(0x2000000))
 
 
 def _build_wifsignaled(ctx: PatternContext) -> KnownPattern:  # pylint:disable=unused-argument
@@ -172,7 +172,7 @@ def _build_wifsignaled(ctx: PatternContext) -> KnownPattern:  # pylint:disable=u
         call_name="WIFSIGNALED",
         pattern=PChoice(
             PBinOp(
-                BinaryOpKind.CmpGT,
+                BinaryOpKind.CmpGTS,
                 (
                     PBinOp(
                         BinaryOpKind.Add, (PBinOp(BinaryOpKind.And, (macro_operand("status"), PConst(0x7F))), PConst(1))
@@ -181,7 +181,6 @@ def _build_wifsignaled(ctx: PatternContext) -> KnownPattern:  # pylint:disable=u
                 ),
                 commutative=False,
                 name="cmp",
-                signed=True,
             ),
             # clang does not fold the cast away; it hoists the byte into the top
             # of the word and compares there, which keeps the signedness the
@@ -194,7 +193,6 @@ def _build_wifsignaled(ctx: PatternContext) -> KnownPattern:  # pylint:disable=u
                     operands,
                     commutative=False,
                     name="cmp",
-                    signed=True,
                 )
                 for op, operands in _wifsignaled_shifted_arms()
             ),

@@ -321,21 +321,29 @@ def switch_extract_cmp_bounds_from_condition(cond: ailment.Expr.Expression) -> t
             match op:
                 case BinaryOpKind.CmpLE:
                     op = BinaryOpKind.CmpGE
+                case BinaryOpKind.CmpLES:
+                    op = BinaryOpKind.CmpGES
                 case BinaryOpKind.CmpLT:
                     op = BinaryOpKind.CmpGT
+                case BinaryOpKind.CmpLTS:
+                    op = BinaryOpKind.CmpGTS
                 case BinaryOpKind.CmpGE:
                     op = BinaryOpKind.CmpLE
+                case BinaryOpKind.CmpGES:
+                    op = BinaryOpKind.CmpLES
                 case BinaryOpKind.CmpGT:
                     op = BinaryOpKind.CmpLT
+                case BinaryOpKind.CmpGTS:
+                    op = BinaryOpKind.CmpLTS
                 case _:
                     # unsupported
                     return None
             op0, op1 = op1, op0
 
-        if op in {BinaryOpKind.CmpLE, BinaryOpKind.CmpLT}:
+        if op in {BinaryOpKind.CmpLE, BinaryOpKind.CmpLES, BinaryOpKind.CmpLT, BinaryOpKind.CmpLTS}:
             if not (isinstance(op1, ailment.Expr.Const) and isinstance(op1.value, int)):
                 return None
-            cmp_ub = op1.value if op == BinaryOpKind.CmpLE else op1.value - 1
+            cmp_ub = op1.value if op in {BinaryOpKind.CmpLE, BinaryOpKind.CmpLES} else op1.value - 1
             cmp_lb = 0
             cmp = op0
             if (
@@ -349,13 +357,13 @@ def switch_extract_cmp_bounds_from_condition(cond: ailment.Expr.Expression) -> t
                 cmp = cmp.operands[0]
             return cmp, cmp_lb, cmp_ub
 
-        if op in {BinaryOpKind.CmpGE, BinaryOpKind.CmpGT}:
+        if op in {BinaryOpKind.CmpGE, BinaryOpKind.CmpGES, BinaryOpKind.CmpGT, BinaryOpKind.CmpGTS}:
             # We got the negated condition here
             #  CmpGE -> CmpLT
             #  CmpGT -> CmpLE
             if not (isinstance(op1, ailment.Expr.Const) and isinstance(op1.value, int)):
                 return None
-            cmp_ub = op1.value if op == BinaryOpKind.CmpGT else op1.value - 1
+            cmp_ub = op1.value if op in {BinaryOpKind.CmpGT, BinaryOpKind.CmpGTS} else op1.value - 1
             cmp_lb = 0
             cmp = op0
             if (
@@ -457,7 +465,7 @@ def _is_niche_decoded_index(expr) -> bool:
             and cond.operands[1].value == x.bits - 1
             and cond.operands[0].likes(x)
         )
-    if isinstance(cond, ailment.Expr.BinaryOp) and cond.op == BinaryOpKind.CmpLT and cond.signed:
+    if isinstance(cond, ailment.Expr.BinaryOp) and cond.op == BinaryOpKind.CmpLTS:
         return (
             isinstance(cond.operands[1], ailment.Expr.Const)
             and cond.operands[1].value == 0

@@ -46,7 +46,7 @@ class TestInsertExtractReverter(unittest.TestCase):
             Assignment(None, _stack_vv(55), Insert(None, Const(None, 0, 64), Const(None, 0, 64), lo, "Iend_LE")),
             Assignment(None, edx, hi),
             Assignment(None, _stack_vv(56), Insert(None, _stack_vv(55), Const(None, 4, 64), edx, "Iend_LE")),
-            Return(None, [BinaryOp(None, BinaryOpKind.CmpEQF, [_stack_vv(56), arg], False, bits=1)]),
+            Return(None, [BinaryOp(None, BinaryOpKind.CmpEQF, [_stack_vv(56), arg], bits=1)]),
         ]
         block = Block(A, 0x10, statements=stmts, idx=0)
         graph = networkx.DiGraph()

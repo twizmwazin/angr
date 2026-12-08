@@ -125,61 +125,51 @@ class TestARMCCallRewriterCondition(unittest.TestCase):
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondHS, ARMG_CC_OP_SUB))
         result = _unwrap_convert(_rewrite(ccall))
         assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpGE
-        assert result.signed is False
 
     def test_sub_lo(self):
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondLO, ARMG_CC_OP_SUB))
         result = _unwrap_convert(_rewrite(ccall))
         assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLT
-        assert result.signed is False
 
     def test_sub_mi(self):
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondMI, ARMG_CC_OP_SUB))
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLT
-        assert result.signed is True
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLTS
 
     def test_sub_pl(self):
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondPL, ARMG_CC_OP_SUB))
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpGE
-        assert result.signed is True
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpGES
 
     def test_sub_hi(self):
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondHI, ARMG_CC_OP_SUB))
         result = _unwrap_convert(_rewrite(ccall))
         assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpGT
-        assert result.signed is False
 
     def test_sub_ls(self):
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondLS, ARMG_CC_OP_SUB))
         result = _unwrap_convert(_rewrite(ccall))
         assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLE
-        assert result.signed is False
 
     def test_sub_ge(self):
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondGE, ARMG_CC_OP_SUB))
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpGE
-        assert result.signed is True
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpGES
 
     def test_sub_lt(self):
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondLT, ARMG_CC_OP_SUB))
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLT
-        assert result.signed is True
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLTS
 
     def test_sub_gt(self):
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondGT, ARMG_CC_OP_SUB))
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpGT
-        assert result.signed is True
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpGTS
 
     def test_sub_le(self):
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondLE, ARMG_CC_OP_SUB))
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLE
-        assert result.signed is True
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLES
 
     # ---- ADD (CMN) conditions ----
 
@@ -198,21 +188,18 @@ class TestARMCCallRewriterCondition(unittest.TestCase):
     def test_add_mi(self):
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondMI, ARMG_CC_OP_ADD))
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLT
-        assert result.signed is True
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLTS
 
     def test_add_pl(self):
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondPL, ARMG_CC_OP_ADD))
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpGE
-        assert result.signed is True
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpGES
 
     def test_add_hs_is_carry(self):
         # C = (dep1 + dep2) <u dep1
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondHS, ARMG_CC_OP_ADD))
         result = _unwrap_convert(_rewrite(ccall))
         assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLT
-        assert result.signed is False
         assert isinstance(result.operands[0], Expr.BinaryOp) and result.operands[0].op == BinaryOpKind.Add
         assert result.operands[1].likes(ccall.operands[1])
 
@@ -233,7 +220,6 @@ class TestARMCCallRewriterCondition(unittest.TestCase):
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondHS, ARMG_CC_OP_ADD), dep2=dep2)
         result = _unwrap_convert(_rewrite(ccall))
         assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpGE
-        assert result.signed is False
         assert isinstance(result.operands[1], Expr.Const) and result.operands[1].value_int == (-5) & 0xFFFFFFFF
 
     def test_add_const_signed(self):
@@ -241,8 +227,7 @@ class TestARMCCallRewriterCondition(unittest.TestCase):
         dep2 = Expr.Const(2, 0x8000, 32)
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondLT, ARMG_CC_OP_ADD), dep2=dep2)
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLT
-        assert result.signed is True
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLTS
         assert isinstance(result.operands[1], Expr.Const) and result.operands[1].value_int == (-0x8000) & 0xFFFFFFFF
 
     def test_add_const_int_min_signed_returns_none(self):
@@ -260,7 +245,7 @@ class TestARMCCallRewriterCondition(unittest.TestCase):
         dep2 = Expr.Const(2, 1, 32)
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondMI, ARMG_CC_OP_ADD), dep2=dep2)
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLT and result.signed is True
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLTS
         assert isinstance(result.operands[0], Expr.BinaryOp) and result.operands[0].op == BinaryOpKind.Add
 
     def test_adc_without_carry_is_add(self):
@@ -291,7 +276,7 @@ class TestARMCCallRewriterCondition(unittest.TestCase):
         dep3 = Expr.Register(3, 8, 32)
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondMI, ARMG_CC_OP_SBB), dep3=dep3)
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLT and result.signed is True
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLTS
         res = result.operands[0]
         assert isinstance(res, Expr.BinaryOp) and res.op == BinaryOpKind.Sub
         assert isinstance(res.operands[1], Expr.BinaryOp) and res.operands[1].op == BinaryOpKind.Xor
@@ -301,7 +286,7 @@ class TestARMCCallRewriterCondition(unittest.TestCase):
     def test_sub_mi_is_sign_of_difference(self):
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondMI, ARMG_CC_OP_SUB))
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLT and result.signed is True
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLTS
         assert isinstance(result.operands[0], Expr.BinaryOp) and result.operands[0].op == BinaryOpKind.Sub
         assert isinstance(result.operands[1], Expr.Const) and result.operands[1].value_int == 0
 
@@ -309,7 +294,7 @@ class TestARMCCallRewriterCondition(unittest.TestCase):
         dep2 = Expr.Const(2, 0, 32)
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondPL, ARMG_CC_OP_SUB), dep2=dep2)
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpGE and result.signed is True
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpGES
         assert result.operands[0].likes(ccall.operands[1])
 
     # ---- COPY (NZCV in dep1[31:28]) ----
@@ -359,8 +344,7 @@ class TestARMCCallRewriterCondition(unittest.TestCase):
     def test_logic_mi(self):
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondMI, ARMG_CC_OP_LOGIC))
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLT
-        assert result.signed is True
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLTS
 
     def test_logic_hs_is_shifter_carry(self):
         dep2 = Expr.Register(2, 4, 32)
@@ -389,8 +373,7 @@ class TestARMCCallRewriterCondition(unittest.TestCase):
     def test_mul_mi(self):
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondMI, ARMG_CC_OP_MUL))
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLT
-        assert result.signed is True
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLTS
 
     # ---- SBB conditions ----
 
@@ -400,25 +383,25 @@ class TestARMCCallRewriterCondition(unittest.TestCase):
         dep3 = Expr.Const(0, 1, 32)
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondHS, ARMG_CC_OP_SBB), dep3=dep3)
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpGE and result.signed is False
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpGE
 
     def test_sbb_hs_with_borrow(self):
         dep3 = Expr.Const(0, 0, 32)
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondHS, ARMG_CC_OP_SBB), dep3=dep3)
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpGT and result.signed is False
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpGT
 
     def test_sbb_lo_with_borrow(self):
         dep3 = Expr.Const(0, 0, 32)
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondLO, ARMG_CC_OP_SBB), dep3=dep3)
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLE and result.signed is False
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLE
 
     def test_sbb_lt_no_borrow_is_signed_sub(self):
         dep3 = Expr.Const(0, 1, 32)
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondLT, ARMG_CC_OP_SBB), dep3=dep3)
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLT and result.signed is True
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLTS
 
     def test_sbb_eq_with_borrow(self):
         # dep1 - dep2 - 1 == 0  ==>  dep1 == dep2 + 1
@@ -437,7 +420,7 @@ class TestARMCCallRewriterCondition(unittest.TestCase):
         dep3 = Expr.Const(0, 0, 32)
         ccall = _make_ccall("armg_calculate_condition", _cond_n_op(ARMCondMI, ARMG_CC_OP_SBB), dep3=dep3)
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLT and result.signed is True
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLTS
         assert isinstance(result.operands[0], Expr.BinaryOp) and result.operands[0].op == BinaryOpKind.Sub
 
     def test_sbb_symbolic_carry_returns_none(self):
@@ -479,7 +462,6 @@ class TestARMCCallRewriterFlagHelpers(unittest.TestCase):
         ccall = _make_flag_ccall("armg_calculate_flag_c", ARMG_CC_OP_SUB)
         result = _unwrap_convert(_rewrite(ccall))
         assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpGE
-        assert result.signed is False
 
     def test_flag_c_add(self):
         ccall = _make_flag_ccall("armg_calculate_flag_c", ARMG_CC_OP_ADD)
@@ -526,7 +508,7 @@ class TestARMCCallRewriterFlagHelpers(unittest.TestCase):
     def test_flag_n_sub_is_sign_of_difference(self):
         ccall = _make_flag_ccall("armg_calculate_flag_n", ARMG_CC_OP_SUB)
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLT and result.signed is True
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLTS
         assert isinstance(result.operands[0], Expr.BinaryOp) and result.operands[0].op == BinaryOpKind.Sub
 
     def test_flag_v_sub(self):
@@ -561,28 +543,24 @@ class TestARMCCallRewriterFlagHelpers(unittest.TestCase):
     def test_flag_n_sub(self):
         ccall = _make_flag_ccall("armg_calculate_flag_n", ARMG_CC_OP_SUB)
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLT
-        assert result.signed is True
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLTS
 
     def test_flag_n_add(self):
         ccall = _make_flag_ccall("armg_calculate_flag_n", ARMG_CC_OP_ADD)
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLT
-        assert result.signed is True
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLTS
         # Inner should be Add expression compared against 0
         assert isinstance(result.operands[0], Expr.BinaryOp) and result.operands[0].op == BinaryOpKind.Add
 
     def test_flag_n_logic(self):
         ccall = _make_flag_ccall("armg_calculate_flag_n", ARMG_CC_OP_LOGIC)
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLT
-        assert result.signed is True
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLTS
 
     def test_flag_n_mul(self):
         ccall = _make_flag_ccall("armg_calculate_flag_n", ARMG_CC_OP_MUL)
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLT
-        assert result.signed is True
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpLTS
 
     # ---- flag_z ----
 
@@ -622,7 +600,7 @@ class TestARMCCallRewriterRenamedCCall(unittest.TestCase):
         # flag_c(SUB, ...) has the same operand shape as condition(EQ|SUB, ...) but means dep1 >=u dep2
         ccall = _make_ccall("_ccall", ARMG_CC_OP_SUB, vex_callee="armg_calculate_flag_c")
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpGE and result.signed is False
+        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpGE
 
     def test_renamed_ccall_without_callee_tag_returns_none(self):
         ccall = _make_ccall("_ccall", _cond_n_op(ARMCondEQ, ARMG_CC_OP_SUB))

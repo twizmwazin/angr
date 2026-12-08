@@ -784,9 +784,13 @@ class SimEngineAILSimState(SimEngineLightAIL[StateType, DataType, bool, None]):
     def _handle_binop_Div(self, expr: ailment.expression.BinaryOp) -> DataType:
         return self._expr_bv(expr.operands[0]) / self._expr_bv(expr.operands[1])
 
+    _handle_binop_DivS = _handle_binop_Div
+
     @ail_binop_handler
     def _handle_binop_Mod(self, expr: ailment.expression.BinaryOp) -> DataType:
         return self._expr_bv(expr.operands[0]) % self._expr_bv(expr.operands[1])
+
+    _handle_binop_ModS = _handle_binop_Mod
 
     @ail_binop_handler
     def _handle_binop_AddF(self, expr: ailment.expression.BinaryOp) -> DataType:
@@ -864,16 +868,27 @@ class SimEngineAILSimState(SimEngineLightAIL[StateType, DataType, bool, None]):
             )
         )
 
-    @ail_binop_handler
-    def _handle_binop_Mull(self, expr: ailment.expression.BinaryOp) -> DataType:
+    _handle_binop_DivSV = _handle_binop_DivV
+
+    def _widening_mul(self, expr: ailment.expression.BinaryOp, signed: bool) -> DataType:
         a = self._expr_bv(expr.operands[0])
         b = self._expr_bv(expr.operands[1])
-        op = claripy.SignExt if expr.signed else claripy.ZeroExt
+        op = claripy.SignExt if signed else claripy.ZeroExt
         return op(expr.bits - len(a), a) * op(expr.bits - len(b), b)
+
+    @ail_binop_handler
+    def _handle_binop_Mull(self, expr: ailment.expression.BinaryOp) -> DataType:
+        return self._widening_mul(expr, False)
+
+    @ail_binop_handler
+    def _handle_binop_MullS(self, expr: ailment.expression.BinaryOp) -> DataType:
+        return self._widening_mul(expr, True)
 
     @ail_binop_handler
     def _handle_binop_MulHiV(self, expr: ailment.expression.BinaryOp) -> DataType:
         raise NotImplementedError("Not sure what the semantics of this op are")
+
+    _handle_binop_MulHiSV = _handle_binop_MulHiV
 
     @ail_binop_handler
     def _handle_binop_Xor(self, expr: ailment.expression.BinaryOp) -> DataType:
@@ -962,17 +977,25 @@ class SimEngineAILSimState(SimEngineLightAIL[StateType, DataType, bool, None]):
     def _handle_binop_CmpLT(self, expr: ailment.expression.BinaryOp) -> DataType:
         return self._expr_bv(expr.operands[0]) < self._expr_bv(expr.operands[1])
 
+    _handle_binop_CmpLTS = _handle_binop_CmpLT
+
     @ail_binop_handler
     def _handle_binop_CmpLE(self, expr: ailment.expression.BinaryOp) -> DataType:
         return self._expr_bv(expr.operands[0]) <= self._expr_bv(expr.operands[1])
+
+    _handle_binop_CmpLES = _handle_binop_CmpLE
 
     @ail_binop_handler
     def _handle_binop_CmpGT(self, expr: ailment.expression.BinaryOp) -> DataType:
         return self._expr_bv(expr.operands[0]) > self._expr_bv(expr.operands[1])
 
+    _handle_binop_CmpGTS = _handle_binop_CmpGT
+
     @ail_binop_handler
     def _handle_binop_CmpGE(self, expr: ailment.expression.BinaryOp) -> DataType:
         return self._expr_bv(expr.operands[0]) >= self._expr_bv(expr.operands[1])
+
+    _handle_binop_CmpGES = _handle_binop_CmpGE
 
     @ail_binop_handler
     def _handle_binop_Concat(self, expr: ailment.expression.BinaryOp) -> DataType:
@@ -1001,7 +1024,6 @@ class SimEngineAILSimState(SimEngineLightAIL[StateType, DataType, bool, None]):
 
     @ail_binop_handler
     def _handle_binop_SCarry(self, expr: ailment.expression.BinaryOp) -> DataType:
-        # TODO am I wrong here? why is this not just expr.signed??
         a = self._expr_bv(expr.operands[0])
         b = self._expr_bv(expr.operands[1])
         res = a + b
@@ -1086,30 +1108,41 @@ class SimEngineAILSimState(SimEngineLightAIL[StateType, DataType, bool, None]):
     def _handle_binop_CmpGEV(self, expr: ailment.expression.BinaryOp) -> DataType:
         raise NotImplementedError("Not sure of the semantics of this op")
 
+    _handle_binop_CmpGESV = _handle_binop_CmpGEV
+
     @ail_binop_handler
     def _handle_binop_CmpGTV(self, expr: ailment.expression.BinaryOp) -> DataType:
         raise NotImplementedError("Not sure of the semantics of this op")
+
+    _handle_binop_CmpGTSV = _handle_binop_CmpGTV
 
     @ail_binop_handler
     def _handle_binop_CmpLEV(self, expr: ailment.expression.BinaryOp) -> DataType:
         raise NotImplementedError("Not sure of the semantics of this op")
 
+    _handle_binop_CmpLESV = _handle_binop_CmpLEV
+
     @ail_binop_handler
     def _handle_binop_CmpLTV(self, expr: ailment.expression.BinaryOp) -> DataType:
         raise NotImplementedError("Not sure of the semantics of this op")
+
+    _handle_binop_CmpLTSV = _handle_binop_CmpLTV
 
     @ail_binop_handler
     def _handle_binop_MinV(self, expr: ailment.expression.BinaryOp) -> DataType:
         raise NotImplementedError("Not sure of the semantics of this op")
 
+    _handle_binop_MinSV = _handle_binop_MinV
+
     @ail_binop_handler
     def _handle_binop_MaxV(self, expr: ailment.expression.BinaryOp) -> DataType:
         raise NotImplementedError("Not sure of the semantics of this op")
 
-    @ail_binop_handler
-    def _handle_binop_HAddV(self, expr: ailment.expression.BinaryOp) -> DataType:
+    _handle_binop_MaxSV = _handle_binop_MaxV
+
+    def _halving_add(self, expr: ailment.expression.BinaryOp, signed: bool) -> DataType:
         assert expr.vector_size is not None
-        extend = claripy.SignExt if expr.signed else claripy.ZeroExt
+        extend = claripy.SignExt if signed else claripy.ZeroExt
         return claripy.Concat(
             *(
                 (extend(expr.vector_size, a) + extend(expr.vector_size, b))[expr.vector_size : 1]
@@ -1121,12 +1154,24 @@ class SimEngineAILSimState(SimEngineLightAIL[StateType, DataType, bool, None]):
         )
 
     @ail_binop_handler
+    def _handle_binop_HAddV(self, expr: ailment.expression.BinaryOp) -> DataType:
+        return self._halving_add(expr, False)
+
+    @ail_binop_handler
+    def _handle_binop_HAddSV(self, expr: ailment.expression.BinaryOp) -> DataType:
+        return self._halving_add(expr, True)
+
+    @ail_binop_handler
     def _handle_binop_QAddV(self, expr: ailment.expression.BinaryOp) -> DataType:
         raise NotImplementedError("Not sure of the semantics of this op")
+
+    _handle_binop_QAddSV = _handle_binop_QAddV
 
     @ail_binop_handler
     def _handle_binop_QSubV(self, expr: ailment.expression.BinaryOp) -> DataType:
         raise NotImplementedError("Not sure of the semantics of this op")
+
+    _handle_binop_QSubSV = _handle_binop_QSubV
 
     def _handle_binop_QNarrowBin(self, expr: ailment.expression.BinaryOp) -> DataType:
         raise NotImplementedError("Not sure of the semantics of this op")
@@ -1134,6 +1179,8 @@ class SimEngineAILSimState(SimEngineLightAIL[StateType, DataType, bool, None]):
     @ail_binop_handler
     def _handle_binop_QNarrowBinV(self, expr: ailment.expression.BinaryOp) -> DataType:
         raise NotImplementedError("Not sure of the semantics of this op")
+
+    _handle_binop_QNarrowBinSV = _handle_binop_QNarrowBinV
 
     @ail_binop_handler
     def _handle_binop_PermV(self, expr: ailment.expression.BinaryOp) -> DataType:
@@ -1146,3 +1193,5 @@ class SimEngineAILSimState(SimEngineLightAIL[StateType, DataType, bool, None]):
     @ail_binop_handler
     def _handle_binop_CmpORD(self, expr: ailment.expression.BinaryOp) -> DataType:
         raise NotImplementedError("Not sure of the semantics of this op")
+
+    _handle_binop_CmpORDS = _handle_binop_CmpORD

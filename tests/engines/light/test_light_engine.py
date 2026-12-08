@@ -307,7 +307,7 @@ class TestUnknownAILOperations(TestCase):
         engine = SimplifierAILEngine(proj)
         engine.state = SimplifierAILState(proj.arch)
         vvar = VirtualVariable(0, 1, 128, VirtualVariableCategory.REGISTER, oident=16)
-        binop = BinaryOp(1, BinaryOpKind.PermOrZeroV, [vvar, vvar], False, bits=128)
+        binop = BinaryOp(1, BinaryOpKind.PermOrZeroV, [vvar, vvar], bits=128)
         unop = UnaryOp(2, UnaryOpKind.PopCount, vvar, bits=128)
         assert engine._handle_expr_BinaryOp(binop) in (None, binop)
         assert engine._handle_expr_UnaryOp(unop) in (None, unop)

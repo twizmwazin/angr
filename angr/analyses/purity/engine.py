@@ -524,10 +524,14 @@ class PurityEngineAIL(SimEngineLightAIL[StateType, DataType_co, StmtDataType, Re
     def _handle_binop_Div(self, a, b):
         return a // b
 
+    _handle_binop_DivS = _handle_binop_Div
+
     @ail_binop_handler
     @__concrete_binop
     def _handle_binop_Mod(self, a, b):
         return a % b
+
+    _handle_binop_ModS = _handle_binop_Mod
 
     @ail_binop_handler
     @__concrete_binop
@@ -584,20 +588,28 @@ class PurityEngineAIL(SimEngineLightAIL[StateType, DataType_co, StmtDataType, Re
     def _handle_binop_CmpLT(self, a, b):
         return int(a < b)
 
+    _handle_binop_CmpLTS = _handle_binop_CmpLT
+
     @ail_binop_handler
     @__concrete_binop
     def _handle_binop_CmpLE(self, a, b):
         return int(a <= b)
+
+    _handle_binop_CmpLES = _handle_binop_CmpLE
 
     @ail_binop_handler
     @__concrete_binop
     def _handle_binop_CmpGT(self, a, b):
         return int(a > b)
 
+    _handle_binop_CmpGTS = _handle_binop_CmpGT
+
     @ail_binop_handler
     @__concrete_binop
     def _handle_binop_CmpGE(self, a, b):
         return int(a >= b)
+
+    _handle_binop_CmpGES = _handle_binop_CmpGE
 
     @ail_binop_handler
     @__concrete_binop
@@ -621,13 +633,17 @@ class PurityEngineAIL(SimEngineLightAIL[StateType, DataType_co, StmtDataType, Re
     _handle_binop_SubF = _handle_binop_default
     _handle_binop_SubV = _handle_binop_default
     _handle_binop_Mull = _handle_binop_default
+    _handle_binop_MullS = _handle_binop_default
     _handle_binop_MulF = _handle_binop_default
     _handle_binop_MulHiV = _handle_binop_default
+    _handle_binop_MulHiSV = _handle_binop_default
     _handle_binop_MulV = _handle_binop_default
     _handle_binop_DivF = _handle_binop_default
     _handle_binop_DivV = _handle_binop_default
+    _handle_binop_DivSV = _handle_binop_default
     _handle_binop_CmpF = _handle_binop_default
     _handle_binop_CmpORD = _handle_binop_default
+    _handle_binop_CmpORDS = _handle_binop_default
     _handle_binop_Ror = _handle_binop_default
     _handle_binop_Rol = _handle_binop_default
     _handle_binop_Carry = _handle_binop_default
@@ -646,14 +662,24 @@ class PurityEngineAIL(SimEngineLightAIL[StateType, DataType_co, StmtDataType, Re
     _handle_binop_CmpEQV = _handle_binop_default
     _handle_binop_CmpNEV = _handle_binop_default
     _handle_binop_CmpGEV = _handle_binop_default
+    _handle_binop_CmpGESV = _handle_binop_default
     _handle_binop_CmpGTV = _handle_binop_default
+    _handle_binop_CmpGTSV = _handle_binop_default
     _handle_binop_CmpLEV = _handle_binop_default
+    _handle_binop_CmpLESV = _handle_binop_default
     _handle_binop_CmpLTV = _handle_binop_default
+    _handle_binop_CmpLTSV = _handle_binop_default
     _handle_binop_MinV = _handle_binop_default
+    _handle_binop_MinSV = _handle_binop_default
     _handle_binop_MaxV = _handle_binop_default
+    _handle_binop_MaxSV = _handle_binop_default
     _handle_binop_HAddV = _handle_binop_default
+    _handle_binop_HAddSV = _handle_binop_default
     _handle_binop_QAddV = _handle_binop_default
+    _handle_binop_QAddSV = _handle_binop_default
     _handle_binop_QSubV = _handle_binop_default
+    _handle_binop_QSubSV = _handle_binop_default
     _handle_binop_QNarrowBinV = _handle_binop_default
+    _handle_binop_QNarrowBinSV = _handle_binop_default
     _handle_binop_PermV = _handle_binop_default
     _handle_binop_Set = _handle_binop_default

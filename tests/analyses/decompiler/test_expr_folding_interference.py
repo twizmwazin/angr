@@ -32,8 +32,8 @@ class TestInterferenceChecker(unittest.TestCase):
 
         v21_a, v21_b = vv(21), vv(21)
         v68_def, v68_use, v69, v85 = vv(68), vv(68), vv(69), vv(85)
-        add1 = BinaryOp(m.next_atom(), BinaryOpKind.Add, [v21_a, Const(m.next_atom(), 1, 32)], False, bits=32)
-        add8 = BinaryOp(m.next_atom(), BinaryOpKind.Add, [v21_b, Const(m.next_atom(), 8, 32)], False, bits=32)
+        add1 = BinaryOp(m.next_atom(), BinaryOpKind.Add, [v21_a, Const(m.next_atom(), 1, 32)], bits=32)
+        add8 = BinaryOp(m.next_atom(), BinaryOpKind.Add, [v21_b, Const(m.next_atom(), 8, 32)], bits=32)
         block = Block(
             A,
             0x10,

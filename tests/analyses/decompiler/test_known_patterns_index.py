@@ -15,7 +15,13 @@ from angr.ailment.expression import BinaryOp, BinaryOpKind, Const, VirtualVariab
 from angr.ailment.manager import Manager
 from angr.ailment.statement import Assignment, Return
 from angr.analyses.decompiler.known_patterns import KnownPattern, KnownPatternFinder, PAny, PBinOp, PChoice, PConst
-from angr.analyses.decompiler.known_patterns.dsl import expr_const_operands, pattern_index_keys
+from angr.analyses.decompiler.known_patterns.dsl import (
+    MatchCtx,
+    MatchState,
+    expr_anchor_key,
+    expr_const_operands,
+    pattern_index_keys,
+)
 from tests.common import bin_location
 
 test_location = os.path.join(bin_location, "tests")
@@ -51,10 +57,30 @@ class TestIndexKeys(unittest.TestCase):
             "a predicate cannot be enumerated, so the op alone is the key"
         )
 
+    def test_a_signed_operator_is_its_own_operator(self):
+        # CmpLT and CmpLTS are two operators: a pattern accepts the ones it lists and no others
+        manager = Manager()
+        x = VirtualVariable(manager.next_atom(), 1, 64, VirtualVariableCategory.REGISTER, oident=16)
+        operands = [x, Const(manager.next_atom(), 9, 64)]
+        signed = BinaryOp(manager.next_atom(), BinaryOpKind.CmpLTS, operands)
+        unsigned = BinaryOp(manager.next_atom(), BinaryOpKind.CmpLT, operands)
+        one = PBinOp(BinaryOpKind.CmpLT, (PAny(), PAny()))
+        both = PBinOp(frozenset({BinaryOpKind.CmpLT, BinaryOpKind.CmpLTS}), (PAny(), PAny()))
+        assert one.match(unsigned, MatchState(), MatchCtx()) is not None
+        assert one.match(signed, MatchState(), MatchCtx()) is None
+        assert both.match(unsigned, MatchState(), MatchCtx()) is not None
+        assert both.match(signed, MatchState(), MatchCtx()) is not None
+        assert pattern_index_keys(one) == [("BinaryOp", BinaryOpKind.CmpLT, None)]
+        assert pattern_index_keys(both) == [
+            ("BinaryOp", BinaryOpKind.CmpLT, None),
+            ("BinaryOp", BinaryOpKind.CmpLTS, None),
+        ]
+        assert expr_anchor_key(signed) == ("BinaryOp", BinaryOpKind.CmpLTS)
+
     def test_literal_operands_of_an_expression(self):
         manager = Manager()
         x = VirtualVariable(manager.next_atom(), 1, 64, VirtualVariableCategory.REGISTER, oident=16)
-        expr = BinaryOp(manager.next_atom(), BinaryOpKind.Mul, [x, Const(manager.next_atom(), 9, 64)], False)
+        expr = BinaryOp(manager.next_atom(), BinaryOpKind.Mul, [x, Const(manager.next_atom(), 9, 64)])
         assert expr_const_operands(expr) == (9,)
         assert expr_const_operands(x) == ()
 
@@ -76,9 +102,7 @@ class TestFinderIndex(unittest.TestCase):
             x = VirtualVariable(manager.next_atom(), 10 + i, 64, VirtualVariableCategory.REGISTER, oident=16)
             y = VirtualVariable(manager.next_atom(), 1000 + i, 64, VirtualVariableCategory.REGISTER, oident=24)
             # multiplies by a constant no pattern asks for
-            mul = BinaryOp(
-                manager.next_atom(), BinaryOpKind.Mul, [x, Const(manager.next_atom(), 0x7777 + i, 64)], False
-            )
+            mul = BinaryOp(manager.next_atom(), BinaryOpKind.Mul, [x, Const(manager.next_atom(), 0x7777 + i, 64)])
             stmts.append(Assignment(manager.next_atom(), y, mul))
         stmts.append(Return(manager.next_atom(), []))
         block = Block(self.func.addr, 1, statements=stmts)

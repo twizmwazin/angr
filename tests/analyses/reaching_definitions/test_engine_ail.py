@@ -82,8 +82,6 @@ def test_extract_and_insert_address_the_bytes_they_name():
     word = ailment.Expr.Const(10, 0x11223344, 32)
     inserted = ailment.Expr.Insert(11, word, off(0), ailment.Expr.Const(12, 33, 8), Endness.LE)
     assert (
-        value_of(
-            ailment.Expr.BinaryOp(13, ailment.Expr.BinaryOpKind.Add, [ailment.Expr.Const(14, 1, 32), inserted], False)
-        )
+        value_of(ailment.Expr.BinaryOp(13, ailment.Expr.BinaryOpKind.Add, [ailment.Expr.Const(14, 1, 32), inserted]))
         == 0x11223322
     )

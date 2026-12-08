@@ -199,9 +199,13 @@ class RegionLoopCounterNaming(RegionNamingBase):
         # Check for comparison operations
         comparison_ops = {
             BinaryOpKind.CmpLT,
+            BinaryOpKind.CmpLTS,
             BinaryOpKind.CmpLE,
+            BinaryOpKind.CmpLES,
             BinaryOpKind.CmpGT,
+            BinaryOpKind.CmpGTS,
             BinaryOpKind.CmpGE,
+            BinaryOpKind.CmpGES,
             BinaryOpKind.CmpNE,
             BinaryOpKind.CmpEQ,
             BinaryOpKind.CmpLTF,

@@ -84,12 +84,8 @@ class TestSRDAModelViews(unittest.TestCase):
             8,
             statements=[
                 Assignment(1, _vv(10, 1), Const(11, 5, 64), ins_addr=0x1000),
-                Assignment(
-                    2, _vv(12, 2), BinaryOp(13, BinaryOpKind.Add, [_vv(14, 1), _vv(15, 7)], False), ins_addr=0x1004
-                ),
-                Assignment(
-                    3, _vv(16, 4), BinaryOp(17, BinaryOpKind.Add, [_vv(18, 1), _vv(19, 1)], False), ins_addr=0x1008
-                ),
+                Assignment(2, _vv(12, 2), BinaryOp(13, BinaryOpKind.Add, [_vv(14, 1), _vv(15, 7)]), ins_addr=0x1004),
+                Assignment(3, _vv(16, 4), BinaryOp(17, BinaryOpKind.Add, [_vv(18, 1), _vv(19, 1)]), ins_addr=0x1008),
             ],
         )
         b1 = Block(
@@ -97,9 +93,7 @@ class TestSRDAModelViews(unittest.TestCase):
             8,
             statements=[
                 Assignment(4, _vv(20, 5), Phi(21, 64, [((0x1000, 0), _vv(22, 2)), ((0x1010, 0), _vv(23, 3))])),
-                Assignment(
-                    5, _vv(24, 3), BinaryOp(25, BinaryOpKind.Add, [_vv(26, 5), _vv(27, 1)], False), ins_addr=0x1010
-                ),
+                Assignment(5, _vv(24, 3), BinaryOp(25, BinaryOpKind.Add, [_vv(26, 5), _vv(27, 1)]), ins_addr=0x1010),
                 Assignment(6, _vv(32, 6), Phi(33, 64, [((0x1000, 0), None), ((0x1010, 0), _vv(34, 3))])),
                 Return(7, [_vv(28, 3), _vv(29, 8)], ins_addr=0x1014),
             ],

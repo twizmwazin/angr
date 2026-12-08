@@ -37,7 +37,6 @@ class InvertNegatedLogicalConjunctionsAndDisjunctions(PeepholeOptimizationExprBa
                     expr.operand.idx,
                     BinaryOpKind.LogicalOr,
                     inner_operands,
-                    expr.operand.signed,
                     bits=expr.operand.bits,
                     **expr.tags,
                 )
@@ -60,7 +59,6 @@ class InvertNegatedLogicalConjunctionsAndDisjunctions(PeepholeOptimizationExprBa
                     expr.idx,
                     BinaryOpKind.LogicalAnd,
                     inner_operands,
-                    expr.operand.signed,
                     bits=expr.operand.bits,
                     **expr.tags,
                 )

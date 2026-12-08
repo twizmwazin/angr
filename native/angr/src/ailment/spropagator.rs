@@ -1990,7 +1990,6 @@ mod tests {
             ExprInner::BinaryOp {
                 op,
                 operands: [Arc::new(a), Arc::new(b)],
-                signed: false,
                 rounding_mode: None,
                 vector_count: None,
                 vector_size: None,

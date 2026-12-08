@@ -127,7 +127,6 @@ class InlinedMemsetSimplifier(OptimizationPass):
                                     candidate.base,
                                     Const(self.manager.next_atom(), candidate.offset, self.project.arch.bits),
                                 ],
-                                False,
                                 bits=self.project.arch.bits,
                             )
 

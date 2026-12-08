@@ -30,7 +30,6 @@ class RemoveCascadingConversions(PeepholeOptimizationExprBase):
                     expr.idx,
                     BinaryOpKind.And,
                     [inner.operand, Const(self.manager.next_atom(), mask, inner.operand.bits)],
-                    False,
                     **expr.tags,
                 )
             if (inner.to_bits >= expr.to_bits or inner.to_bits >= inner.from_bits) and (

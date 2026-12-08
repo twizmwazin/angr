@@ -41,18 +41,18 @@ def _tmp_loop_blocks(middle_src=None, exit_stmts: list | None = None) -> dict[tu
     blocks = _loop_blocks(exit_stmts if exit_stmts is not None else [Return(None, [], ins_addr=EXIT)])
     stmts = blocks[(LOOP, 0)].statements
     stmts[1] = Assignment(None, _tmp(2), middle_src if middle_src is not None else stmts[1].src, ins_addr=LOOP + 4)
-    masked = BinaryOp(None, BinaryOpKind.And, [_tmp(2), Const(None, 0x0FFFFFFF, 32)], False, bits=32)
+    masked = BinaryOp(None, BinaryOpKind.And, [_tmp(2), Const(None, 0x0FFFFFFF, 32)], bits=32)
     stmts[2] = Assignment(
-        None, _reg(3), BinaryOp(None, BinaryOpKind.Or, [masked, Const(None, 2, 32)], False, bits=32), ins_addr=LOOP + 8
+        None, _reg(3), BinaryOp(None, BinaryOpKind.Or, [masked, Const(None, 2, 32)], bits=32), ins_addr=LOOP + 8
     )
     return blocks
 
 
 def _update(dst: int, src: int, flag: int, addr: int) -> Assignment:
     # dst = src & 0x0fffffff | flag, the shape of a FPSCR update that only feeds the next one
-    masked = BinaryOp(None, BinaryOpKind.And, [_reg(src), Const(None, 0x0FFFFFFF, 32)], False, bits=32)
+    masked = BinaryOp(None, BinaryOpKind.And, [_reg(src), Const(None, 0x0FFFFFFF, 32)], bits=32)
     return Assignment(
-        None, _reg(dst), BinaryOp(None, BinaryOpKind.Or, [masked, Const(None, flag, 32)], False, bits=32), ins_addr=addr
+        None, _reg(dst), BinaryOp(None, BinaryOpKind.Or, [masked, Const(None, flag, 32)], bits=32), ins_addr=addr
     )
 
 
@@ -86,7 +86,7 @@ def _cyclic_dead_vvars(
 
 def _loop_blocks(exit_stmts: list) -> dict[tuple[int, int], Block]:
     # v1 = phi(v0, v3); v2 = v1 & 0x0fffffff | 1; v3 = v2 & 0x0fffffff | 2
-    counter = BinaryOp(None, BinaryOpKind.CmpLT, [_reg(10), Const(None, 3, 32)], False, bits=1)
+    counter = BinaryOp(None, BinaryOpKind.CmpLT, [_reg(10), Const(None, 3, 32)], bits=1)
     return {
         (ENTRY, 0): Block(ENTRY, 4, statements=[Assignment(None, _reg(0), Const(None, 0, 32), ins_addr=ENTRY)]),
         (LOOP, 0): Block(
@@ -117,7 +117,7 @@ class TestCyclicDeadAssignments(unittest.TestCase):
     def test_loop_carried_chain_through_a_non_phi_assignment_is_dead(self):
         # v1 = phi(v0, v3); v2 = v1 & 0x0fffffff | 1; v3 = v2 & 0x0fffffff | 2 -- v2 is neither a phi nor a phi
         # operand, and nothing outside the cycle reads v1, v2 or v3
-        counter = BinaryOp(None, BinaryOpKind.CmpLT, [_reg(10), Const(None, 3, 32)], False, bits=1)
+        counter = BinaryOp(None, BinaryOpKind.CmpLT, [_reg(10), Const(None, 3, 32)], bits=1)
         blocks = {
             (ENTRY, 0): Block(
                 ENTRY,
@@ -144,7 +144,7 @@ class TestCyclicDeadAssignments(unittest.TestCase):
         assert {1, 2, 3} <= dead, dead
 
     def test_chain_read_outside_the_cycle_is_kept(self):
-        counter = BinaryOp(None, BinaryOpKind.CmpLT, [_reg(10), Const(None, 3, 32)], False, bits=1)
+        counter = BinaryOp(None, BinaryOpKind.CmpLT, [_reg(10), Const(None, 3, 32)], bits=1)
         blocks = {
             (ENTRY, 0): Block(
                 ENTRY,
@@ -238,7 +238,7 @@ class TestCyclicDeadAssignments(unittest.TestCase):
     def test_cycle_through_a_call_inside_an_expression_is_kept(self):
         def masked_call(v2):
             call = Call(None, Const(None, 0x400500, 32), args=[v2], bits=32)
-            return BinaryOp(None, BinaryOpKind.And, [call, Const(None, 0xFFFF, 32)], False, bits=32)
+            return BinaryOp(None, BinaryOpKind.And, [call, Const(None, 0xFFFF, 32)], bits=32)
 
         assert not _cyclic_dead_vvars(_last_blocks(masked_call), EDGES)
 

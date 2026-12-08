@@ -9,7 +9,8 @@ pattern that covers only one of them silently misses most real code: the literal
 ``>= THR``, the strength-reduced ``> THR-1`` (the value form at -O2), and the
 operand-swapped ``<=`` / ``<`` forms (the branch-condition form). All four are
 matched. The comparison must be unsigned (a signed compare against the same
-constant is an unrelated test), which is what ``PBinOp`` matches by default.
+constant is an unrelated test), so the patterns name the unsigned comparison
+operators only.
 
 ``PTR_ERR`` and ``ERR_PTR`` are pure casts that compile to a bare register move
 and leave no residue at all, so there is nothing to match and they are
