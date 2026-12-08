@@ -103,6 +103,7 @@ from .base import (
     UnaryOpNode,
     VariableFieldNode,
     VariableNode,
+    binop_node_op,
     register_display_name,
     variable_display_name,
     vector_convert_name,
@@ -4406,7 +4407,7 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
         rhs = self._handle(expr.operands[1])
 
         return RustBinaryOp(
-            expr.op,
+            binop_node_op(expr.op),
             lhs,
             rhs,
             tags=expr.tags,

@@ -67,7 +67,6 @@ class VectorRolRorRewriter(PeepholeOptimizationExprBase):
             expr.idx,
             rotate_op,
             [a, amount0],
-            False,
             bits=expr.bits,
             vector_count=op0.vector_count,
             vector_size=op0.vector_size,

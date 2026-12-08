@@ -68,20 +68,25 @@ class CmpORDRewriter(PeepholeOptimizationStmtBase):
                 real_cmp = real_cmp.operands[0]
             else:
                 break
-        if not isinstance(real_cmp, BinaryOp) or real_cmp.op != BinaryOpKind.CmpORD:
+        if not isinstance(real_cmp, BinaryOp) or real_cmp.op not in {BinaryOpKind.CmpORD, BinaryOpKind.CmpORDS}:
             return None
 
         # determine the real comparison operator
-        match mask:
-            case 2:
+        signed = real_cmp.op == BinaryOpKind.CmpORDS
+        match mask, signed:
+            case 2, _:
                 cmp_op = BinaryOpKind.CmpEQ if not negated else BinaryOpKind.CmpNE
-            case 4:
+            case 4, False:
                 cmp_op = BinaryOpKind.CmpGT if not negated else BinaryOpKind.CmpLE
-            case _:  # case 8
+            case 4, True:
+                cmp_op = BinaryOpKind.CmpGTS if not negated else BinaryOpKind.CmpLES
+            case _, False:  # mask 8
                 cmp_op = BinaryOpKind.CmpLT if not negated else BinaryOpKind.CmpGE
+            case _:  # mask 8, signed
+                cmp_op = BinaryOpKind.CmpLTS if not negated else BinaryOpKind.CmpGES
 
         # generate the new comparison
-        new_cond = BinaryOp(stmt.condition.idx, cmp_op, real_cmp.operands[::], real_cmp.signed, bits=1, **real_cmp.tags)
+        new_cond = BinaryOp(stmt.condition.idx, cmp_op, real_cmp.operands[::], bits=1, **real_cmp.tags)
         return ConditionalJump(
             stmt.idx,
             new_cond,

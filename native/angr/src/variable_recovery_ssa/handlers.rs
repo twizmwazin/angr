@@ -1041,12 +1041,10 @@ impl<'py> Engine<'py> {
                 Ok(R::typed(self.top(bits)?, Some(tv)))
             }
             ExprInner::UnaryOp { op, operand } => self.unop(e, *op, operand),
-            ExprInner::BinaryOp {
-                op,
-                operands,
-                signed,
-                ..
-            } => self.binop(e, *op, &operands[0], &operands[1], *signed),
+            // a signed operator is handled as its unsigned counterpart, with the signedness passed along
+            ExprInner::BinaryOp { op, operands, .. } => {
+                self.binop(e, op.unsigned(), &operands[0], &operands[1], op.is_signed())
+            }
             ExprInner::Convert { .. } => self.convert(e),
             ExprInner::Reinterpret {
                 operand,

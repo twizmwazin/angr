@@ -310,6 +310,10 @@ else:
         BinaryOpKind.CmpGE: 1,
         BinaryOpKind.CmpLE: 1,
         BinaryOpKind.CmpGT: 1,
+        BinaryOpKind.CmpLTS: 1,
+        BinaryOpKind.CmpGES: 1,
+        BinaryOpKind.CmpLES: 1,
+        BinaryOpKind.CmpGTS: 1,
         BinaryOpKind.CmpEQF: 1,
         BinaryOpKind.CmpNEF: 1,
         BinaryOpKind.CmpLTF: 1,
@@ -330,7 +334,7 @@ else:
         op0_bits = operands[0].bits if not isinstance(operands[0], int) else operands[1].bits
         if op == BinaryOpKind.Concat:
             return op0_bits + operands[1].bits
-        if op == BinaryOpKind.Mull:
+        if op in (BinaryOpKind.Mull, BinaryOpKind.MullS):
             return op0_bits * 2
         return op0_bits
 
@@ -347,6 +351,10 @@ else:
             BinaryOpKind.CmpGE: BinaryOpKind.CmpLT,
             BinaryOpKind.CmpLE: BinaryOpKind.CmpGT,
             BinaryOpKind.CmpGT: BinaryOpKind.CmpLE,
+            BinaryOpKind.CmpLTS: BinaryOpKind.CmpGES,
+            BinaryOpKind.CmpGES: BinaryOpKind.CmpLTS,
+            BinaryOpKind.CmpLES: BinaryOpKind.CmpGTS,
+            BinaryOpKind.CmpGTS: BinaryOpKind.CmpLES,
             BinaryOpKind.CmpEQF: BinaryOpKind.CmpNEF,
             BinaryOpKind.CmpNEF: BinaryOpKind.CmpEQF,
             BinaryOpKind.CmpLTF: BinaryOpKind.CmpGEF,
@@ -360,7 +368,6 @@ else:
             idx,
             op,
             operands,
-            signed=False,
             *,
             bits=None,
             rounding_mode=None,
@@ -374,7 +381,6 @@ else:
                 idx,
                 op,
                 operands,
-                signed,
                 bits=bits,
                 rounding_mode=rounding_mode,
                 vector_count=vector_count,
@@ -764,7 +770,12 @@ COMPARISON_OPS: frozenset[BinaryOpKind] = frozenset(
         BinaryOpKind.CmpLE,
         BinaryOpKind.CmpGT,
         BinaryOpKind.CmpGE,
+        BinaryOpKind.CmpLTS,
+        BinaryOpKind.CmpLES,
+        BinaryOpKind.CmpGTS,
+        BinaryOpKind.CmpGES,
         BinaryOpKind.CmpORD,
+        BinaryOpKind.CmpORDS,
         BinaryOpKind.CmpF,
         BinaryOpKind.CmpEQF,
         BinaryOpKind.CmpNEF,
@@ -779,6 +790,10 @@ COMPARISON_OPS: frozenset[BinaryOpKind] = frozenset(
         BinaryOpKind.CmpLEV,
         BinaryOpKind.CmpGTV,
         BinaryOpKind.CmpGEV,
+        BinaryOpKind.CmpLTSV,
+        BinaryOpKind.CmpLESV,
+        BinaryOpKind.CmpGTSV,
+        BinaryOpKind.CmpGESV,
         BinaryOpKind.CmpUNV,
         BinaryOpKind.CmpEQFV,
         BinaryOpKind.CmpNEFV,
@@ -796,14 +811,22 @@ VECTOR_OPS: frozenset[BinaryOpKind] = frozenset(
         BinaryOpKind.SubV,
         BinaryOpKind.MulV,
         BinaryOpKind.MullV,
+        BinaryOpKind.MullSV,
         BinaryOpKind.MulHiV,
+        BinaryOpKind.MulHiSV,
         BinaryOpKind.DivV,
         BinaryOpKind.MaxV,
+        BinaryOpKind.MaxSV,
         BinaryOpKind.MinV,
+        BinaryOpKind.MinSV,
         BinaryOpKind.QAddV,
+        BinaryOpKind.QAddSV,
         BinaryOpKind.QSubV,
+        BinaryOpKind.QSubSV,
         BinaryOpKind.HAddV,
+        BinaryOpKind.HAddSV,
         BinaryOpKind.HSubV,
+        BinaryOpKind.HSubSV,
         BinaryOpKind.ShlV,
         BinaryOpKind.ShrV,
         BinaryOpKind.SarV,
@@ -818,6 +841,10 @@ VECTOR_OPS: frozenset[BinaryOpKind] = frozenset(
         BinaryOpKind.CmpLEV,
         BinaryOpKind.CmpGTV,
         BinaryOpKind.CmpGEV,
+        BinaryOpKind.CmpLTSV,
+        BinaryOpKind.CmpLESV,
+        BinaryOpKind.CmpGTSV,
+        BinaryOpKind.CmpGESV,
         BinaryOpKind.CmpUNV,
         BinaryOpKind.AddFV,
         BinaryOpKind.SubFV,
@@ -839,8 +866,49 @@ VECTOR_OPS: frozenset[BinaryOpKind] = frozenset(
         BinaryOpKind.PermOrZeroV,
         BinaryOpKind.GetElemV,
         BinaryOpKind.QNarrowBinV,
+        BinaryOpKind.QNarrowBinSV,
     }
 )
+
+# Signed and unsigned integer operations are distinct operators. The signed one carries an ``S`` suffix (``CmpLT`` and
+# ``CmpLTS``, ``Div`` and ``DivS``), ahead of the ``V`` of a lane-wise operator (``MaxV`` and ``MaxSV``). Each signed
+# operator, mapped to its unsigned counterpart.
+SIGNED_OPS: dict[BinaryOpKind, BinaryOpKind] = {
+    BinaryOpKind.CmpLTS: BinaryOpKind.CmpLT,
+    BinaryOpKind.CmpLES: BinaryOpKind.CmpLE,
+    BinaryOpKind.CmpGTS: BinaryOpKind.CmpGT,
+    BinaryOpKind.CmpGES: BinaryOpKind.CmpGE,
+    BinaryOpKind.CmpORDS: BinaryOpKind.CmpORD,
+    BinaryOpKind.DivS: BinaryOpKind.Div,
+    BinaryOpKind.ModS: BinaryOpKind.Mod,
+    BinaryOpKind.MullS: BinaryOpKind.Mull,
+    BinaryOpKind.CmpLTSV: BinaryOpKind.CmpLTV,
+    BinaryOpKind.CmpLESV: BinaryOpKind.CmpLEV,
+    BinaryOpKind.CmpGTSV: BinaryOpKind.CmpGTV,
+    BinaryOpKind.CmpGESV: BinaryOpKind.CmpGEV,
+    BinaryOpKind.MullSV: BinaryOpKind.MullV,
+    BinaryOpKind.MulHiSV: BinaryOpKind.MulHiV,
+    BinaryOpKind.MaxSV: BinaryOpKind.MaxV,
+    BinaryOpKind.MinSV: BinaryOpKind.MinV,
+    BinaryOpKind.QAddSV: BinaryOpKind.QAddV,
+    BinaryOpKind.QSubSV: BinaryOpKind.QSubV,
+    BinaryOpKind.HAddSV: BinaryOpKind.HAddV,
+    BinaryOpKind.HSubSV: BinaryOpKind.HSubV,
+    BinaryOpKind.QNarrowBinSV: BinaryOpKind.QNarrowBinV,
+}
+# Each unsigned operator that has a signed counterpart, mapped to it.
+UNSIGNED_OPS: dict[BinaryOpKind, BinaryOpKind] = {v: k for k, v in SIGNED_OPS.items()}
+
+
+def is_signed_op(op: BinaryOpKind | UnaryOpKind) -> bool:
+    """Whether *op* is a signed integer operator."""
+    return op in SIGNED_OPS
+
+
+def unsigned_op(op: BinaryOpKind) -> BinaryOpKind:
+    """The unsigned counterpart of *op*, or *op* itself when it is not a signed operator."""
+    return SIGNED_OPS.get(op, op)
+
 
 _LOGICAL_DUAL = {BinaryOpKind.LogicalAnd: BinaryOpKind.LogicalOr, BinaryOpKind.LogicalOr: BinaryOpKind.LogicalAnd}
 
@@ -867,7 +935,6 @@ def negate(expr: Expression, manager) -> Expression:
                 expr.idx,
                 BinaryOp.COMPARISON_NEGATION[expr.op],
                 expr.operands,
-                signed=expr.signed,
                 bits=expr.bits,
                 rounding_mode=expr.rounding_mode,
                 **dict(expr.tags),
@@ -878,7 +945,6 @@ def negate(expr: Expression, manager) -> Expression:
                 expr.idx,
                 _LOGICAL_DUAL[expr.op],
                 [negate(operand, manager) for operand in expr.operands],
-                signed=expr.signed,
                 bits=expr.bits,
                 **dict(expr.tags),
             )
@@ -889,6 +955,8 @@ __all__ = [
     "COMPARISON_OPS",
     "FLOAT_OPS",
     "ITE",
+    "SIGNED_OPS",
+    "UNSIGNED_OPS",
     "VECTOR_OPS",
     "Array",
     "Atom",
@@ -924,5 +992,7 @@ __all__ = [
     "VEXCCallExpression",
     "VirtualVariable",
     "VirtualVariableCategory",
+    "is_signed_op",
     "negate",
+    "unsigned_op",
 ]

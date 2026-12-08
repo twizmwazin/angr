@@ -210,7 +210,8 @@ class TestVectorSignedness(unittest.TestCase):
         return next(
             stmt.src
             for stmt in block.statements
-            if isinstance(getattr(stmt, "src", None), ailment.Expr.BinaryOp) and stmt.src.op == BinaryOpKind.HAddV
+            if isinstance(getattr(stmt, "src", None), ailment.Expr.BinaryOp)
+            and stmt.src.op in (BinaryOpKind.HAddV, BinaryOpKind.HAddSV)
         )
 
     def test_haddv_signedness(self):
@@ -230,7 +231,7 @@ class TestVectorSignedness(unittest.TestCase):
                 assert from_py == from_lift
                 for block in (from_py, from_lift):
                     haddv = self._find_haddv(block)
-                    assert haddv.signed is expected_signed
+                    assert haddv.op == (BinaryOpKind.HAddSV if expected_signed else BinaryOpKind.HAddV)
                     assert haddv.vector_count == 4
                     assert haddv.vector_size == 8
 

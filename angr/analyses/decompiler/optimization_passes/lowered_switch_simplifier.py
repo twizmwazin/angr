@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import networkx
 
 from angr.ailment import AILBlockViewer, BinaryOpKind, Block
-from angr.ailment.expression import BinaryOp, Const, Expression, Load, VirtualVariable
+from angr.ailment.expression import BinaryOp, Const, Expression, Load, VirtualVariable, is_signed_op
 from angr.ailment.statement import Assignment, ConditionalJump, IncompleteSwitchCaseHeadStatement, Jump, Label
 from angr.analyses.decompiler.region_simplifiers.switch_cluster_simplifier import SwitchClusterFinder
 from angr.analyses.decompiler.structurer_nodes import (
@@ -1141,28 +1141,29 @@ class LoweredSwitchSimplifier(StructuringOptimizationPass):
                         return None
                     # the walk tracks the bounds of the variable in unsigned order. a signed comparison is tracked
                     # on sign-biased values, whose unsigned order is the signed order of the original ones
-                    op_str = "sgt" if cond.signed else "gt"
-                    if cond.signed:
+                    signed = op in {BinaryOpKind.CmpGTS, BinaryOpKind.CmpGES, BinaryOpKind.CmpLTS, BinaryOpKind.CmpLES}
+                    op_str = "sgt" if signed else "gt"
+                    if signed:
                         value = LoweredSwitchSimplifier._signed_key(value, cond.operands[0].bits)
-                    if op == BinaryOpKind.CmpGT:
+                    if op in {BinaryOpKind.CmpGT, BinaryOpKind.CmpGTS}:
                         gt_node_addr = stmt.true_target.value
                         gt_node_idx = stmt.true_target_idx
                         le_node_addr = stmt.false_target.value
                         le_node_idx = stmt.false_target_idx
-                    elif op == BinaryOpKind.CmpGE:
+                    elif op in {BinaryOpKind.CmpGE, BinaryOpKind.CmpGES}:
                         # x >= v is x > v - 1
                         value -= 1
                         gt_node_addr = stmt.true_target.value
                         gt_node_idx = stmt.true_target_idx
                         le_node_addr = stmt.false_target.value
                         le_node_idx = stmt.false_target_idx
-                    elif op == BinaryOpKind.CmpLT:
+                    elif op in {BinaryOpKind.CmpLT, BinaryOpKind.CmpLTS}:
                         value -= 1
                         gt_node_addr = stmt.false_target.value
                         gt_node_idx = stmt.false_target_idx
                         le_node_addr = stmt.true_target.value
                         le_node_idx = stmt.true_target_idx
-                    elif op == BinaryOpKind.CmpLE:
+                    elif op in {BinaryOpKind.CmpLE, BinaryOpKind.CmpLES}:
                         gt_node_addr = stmt.false_target.value
                         gt_node_idx = stmt.false_target_idx
                         le_node_addr = stmt.true_target.value
@@ -1205,7 +1206,7 @@ class LoweredSwitchSimplifier(StructuringOptimizationPass):
                 cond = stmt.condition
                 if (
                     isinstance(cond, BinaryOp)
-                    and not cond.signed
+                    and not is_signed_op(cond.op)
                     and isinstance(cond.operands[0], BinaryOp)
                     and isinstance(cond.operands[1], Const)
                     and cond.operands[1].is_int

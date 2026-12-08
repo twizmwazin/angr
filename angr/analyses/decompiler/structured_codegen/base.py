@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from sortedcontainers import SortedDict
 
-from angr.ailment.expression import Convert
+from angr.ailment.expression import BinaryOpKind, Convert, unsigned_op
 from angr.sim_variable import (
     SimMemoryVariable,
     SimRegisterVariable,
@@ -343,6 +343,31 @@ class LabelNode(CodegenNode):
 
 class BinaryOpNode(CodegenNode):
     __slots__ = ()
+
+
+# signed AIL operators that a binary-operator node spells as a symbol (`<`, `/`, ...): the symbol is the same for both
+# signednesses, so the node keeps the unsigned operator and carries the signedness separately
+_SYMBOL_OPS = frozenset(
+    {
+        BinaryOpKind.CmpLT,
+        BinaryOpKind.CmpLE,
+        BinaryOpKind.CmpGT,
+        BinaryOpKind.CmpGE,
+        BinaryOpKind.Div,
+        BinaryOpKind.Mod,
+        BinaryOpKind.Mull,
+    }
+)
+
+
+def binop_node_op(op: BinaryOpKind) -> BinaryOpKind:
+    """
+    The operator a binary-operator node is built with for the AIL operator *op*. A signed operator that the node spells
+    as a symbol becomes its unsigned counterpart; any other operator is kept as it is, since the node prints its name
+    (``MaxSV(a, b)``).
+    """
+    base = unsigned_op(op)
+    return base if base in _SYMBOL_OPS else op
 
 
 class UnaryOpNode(CodegenNode):

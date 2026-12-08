@@ -6,7 +6,11 @@
 //!
 //! Integer and floating-point operations are distinct operators: the
 //! floating-point one carries an `F` suffix (`Add` / `AddF`), ahead of the `V`
-//! of a lane-wise vector operator (`AddV` / `AddFV`).
+//! of a lane-wise vector operator (`AddV` / `AddFV`). Likewise, signed and
+//! unsigned integer operations are distinct: the signed one carries an `S`
+//! suffix (`CmpLT` / `CmpLTS`, `Div` / `DivS`), ahead of the `V` of a lane-wise
+//! operator (`MaxV` / `MaxSV`). An operation whose result does not depend on
+//! signedness (`Add`, `Mul`, `CmpEQ`, ...) has a single operator.
 //!
 //! The sets are the union of what the producers emit (the VEX converter, where
 //! a name is the op's generic name plus a `V` suffix for lane-wise ops; the
@@ -152,8 +156,11 @@ pub enum AilBinaryOp {
     Mul,
     /// Widening multiplication: the result is twice as wide as the operands.
     Mull,
+    MullS,
     Div,
+    DivS,
     Mod,
+    ModS,
     DivMod,
     Max,
     /// Saturating addition.
@@ -184,8 +191,13 @@ pub enum AilBinaryOp {
     CmpLE,
     CmpGT,
     CmpGE,
+    CmpLTS,
+    CmpLES,
+    CmpGTS,
+    CmpGES,
     /// PPC three-way compare.
     CmpORD,
+    CmpORDS,
     /// VEX floating-point compare, yielding an `IRCmpFResult`.
     CmpF,
     CasCmpEQ,
@@ -231,14 +243,22 @@ pub enum AilBinaryOp {
     SubV,
     MulV,
     MullV,
+    MullSV,
     MulHiV,
+    MulHiSV,
     DivV,
     MaxV,
+    MaxSV,
     MinV,
+    MinSV,
     QAddV,
+    QAddSV,
     QSubV,
+    QSubSV,
     HAddV,
+    HAddSV,
     HSubV,
+    HSubSV,
     /// Shift every lane by the matching lane of the second operand.
     ShlV,
     ShrV,
@@ -256,6 +276,10 @@ pub enum AilBinaryOp {
     CmpLEV,
     CmpGTV,
     CmpGEV,
+    CmpLTSV,
+    CmpLESV,
+    CmpGTSV,
+    CmpGESV,
     CmpUNV,
 
     // vectors, lane-wise floating point
@@ -282,11 +306,61 @@ pub enum AilBinaryOp {
     GetElemV,
     /// Saturating narrow of both operands' lanes, concatenated.
     QNarrowBinV,
+    QNarrowBinSV,
     /// `Iop_SetV128lo32` / `Iop_SetV128lo64`.
     Set,
     /// `Iop_ExpandBitsToV128` and wider: one mask bit per lane, expanded to the lane.
     ExpandBitsTo,
     ExpandBitsToInt,
+}
+
+impl AilBinaryOp {
+    /// The unsigned counterpart of each signed integer operator.
+    const SIGNED: [(Self, Self); 21] = [
+        (Self::MullS, Self::Mull),
+        (Self::DivS, Self::Div),
+        (Self::ModS, Self::Mod),
+        (Self::CmpLTS, Self::CmpLT),
+        (Self::CmpLES, Self::CmpLE),
+        (Self::CmpGTS, Self::CmpGT),
+        (Self::CmpGES, Self::CmpGE),
+        (Self::CmpORDS, Self::CmpORD),
+        (Self::MullSV, Self::MullV),
+        (Self::MulHiSV, Self::MulHiV),
+        (Self::MaxSV, Self::MaxV),
+        (Self::MinSV, Self::MinV),
+        (Self::QAddSV, Self::QAddV),
+        (Self::QSubSV, Self::QSubV),
+        (Self::HAddSV, Self::HAddV),
+        (Self::HSubSV, Self::HSubV),
+        (Self::CmpLTSV, Self::CmpLTV),
+        (Self::CmpLESV, Self::CmpLEV),
+        (Self::CmpGTSV, Self::CmpGTV),
+        (Self::CmpGESV, Self::CmpGEV),
+        (Self::QNarrowBinSV, Self::QNarrowBinV),
+    ];
+
+    /// Whether this is a signed integer operator.
+    pub fn is_signed(self) -> bool {
+        Self::SIGNED.iter().any(|(s, _)| *s == self)
+    }
+
+    /// The unsigned counterpart of a signed integer operator, or the operator
+    /// itself.
+    pub fn unsigned(self) -> Self {
+        Self::SIGNED
+            .iter()
+            .find(|(s, _)| *s == self)
+            .map_or(self, |(_, u)| *u)
+    }
+
+    /// The signed counterpart of an integer operator that has one.
+    pub fn signed(self) -> Option<Self> {
+        Self::SIGNED
+            .iter()
+            .find(|(_, u)| *u == self)
+            .map(|(s, _)| *s)
+    }
 }
 
 #[pymethods]

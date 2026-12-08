@@ -12,6 +12,7 @@ import archinfo
 from archinfo.types import RegisterOffset
 
 from angr import ailment, claripy
+from angr.ailment.expression import is_signed_op
 from angr.calling_conventions import SimRegArg, SimTypeBottom, default_cc_for_project
 from angr.code_location import CodeLocation, ExternalCodeLocation
 from angr.engines.light import SpOffset, ail_binop_handler, ail_unop_handler
@@ -837,7 +838,7 @@ class SimEngineRDAIL(SimEngineNostmtAIL[ReachingDefinitionsState, MultiValues, N
 
         if expr0_v is not None and expr1_v is not None and expr0_v.concrete and expr1_v.concrete:
             xt = expr.bits // 2
-            if expr.signed:
+            if is_signed_op(expr.op):
                 r = MultiValues(expr0_v.sign_extend(xt) * expr1_v.sign_extend(xt))  # type: ignore
             else:
                 r = MultiValues(expr0_v.zero_extend(xt) * expr1_v.zero_extend(xt))  # type: ignore

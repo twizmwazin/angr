@@ -171,4 +171,4 @@ class SSEMoveMask(PeepholeOptimizationExprBase):
             lane_bytes = m[2] + 4
             if lane_bytes in MOVEMASK_OPS and m[1].bits >= lane_bytes * 8:
                 return self._sign_bit(expr, m[1], lane_bytes)
-        return BinaryOp(expr.idx, BinaryOpKind.And, [term, expr.operands[1]], expr.signed, bits=expr.bits, **expr.tags)
+        return BinaryOp(expr.idx, BinaryOpKind.And, [term, expr.operands[1]], bits=expr.bits, **expr.tags)

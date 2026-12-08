@@ -10,7 +10,18 @@ from typing import Literal, TypeGuard
 
 from angr.ailment import Block, UnaryOpKind
 from angr.ailment.block_walker import AILBlockViewer
-from angr.ailment.expression import FLOAT_OPS, VECTOR_OPS, BinaryOp, BinaryOpKind, Const, Convert, Expression, UnaryOp
+from angr.ailment.expression import (
+    FLOAT_OPS,
+    VECTOR_OPS,
+    BinaryOp,
+    BinaryOpKind,
+    Const,
+    Convert,
+    Expression,
+    UnaryOp,
+    is_signed_op,
+    unsigned_op,
+)
 from angr.ailment.manager import Manager
 from angr.ailment.statement import Assignment, Statement, Store
 from angr.analyses.decompiler.peephole_optimizations.sse_vector_lane_lowering import lower_lane0
@@ -107,11 +118,12 @@ def vector_op_intrinsic(expr: BinaryOp) -> tuple[str, bool, int] | None:
         if name is None or sfx is None:
             return None
         return f"_mm_{name}_{sfx}", False, lane
-    entry = _INT_INTRINSICS.get((expr.op, lane, expr.signed)) or _INT_INTRINSICS.get((expr.op, lane, None))
+    op = unsigned_op(expr.op)
+    entry = _INT_INTRINSICS.get((op, lane, is_signed_op(expr.op))) or _INT_INTRINSICS.get((op, lane, None))
     if entry is None:
         return None
     name, swap = entry
-    return name, swap, lane * 2 if expr.op == BinaryOpKind.QNarrowBinV else lane
+    return name, swap, lane * 2 if op == BinaryOpKind.QNarrowBinV else lane
 
 
 def lane_of(expr: Expression, lane_bits: int, any_offset: bool = False) -> tuple[Expression, int] | None:

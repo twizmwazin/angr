@@ -16,6 +16,7 @@ from angr.ailment.expression import (
     StringLiteral,
     Struct,
     UnaryOpKind,
+    is_signed_op,
 )
 from angr.ailment.utils import is_lsb_extract, is_lsb_overwrite
 from angr.analyses.typehoon import typeconsts, typevars
@@ -1326,7 +1327,7 @@ class SimEngineVRAIL(
         operand_size = arg0.bits
 
         # emit signedness constraints based on signed/unsigned multiply
-        int_type_func = typeconsts.signed_int_type if expr.signed else typeconsts.unsigned_int_type
+        int_type_func = typeconsts.signed_int_type if is_signed_op(expr.op) else typeconsts.unsigned_int_type
         if isinstance(r0.typevar, typevars.TypeVariable):
             tc = typevars.Subtype(r0.typevar, int_type_func(operand_size))
             self.state.add_type_constraint(tc)
@@ -1337,12 +1338,12 @@ class SimEngineVRAIL(
         if r0.data.concrete and r1.data.concrete:
             # constants
             if r0.data.size() < result_size:
-                if expr.signed:
+                if is_signed_op(expr.op):
                     r0.data = claripy.SignExt(result_size - r0.data.size(), r0.data)
                 else:
                     r0.data = claripy.ZeroExt(result_size - r0.data.size(), r0.data)
             if r1.data.size() < result_size:
-                if expr.signed:
+                if is_signed_op(expr.op):
                     r1.data = claripy.SignExt(result_size - r1.data.size(), r1.data)
                 else:
                     r1.data = claripy.ZeroExt(result_size - r1.data.size(), r1.data)
@@ -1363,7 +1364,7 @@ class SimEngineVRAIL(
         to_size = r1.bits
 
         # emit signedness constraints
-        int_type_func = typeconsts.signed_int_type if expr.signed else typeconsts.unsigned_int_type
+        int_type_func = typeconsts.signed_int_type if is_signed_op(expr.op) else typeconsts.unsigned_int_type
         if isinstance(r0.typevar, typevars.TypeVariable):
             tc = typevars.Subtype(r0.typevar, int_type_func(arg0.bits))
             self.state.add_type_constraint(tc)
@@ -1375,7 +1376,7 @@ class SimEngineVRAIL(
             return self._fp_div_result(expr, r0, r1)
         if (r1.data == 0).is_true():
             quotient = self.state.top(to_size)
-        elif expr.signed:
+        elif is_signed_op(expr.op):
             quotient = claripy.SDiv(r0.data, claripy.SignExt(from_size - to_size, r1.data))
         else:
             quotient = r0.data // claripy.ZeroExt(from_size - to_size, r1.data)
@@ -1411,7 +1412,7 @@ class SimEngineVRAIL(
         result_size = expr.bits
 
         # emit signedness constraints
-        int_type_func = typeconsts.signed_int_type if expr.signed else typeconsts.unsigned_int_type
+        int_type_func = typeconsts.signed_int_type if is_signed_op(expr.op) else typeconsts.unsigned_int_type
         if isinstance(r0.typevar, typevars.TypeVariable):
             tc = typevars.Subtype(r0.typevar, int_type_func(arg0.bits))
             self.state.add_type_constraint(tc)
@@ -1421,7 +1422,7 @@ class SimEngineVRAIL(
 
         if (r1.data == 0).is_true():
             remainder = self.state.top(result_size)
-        elif expr.signed:
+        elif is_signed_op(expr.op):
             remainder = r0.data.SMod(r1.data)
         else:
             remainder = r0.data % r1.data
@@ -1738,25 +1739,25 @@ class SimEngineVRAIL(
 
     @ail_binop_handler
     def _handle_binop_CmpLT(self, expr):
-        if expr.signed:
+        if is_signed_op(expr.op):
             return self._handle_binop_Cmp_Signed(expr)
         return self._handle_binop_Cmp_Default(expr)
 
     @ail_binop_handler
     def _handle_binop_CmpLE(self, expr):
-        if expr.signed:
+        if is_signed_op(expr.op):
             return self._handle_binop_Cmp_Signed(expr)
         return self._handle_binop_Cmp_Default(expr)
 
     @ail_binop_handler
     def _handle_binop_CmpGT(self, expr):
-        if expr.signed:
+        if is_signed_op(expr.op):
             return self._handle_binop_Cmp_Signed(expr)
         return self._handle_binop_Cmp_Default(expr)
 
     @ail_binop_handler
     def _handle_binop_CmpGE(self, expr):
-        if expr.signed:
+        if is_signed_op(expr.op):
             return self._handle_binop_Cmp_Signed(expr)
         return self._handle_binop_Cmp_Default(expr)
 

@@ -314,7 +314,7 @@ def switch_extract_cmp_bounds(
 def switch_extract_cmp_bounds_from_condition(cond: ailment.Expr.Expression) -> tuple[Any, int, int] | None:
     # TODO: Add more operations
     if isinstance(cond, ailment.Expr.BinaryOp):
-        op = cond.op
+        op = ailment.Expr.unsigned_op(cond.op)
         op0, op1 = cond.operands
         if not isinstance(op1, ailment.Expr.Const):
             # swap them
@@ -457,7 +457,7 @@ def _is_niche_decoded_index(expr) -> bool:
             and cond.operands[1].value == x.bits - 1
             and cond.operands[0].likes(x)
         )
-    if isinstance(cond, ailment.Expr.BinaryOp) and cond.op == BinaryOpKind.CmpLT and cond.signed:
+    if isinstance(cond, ailment.Expr.BinaryOp) and cond.op == BinaryOpKind.CmpLTS:
         return (
             isinstance(cond.operands[1], ailment.Expr.Const)
             and cond.operands[1].value == 0

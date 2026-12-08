@@ -34,11 +34,8 @@ class RemoveConstInsert(PeepholeOptimizationExprBase):
                     value,
                     Const(self.manager.next_atom(), expr.offset.value * self.project.arch.byte_width, expr.bits),
                 ],
-                signed=False,
             )
             if expr.offset.value != 0
             else value
         )
-        return BinaryOp(
-            expr.idx, BinaryOpKind.Or, [shifted, Const(self.manager.next_atom(), base, shifted.bits)], signed=False
-        )
+        return BinaryOp(expr.idx, BinaryOpKind.Or, [shifted, Const(self.manager.next_atom(), base, shifted.bits)])

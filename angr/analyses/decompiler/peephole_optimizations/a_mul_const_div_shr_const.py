@@ -17,7 +17,7 @@ class AMulConstDivShrConst(PeepholeOptimizationExprBase):
             and len(expr.operands) == 2
             and isinstance(expr.operands[1], Const)
             and isinstance(expr.operands[0], BinaryOp)
-            and expr.operands[0].op == BinaryOpKind.Div
+            and expr.operands[0].op in {BinaryOpKind.Div, BinaryOpKind.DivS}
             and isinstance(expr.operands[0].operands[1], Const)
         ):
             inner = expr.operands[0].operands[0]
@@ -39,9 +39,8 @@ class AMulConstDivShrConst(PeepholeOptimizationExprBase):
                             **expr.operands[0].operands[1].tags,
                         ),
                     ],
-                    False,
                     **inner.tags,
                 )
-                return BinaryOp(expr.idx, BinaryOpKind.Div, [mul, N1], False, **expr.tags)
+                return BinaryOp(expr.idx, BinaryOpKind.Div, [mul, N1], **expr.tags)
 
         return None

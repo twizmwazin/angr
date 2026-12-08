@@ -109,6 +109,7 @@ from .base import (
     UnaryOpNode,
     VariableFieldNode,
     VariableNode,
+    binop_node_op,
     register_display_name,
     variable_display_name,
     vector_convert_name,
@@ -5810,15 +5811,17 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             lhs = self._fp_operand_bits(lhs, expr.operands[0].bits)
             rhs = self._fp_operand_bits(rhs, expr.operands[1].bits)
 
+        # a C operator is the same for signed and unsigned operands; the signedness is carried separately
+        op = binop_node_op(expr.op)
         op_signed = None
-        if expr.op in _SIGNED_INT_OPS:
-            op_signed = expr.signed
+        if op in _SIGNED_INT_OPS:
+            op_signed = Expr.is_signed_op(expr.op)
             bits = expr.operands[0].bits
             lhs = self._signed_operand(lhs, bits, op_signed)
             rhs = self._signed_operand(rhs, bits, op_signed)
 
         return CBinaryOp(
-            expr.op,
+            op,
             lhs,
             rhs,
             signed=op_signed,

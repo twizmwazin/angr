@@ -9,8 +9,8 @@ pattern that covers only one of them silently misses most real code: the literal
 ``>= THR``, the strength-reduced ``> THR-1`` (the value form at -O2), and the
 operand-swapped ``<=`` / ``<`` forms (the branch-condition form). All four are
 matched. The comparison must be unsigned (a signed compare against the same
-constant is an unrelated test), which is checked in ``where`` because the DSL
-does not model ``BinaryOp.signed``.
+constant is an unrelated test), which is checked in ``where`` because an
+unsigned op in a pattern also matches its signed counterpart.
 
 ``PTR_ERR`` and ``ERR_PTR`` are pure casts that compile to a bare register move
 and leave no residue at all, so there is nothing to match and they are
@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from angr.ailment.expression import BinaryOp, BinaryOpKind
+from angr.ailment.expression import BinaryOp, BinaryOpKind, is_signed_op
 
 from .dsl import PBinOp, PChoice, PConst, PVVar
 from .gating import LINUX_KERNEL
@@ -55,7 +55,7 @@ def _is_err_value(cap: str, ctx: PatternContext) -> PChoice:
 
 def _unsigned(bindings: dict[str, Expression]) -> bool:
     cmp_expr = bindings.get("err_cmp")
-    return isinstance(cmp_expr, BinaryOp) and not cmp_expr.signed
+    return isinstance(cmp_expr, BinaryOp) and not is_signed_op(cmp_expr.op)
 
 
 def _build_is_err(ctx: PatternContext) -> KnownPattern:

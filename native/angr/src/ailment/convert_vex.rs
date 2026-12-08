@@ -822,7 +822,6 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             AilBinaryOp::Shr,
             inner,
             shift_const,
-            false,
             None,
             None,
             None,
@@ -1074,10 +1073,13 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 let idx = self.next_atom();
                 new_binop(
                     idx,
-                    AilBinaryOp::Div,
+                    if signed {
+                        AilBinaryOp::DivS
+                    } else {
+                        AilBinaryOp::Div
+                    },
                     operands[0].clone(),
                     operands[1].clone(),
-                    signed,
                     None,
                     Some(op1_size),
                     None,
@@ -1103,10 +1105,13 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 let idx = self.next_atom();
                 new_binop(
                     idx,
-                    AilBinaryOp::Mod,
+                    if signed {
+                        AilBinaryOp::ModS
+                    } else {
+                        AilBinaryOp::Mod
+                    },
                     operands[0].clone(),
                     operands[1].clone(),
-                    signed,
                     None,
                     Some(op1_size),
                     None,
@@ -1134,7 +1139,6 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 AilBinaryOp::Concat,
                 truncated_mod,
                 truncated_div,
-                false,
                 None,
                 Some(bits),
                 None,
@@ -1144,9 +1148,14 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
         }
 
         // a conversion none of the branches above understood; never emit a nameless BinaryOp
-        let Some(ail_op) = op_name.and_then(|name| name.parse::<AilBinaryOp>().ok()) else {
+        let Some(mut ail_op) = op_name.and_then(|name| name.parse::<AilBinaryOp>().ok()) else {
             return Err(ConvErr::Unsupported);
         };
+        if signed {
+            // signed integer operations are distinct operators (CmpLTS, MaxSV, ...); an operation whose result does
+            // not depend on signedness (Mul, ...) has none
+            ail_op = ail_op.signed().unwrap_or(ail_op);
+        }
         let idx = self.next_atom();
         let rhs = operands.pop().unwrap();
         let lhs = operands.pop().unwrap();
@@ -1155,7 +1164,6 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             ail_op,
             lhs,
             rhs,
-            signed,
             None,
             Some(bits),
             vector_count,
@@ -1183,7 +1191,6 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             scalar_op,
             lhs,
             rhs,
-            false,
             rm,
             Some(scalar_bits),
             None,
@@ -1303,7 +1310,6 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 ail_op,
                 lhs,
                 rhs,
-                true, // all floating-point operations are signed
                 Some(rm),
                 Some(bits),
                 vector_count,
@@ -1359,7 +1365,6 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 AilBinaryOp::Round,
                 rm,
                 x,
-                false,
                 None,
                 Some(bits),
                 None,
@@ -1383,7 +1388,6 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 AilBinaryOp::CmpUNV,
                 lhs,
                 rhs,
-                false,
                 None,
                 Some(bits),
                 Some(count),
@@ -1488,18 +1492,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
         bits: u32,
     ) -> AilExpression {
         let idx = self.next_atom();
-        new_binop(
-            idx,
-            op,
-            lhs,
-            rhs,
-            true, // all floating-point operations are signed
-            None,
-            Some(bits),
-            None,
-            None,
-            self.tags(),
-        )
+        new_binop(idx, op, lhs, rhs, None, Some(bits), None, None, self.tags())
     }
 
     fn fp_binop_rm(
@@ -1516,7 +1509,6 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             op,
             lhs,
             rhs,
-            true,
             Some(rm),
             Some(bits),
             None,
@@ -2246,7 +2238,6 @@ fn new_binop(
     op: AilBinaryOp,
     lhs: AilExpression,
     rhs: AilExpression,
-    signed: bool,
     rounding_mode: Option<RoundingModeOrExpr>,
     bits: Option<u32>,
     vector_count: Option<i64>,
@@ -2260,7 +2251,6 @@ fn new_binop(
         inner: ExprInner::BinaryOp {
             op,
             operands: [Arc::new(lhs), Arc::new(rhs)],
-            signed,
             rounding_mode,
             vector_count,
             vector_size,

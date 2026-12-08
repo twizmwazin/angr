@@ -37,6 +37,7 @@ from angr.ailment.expression import (
     UnaryOpKind,
     VirtualVariable,
     VirtualVariableCategory,
+    unsigned_op,
 )
 from angr.ailment.statement import Assignment, ConditionalJump, Return, SideEffectStatement, Statement, Store
 
@@ -322,7 +323,11 @@ class PBinOp(PatternExpr):
             object.__setattr__(self, "operands", tuple(self.operands))
 
     def _op_matches(self, op: BinaryOpKind) -> bool:
-        return op in self.op if isinstance(self.op, frozenset) else op == self.op
+        # an unsigned op in a pattern also matches its signed counterpart; a signed op matches only itself
+        base = unsigned_op(op)
+        if isinstance(self.op, frozenset):
+            return op in self.op or base in self.op
+        return self.op in (op, base)
 
     def match(self, expr: Expression, state: MatchState, ctx: MatchCtx) -> MatchState | None:
         prepared = self._prepare(expr, state, ctx)
@@ -670,7 +675,6 @@ class PField(PatternExpr):
                 ctx.next_idx(),
                 BinaryOpKind.Add,
                 [root, Const(ctx.next_idx(), obj_off, root.bits)],
-                False,
                 bits=root.bits,
             )
         )
@@ -1139,7 +1143,7 @@ def pattern_anchor_key(node: PatternNode) -> AnchorKey | None:
         # at one
         return ("Load", None if node.size is None else str(node.size))
     if isinstance(node, PBinOp):
-        return ("BinaryOp", None if isinstance(node.op, frozenset) else node.op)
+        return ("BinaryOp", None if isinstance(node.op, frozenset) else unsigned_op(node.op))
     if isinstance(node, PUnaryOp):
         return ("UnaryOp", None if isinstance(node.op, frozenset) else node.op)
     if isinstance(node, PConv):
@@ -1226,6 +1230,9 @@ def pattern_index_keys(node: PatternNode) -> list[IndexKey] | None:
     if isinstance(node, (PBinOp, PUnaryOp)):
         kind = "BinaryOp" if isinstance(node, PBinOp) else "UnaryOp"
         ops = sorted(node.op, key=str) if isinstance(node.op, frozenset) else [node.op]
+        if kind == "BinaryOp":
+            # indexed by the unsigned op, as expr_anchor_key keys an expression
+            ops = list(dict.fromkeys(unsigned_op(op) for op in ops))
         consts: frozenset[int] | None = None
         if isinstance(node, PBinOp):
             for operand in node.operands:
@@ -1300,7 +1307,7 @@ def expr_anchor_key(expr: Expression) -> AnchorKey:
     if isinstance(expr, Load):
         return ("Load", str(expr.size))
     if isinstance(expr, BinaryOp):
-        return ("BinaryOp", expr.op)
+        return ("BinaryOp", unsigned_op(expr.op))
     if isinstance(expr, UnaryOp):
         return ("UnaryOp", expr.op)
     if isinstance(expr, Convert):

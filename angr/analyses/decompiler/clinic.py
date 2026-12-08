@@ -5849,7 +5849,6 @@ class Clinic(Analysis, Serializable):
                                 ),
                                 last_stmt.condition.operands[1],
                             ],
-                            False,
                         )
                         break
 

@@ -143,7 +143,7 @@ def _nested(manager, depth):
     x = VirtualVariable(manager.next_atom(), 1, 64, VirtualVariableCategory.REGISTER, oident=16)
     expr = x
     for i in range(depth):
-        expr = BinaryOp(manager.next_atom(), BinaryOpKind.Add, [expr, Const(manager.next_atom(), i, 64)], False)
+        expr = BinaryOp(manager.next_atom(), BinaryOpKind.Add, [expr, Const(manager.next_atom(), i, 64)])
     return expr
 
 

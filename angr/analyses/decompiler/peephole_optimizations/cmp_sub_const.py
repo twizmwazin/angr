@@ -85,7 +85,6 @@ class CmpSubConst(PeepholeOptimizationExprBase):
             expr.idx,
             expr.op,
             (var, new_const),
-            expr.signed,
             bits=expr.bits,
             rounding_mode=expr.rounding_mode,
             **expr.tags,

@@ -75,7 +75,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from angr.ailment.expression import BinaryOpKind
+from angr.ailment.expression import BinaryOp, BinaryOpKind, is_signed_op
 
 from .dsl import PAny, PBinOp, PChoice, PConst, PConv, PLoad, PVVar
 from .pattern import KnownPattern, PatternParam
@@ -167,7 +167,7 @@ def _wifsignaled_shifted_arms():
 
 def _signed_cmp(bindings: dict[str, Expression]) -> bool:
     cmp_expr = bindings.get("cmp")
-    return cmp_expr is not None and bool(getattr(cmp_expr, "signed", False))
+    return isinstance(cmp_expr, BinaryOp) and is_signed_op(cmp_expr.op)
 
 
 def _build_wifsignaled(ctx: PatternContext) -> KnownPattern:  # pylint:disable=unused-argument

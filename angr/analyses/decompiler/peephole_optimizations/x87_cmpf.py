@@ -109,7 +109,7 @@ class X87CmpF(PeepholeOptimizationExprBase):
             # the two bit tests were already folded: ITE(a != b, 0, !(isnan(a) || isnan(b)))
             a, b = cond.operands
             if self._is_ordered_check(expr.iffalse, a, b, vvar_defs or {}):
-                return BinaryOp(expr.idx, BinaryOpKind.CmpEQF, [a, b], False, bits=8, **expr.tags)
+                return BinaryOp(expr.idx, BinaryOpKind.CmpEQF, [a, b], bits=8, **expr.tags)
             return None
         if not (
             isinstance(cond, BinaryOp)
@@ -166,7 +166,7 @@ class X87CmpF(PeepholeOptimizationExprBase):
 
         # Match! Replace with CmpEQ
         # Use 8 bits to match the Extract(8bits@0) that typically wraps this.
-        return BinaryOp(expr.idx, BinaryOpKind.CmpEQF, list(bit6_cmpf), False, bits=8, **expr.tags)
+        return BinaryOp(expr.idx, BinaryOpKind.CmpEQF, list(bit6_cmpf), bits=8, **expr.tags)
 
     @staticmethod
     def _is_ordered_check(expr, a, b, vvar_defs: dict) -> bool:
@@ -231,9 +231,9 @@ class X87CmpF(PeepholeOptimizationExprBase):
                     expr.op == BinaryOpKind.CmpNE and const_val == 1
                 )
                 if is_le:
-                    return BinaryOp(expr.idx, BinaryOpKind.CmpLEF, list(cmpf_operands), False, **expr.tags)
+                    return BinaryOp(expr.idx, BinaryOpKind.CmpLEF, list(cmpf_operands), **expr.tags)
                 if is_gt:
-                    return BinaryOp(expr.idx, BinaryOpKind.CmpGTF, list(cmpf_operands), False, **expr.tags)
+                    return BinaryOp(expr.idx, BinaryOpKind.CmpGTF, list(cmpf_operands), **expr.tags)
 
         # Pattern 2: (CmpF(a,b) & 0x45) == 0  ->  CmpGT
         # Pattern 3: (CmpF(a,b) & 0x45) != 0  ->  CmpLE
@@ -245,8 +245,8 @@ class X87CmpF(PeepholeOptimizationExprBase):
             cmpf_operands = self._match_masked_cmpf(expr.operands[0], 0x45, vd)
             if cmpf_operands is not None:
                 if expr.op == BinaryOpKind.CmpEQ:
-                    return BinaryOp(expr.idx, BinaryOpKind.CmpGTF, list(cmpf_operands), False, **expr.tags)
-                return BinaryOp(expr.idx, BinaryOpKind.CmpLEF, list(cmpf_operands), False, **expr.tags)
+                    return BinaryOp(expr.idx, BinaryOpKind.CmpGTF, list(cmpf_operands), **expr.tags)
+                return BinaryOp(expr.idx, BinaryOpKind.CmpLEF, list(cmpf_operands), **expr.tags)
 
         # Pattern 4: (CmpF(a,b) & 0x45) == 0x40  ->  CmpEQ
         # Pattern 5: (CmpF(a,b) & 0x45) != 0x40  ->  CmpNE
@@ -258,7 +258,7 @@ class X87CmpF(PeepholeOptimizationExprBase):
             cmpf_operands = self._match_masked_cmpf(expr.operands[0], 0x45, vd)
             if cmpf_operands is not None:
                 op = BinaryOpKind.CmpEQF if expr.op == BinaryOpKind.CmpEQ else BinaryOpKind.CmpNEF
-                return BinaryOp(expr.idx, op, list(cmpf_operands), False, **expr.tags)
+                return BinaryOp(expr.idx, op, list(cmpf_operands), **expr.tags)
 
         return self._optimize_by_evaluation(expr, vd, ctx or _FswContext({}, None))
 
@@ -349,7 +349,7 @@ class X87CmpF(PeepholeOptimizationExprBase):
         kept = [term for i, term in enumerate(terms) if i not in dropped]
         result = kept[0]
         for term in kept[1:]:
-            result = BinaryOp(self.manager.next_atom(), expr.op, [result, term], False, bits=expr.bits, **expr.tags)
+            result = BinaryOp(self.manager.next_atom(), expr.op, [result, term], bits=expr.bits, **expr.tags)
         return result if result.bits == expr.bits else None
 
     @staticmethod

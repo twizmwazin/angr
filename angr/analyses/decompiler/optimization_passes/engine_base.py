@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 
 from angr import ailment
+from angr.ailment.expression import is_signed_op
 from angr.engines.light import SimEngineLightAIL, ail_binop_handler, ail_unop_handler
 from angr.rustylib.ailment import BinaryOpKind
 from angr.utils.ail import is_scalar_int_convert, same_statements
@@ -223,7 +224,7 @@ class SimplifierAILEngine(
 
         if (operand_0, operand_1) != (expr.operands[0], expr.operands[1]):
             return ailment.expression.BinaryOp(
-                expr.idx, ailment.expression.BinaryOpKind.Mul, [operand_0, operand_1], expr.signed, **expr.tags
+                expr.idx, ailment.expression.BinaryOpKind.Mul, [operand_0, operand_1], **expr.tags
             )
         return expr
 
@@ -233,9 +234,7 @@ class SimplifierAILEngine(
         operand_1 = self._expr(expr.operands[1])
 
         if (operand_0, operand_1) != (expr.operands[0], expr.operands[1]):
-            return ailment.expression.BinaryOp(
-                expr.idx, ailment.expression.BinaryOpKind.Mull, [operand_0, operand_1], expr.signed, **expr.tags
-            )
+            return ailment.expression.BinaryOp(expr.idx, expr.op, [operand_0, operand_1], **expr.tags)
         return expr
 
     def _handle_expr_Convert(self, expr):
@@ -294,7 +293,9 @@ class SimplifierAILEngine(
                 BinaryOpKind.Mul,
                 BinaryOpKind.Shl,
                 BinaryOpKind.Div,
+                BinaryOpKind.DivS,
                 BinaryOpKind.Mod,
+                BinaryOpKind.ModS,
                 BinaryOpKind.Add,
                 BinaryOpKind.Sub,
             }
@@ -317,7 +318,6 @@ class SimplifierAILEngine(
                         operand_expr.idx,
                         operand_expr.op,
                         [converted, converted_const],
-                        operand_expr.signed,
                         **expr.tags,
                     )
                 # TODO: the below optimization was unsound
@@ -345,11 +345,11 @@ class SimplifierAILEngine(
                 and (
                     # a narrowed division is the same division only when both operands were extended the way the
                     # division reads them: (int)((long)a /u (long)b) is not a /u b when a and b were sign-extended
-                    operand_expr.op not in {BinaryOpKind.Div, BinaryOpKind.Mod}
+                    operand_expr.op not in {BinaryOpKind.Div, BinaryOpKind.DivS, BinaryOpKind.Mod, BinaryOpKind.ModS}
                     or all(
                         is_scalar_int_convert(operand)
                         and operand.from_bits < operand.to_bits
-                        and operand.is_signed == operand_expr.signed
+                        and operand.is_signed == is_signed_op(operand_expr.op)
                         for operand in operand_expr.operands
                     )
                 )
@@ -358,7 +358,6 @@ class SimplifierAILEngine(
                     operand_expr.idx,
                     operand_expr.op,
                     [operand_expr.operands[0].operand, operand_expr.operands[1].operand],
-                    operand_expr.signed,
                     **operand_expr.tags,
                 )
 
@@ -456,7 +455,6 @@ class SimplifierAILEngine(
                 expr.idx,
                 expr.op,
                 (lhs, rhs),
-                expr.signed,
                 bits=expr.bits,
                 rounding_mode=expr.rounding_mode,
                 vector_count=expr.vector_count,

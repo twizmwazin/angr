@@ -727,6 +727,10 @@ def _ail_handler_tables(cls: type[SimEngineLightAIL]) -> tuple[dict[Any, Callabl
                 _AIL_BINOP_HANDLER_NAMES,
             )
         )
+        # a signed operator goes to the handler of its unsigned counterpart, which tells them apart by the operator
+        for signed, unsigned in ailment.expression.SIGNED_OPS.items():
+            if unsigned in binop:
+                binop[signed] = binop[unsigned]
         for attr, handlers in (
             ("ail_unop_handler", {*unop.values(), cls._handle_unop_Default}),
             ("ail_binop_handler", {*binop.values(), cls._handle_binop_Default}),

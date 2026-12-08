@@ -307,7 +307,7 @@ class TestUnknownAILOperations(TestCase):
         engine = SimplifierAILEngine(proj)
         engine.state = SimplifierAILState(proj.arch)
         vvar = VirtualVariable(0, 1, 128, VirtualVariableCategory.REGISTER, oident=16)
-        binop = BinaryOp(1, BinaryOpKind.PermOrZeroV, [vvar, vvar], False, bits=128)
+        binop = BinaryOp(1, BinaryOpKind.PermOrZeroV, [vvar, vvar], bits=128)
         unop = UnaryOp(2, UnaryOpKind.PopCount, vvar, bits=128)
         assert engine._handle_expr_BinaryOp(binop) in (None, binop)
         assert engine._handle_expr_UnaryOp(unop) in (None, unop)
@@ -331,11 +331,11 @@ class TestSimplifierNarrowedDivision(TestCase):
                             ailment.Expr.Convert(20 + i, 32, 64, extension_signed, operand)
                             for i, (extension_signed, operand) in enumerate(zip((lhs_signed, rhs_signed), operands))
                         ]
-                        div = BinaryOp(30, op, widened, signed, bits=64)
+                        binop = ailment.Expr.UNSIGNED_OPS[op] if signed else op
+                        div = BinaryOp(30, binop, widened, bits=64)
                         result = engine._handle_expr_Convert(ailment.Expr.Convert(31, 64, 32, not signed, div))
                         if lhs_signed == rhs_signed == signed:
-                            assert isinstance(result, BinaryOp) and result.op == op
-                            assert result.signed == signed and result.bits == 32
+                            assert isinstance(result, BinaryOp) and result.op == binop and result.bits == 32
                             assert list(result.operands) == operands
                         else:
                             assert isinstance(result, ailment.Expr.Convert) and result.to_bits == 32

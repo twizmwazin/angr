@@ -97,7 +97,7 @@ class SSEBitwiseSelect(PeepholeOptimizationExprBase):
         # scalar comparison operands must keep their width: Extract(8, a) != Extract(8, b) is not a != b
         if isinstance(cond, BinaryOp) and all(op.bits > 64 for op in cond.operands):
             narrow_ops = [n(op, out_bits, ref_expr) for op in cond.operands]
-            cond = BinaryOp(cond.idx, cond.op, narrow_ops, False, **cond.tags)
+            cond = BinaryOp(cond.idx, cond.op, narrow_ops, **cond.tags)
         return ITE(
             ref_expr.idx, cond, n(ite.iftrue, out_bits, ref_expr), n(ite.iffalse, out_bits, ref_expr), **ref_expr.tags
         )
@@ -226,6 +226,6 @@ class SSEBitwiseSelect(PeepholeOptimizationExprBase):
                 op = negate_map.get(op, op)
             # Lower to scalar
             scalar_op = vector_to_scalar.get(op, op)
-            return BinaryOp(expr.idx, scalar_op, list(expr.operands), False, **expr.tags)
+            return BinaryOp(expr.idx, scalar_op, list(expr.operands), **expr.tags)
 
         return None
