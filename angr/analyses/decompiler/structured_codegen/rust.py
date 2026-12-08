@@ -10,21 +10,49 @@ from typing import TYPE_CHECKING, Any
 import archinfo
 
 from angr import ailment
-from angr.ailment import Block, Expr, Stmt, Tmp
+from angr.ailment import Block, Tmp
 from angr.ailment.block_walker import _dispatch_key
 from angr.ailment.expression import (
+    ITE,
     Array,
     BinaryOp,
+    Call,
+    Const,
+    Convert,
+    DirtyExpression,
+    Expression,
+    Extract,
     FunctionLikeMacro,
+    Insert,
+    IRegister,
     Let,
+    Load,
+    MultiStatementExpression,
+    Register,
+    Reinterpret,
     StackBaseOffset,
     StringLiteral,
     Struct,
+    UnaryOp,
+    VEXCCallExpression,
+    VirtualVariable,
 )
 from angr.ailment.expression import (
     RustEnum as AilRustEnum,
 )
-from angr.ailment.statement import IncompleteSwitchCaseHeadStatement
+from angr.ailment.statement import (
+    CAS,
+    Assignment,
+    ConditionalJump,
+    DirtyStatement,
+    IncompleteSwitchCaseHeadStatement,
+    Jump,
+    Label,
+    Return,
+    SideEffectStatement,
+    Store,
+    WeakAssignment,
+)
 from angr.analyses.analysis import Analysis, register_analysis
 from angr.analyses.decompiler.peephole_optimizations.cas_intrinsics import cas_intrinsic_name
 from angr.analyses.decompiler.region_identifier import MultiNode
@@ -1886,7 +1914,7 @@ class RustLet(RustExpression):
     def _get_rust_variable(self, def_):
         expr = None
         var = None
-        if isinstance(def_, ailment.Stmt.Store):
+        if isinstance(def_, Store):
             expr = def_.addr
             var = self.codegen._variable_map.variable(def_)
         if expr and var is not None:
@@ -2801,7 +2829,7 @@ class RustVectorConvert(RustExpression):
 
     __slots__ = ("expr", "operand")
 
-    def __init__(self, expr: Expr.Convert, operand: RustExpression, **kwargs):
+    def __init__(self, expr: Convert, operand: RustExpression, **kwargs):
         super().__init__(**kwargs)
         self.expr = expr
         self.operand = operand
@@ -2845,7 +2873,7 @@ class RustDirtyExpression(RustExpression):
             yield "...", self
             return
         # an opaque intrinsic call with rendered operands; never the AIL repr
-        if not isinstance(self.dirty, Expr.DirtyExpression) or not self._IDENT_RE.fullmatch(self.dirty.callee):
+        if not isinstance(self.dirty, DirtyExpression) or not self._IDENT_RE.fullmatch(self.dirty.callee):
             yield UNSUPPORTED_PLACEHOLDER, None
             return
         name = self.dirty.callee
@@ -2960,37 +2988,37 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
             PatternMatchNode: self._handle_PatternMatch,
             IfLetNode: self._handle_IfLet,
             # AIL statements
-            Stmt.Store: self._handle_Stmt_Store,
-            Stmt.Assignment: self._handle_Stmt_Assignment,
-            Stmt.SideEffectStatement: self._handle_Stmt_SideEffectStatement,
-            Stmt.Jump: self._handle_Stmt_Jump,
-            Stmt.ConditionalJump: self._handle_Stmt_ConditionalJump,
-            Stmt.Return: self._handle_Stmt_Return,
-            Stmt.Label: self._handle_Stmt_Label,
-            Stmt.WeakAssignment: self._handle_Stmt_Assignment,
-            Stmt.DirtyStatement: self._handle_Stmt_Dirty,
-            Stmt.CAS: self._handle_Stmt_CAS,
+            Store: self._handle_Stmt_Store,
+            Assignment: self._handle_Stmt_Assignment,
+            SideEffectStatement: self._handle_Stmt_SideEffectStatement,
+            Jump: self._handle_Stmt_Jump,
+            ConditionalJump: self._handle_Stmt_ConditionalJump,
+            Return: self._handle_Stmt_Return,
+            Label: self._handle_Stmt_Label,
+            WeakAssignment: self._handle_Stmt_Assignment,
+            DirtyStatement: self._handle_Stmt_Dirty,
+            CAS: self._handle_Stmt_CAS,
             IncompleteSwitchCaseHeadStatement: self._handle_Stmt_IncompleteSwitchCaseHead,
             # AIL expressions
-            Expr.Register: self._handle_Expr_Register,
-            Expr.IRegister: self._handle_Expr_IRegister,
-            Expr.Load: self._handle_Expr_Load,
-            Expr.Tmp: self._handle_Expr_Tmp,
-            Expr.Const: self._handle_Expr_Const,
-            Expr.UnaryOp: self._handle_Expr_UnaryOp,
-            Expr.BinaryOp: self._handle_Expr_BinaryOp,
-            Expr.Convert: self._handle_Expr_Convert,
-            Expr.StackBaseOffset: self._handle_Expr_StackBaseOffset,
-            Expr.VEXCCallExpression: self._handle_Expr_VEXCCallExpression,
-            Expr.DirtyExpression: self._handle_Expr_Dirty,
-            Expr.ITE: self._handle_Expr_ITE,
-            Expr.Extract: self._handle_Expr_Extract,
-            Expr.Insert: self._handle_Expr_Insert,
-            Expr.Reinterpret: self._handle_Reinterpret,
-            Expr.MultiStatementExpression: self._handle_MultiStatementExpression,
-            Expr.VirtualVariable: self._handle_VirtualVariable,
-            Expr.Call: self._handle_Expr_Call,
-            Expr.FunctionLikeMacro: self._handle_FunctionLikeMacro,
+            Register: self._handle_Expr_Register,
+            IRegister: self._handle_Expr_IRegister,
+            Load: self._handle_Expr_Load,
+            Tmp: self._handle_Expr_Tmp,
+            Const: self._handle_Expr_Const,
+            UnaryOp: self._handle_Expr_UnaryOp,
+            BinaryOp: self._handle_Expr_BinaryOp,
+            Convert: self._handle_Expr_Convert,
+            StackBaseOffset: self._handle_Expr_StackBaseOffset,
+            VEXCCallExpression: self._handle_Expr_VEXCCallExpression,
+            DirtyExpression: self._handle_Expr_Dirty,
+            ITE: self._handle_Expr_ITE,
+            Extract: self._handle_Expr_Extract,
+            Insert: self._handle_Expr_Insert,
+            Reinterpret: self._handle_Reinterpret,
+            MultiStatementExpression: self._handle_MultiStatementExpression,
+            VirtualVariable: self._handle_VirtualVariable,
+            Call: self._handle_Expr_Call,
+            FunctionLikeMacro: self._handle_FunctionLikeMacro,
             StringLiteral: self._handle_Expr_StringLiteral,
             Struct: self._handle_Expr_Struct,
             AilRustEnum: self._handle_Expr_RustEnum,
@@ -3008,8 +3036,8 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
         self._variables_in_use: dict | None = None
         self._inlined_strings: set[SimMemoryVariable] = set()
         self._function_pointers: set[SimMemoryVariable] = set()
-        self.ailexpr2cnode: dict[tuple[Expr.Expression, bool], RustExpression] | None = None
-        self.cnode2ailexpr: dict[RustExpression, Expr.Expression] | None = None
+        self.ailexpr2cnode: dict[tuple[Expression, bool], RustExpression] | None = None
+        self.cnode2ailexpr: dict[RustExpression, Expression] | None = None
         self._indent = indent
         self.show_casts = show_casts
         self.comment_gotos = comment_gotos
@@ -3647,7 +3675,7 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
 
         handler: Callable | None = self._handlers.get(_dispatch_key(node), None)
         if handler is not None:
-            if isinstance(node, (Expr.Call, FunctionLikeMacro)):
+            if isinstance(node, (Call, FunctionLikeMacro)):
                 # special case for Call
                 converted = handler(node, is_expr=is_expr)
             else:
@@ -3790,10 +3818,10 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
     def _get_bound_variable(self, move):
         expr = None
         var = None
-        if isinstance(move, ailment.Stmt.Store):
+        if isinstance(move, Store):
             expr = move.addr
             var = self._variable_map.variable(move)
-        elif isinstance(move, ailment.Stmt.Assignment):
+        elif isinstance(move, Assignment):
             expr = move.dst
             var = self._variable_map.variable(move.dst)
         if expr and var is not None:
@@ -3859,7 +3887,7 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
     # AIL statement handlers
     #
 
-    def _handle_Stmt_Store(self, stmt: Stmt.Store, **kwargs):
+    def _handle_Stmt_Store(self, stmt: Store, **kwargs):
         cdata = self._handle(stmt.data)
 
         store_bits = stmt.size * self.project.arch.byte_width
@@ -3909,7 +3937,7 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
 
         return RustAssignment(cdst, csrc, tags=stmt.tags, codegen=self)
 
-    def _handle_Stmt_SideEffectStatement(self, stmt: Stmt.SideEffectStatement, is_expr: bool = False, **kwargs):
+    def _handle_Stmt_SideEffectStatement(self, stmt: SideEffectStatement, is_expr: bool = False, **kwargs):
         if isinstance(stmt.expr, FunctionLikeMacro):
             macro = self._handle_FunctionLikeMacro(stmt.expr, is_expr=is_expr or stmt.ret_expr is not None)
             if not is_expr and stmt.ret_expr is not None:
@@ -3938,7 +3966,7 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
                 ):
                     type_ = target_proto.args[i].with_arch(self.project.arch)
 
-                if isinstance(arg, Expr.Const):
+                if isinstance(arg, Const):
                     if type_ is None or is_machine_word_size_type(type_, self.project.arch):
                         type_ = guess_value_type(arg.value, self.project) or type_
 
@@ -3977,10 +4005,10 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
 
         return result
 
-    def _handle_Stmt_Jump(self, stmt: Stmt.Jump, **kwargs):
+    def _handle_Stmt_Jump(self, stmt: Jump, **kwargs):
         return RustGoto(self._handle(stmt.target), stmt.target_idx, tags=stmt.tags, codegen=self)
 
-    def _handle_Stmt_ConditionalJump(self, stmt: Stmt.ConditionalJump, **kwargs):
+    def _handle_Stmt_ConditionalJump(self, stmt: ConditionalJump, **kwargs):
         else_node = (
             None
             if stmt.false_target is None
@@ -3999,7 +4027,7 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
             codegen=self,
         )
 
-    def _handle_Stmt_Return(self, stmt: Stmt.Return, **kwargs):
+    def _handle_Stmt_Return(self, stmt: Return, **kwargs):
         if not stmt.ret_exprs:
             return RustReturn(None, tags=stmt.tags, codegen=self)
         if len(stmt.ret_exprs) == 1:
@@ -4010,14 +4038,14 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
         ret_expr = stmt.ret_exprs[0]
         return RustReturn(self._handle(ret_expr), tags=stmt.tags, codegen=self)
 
-    def _handle_Stmt_Label(self, stmt: Stmt.Label, **kwargs):
+    def _handle_Stmt_Label(self, stmt: Label, **kwargs):
         ins_addr = stmt.tags.get("ins_addr")
         block_idx = stmt.tags.get("block_idx")
         clabel = RustLabel(stmt.name, ins_addr, block_idx, tags=stmt.tags, codegen=self)
         self.map_addr_to_label[(ins_addr, block_idx)] = clabel
         return clabel
 
-    def _handle_Stmt_Dirty(self, stmt: Stmt.DirtyStatement, **kwargs):
+    def _handle_Stmt_Dirty(self, stmt: DirtyStatement, **kwargs):
         return RustDirtyStatement(self._handle(stmt.dirty), codegen=self)
 
     def _handle_Stmt_IncompleteSwitchCaseHead(self, stmt: IncompleteSwitchCaseHeadStatement, **kwargs):
@@ -4045,18 +4073,18 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
             return default_goto if default_goto is not None else RustUnsupportedStatement(stmt, codegen=self)
         return RustIfElse(condition_and_nodes, else_node=default_goto, tags=stmt.tags, codegen=self)
 
-    def _handle_Stmt_CAS(self, stmt: Stmt.CAS, **kwargs):
+    def _handle_Stmt_CAS(self, stmt: CAS, **kwargs):
         # render whatever CASIntrinsics did not rewrite as the same intrinsic call
         if stmt.old_hi is None:
             os_name = self.project.simos.name if self.project.simos is not None else None
-            call = Expr.Call(
+            call = Call(
                 stmt.idx,
                 cas_intrinsic_name(f"cmpxchg{stmt.bits}", os_name),
                 args=[stmt.addr, stmt.data_lo, stmt.expd_lo],
                 bits=stmt.bits,
                 **stmt.tags,
             )
-            return self._handle(Stmt.Assignment(stmt.idx, stmt.old_lo, call, **stmt.tags), is_expr=False)
+            return self._handle(Assignment(stmt.idx, stmt.old_lo, call, **stmt.tags), is_expr=False)
         # a double-width CAS writes two destinations, which no single expression captures
         return RustUnsupportedStatement(stmt, codegen=self)
 
@@ -4064,7 +4092,7 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
     # AIL expression handlers
     #
 
-    def _handle_Expr_Register(self, expr: Expr.Register, lvalue: bool = False, **kwargs):
+    def _handle_Expr_Register(self, expr: Register, lvalue: bool = False, **kwargs):
         def negotiate(old_ty: SimType, proposed_ty: SimType) -> SimType:
             if old_ty.size == proposed_ty.size:  # noqa: SIM102
                 # we do not allow returning a struct for a primitive type
@@ -4087,7 +4115,7 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
     def _register_name(self, reg_offset: int, size: int) -> str:
         return register_display_name(self.project.arch, reg_offset, size)
 
-    def _handle_Expr_IRegister(self, expr: Expr.IRegister, **kwargs):
+    def _handle_Expr_IRegister(self, expr: IRegister, **kwargs):
         # an indexed register-array access whose index could not be resolved (x87 fpreg[ftop])
         base = self.project.arch.translate_register_name(expr.array_base)
         index = self._handle(expr.reg_offset).c_repr()
@@ -4096,7 +4124,7 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
         type_ = SimTypeDouble() if base == "fpreg" else self.default_simtype_from_size(expr.size, signed=False)
         return RustFakeVariable(f"{base}[{index}]", type_, tags=expr.tags, codegen=self)
 
-    def _handle_Expr_Load(self, expr: Expr.Load, **kwargs):
+    def _handle_Expr_Load(self, expr: Load, **kwargs):
         ty = self.default_simtype_from_size(expr.size)
 
         def negotiate(old_ty: SimType, proposed_ty: SimType) -> SimType:
@@ -4239,7 +4267,7 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
             codegen=self,
         )
 
-    def _handle_Expr_Call(self, expr: Expr.Call, is_expr: bool = False, **kwargs):
+    def _handle_Expr_Call(self, expr: Call, is_expr: bool = False, **kwargs):
         """Handle calls that are not wrapped within a SideEffectStatement."""
 
         try:
@@ -4261,7 +4289,7 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
                 ):
                     type_ = target_proto.args[i].with_arch(self.project.arch)
 
-                if isinstance(arg, Expr.Const):
+                if isinstance(arg, Const):
                     if type_ is None or is_machine_word_size_type(type_, self.project.arch):
                         type_ = guess_value_type(arg.value, self.project) or type_
 
@@ -4299,7 +4327,7 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
     def _handle_Expr_StringLiteral(self, expr: StringLiteral, **kwargs):
         return RustStringLiteral(expr.data, tags=expr.tags, codegen=self)
 
-    def _handle_Expr_Extract(self, expr: Expr.Extract, **kwargs):
+    def _handle_Expr_Extract(self, expr: Extract, **kwargs):
         base = self._handle(expr.base)
         try:
             base_type = base.type
@@ -4309,9 +4337,7 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
         base.set_type(base_type)
 
         target_type = RustSimTypeInt(size=expr.bits, signed=False).with_arch(self.project.arch)
-        offset = (
-            expr.offset.value if isinstance(expr.offset, Expr.Const) and isinstance(expr.offset.value, int) else None
-        )
+        offset = expr.offset.value if isinstance(expr.offset, Const) and isinstance(expr.offset.value, int) else None
 
         if offset is not None:
             if expr.endness == archinfo.Endness.LE:
@@ -4386,7 +4412,7 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
     def _handle_Expr_Let(self, expr: Let, **kwargs):
         return RustLet(expr, tags=expr.tags, codegen=self)
 
-    def _handle_Expr_UnaryOp(self, expr: Expr.UnaryOp, **kwargs):
+    def _handle_Expr_UnaryOp(self, expr: UnaryOp, **kwargs):
         return RustUnaryOp(
             expr.op,
             self._handle(expr.operand),
@@ -4414,7 +4440,7 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
             collapsed=expr.depth > self.binop_depth_cutoff,
         )
 
-    def _handle_Expr_Convert(self, expr: Expr.Convert, **kwargs):
+    def _handle_Expr_Convert(self, expr: Convert, **kwargs):
         if expr.vector_count is not None:
             return RustVectorConvert(expr, self._handle(expr.operand), codegen=self)
 
@@ -4453,15 +4479,15 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
 
         return RustTypeCast(None, dst_type.with_arch(self.project.arch), child, tags=expr.tags, codegen=self)
 
-    def _handle_Expr_VEXCCallExpression(self, expr: Expr.VEXCCallExpression, **kwargs):
+    def _handle_Expr_VEXCCallExpression(self, expr: VEXCCallExpression, **kwargs):
         operands = [self._handle(arg) for arg in expr.operands]
         return RustVEXCCallExpression(expr.callee, operands, tags=expr.tags, codegen=self)
 
-    def _handle_Expr_Dirty(self, expr: Expr.DirtyExpression, **kwargs):
+    def _handle_Expr_Dirty(self, expr: DirtyExpression, **kwargs):
         operands = [self._handle(operand) for operand in expr.operands]
         return RustDirtyExpression(expr, operands, codegen=self)
 
-    def _handle_Expr_Insert(self, expr: Expr.Insert, **kwargs):
+    def _handle_Expr_Insert(self, expr: Insert, **kwargs):
         # should never really be used - should be handled by Assignment
         return RustFunctionCall(
             "_INSERT",
@@ -4472,12 +4498,12 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
             codegen=self,
         )
 
-    def _handle_Expr_ITE(self, expr: Expr.ITE, **kwargs):
+    def _handle_Expr_ITE(self, expr: ITE, **kwargs):
         return RustITE(
             self._handle(expr.cond), self._handle(expr.iftrue), self._handle(expr.iffalse), tags=expr.tags, codegen=self
         )
 
-    def _handle_Reinterpret(self, expr: Expr.Reinterpret, **kwargs):
+    def _handle_Reinterpret(self, expr: Reinterpret, **kwargs):
         def _to_type(bits, typestr):
             if typestr == "I":
                 if bits == 32:
@@ -4501,12 +4527,12 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
         dst_type = _to_type(expr.to_bits, expr.to_type)
         return RustTypeCast(src_type, dst_type, self._handle(expr.operand), tags=expr.tags, codegen=self)
 
-    def _handle_MultiStatementExpression(self, expr: Expr.MultiStatementExpression, **kwargs):
+    def _handle_MultiStatementExpression(self, expr: MultiStatementExpression, **kwargs):
         cstmts = RustStatements([self._handle(stmt, is_expr=False) for stmt in expr.stmts], codegen=self)
         cexpr = self._handle(expr.expr)
         return RustMultiStatementExpression(cstmts, cexpr, tags=expr.tags, codegen=self)
 
-    def _handle_VirtualVariable(self, expr: Expr.VirtualVariable, **kwargs):
+    def _handle_VirtualVariable(self, expr: VirtualVariable, **kwargs):
         expr_var = self._variable_map.variable(expr)
         if expr_var:
             cvar = self._variable(expr_var, None)

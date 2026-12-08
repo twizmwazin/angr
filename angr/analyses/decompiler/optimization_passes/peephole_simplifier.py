@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from angr import ailment
+from angr.ailment.expression import Expression
 from angr.analyses.decompiler.block_simplifier import BlockSimplifier, PeepholeOptimizationBundle
 from angr.analyses.decompiler.sequence_walker import SequenceWalker
 from angr.analyses.decompiler.utils import (
@@ -16,8 +17,8 @@ class ExpressionSequenceWalker(SequenceWalker):
     """
 
     def _handle(self, node, **kwargs):
-        if isinstance(node, ailment.Expr.Expression):
-            handler = self._handlers.get(ailment.Expr.Expression, None)
+        if isinstance(node, Expression):
+            handler = self._handlers.get(Expression, None)
             if handler:
                 return handler(self, node, **kwargs)
         return super()._handle(node, **kwargs)
@@ -53,7 +54,7 @@ class PostStructuringPeepholeOptimizationPass(SequenceOptimizationPass):
 
     def _analyze(self, cache=None):
         walker = ExpressionSequenceWalker(
-            handlers={ailment.Expr.Expression: self._optimize_expr, ailment.Block: self._optimize_block}
+            handlers={Expression: self._optimize_expr, ailment.Block: self._optimize_block}
         )
         walker.walk(self.seq)
         self.out_seq = self.seq

@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from typing import TYPE_CHECKING
 
-from angr import ailment
+from angr.ailment.expression import BinaryOp, Const, Convert
 from angr.analyses.decompiler.peephole_optimizations import RemoveNoopConversions
 from angr.analyses.decompiler.sequence_walker import SequenceWalker
 from angr.analyses.decompiler.structurer_nodes import SwitchCaseNode
@@ -35,7 +35,7 @@ class SwitchExpressionSimplifier(SequenceWalker):
         switch_expr = node.switch_expr
         convert = None
 
-        while isinstance(switch_expr, ailment.Expr.Convert):
+        while isinstance(switch_expr, Convert):
             optimized = RemoveNoopConversions(None, None, self.manager).optimize(switch_expr)
             if optimized is not None:
                 switch_expr = optimized
@@ -45,9 +45,9 @@ class SwitchExpressionSimplifier(SequenceWalker):
             switch_expr = switch_expr.operand
 
         if (
-            isinstance(switch_expr, ailment.Expr.BinaryOp)
+            isinstance(switch_expr, BinaryOp)
             and switch_expr.op in {BinaryOpKind.Add, BinaryOpKind.Sub}
-            and isinstance(switch_expr.operands[1], ailment.Expr.Const)
+            and isinstance(switch_expr.operands[1], Const)
         ):
             v = switch_expr.operands[1].value
             if switch_expr.op == BinaryOpKind.Add:
@@ -56,11 +56,11 @@ class SwitchExpressionSimplifier(SequenceWalker):
             new_switch_expr = switch_expr.operands[0]
             if convert is not None:
                 # unpack if necessary
-                if isinstance(new_switch_expr, ailment.Expr.Convert):
+                if isinstance(new_switch_expr, Convert):
                     if new_switch_expr.to_bits == convert.from_bits:
                         new_switch_expr = new_switch_expr.operand
                     else:
-                        new_switch_expr = ailment.Expr.Convert(
+                        new_switch_expr = Convert(
                             self.manager.next_atom(),
                             new_switch_expr.from_bits,
                             convert.to_bits,
@@ -69,7 +69,7 @@ class SwitchExpressionSimplifier(SequenceWalker):
                             **convert.tags,
                         )
                 else:
-                    new_switch_expr = ailment.Expr.Convert(
+                    new_switch_expr = Convert(
                         self.manager.next_atom(),
                         convert.from_bits,
                         convert.to_bits,

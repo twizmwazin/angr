@@ -9,6 +9,8 @@ import angr
 import angr.ailment.utils
 from angr import ailment, claripy
 from angr.ailment.block import Block
+from angr.ailment.expression import Expression
+from angr.ailment.statement import Assignment
 from angr.utils.hashing import stable_hash
 
 INDENT_DELTA = 2
@@ -273,19 +275,19 @@ class LoopNode(BaseNode):
     def __init__(
         self,
         sort: str,
-        condition: ailment.Expr.Expression | None,
+        condition: Expression | None,
         sequence_node: SequenceNode,
         addr: int | None = None,
         continue_addr: int | None = None,
-        initializer: ailment.Stmt.Assignment | None = None,
-        iterator: ailment.Stmt.Assignment | None = None,
+        initializer: Assignment | None = None,
+        iterator: Assignment | None = None,
     ):
         super().__init__(addr if addr is not None else sequence_node.addr)
         self.sort: str = sort
-        self.condition: ailment.Expr.Expression | None = condition
+        self.condition: Expression | None = condition
         self.sequence_node: SequenceNode = sequence_node
-        self.initializer: ailment.Stmt.Assignment | None = initializer
-        self.iterator: ailment.Stmt.Assignment | None = iterator
+        self.initializer: Assignment | None = initializer
+        self.iterator: Assignment | None = iterator
         # addr is captured at construction time so that it does not change when self.sequence_node is replaced
         self._continue_addr: int | None = continue_addr
 

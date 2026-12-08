@@ -14,11 +14,44 @@ from typing import TYPE_CHECKING, Any
 
 from archinfo import Endness
 
-from angr.ailment import BinaryOpKind, Block, Expr, Stmt, Tmp, UnaryOpKind
+from angr.ailment import BinaryOpKind, Block, Tmp, UnaryOpKind
 from angr.ailment.block_walker import _dispatch_key
 from angr.ailment.constant import UNDETERMINED_SIZE
-from angr.ailment.expression import BinaryOp, StackBaseOffset
-from angr.ailment.statement import IncompleteSwitchCaseHeadStatement
+from angr.ailment.expression import (
+    FLOAT_OPS,
+    ITE,
+    BinaryOp,
+    Call,
+    Const,
+    Convert,
+    ConvertType,
+    DirtyExpression,
+    Expression,
+    Extract,
+    Insert,
+    IRegister,
+    Load,
+    MultiStatementExpression,
+    Register,
+    Reinterpret,
+    StackBaseOffset,
+    UnaryOp,
+    VEXCCallExpression,
+    VirtualVariable,
+)
+from angr.ailment.statement import (
+    CAS,
+    Assignment,
+    ConditionalJump,
+    DirtyStatement,
+    IncompleteSwitchCaseHeadStatement,
+    Jump,
+    Label,
+    Return,
+    SideEffectStatement,
+    Store,
+    WeakAssignment,
+)
 from angr.ailment.utils import is_lsb_extract
 from angr.analyses.analysis import Analysis, register_analysis
 from angr.analyses.decompiler.notes.deobfuscated_strings import DeobfuscatedStringsNote
@@ -3501,7 +3534,7 @@ class CVectorConvert(CExpression):
 
     __slots__ = ("expr", "operand")
 
-    def __init__(self, expr: Expr.Convert, operand: CExpression, **kwargs):
+    def __init__(self, expr: Convert, operand: CExpression, **kwargs):
         super().__init__(**kwargs)
         self.expr = expr
         self.operand = operand
@@ -3539,13 +3572,13 @@ class CDirtyExpression(CExpression):
     @property
     def type(self):
         # an opaque value of the expression's width
-        if isinstance(self.dirty, Expr.Expression) and self.dirty.bits:
+        if isinstance(self.dirty, Expression) and self.dirty.bits:
             return self.codegen.default_simtype_from_bits(self.dirty.bits, signed=False)
         return SimTypeInt().with_arch(self.codegen.project.arch)
 
     def intrinsic_name(self) -> str | None:
         """Return the dirty callee if it is a clean C identifier, else None."""
-        if not isinstance(self.dirty, Expr.DirtyExpression):
+        if not isinstance(self.dirty, DirtyExpression):
             return None
         callee = self.dirty.callee
         if self._IDENT_RE.fullmatch(callee):
@@ -3674,36 +3707,36 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             IncompleteSwitchCaseNode: self._handle_IncompleteSwitchCase,
             ContinueNode: self._handle_Continue,
             # AIL statements
-            Stmt.Store: self._handle_Stmt_Store,
-            Stmt.Assignment: self._handle_Stmt_Assignment,
-            Stmt.WeakAssignment: self._handle_Stmt_Assignment,
-            Stmt.SideEffectStatement: self._handle_Stmt_SideEffectStatement,
-            Stmt.Jump: self._handle_Stmt_Jump,
-            Stmt.ConditionalJump: self._handle_Stmt_ConditionalJump,
+            Store: self._handle_Stmt_Store,
+            Assignment: self._handle_Stmt_Assignment,
+            WeakAssignment: self._handle_Stmt_Assignment,
+            SideEffectStatement: self._handle_Stmt_SideEffectStatement,
+            Jump: self._handle_Stmt_Jump,
+            ConditionalJump: self._handle_Stmt_ConditionalJump,
             IncompleteSwitchCaseHeadStatement: self._handle_Stmt_IncompleteSwitchCaseHead,
-            Stmt.Return: self._handle_Stmt_Return,
-            Stmt.Label: self._handle_Stmt_Label,
-            Stmt.DirtyStatement: self._handle_Stmt_Dirty,
-            Stmt.CAS: self._handle_Stmt_CAS,
+            Return: self._handle_Stmt_Return,
+            Label: self._handle_Stmt_Label,
+            DirtyStatement: self._handle_Stmt_Dirty,
+            CAS: self._handle_Stmt_CAS,
             # AIL expressions
-            Expr.Register: self._handle_Expr_Register,
-            Expr.IRegister: self._handle_Expr_IRegister,
-            Expr.Load: self._handle_Expr_Load,
-            Expr.Tmp: self._handle_Expr_Tmp,
-            Expr.Const: self._handle_Expr_Const,
-            Expr.UnaryOp: self._handle_Expr_UnaryOp,
-            Expr.BinaryOp: self._handle_Expr_BinaryOp,
-            Expr.Convert: self._handle_Expr_Convert,
-            Expr.Extract: self._handle_Expr_Extract,
-            Expr.Insert: self._handle_Expr_Insert,
-            Expr.StackBaseOffset: self._handle_Expr_StackBaseOffset,
-            Expr.VEXCCallExpression: self._handle_Expr_VEXCCallExpression,
-            Expr.DirtyExpression: self._handle_Expr_Dirty,
-            Expr.ITE: self._handle_Expr_ITE,
-            Expr.Call: self._handle_Expr_Call,
-            Expr.Reinterpret: self._handle_Reinterpret,
-            Expr.MultiStatementExpression: self._handle_MultiStatementExpression,
-            Expr.VirtualVariable: self._handle_VirtualVariable,
+            Register: self._handle_Expr_Register,
+            IRegister: self._handle_Expr_IRegister,
+            Load: self._handle_Expr_Load,
+            Tmp: self._handle_Expr_Tmp,
+            Const: self._handle_Expr_Const,
+            UnaryOp: self._handle_Expr_UnaryOp,
+            BinaryOp: self._handle_Expr_BinaryOp,
+            Convert: self._handle_Expr_Convert,
+            Extract: self._handle_Expr_Extract,
+            Insert: self._handle_Expr_Insert,
+            StackBaseOffset: self._handle_Expr_StackBaseOffset,
+            VEXCCallExpression: self._handle_Expr_VEXCCallExpression,
+            DirtyExpression: self._handle_Expr_Dirty,
+            ITE: self._handle_Expr_ITE,
+            Call: self._handle_Expr_Call,
+            Reinterpret: self._handle_Reinterpret,
+            MultiStatementExpression: self._handle_MultiStatementExpression,
+            VirtualVariable: self._handle_VirtualVariable,
         }
 
         self._func = func
@@ -3720,8 +3753,8 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
         self._inlined_strings: set[SimMemoryVariable] = set()
         self._function_pointers: set[SimMemoryVariable] = set()
         # (AIL node, is_expr, lvalue) -> C node; a node read and written converts differently
-        self.ailexpr2cnode: dict[tuple[Expr.Expression, bool, bool], CExpression] | None = None
-        self.cnode2ailexpr: dict[CExpression, Expr.Expression] | None = None
+        self.ailexpr2cnode: dict[tuple[Expression, bool, bool], CExpression] | None = None
+        self.cnode2ailexpr: dict[CExpression, Expression] | None = None
         self._indent = indent
         self.show_casts = show_casts
         self.comment_gotos = comment_gotos
@@ -3998,7 +4031,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
 
     def _sse_operand(self, expr, kind: LaneKind, lane: int | None = None) -> CExpression:
         """A 128-bit operand used as a vector of *kind*."""
-        if isinstance(expr, Expr.Const) and isinstance(expr.value, int) and expr.bits == VECTOR_BITS:
+        if isinstance(expr, Const) and isinstance(expr.value, int) and expr.bits == VECTOR_BITS:
             return self._sse_const(expr.value, kind, lane, expr.tags)
         if isinstance(expr, BinaryOp) and expr.op == BinaryOpKind.Concat and expr.bits == VECTOR_BITS:
             value = concat_constant(expr)
@@ -4016,9 +4049,9 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
         lhs, rhs = expr.operands
         op = SSE_BITWISE_OPS[expr.op]
         if expr.op == BinaryOpKind.And:
-            if isinstance(lhs, Expr.UnaryOp) and lhs.op == UnaryOpKind.Not:
+            if isinstance(lhs, UnaryOp) and lhs.op == UnaryOpKind.Not:
                 op, lhs = "andnot", lhs.operand
-            elif isinstance(rhs, Expr.UnaryOp) and rhs.op == UnaryOpKind.Not:
+            elif isinstance(rhs, UnaryOp) and rhs.op == UnaryOpKind.Not:
                 op, lhs, rhs = "andnot", rhs.operand, lhs
         args = [self._sse_operand(lhs, kind), self._sse_operand(rhs, kind)]
         return self._sse_call(f"_mm_{op}_{BITWISE_SUFFIX[kind]}", args, self._m128_type(kind), expr.tags)
@@ -4046,7 +4079,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
 
         if (
             expr.op in {BinaryOpKind.Shl, BinaryOpKind.Shr}
-            and isinstance(expr.operands[1], Expr.Const)
+            and isinstance(expr.operands[1], Const)
             and isinstance(expr.operands[1].value, int)
             and expr.operands[1].value % 8 == 0
             and 0 < expr.operands[1].value < VECTOR_BITS
@@ -4091,12 +4124,12 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             call = CTypeCast(None, self.default_simtype_from_bits(bits, signed=False), call, codegen=self)
         return call
 
-    def _handle_sse_lane_read(self, expr: Expr.Convert) -> CExpression | None:
+    def _handle_sse_lane_read(self, expr: Convert) -> CExpression | None:
         """A truncation of an integer vector: the lane extract / movd intrinsic."""
         if (
             self._sse_typing is None
             or expr.vector_count is not None
-            or not (expr.from_type == expr.to_type == Expr.ConvertType.TYPE_INT)
+            or not (expr.from_type == expr.to_type == ConvertType.TYPE_INT)
             or expr.from_bits != VECTOR_BITS
         ):
             return None
@@ -4137,13 +4170,13 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             return True
         return isinstance(expr, CUnaryOp) and expr.op == "Dereference"
 
-    def _handle_sse_extract(self, expr: Expr.Extract) -> CExpression | None:
+    def _handle_sse_extract(self, expr: Extract) -> CExpression | None:
         """A lane-aligned Extract of an integer vector."""
         if (
             self._sse_typing is None
             or expr.base.bits != VECTOR_BITS
             or expr.bits not in (8, 16, 32, 64)
-            or not isinstance(expr.offset, Expr.Const)
+            or not isinstance(expr.offset, Const)
             or not isinstance(expr.offset.value, int)
             or (expr.offset.value * 8) % expr.bits
             or self._sse_vector_kind(expr.base) != "int"
@@ -4238,8 +4271,8 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             return CConstant(bits, dst_type, tags=csrc.tags, codegen=self)
         return csrc
 
-    def _fp_operand_type(self, operand: Expr.Expression) -> SimType | None:
-        if isinstance(operand, Expr.Const):
+    def _fp_operand_type(self, operand: Expression) -> SimType | None:
+        if isinstance(operand, Const):
             return None
         fp_cls = _FP_TYPES_BY_BITS.get(operand.bits)
         return fp_cls().with_arch(self.project.arch) if fp_cls is not None else None
@@ -4784,7 +4817,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             # special case for Call
             converted = (
                 handler(node, is_expr=is_expr)
-                if isinstance(node, Stmt.SideEffectStatement)
+                if isinstance(node, SideEffectStatement)
                 else handler(node, lvalue=lvalue, likely_signed=likely_signed, type_=type_, ref=ref)
             )
             self.ailexpr2cnode[key] = converted
@@ -4942,7 +4975,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
     # AIL statement handlers
     #
 
-    def _handle_Stmt_Store(self, stmt: Stmt.Store, **kwargs):
+    def _handle_Stmt_Store(self, stmt: Store, **kwargs):
         store_kind = self._sse_vector_kind(stmt.data)
         if store_kind is None and self._sse_typing is not None:
             store_var = self._variable_map.variable(stmt)
@@ -5010,7 +5043,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
 
         return CAssignment(cdst, cdata, tags=stmt.tags, codegen=self)
 
-    def variables_unify(self, v1: Expr.VirtualVariable, v2: Expr.VirtualVariable) -> bool:
+    def variables_unify(self, v1: VirtualVariable, v2: VirtualVariable) -> bool:
         vmi = self.kb.dec_variables[self._func.addr]
         v1_var = self._variable_map.variable(v1)
         v2_var = self._variable_map.variable(v2)
@@ -5025,14 +5058,14 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             void = CTypeCast(csrc.type, SimTypeBottom(label="void"), csrc, codegen=self)
             return CExpressionStatement(void, tags=stmt.tags, codegen=self)
         if (
-            isinstance(stmt.dst, Expr.VirtualVariable)
+            isinstance(stmt.dst, VirtualVariable)
             and (stmt.dst.was_stack or stmt.dst.was_reg)
             and self._variable_map.variable(stmt.dst) is not None
-            and isinstance(stmt.src, Expr.Insert)
-            and isinstance(stmt.src.offset, Expr.Const)
+            and isinstance(stmt.src, Insert)
+            and isinstance(stmt.src.offset, Const)
             and isinstance(stmt.src.offset.value, int)
             and (
-                (isinstance(stmt.src.base, Expr.VirtualVariable) and self.variables_unify(stmt.src.base, stmt.dst))
+                (isinstance(stmt.src.base, VirtualVariable) and self.variables_unify(stmt.src.base, stmt.dst))
                 or stmt.src.base.tags.get("uninitialized", False)
             )
         ):
@@ -5070,7 +5103,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
                 csrc = self._handle(stmt.src, lvalue=False)
             cdst = self._handle(stmt.dst, lvalue=True)
             if (
-                isinstance(stmt.dst, Expr.VirtualVariable)
+                isinstance(stmt.dst, VirtualVariable)
                 and isinstance(cdst, CVariable)
                 and isinstance(cdst_ty := unpack_typeref(cdst.type), SimStruct)
                 and cdst_ty.size is not None
@@ -5086,8 +5119,8 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
                     lambda old, proposed: proposed if qualifies_for_simple_cast(old, proposed) else old,
                 )
             if (
-                isinstance(stmt.src, Expr.Convert)
-                and stmt.src.to_type == Expr.ConvertType.TYPE_FP
+                isinstance(stmt.src, Convert)
+                and stmt.src.to_type == ConvertType.TYPE_FP
                 and stmt.src.vector_count is None
             ):
                 cdst = self._fp_view_of_int_lvalue(cdst, stmt.dst.bits)
@@ -5111,7 +5144,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
 
         return CAssignment(cdst, csrc, tags=stmt.tags, codegen=self)
 
-    def _handle_Stmt_SideEffectStatement(self, stmt: Stmt.SideEffectStatement, is_expr: bool = False, **kwargs):
+    def _handle_Stmt_SideEffectStatement(self, stmt: SideEffectStatement, is_expr: bool = False, **kwargs):
         try:
             # Try to handle it as a normal function call
             target = (
@@ -5146,7 +5179,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
                 ):
                     type_ = target_func.prototype.args[i].with_arch(self.project.arch)
 
-                if isinstance(arg, Expr.Const):
+                if isinstance(arg, Const):
                     if isinstance(arg.value, int) and (
                         type_ is None or is_machine_word_size_type(type_, self.project.arch)
                     ):
@@ -5194,7 +5227,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
         # Standalone call statement
         return CExpressionStatement(call_expr, returning=returning, tags=stmt.tags, codegen=self)
 
-    def _handle_Expr_Call(self, expr: Expr.Call, **kwargs):
+    def _handle_Expr_Call(self, expr: Call, **kwargs):
         """Handle a Call expression (not wrapped in SideEffectStatement)."""
         try:
             target = self._handle(expr.target, lvalue=True) if not isinstance(expr.target, str) else expr.target
@@ -5224,7 +5257,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
                 ):
                     type_ = target_func.prototype.args[i].with_arch(self.project.arch)
 
-                if isinstance(arg, Expr.Const):
+                if isinstance(arg, Const):
                     if isinstance(arg.value, int) and (
                         type_ is None or is_machine_word_size_type(type_, self.project.arch)
                     ):
@@ -5267,10 +5300,10 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             )
         return call_expr
 
-    def _handle_Stmt_Jump(self, stmt: Stmt.Jump, **kwargs):
+    def _handle_Stmt_Jump(self, stmt: Jump, **kwargs):
         return CGoto(self._handle(stmt.target), stmt.target_idx, tags=stmt.tags, codegen=self)
 
-    def _handle_Stmt_ConditionalJump(self, stmt: Stmt.ConditionalJump, **kwargs):
+    def _handle_Stmt_ConditionalJump(self, stmt: ConditionalJump, **kwargs):
         else_node = (
             None
             if stmt.false_target is None
@@ -5322,7 +5355,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             codegen=self,
         )
 
-    def _handle_Stmt_Return(self, stmt: Stmt.Return, **kwargs):
+    def _handle_Stmt_Return(self, stmt: Return, **kwargs):
         if not stmt.ret_exprs:
             return CReturn(None, tags=stmt.tags, codegen=self)
         if len(stmt.ret_exprs) == 1:
@@ -5338,7 +5371,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             retval = CBinaryOp("Concat", self._handle(ret_expr), retval, tags=stmt.tags, codegen=self)
         return CReturn(retval, tags=stmt.tags, codegen=self)
 
-    def _returnty_holds_every_ret_expr(self, ret_exprs: list[Expr.Expression]) -> bool:
+    def _returnty_holds_every_ret_expr(self, ret_exprs: list[Expression]) -> bool:
         """
         Whether the recovered return type accounts for every one of a return statement's expressions.
 
@@ -5360,30 +5393,30 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             return False
         return returnty.size == sum(ret_expr.bits for ret_expr in ret_exprs)
 
-    def _handle_Stmt_Label(self, stmt: Stmt.Label, **kwargs):
+    def _handle_Stmt_Label(self, stmt: Label, **kwargs):
         clabel = CLabel(stmt.name, tags=stmt.tags, codegen=self)
         if "ins_addr" in stmt.tags:
             self.map_addr_to_label[(stmt.tags["ins_addr"], stmt.tags.get("block_idx"))] = clabel
         return clabel
 
-    def _handle_Stmt_Dirty(self, stmt: Stmt.DirtyStatement, **kwargs):
+    def _handle_Stmt_Dirty(self, stmt: DirtyStatement, **kwargs):
         dirty = self._handle(stmt.dirty)
         return CDirtyStatement(dirty, codegen=self)
 
-    def _handle_Stmt_CAS(self, stmt: Stmt.CAS, **kwargs):
+    def _handle_Stmt_CAS(self, stmt: CAS, **kwargs):
         # CASIntrinsics normally rewrites compare-and-swap statements into intrinsic calls before we get here, but it
         # only recognizes a handful of statement shapes. Render whatever it left behind as the same intrinsic call
         # instead of failing the whole function.
         if stmt.old_hi is None:
             os_name = self.project.simos.name if self.project.simos is not None else None
-            call = Expr.Call(
+            call = Call(
                 stmt.idx,
                 cas_intrinsic_name(f"cmpxchg{stmt.bits}", os_name),
                 args=[stmt.addr, stmt.data_lo, stmt.expd_lo],
                 bits=stmt.bits,
                 **stmt.tags,
             )
-            return self._handle(Stmt.Assignment(stmt.idx, stmt.old_lo, call, **stmt.tags), is_expr=False)
+            return self._handle(Assignment(stmt.idx, stmt.old_lo, call, **stmt.tags), is_expr=False)
         # a double-width CAS writes two destinations, which no single C expression captures
         return CUnsupportedStatement(stmt, codegen=self)
 
@@ -5391,7 +5424,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
     # AIL expression handlers
     #
 
-    def _handle_Expr_Register(self, expr: Expr.Register, lvalue: bool = False, **kwargs):
+    def _handle_Expr_Register(self, expr: Register, lvalue: bool = False, **kwargs):
         def negotiate(old_ty: SimType, proposed_ty: SimType) -> SimType:
             # we do not allow returning a struct for a primitive type
             if old_ty.size == proposed_ty.size and (
@@ -5414,7 +5447,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             register_display_name(self.project.arch, expr.reg_offset, expr.size), tags=expr.tags, codegen=self
         )
 
-    def _handle_Expr_IRegister(self, expr: Expr.IRegister, **kwargs):
+    def _handle_Expr_IRegister(self, expr: IRegister, **kwargs):
         # an indexed register-array access whose index could not be resolved (x87 fpreg[ftop]); render it as a
         # pseudo register rather than failing
         base = self.project.arch.translate_register_name(expr.array_base)
@@ -5439,12 +5472,12 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
 
     def _is_errno_call(self, expr) -> bool:
         """Whether ``expr`` is a call to one of :attr:`ERRNO_LOCATION_FUNCS`."""
-        if not isinstance(expr, Expr.Call):
+        if not isinstance(expr, Call):
             return False
         target = expr.target
         if isinstance(target, str):
             return target in self.ERRNO_LOCATION_FUNCS
-        if not isinstance(target, Expr.Const) or not isinstance(target.value, int):
+        if not isinstance(target, Const) or not isinstance(target.value, int):
             return False
         func = self.kb.functions.function(addr=target.value)
         return func is not None and func.name in self.ERRNO_LOCATION_FUNCS
@@ -5466,12 +5499,12 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
                 changed = False
                 for block in self.ail_graph.nodes():
                     for stmt in block.statements:
-                        if not isinstance(stmt, Stmt.Assignment) or not isinstance(stmt.dst, Expr.VirtualVariable):
+                        if not isinstance(stmt, Assignment) or not isinstance(stmt.dst, VirtualVariable):
                             continue
                         if stmt.dst.varid in found:
                             continue
                         src = stmt.src
-                        if self._is_errno_call(src) or (isinstance(src, Expr.VirtualVariable) and src.varid in found):
+                        if self._is_errno_call(src) or (isinstance(src, VirtualVariable) and src.varid in found):
                             found.add(stmt.dst.varid)
                             changed = True
         self._errno_vvars = frozenset(found)
@@ -5481,7 +5514,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
         """Whether ``expr`` evaluates to ``&errno``."""
         if self._is_errno_call(expr):
             return True
-        return isinstance(expr, Expr.VirtualVariable) and expr.varid in self._errno_vvar_ids()
+        return isinstance(expr, VirtualVariable) and expr.varid in self._errno_vvar_ids()
 
     def _errno_variable(self):
         """``errno`` as a plain name. A CFakeVariable rather than a CVariable
@@ -5489,7 +5522,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
         wherever the libc function said it was."""
         return CFakeVariable("errno", SimTypeInt().with_arch(self.project.arch), codegen=self)
 
-    def _handle_Expr_Load(self, expr: Expr.Load, **kwargs):
+    def _handle_Expr_Load(self, expr: Load, **kwargs):
         if expr.size == UNDETERMINED_SIZE:
             # the size is undetermined; we force it to 1
             expr_size = 1
@@ -5498,7 +5531,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             expr_size = expr.size
             expr_bits = expr.bits
 
-        if expr_size > 100 and isinstance(expr.addr, Expr.Const):
+        if expr_size > 100 and isinstance(expr.addr, Const):
             return self._handle_Expr_Const(expr.addr, type_=SimTypePointer(SimTypeChar()).with_arch(self.project.arch))
 
         ty = self.default_simtype_from_bits(expr_bits)
@@ -5557,7 +5590,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
         return self._tagged_load(result, expr)
 
     @staticmethod
-    def _tagged_load(result: CExpression, expr: Expr.Load) -> CExpression:
+    def _tagged_load(result: CExpression, expr: Load) -> CExpression:
         # a field access consumes the pointer arithmetic that carried the instruction address; keep the load's
         # address on the access itself. variables are shared objects and are mapped separately
         if "ins_addr" in expr.tags and not isinstance(result, CVariable) and "ins_addr" not in result.tags:
@@ -5570,7 +5603,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
 
     def _handle_Expr_Const(
         self,
-        expr: Expr.Const,
+        expr: Const,
         type_=None,
         reference_values: dict[SimType, str | bytes | int | float | Function | MemoryData] | None = None,
         variable=None,
@@ -5693,7 +5726,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
 
         return CConstant(expr.value, type_, reference_values=reference_values, tags=expr.tags, codegen=self)
 
-    def _handle_Expr_UnaryOp(self, expr: Expr.UnaryOp, type_: SimType | None = None, **kwargs):
+    def _handle_Expr_UnaryOp(self, expr: UnaryOp, type_: SimType | None = None, **kwargs):
         data_type = None
         ref = False
         if expr.op == UnaryOpKind.Reference:
@@ -5718,7 +5751,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             codegen=self,
         )
 
-    def _handle_sign_mask(self, expr: Expr.UnaryOp) -> CExpression:
+    def _handle_sign_mask(self, expr: UnaryOp) -> CExpression:
         """SignBit(x) -> signbit(x); MovMskPD/PS(v) -> _mm[256]_movemask_pd/ps(v), or signbit(v) when v is a scalar
         float variable (its upper lanes carry nothing in a scalar context)."""
         name = "signbit"
@@ -5726,11 +5759,11 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             operand = self._handle(expr.operand)
             if not isinstance(operand.type, SimTypeFloat):
                 prefix = "_mm256" if expr.operand.bits == 256 else "_mm"
-                name = f"{prefix}_movemask_{'ps' if expr.op == Expr.UnaryOpKind.MovMskPS else 'pd'}"
-        call = Expr.Call(expr.idx, name, args=[expr.operand], bits=max(expr.bits, 32), **expr.tags)
+                name = f"{prefix}_movemask_{'ps' if expr.op == UnaryOpKind.MovMskPS else 'pd'}"
+        call = Call(expr.idx, name, args=[expr.operand], bits=max(expr.bits, 32), **expr.tags)
         return self._handle(call)
 
-    def _fp_constant(self, operand: CExpression, ail_operand: Expr.Expression, scalar: bool = True) -> CExpression:
+    def _fp_constant(self, operand: CExpression, ail_operand: Expression, scalar: bool = True) -> CExpression:
         """An integer constant operand of an FP operation carries the bit pattern of a float or double; render it as
         that value. Formatting flags would not do: they are shared by every constant of the same value and
         instruction address, including the integer ones."""
@@ -5758,10 +5791,10 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
     _ROUND_UNOPS = {0: "RoundEven", 1: "Floor", 2: "Ceil", 3: "Trunc", 4: "RoundAway"}
 
     @classmethod
-    def _round_unop(cls, rm: Expr.Expression) -> str | None:
+    def _round_unop(cls, rm: Expression) -> str | None:
         """The libm-shaped CUnaryOp op for `Round(rm, x)`: rint() for the dynamic (current) mode, a fixed-mode
         function for a constant one; None for a constant mode with no C counterpart."""
-        if isinstance(rm, Expr.Const):
+        if isinstance(rm, Const):
             return cls._ROUND_UNOPS.get(rm.value) if isinstance(rm.value, int) else None
         return "Rint"
 
@@ -5779,7 +5812,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
 
         if expr.op in {BinaryOpKind.CmpEQF, BinaryOpKind.CmpNEF} and expr.operands[0].likes(expr.operands[1]):
             # the self-compare is the NaN test
-            isnan = self._handle(Expr.Call(expr.idx, "isnan", args=[expr.operands[0]], bits=expr.bits, **expr.tags))
+            isnan = self._handle(Call(expr.idx, "isnan", args=[expr.operands[0]], bits=expr.bits, **expr.tags))
             if expr.op == BinaryOpKind.CmpNEF:
                 return isnan
             return CUnaryOp("Not", isnan, tags=expr.tags, codegen=self)
@@ -5789,7 +5822,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             if round_op is not None:
                 return CUnaryOp(round_op, self._handle(expr.operands[1]), tags=expr.tags, codegen=self)
 
-        if expr.op in Expr.FLOAT_OPS and expr.vector_count is None:
+        if expr.op in FLOAT_OPS and expr.vector_count is None:
             # an FP operation reads its operands as FP values of their own width; constants keep _fp_constant
             lhs = self._handle(expr.operands[0], type_=self._fp_operand_type(expr.operands[0]))
             rhs_type = None if expr.op == BinaryOpKind.Scale else self._fp_operand_type(expr.operands[1])
@@ -5798,7 +5831,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             lhs = self._handle(expr.operands[0])
             rhs = self._handle(expr.operands[1], likely_signed=expr.op not in {BinaryOpKind.And, BinaryOpKind.Or})
 
-        if expr.op in Expr.FLOAT_OPS:
+        if expr.op in FLOAT_OPS:
             scalar = expr.vector_count is None
             lhs = self._fp_view_of_int_lvalue(self._fp_constant(lhs, expr.operands[0], scalar), expr.operands[0].bits)
             if expr.op != BinaryOpKind.Scale:  # ldexp's exponent operand is an integer
@@ -5857,7 +5890,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
                 return operand.expr
         return CTypeCast(None, self.default_simtype_from_bits(bits, signed=signed), operand, codegen=self)
 
-    def _handle_Expr_Convert(self, expr: Expr.Convert, **kwargs):
+    def _handle_Expr_Convert(self, expr: Convert, **kwargs):
         sse = self._handle_sse_lane_read(expr)
         if sse is not None:
             return sse
@@ -5866,7 +5899,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             return CVectorConvert(expr, child, tags=expr.tags, codegen=self)
 
         child = self._handle(expr.operand)
-        if expr.from_type == Expr.ConvertType.TYPE_FP:
+        if expr.from_type == ConvertType.TYPE_FP:
             child = self._fp_view_of_int_lvalue(child, expr.operand.bits)
         if (
             expr.from_bits == 1
@@ -5877,7 +5910,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             # a bool used as an integer value: `x != 0` must not be shortened to `x`
             child._cstyle_null_cmp = False
 
-        is_fp = expr.to_type == Expr.ConvertType.TYPE_FP
+        is_fp = expr.to_type == ConvertType.TYPE_FP
         if is_fp:
             # FP->FP or INT->FP
             fp_dst_type: SimTypeFloat | None = None
@@ -5894,16 +5927,16 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
                 # no C float type of this width: fall back to an integer cast of the same width
                 is_fp = False
             if fp_dst_type is not None:
-                if expr.from_type == Expr.ConvertType.TYPE_INT:
+                if expr.from_type == ConvertType.TYPE_INT:
                     child = self._int_to_fp_operand(child, expr.from_bits, expr.is_signed)
                 return CTypeCast(None, fp_dst_type.with_arch(self.project.arch), child, tags=expr.tags, codegen=self)
 
-        if expr.from_type == Expr.ConvertType.TYPE_INT:
+        if expr.from_type == ConvertType.TYPE_INT:
             child = self._fp_operand_bits(child, expr.from_bits)
 
         # Use a mask to represent non-standard size conversions
         if (
-            expr.from_type != Expr.ConvertType.TYPE_FP
+            expr.from_type != ConvertType.TYPE_FP
             and expr.to_bits < expr.from_bits
             and expr.to_bits not in _CAST_TYPES_BY_BITS
         ):
@@ -5920,7 +5953,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
         orig_child_signed = getattr(child.type, "signed", False)
 
         # signedness of converted type is hard (only relevant for integer destination types)
-        if not is_fp and expr.from_type != Expr.ConvertType.TYPE_FP:
+        if not is_fp and expr.from_type != ConvertType.TYPE_FP:
             if expr.to_bits < expr.from_bits:
                 # very sketchy. basically a guess
                 # can we even generate signed downcasts?
@@ -5934,7 +5967,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
         # do we need an intermediate cast?
         if (
             not is_fp
-            and expr.from_type != Expr.ConvertType.TYPE_FP
+            and expr.from_type != ConvertType.TYPE_FP
             and orig_child_signed != expr.is_signed
             and expr.to_bits > expr.from_bits
             and child.type is not None
@@ -5947,15 +5980,13 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
 
         return CTypeCast(None, dst_type.with_arch(self.project.arch), child, tags=expr.tags, codegen=self)
 
-    def _handle_Expr_Extract(self, expr: Expr.Extract, **kwargs):
+    def _handle_Expr_Extract(self, expr: Extract, **kwargs):
         sse = self._handle_sse_extract(expr)
         if sse is not None:
             return sse
         child = self._handle(expr.base)
         target_type = self.default_simtype_from_bits(expr.bits, False)
-        offset = (
-            expr.offset.value if isinstance(expr.offset, Expr.Const) and isinstance(expr.offset.value, int) else None
-        )
+        offset = expr.offset.value if isinstance(expr.offset, Const) and isinstance(expr.offset.value, int) else None
         child_type = child.type
         assert child_type is not None
         if isinstance(child_type, TypeRef):
@@ -6052,7 +6083,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             codegen=self,
         )
 
-    def _handle_Expr_Insert(self, expr: Expr.Insert, **kwargs):
+    def _handle_Expr_Insert(self, expr: Insert, **kwargs):
         # should never really be used - should be handled by Assignment
         return CFunctionCall(
             "_INSERT",
@@ -6061,15 +6092,15 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             codegen=self,
         )
 
-    def _handle_Expr_VEXCCallExpression(self, expr: Expr.VEXCCallExpression, **kwargs):
+    def _handle_Expr_VEXCCallExpression(self, expr: VEXCCallExpression, **kwargs):
         operands = [self._handle(arg) for arg in expr.operands]
         return CVEXCCallExpression(expr.callee, operands, tags=expr.tags, codegen=self)
 
-    def _handle_Expr_Dirty(self, expr: Expr.DirtyExpression, **kwargs):
+    def _handle_Expr_Dirty(self, expr: DirtyExpression, **kwargs):
         operands = [self._handle(operand) for operand in expr.operands]
         return CDirtyExpression(expr, operands, codegen=self)
 
-    def _handle_Expr_ITE(self, expr: Expr.ITE, **kwargs):
+    def _handle_Expr_ITE(self, expr: ITE, **kwargs):
         iftrue = self._handle(expr.iftrue)
         iffalse = self._handle(expr.iffalse)
         # an ITE selects bits: an FP-typed arm next to an integer-typed one is read as its bit pattern
@@ -6082,7 +6113,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
                 iffalse = self._fp_operand_bits(iffalse, expr.iffalse.bits)
         return CITE(self._handle(expr.cond), iftrue, iffalse, tags=expr.tags, codegen=self)
 
-    def _handle_Reinterpret(self, expr: Expr.Reinterpret, **kwargs):
+    def _handle_Reinterpret(self, expr: Reinterpret, **kwargs):
         def _to_type(bits, typestr):
             if typestr == "I":
                 if bits == 32:
@@ -6125,14 +6156,14 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             return operand
         return CReinterpret(src_type, dst_type, operand, tags=expr.tags, codegen=self)
 
-    def _handle_MultiStatementExpression(self, expr: Expr.MultiStatementExpression, **kwargs):
+    def _handle_MultiStatementExpression(self, expr: MultiStatementExpression, **kwargs):
         cstmts = CStatements([self._handle(stmt, is_expr=False) for stmt in expr.stmts], codegen=self)
         cexpr = self._handle(expr.expr)
         return CMultiStatementExpression(cstmts, cexpr, tags=expr.tags, codegen=self)
 
     def _handle_VirtualVariable(
         self,
-        expr: Expr.VirtualVariable,
+        expr: VirtualVariable,
         lvalue: bool = False,
         type_: SimType | None = None,
         ref: bool = False,

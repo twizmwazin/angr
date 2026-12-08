@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from angr import ailment
+from angr.ailment.expression import Const
 from angr.analyses.decompiler.sequence_walker import SequenceWalker
 from angr.analyses.decompiler.structurer_nodes import LoopNode
 
@@ -48,7 +49,7 @@ class ControlFlowStructureCounter(SequenceWalker):
             # goto targets found in the block at this point will be goto targets in the output
             if isinstance(stmt, ailment.statement.Jump):
                 target = stmt.target
-                target_value = target.value if target is not None and isinstance(target, ailment.Expr.Const) else None
+                target_value = target.value if target is not None and isinstance(target, Const) else None
                 if target_value is not None:
                     self.goto_targets[target_value] += 1
 

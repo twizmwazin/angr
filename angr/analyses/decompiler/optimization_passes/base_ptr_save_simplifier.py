@@ -4,6 +4,8 @@ from __future__ import annotations
 import logging
 
 from angr import ailment
+from angr.ailment.expression import Load, StackBaseOffset, UnaryOp, VirtualVariable
+from angr.ailment.statement import Assignment
 from angr.analyses.decompiler.stack_item import StackItem, StackItemType
 
 from .optimization_pass import OptimizationPass, OptimizationPassStage
@@ -81,7 +83,7 @@ class BasePointerSaveSimplifier(OptimizationPass):
                 block_copy.statements.pop(stmt_idx)
                 self._update_block(block, block_copy)
 
-    def _find_baseptr_save_stmt(self) -> tuple[ailment.Block, int, ailment.Expr.VirtualVariable] | None:
+    def _find_baseptr_save_stmt(self) -> tuple[ailment.Block, int, VirtualVariable] | None:
         """
         Find the AIL statement that saves the base pointer to a stack slot.
 
@@ -95,22 +97,22 @@ class BasePointerSaveSimplifier(OptimizationPass):
         for block in self.bfs_nodes(depth=max_level):
             for idx, stmt in enumerate(block.statements):
                 if (
-                    isinstance(stmt, ailment.Stmt.Assignment)
-                    and isinstance(stmt.dst, ailment.Expr.VirtualVariable)
+                    isinstance(stmt, Assignment)
+                    and isinstance(stmt.dst, VirtualVariable)
                     and stmt.dst.was_stack
                     and stmt.dst.stack_offset < 0
                 ):
                     if (
-                        isinstance(stmt.src, ailment.Expr.VirtualVariable)
+                        isinstance(stmt.src, VirtualVariable)
                         and stmt.src.was_reg
                         and stmt.src.reg_offset == self.project.arch.bp_offset
                     ):
                         return block, idx, stmt.dst
-                    if isinstance(stmt.src, ailment.Expr.StackBaseOffset) and stmt.src.offset == 0:
+                    if isinstance(stmt.src, StackBaseOffset) and stmt.src.offset == 0:
                         return block, idx, stmt.dst
                     if (
-                        isinstance(stmt.src, ailment.Expr.UnaryOp)
-                        and isinstance(stmt.src.operand, ailment.Expr.VirtualVariable)
+                        isinstance(stmt.src, UnaryOp)
+                        and isinstance(stmt.src.operand, VirtualVariable)
                         and stmt.src.operand.was_stack
                         and stmt.src.operand.stack_offset == 0
                     ):
@@ -137,12 +139,12 @@ class BasePointerSaveSimplifier(OptimizationPass):
             for endpoint_block in self._get_blocks(endpoint.addr):
                 for idx, stmt in enumerate(endpoint_block.statements):
                     if (
-                        isinstance(stmt, ailment.Stmt.Assignment)
-                        and isinstance(stmt.dst, ailment.Expr.VirtualVariable)
+                        isinstance(stmt, Assignment)
+                        and isinstance(stmt.dst, VirtualVariable)
                         and stmt.dst.was_reg
                         and stmt.dst.reg_offset == self.project.arch.bp_offset
-                        and isinstance(stmt.src, ailment.Expr.Load)
-                        and isinstance(stmt.src.addr, ailment.Expr.StackBaseOffset)
+                        and isinstance(stmt.src, Load)
+                        and isinstance(stmt.src.addr, StackBaseOffset)
                     ):
                         baseptr_restore_stmts.append((endpoint_block, idx, stmt.src.addr))
                         break

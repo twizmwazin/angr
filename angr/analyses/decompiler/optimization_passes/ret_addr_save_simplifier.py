@@ -3,7 +3,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from angr import ailment
+from angr.ailment.expression import Load, Register, StackBaseOffset
+from angr.ailment.statement import Assignment, Store
 from angr.calling_conventions import DEFAULT_CC, SimRegArg, default_cc_for_project
 
 from .optimization_pass import OptimizationPass, OptimizationPassStage
@@ -87,7 +88,7 @@ class RetAddrSaveSimplifier(OptimizationPass):
                 block_copy.statements.pop(stmt_idx)
                 self._update_block(block, block_copy)
 
-    def _find_retaddr_save_stmt(self) -> tuple[Any, int, ailment.Expr.StackBaseOffset] | None:
+    def _find_retaddr_save_stmt(self) -> tuple[Any, int, StackBaseOffset] | None:
         """
         Find the AIL statement that saves the return address to a stack slot.
 
@@ -105,17 +106,17 @@ class RetAddrSaveSimplifier(OptimizationPass):
 
         for idx, stmt in enumerate(first_block.statements):
             if (
-                isinstance(stmt, ailment.Stmt.Store)
-                and isinstance(stmt.addr, ailment.Expr.StackBaseOffset)
-                and isinstance(stmt.data, ailment.Expr.Register)
+                isinstance(stmt, Store)
+                and isinstance(stmt.addr, StackBaseOffset)
+                and isinstance(stmt.data, Register)
                 and stmt.data.reg_offset == retaddr_reg
                 and stmt.addr.offset < 0
             ):
                 return first_block, idx, stmt.addr
             if (
-                isinstance(stmt, ailment.Stmt.Store)
-                and isinstance(stmt.addr, ailment.Expr.StackBaseOffset)
-                and isinstance(stmt.data, ailment.Expr.StackBaseOffset)
+                isinstance(stmt, Store)
+                and isinstance(stmt.addr, StackBaseOffset)
+                and isinstance(stmt.data, StackBaseOffset)
                 and stmt.data.offset == 0
                 and stmt.addr.offset < 0
             ):
@@ -124,7 +125,7 @@ class RetAddrSaveSimplifier(OptimizationPass):
         # Not found
         return None
 
-    def _find_retaddr_restore_stmt(self) -> list[tuple[Any, int, ailment.Expr.StackBaseOffset]] | None:
+    def _find_retaddr_restore_stmt(self) -> list[tuple[Any, int, StackBaseOffset]] | None:
         """
         Find the AIL statement that restores the return address from a stack slot.
 
@@ -146,11 +147,11 @@ class RetAddrSaveSimplifier(OptimizationPass):
             for endpoint_block in self._get_blocks(endpoint.addr):
                 for idx, stmt in enumerate(endpoint_block.statements):
                     if (
-                        isinstance(stmt, ailment.Stmt.Assignment)
-                        and isinstance(stmt.dst, ailment.Expr.Register)
+                        isinstance(stmt, Assignment)
+                        and isinstance(stmt.dst, Register)
                         and stmt.dst.reg_offset == retaddr_reg
-                        and isinstance(stmt.src, ailment.Expr.Load)
-                        and isinstance(stmt.src.addr, ailment.Expr.StackBaseOffset)
+                        and isinstance(stmt.src, Load)
+                        and isinstance(stmt.src.addr, StackBaseOffset)
                     ):
                         retaddr_restore_stmts.append((endpoint_block, idx, stmt.src.addr))
                         break

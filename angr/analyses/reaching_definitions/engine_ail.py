@@ -12,6 +12,9 @@ import archinfo
 from archinfo.types import RegisterOffset
 
 from angr import ailment, claripy
+from angr.ailment.expression import Call, Convert, Expression, VEXCCallExpression
+from angr.ailment.expression import Register as AILRegister
+from angr.ailment.statement import DirtyStatement, Return, SideEffectStatement, Store
 from angr.calling_conventions import SimRegArg, SimTypeBottom, default_cc_for_project
 from angr.code_location import CodeLocation, ExternalCodeLocation
 from angr.engines.light import SpOffset, ail_binop_handler, ail_unop_handler
@@ -163,7 +166,7 @@ class SimEngineRDAIL(SimEngineNostmtAIL[ReachingDefinitionsState, MultiValues, N
             self.state.kill_and_add_definition(Tmp(old_hi.tmp_idx, old_hi.size), addr)
             self.tmps[old_hi.tmp_idx] = self._top(old_hi.size)
 
-    def _handle_stmt_Store(self, stmt: ailment.Stmt.Store) -> None:
+    def _handle_stmt_Store(self, stmt: Store) -> None:
         data = self._expr(stmt.data)
         addr = self._expr(stmt.addr)
         size: int = stmt.size
@@ -199,7 +202,7 @@ class SimEngineRDAIL(SimEngineNostmtAIL[ReachingDefinitionsState, MultiValues, N
         ip = Register(cast(RegisterOffset, self.arch.ip_offset), self.arch.bytes)
         self.state.kill_definitions(ip)
 
-    def _handle_stmt_SideEffectStatement(self, stmt: ailment.Stmt.SideEffectStatement):
+    def _handle_stmt_SideEffectStatement(self, stmt: SideEffectStatement):
         data = self._handle_Call_base(stmt.expr, is_expr=False)
         src = data.ret_values
         if src is None:
@@ -235,8 +238,8 @@ class SimEngineRDAIL(SimEngineNostmtAIL[ReachingDefinitionsState, MultiValues, N
         if self.state.analysis:
             self.state.analysis.function_calls[data.callsite_codeloc].ret_defns.update(defs)
 
-    def _handle_Call_base(self, call: ailment.Expr.Call, is_expr: bool = False) -> FunctionCallData:
-        if isinstance(call.target, ailment.Expr.Expression):
+    def _handle_Call_base(self, call: Call, is_expr: bool = False) -> FunctionCallData:
+        if isinstance(call.target, Expression):
             target = self._expr(call.target)  # pylint:disable=unused-variable
             func_name = None
         elif isinstance(call.target, str):
@@ -269,7 +272,7 @@ class SimEngineRDAIL(SimEngineNostmtAIL[ReachingDefinitionsState, MultiValues, N
             caller_will_handle_single_ret=caller_will_handle_single_ret,
             ret_atoms=(
                 {Atom.from_ail_expr(ret_expr, self.arch)}  # TODO: Support stack atoms in the future
-                if isinstance(ret_expr, ailment.Expr.Register)
+                if isinstance(ret_expr, AILRegister)
                 else None
             ),
         )
@@ -296,7 +299,7 @@ class SimEngineRDAIL(SimEngineNostmtAIL[ReachingDefinitionsState, MultiValues, N
 
         return data
 
-    def _handle_stmt_Return(self, stmt: ailment.Stmt.Return):  # pylint:disable=unused-argument
+    def _handle_stmt_Return(self, stmt: Return):  # pylint:disable=unused-argument
         cc = None
         prototype = None
         if self.state.analysis.subject.type == SubjectType.Function:
@@ -363,7 +366,7 @@ class SimEngineRDAIL(SimEngineNostmtAIL[ReachingDefinitionsState, MultiValues, N
         # We don't add sp since stack pointers are supposed to be get rid of in AIL. this is definitely a hack though
         # self.state.add_use(Register(self.project.arch.sp_offset, self.project.arch.bits // 8))
 
-    def _handle_stmt_DirtyStatement(self, stmt: ailment.Stmt.DirtyStatement):
+    def _handle_stmt_DirtyStatement(self, stmt: DirtyStatement):
         self._expr(stmt.dirty)
 
     #
@@ -552,8 +555,8 @@ class SimEngineRDAIL(SimEngineNostmtAIL[ReachingDefinitionsState, MultiValues, N
         if (
             to_conv.count() == 1
             and 0 in to_conv
-            and expr.from_type == ailment.Expr.Convert.TYPE_INT
-            and expr.to_type == ailment.Expr.Convert.TYPE_INT
+            and expr.from_type == Convert.TYPE_INT
+            and expr.to_type == Convert.TYPE_INT
             and all(len(value) == expr.from_bits for value in to_conv[0])
         ):
             values = to_conv[0]
@@ -1190,7 +1193,7 @@ class SimEngineRDAIL(SimEngineNostmtAIL[ReachingDefinitionsState, MultiValues, N
         stack_addr = self.state.stack_address(expr.offset)
         return MultiValues(stack_addr)
 
-    def _ail_handle_VEXCCallExpression(self, expr: ailment.Expr.VEXCCallExpression) -> MultiValues:
+    def _ail_handle_VEXCCallExpression(self, expr: VEXCCallExpression) -> MultiValues:
         for operand in expr.operands:
             self._expr(operand)
 

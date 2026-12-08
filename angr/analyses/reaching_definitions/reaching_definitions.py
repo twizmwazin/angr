@@ -9,6 +9,7 @@ from typing import Any
 import pyvex
 
 from angr import ailment
+from angr.ailment.statement import Statement
 from angr.analyses.analysis import Analysis
 from angr.analyses.forward_analysis import ForwardAnalysis
 from angr.analyses.forward_analysis.visitors.graph import NodeType
@@ -303,7 +304,7 @@ class ReachingDefinitionsAnalysis(
     def insn_observe(
         self,
         insn_addr: int,
-        stmt: ailment.Stmt.Statement | pyvex.stmt.IRStmt,
+        stmt: Statement | pyvex.stmt.IRStmt,
         block: Block | ailment.Block,
         state: ReachingDefinitionsState,
         op_type: ObservationPointType,
@@ -347,14 +348,14 @@ class ReachingDefinitionsAnalysis(
                 idx = vex_block.statements.index(stmt)
                 if idx == len(vex_block.statements) - 1 or type(vex_block.statements[idx + 1]) is pyvex.IRStmt.IMark:
                     self.observed_results[key] = state.live_definitions.copy()
-        elif isinstance(stmt, ailment.Stmt.Statement):
+        elif isinstance(stmt, Statement):
             # it's an AIL block
             self.observed_results[key] = state.live_definitions.copy()
 
     def stmt_observe(
         self,
         stmt_idx: int,
-        stmt: ailment.Stmt.Statement | pyvex.stmt.IRStmt,
+        stmt: Statement | pyvex.stmt.IRStmt,
         block: Block | ailment.Block,
         state: ReachingDefinitionsState,
         op_type: ObservationPointType,
@@ -393,7 +394,7 @@ class ReachingDefinitionsAnalysis(
         if isinstance(stmt, pyvex.stmt.IRStmt):
             # it's an angr block
             self.observed_results[key] = state.live_definitions.copy()
-        elif isinstance(stmt, ailment.Stmt.Statement):
+        elif isinstance(stmt, Statement):
             # it's an AIL block
             self.observed_results[key] = state.live_definitions.copy()
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 
 from angr import ailment
+from angr.ailment.expression import Expression
 from angr.engines.light import SimEngineLightAIL, ail_binop_handler, ail_unop_handler
 from angr.rustylib.ailment import BinaryOpKind
 from angr.utils.ail import is_scalar_int_convert, same_statements
@@ -127,9 +128,7 @@ class SimplifierAILEngine(
         return stmt
 
     def _handle_stmt_SideEffectStatement(self, stmt):
-        target = (
-            self._expr(stmt.expr.target) if isinstance(stmt.expr.target, ailment.Expr.Expression) else stmt.expr.target
-        )
+        target = self._expr(stmt.expr.target) if isinstance(stmt.expr.target, Expression) else stmt.expr.target
 
         new_args = None
 

@@ -17,6 +17,8 @@ from pyvex.expr import Const as VexConst
 from pyvex.stmt import IMark, Put, PutI, Store, WrTmp
 
 from angr import ailment
+from angr.ailment.expression import Register as AILRegister
+from angr.ailment.statement import Assignment
 from angr.analyses.analysis import Analysis, register_analysis
 from angr.analyses.reaching_definitions import ReachingDefinitionsAnalysis, get_all_definitions
 from angr.calling_conventions import (
@@ -2457,7 +2459,7 @@ class CallingConventionAnalysis(Analysis):
             and d.codeloc.stmt_idx < len(ail_block.statements)
         ):
             stmt = ail_block.statements[d.codeloc.stmt_idx]
-            if isinstance(stmt, ailment.Stmt.Assignment) and isinstance(stmt.src, ailment.Expr.Register):
+            if isinstance(stmt, Assignment) and isinstance(stmt.src, AILRegister):
                 src_offset = stmt.src.reg_offset
                 src_reg_def = next(
                     iter(

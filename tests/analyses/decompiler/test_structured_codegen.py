@@ -2,6 +2,9 @@
 # pylint: disable=missing-class-docstring,no-self-use,no-member,protected-access
 from __future__ import annotations
 
+from angr.ailment.expression import Const, Convert, Expression
+from angr.ailment.statement import Return, Store
+
 __package__ = __package__ or "tests.analyses.decompiler"  # pylint:disable=redefined-builtin
 
 import itertools
@@ -14,7 +17,6 @@ from types import SimpleNamespace
 import archinfo
 
 import angr
-from angr.ailment import Expr, Stmt
 from angr.analyses.decompiler.optimization_passes import LoopConditionMSERewriter
 from angr.analyses.decompiler.structured_codegen.c import (
     CITE,
@@ -86,7 +88,7 @@ class TestConvertRendering(unittest.TestCase):
         cls.codegen = proj.analyses.Decompiler(cfg.functions["main"], cfg=cfg).codegen
 
     def _render(self, from_bits: int, to_bits: int, value: int = 0x1234) -> str:
-        conv = Expr.Convert(0, from_bits, to_bits, False, Expr.Const(0, value, from_bits))
+        conv = Convert(0, from_bits, to_bits, False, Const(0, value, from_bits))
         return self.codegen._handle(conv).c_repr()
 
     def test_truncation_to_unrepresentable_width_is_masked(self):
@@ -416,8 +418,8 @@ class TestStoreWidth(unittest.TestCase):
 
     def _dst_bits(self, idx: int, value_type, value_bits: int, size: int) -> int:
         # the destination is what _access renders as *(T*)addr, so its type is the width written
-        data = Expr.Const(idx, 0, value_bits, type=value_type)
-        stmt = Stmt.Store(idx, Expr.Const(idx, 0x400000, 64), data, size, "Iend_LE")
+        data = Const(idx, 0, value_bits, type=value_type)
+        stmt = Store(idx, Const(idx, 0x400000, 64), data, size, "Iend_LE")
         assignment = self.codegen._handle(stmt, is_expr=False)
         assert isinstance(assignment, CAssignment)
         assert assignment.lhs.type is not None
@@ -555,14 +557,14 @@ class TestMultiRegisterReturn(unittest.TestCase):
     def _set_returnty(self, returnty) -> None:
         self.codegen._func.prototype = SimTypeFunction([], returnty)
 
-    def _render(self, *pieces: Expr.Expression) -> str:
-        stmt = Stmt.Return(next(self._idx), list(pieces))
+    def _render(self, *pieces: Expression) -> str:
+        stmt = Return(next(self._idx), list(pieces))
         rendered = self.codegen._handle(stmt, is_expr=False)
         assert isinstance(rendered, CReturn)
         return rendered.c_repr().strip()
 
-    def _const(self, value: int, bits: int) -> Expr.Const:
-        return Expr.Const(next(self._idx), value, bits, type=SimTypeNum(bits, signed=False))
+    def _const(self, value: int, bits: int) -> Const:
+        return Const(next(self._idx), value, bits, type=SimTypeNum(bits, signed=False))
 
     def test_no_return_expression_is_a_bare_return(self):
         assert self._render() == "return;"

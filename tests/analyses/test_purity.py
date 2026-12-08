@@ -7,6 +7,7 @@ import unittest
 
 import angr
 from angr import ailment
+from angr.ailment.expression import Call, Const
 from angr.analyses.purity import AILPurityAnalysis, AILPurityDataSource, AILPurityDataUsage, AILPurityResultType
 from angr.analyses.purity.engine import PurityEngineAIL
 from tests.common import bin_location
@@ -75,9 +76,9 @@ class TestAILPurityAnalysis(unittest.TestCase):
         callee_clinic = p.analyses.Clinic(callee)
         callee_result = p.analyses[AILPurityAnalysis].prep()(callee_clinic).result
         engine = PurityEngineAIL(p, caller_clinic, lambda _: callee_result)
-        call = ailment.Expr.Call(
+        call = Call(
             None,
-            ailment.Expr.Const(None, callee.addr, p.arch.bits),
+            Const(None, callee.addr, p.arch.bits),
             args=[],
             bits=p.arch.bits,
         )

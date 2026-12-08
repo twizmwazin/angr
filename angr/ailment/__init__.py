@@ -18,10 +18,6 @@ from .statement import Assignment, NoOp, Statement
 
 log = logging.getLogger(__name__)
 
-# REALLY BAD
-Expr = expression
-Stmt = statement
-
 type Address = tuple[int, int]
 
 
@@ -52,7 +48,6 @@ __all__ = [
     "BinaryOpKind",
     "Block",
     "Const",
-    "Expr",
     "Expression",
     "ExpressionKind",
     "IRSBConverter",
@@ -62,7 +57,6 @@ __all__ = [
     "PCodeIRSBConverter",
     "Register",
     "Statement",
-    "Stmt",
     "Tmp",
     "UnaryOp",
     "UnaryOpKind",

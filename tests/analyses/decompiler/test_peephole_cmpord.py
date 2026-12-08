@@ -6,10 +6,10 @@ import itertools
 import unittest
 
 import angr
-from angr import ailment, claripy
+from angr import claripy
 from angr.ailment.expression import BinaryOp, BinaryOpKind, Const, Convert
 from angr.ailment.manager import Manager
-from angr.ailment.statement import ConditionalJump
+from angr.ailment.statement import Assignment, ConditionalJump
 from angr.analyses.decompiler.condition_processor import ConditionProcessor
 from angr.analyses.decompiler.peephole_optimizations import CmpORDRewriter
 from angr.rustylib.ailment import VEXIRSBConverter
@@ -118,7 +118,7 @@ class TestCmpORDRewriter(unittest.TestCase):
                 compare = next(
                     stmt.src
                     for stmt in from_py.statements
-                    if isinstance(stmt, ailment.Stmt.Assignment)
+                    if isinstance(stmt, Assignment)
                     and isinstance(stmt.src, BinaryOp)
                     and stmt.src.op == BinaryOpKind.CmpORD
                 )

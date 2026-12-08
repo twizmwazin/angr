@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING
 
 from cle import SymbolType
 
-from angr import ailment
 from angr.ailment import Assignment
+from angr.ailment.expression import Phi, VirtualVariable
 from angr.analyses.typehoon import typevars
 from angr.errors import AngrTypeError
 from angr.sim_type import (
@@ -641,14 +641,14 @@ class CrossFunctionTypeInference:
             return sources
         for block in ail_graph:
             for stmt in block.statements:
-                if not (isinstance(stmt, Assignment) and isinstance(stmt.dst, ailment.Expr.VirtualVariable)):
+                if not (isinstance(stmt, Assignment) and isinstance(stmt.dst, VirtualVariable)):
                     continue
                 src = stmt.src
-                if isinstance(src, ailment.Expr.Phi):
+                if isinstance(src, Phi):
                     for _, vvar in src.src_and_vvars:
                         if vvar is not None:
                             sources[stmt.dst.varid].add(vvar.varid)
-                elif isinstance(src, ailment.Expr.VirtualVariable):
+                elif isinstance(src, VirtualVariable):
                     sources[stmt.dst.varid].add(src.varid)
         return sources
 

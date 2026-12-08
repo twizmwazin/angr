@@ -4,6 +4,8 @@ from __future__ import annotations
 import logging
 
 from angr import ailment
+from angr.ailment.expression import Const
+from angr.ailment.statement import ConditionalJump, Jump
 from angr.analyses.decompiler.goto_manager import Goto
 from angr.analyses.decompiler.sequence_walker import SequenceWalker
 from angr.analyses.decompiler.structurer_nodes import (
@@ -124,8 +126,8 @@ class GotoSimplifier(SequenceWalker):
 
         last_stmt = block.statements[-1]
         # goto label;
-        if isinstance(last_stmt, ailment.Stmt.Jump):
-            if isinstance(last_stmt.target, ailment.Expr.Const):
+        if isinstance(last_stmt, Jump):
+            if isinstance(last_stmt.target, Const):
                 goto_target = last_stmt.target.value
                 if successor and goto_target == successor.addr:
                     can_remove = True
@@ -140,24 +142,22 @@ class GotoSimplifier(SequenceWalker):
                     # we can remove this statement
                     block.statements = block.statements[:-1]
         # if {goto label_1;} else {goto label_2;}
-        elif isinstance(last_stmt, ailment.Stmt.ConditionalJump):
+        elif isinstance(last_stmt, ConditionalJump):
             if (
                 last_stmt.true_target
-                and isinstance(last_stmt.true_target, ailment.Expr.Const)
+                and isinstance(last_stmt.true_target, Const)
                 and isinstance(last_stmt.true_target.value, int)
             ):
                 self._handle_irreducible_goto(block, last_stmt, branch_target=True)
 
             if (
                 last_stmt.false_target
-                and isinstance(last_stmt.false_target, ailment.Expr.Const)
+                and isinstance(last_stmt.false_target, Const)
                 and isinstance(last_stmt.false_target.value, int)
             ):
                 self._handle_irreducible_goto(block, last_stmt, branch_target=False)
 
-    def _handle_irreducible_goto(
-        self, block, goto_stmt: ailment.Stmt.Jump | ailment.Stmt.ConditionalJump, branch_target=None
-    ):
+    def _handle_irreducible_goto(self, block, goto_stmt: Jump | ConditionalJump, branch_target=None):
         if not self._function:
             l.debug("Unable to store a goto at %#x because simplifier is kb or functionless", block.addr)
             return

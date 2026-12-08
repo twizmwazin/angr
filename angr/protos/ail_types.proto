@@ -45,11 +45,11 @@ message AilGraph {
 }
 
 //
-// dict[int, tuple[ailment.Expr.VirtualVariable, SimVariable]]  (Clinic.arg_vvars, DecompilationCache.arg_vvars)
+// dict[int, tuple[ailment.expression.VirtualVariable, SimVariable]]  (Clinic.arg_vvars, DecompilationCache.arg_vvars)
 //
 
 message ArgVVar {
-    bytes vvar = 1;    // ailment.Expr.VirtualVariable via Expression.to_bytes()
+    bytes vvar = 1;    // ailment.expression.VirtualVariable via Expression.to_bytes()
     bytes simvar = 2;  // polymorphic "<ClassName>\0<proto bytes>" SimVariable encoding
 }
 
@@ -58,7 +58,7 @@ message ArgVVars {
 }
 
 //
-// set[tuple[int, ailment.Expr.Expression]]  (DecompilationCache.ite_exprs)
+// set[tuple[int, ailment.expression.Expression]]  (DecompilationCache.ite_exprs)
 //
 
 message IteExpr {
@@ -85,7 +85,7 @@ message FixedBufferPtrMsg {
     int64 offset = 2;
 }
 
-// dict[int, FixedBufferPtr | ailment.Expr.Const]  (decompilation parameter "static_vvars")
+// dict[int, FixedBufferPtr | ailment.expression.Const]  (decompilation parameter "static_vvars")
 message StaticVVar {
     oneof v {
         FixedBufferPtrMsg ptr = 1;

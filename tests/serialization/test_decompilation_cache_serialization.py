@@ -2,6 +2,8 @@
 # pylint: disable=missing-class-docstring,no-self-use,line-too-long,no-member,protected-access
 from __future__ import annotations
 
+from angr.ailment.expression import VirtualVariableCategory
+
 __package__ = __package__ or "tests.serialization"  # pylint:disable=redefined-builtin
 
 import inspect
@@ -13,7 +15,6 @@ import networkx
 
 import angr
 from angr.ailment import Block as AilBlock
-from angr.ailment import Expr
 from angr.ailment.expression import BinaryOpKind, Const
 from angr.ailment.expression import Tmp as AilTmp
 from angr.ailment.expression import VirtualVariable as AilVirtualVariable
@@ -171,7 +172,7 @@ class TestAilSerializationHelpers(unittest.TestCase):
             pack_graph(g)
 
     def test_arg_vvars_roundtrip(self):
-        vvc = Expr.VirtualVariableCategory
+        vvc = VirtualVariableCategory
         d = {
             0: (AilVirtualVariable(0, 1, 64, vvc.REGISTER), SimRegisterVariable(16, 8, ident="arg_0")),
             1: (AilVirtualVariable(1, 2, 64, vvc.STACK), SimStackVariable(-8, 8, ident="arg_1")),

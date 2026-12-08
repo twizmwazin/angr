@@ -21,19 +21,37 @@ from angr import ailment
 from angr.ailment import AILBlockRewriter, Assignment, BinaryOpKind, Block, Statement, UnaryOpKind
 from angr.ailment.block_walker import AILBlockViewer
 from angr.ailment.expression import (
+    COMPARISON_OPS,
+    FLOAT_OPS,
+    ITE,
     Array,
+    BasePointerOffset,
+    BinaryOp,
     Call,
+    Const,
+    Convert,
+    DirtyExpression,
     Expression,
+    Extract,
     FunctionLikeMacro,
+    Insert,
     Let,
+    Load,
+    Phi,
+    Reinterpret,
     RustEnum,
+    StackBaseOffset,
     Struct,
     Tmp,
+    UnaryOp,
+    VEXCCallExpression,
     VirtualVariable,
+    VirtualVariableCategory,
 )
 from angr.ailment.expression import (
     Register as AILRegister,
 )
+from angr.ailment.statement import CAS, ConditionalJump, Jump, Label, Return, SideEffectStatement, Store, WeakAssignment
 from angr.analyses.analysis import Analysis, register_analysis
 from angr.analyses.calling_convention.fact_collector import FactCollector
 from angr.analyses.cfg.cfg_base import CFGBase
@@ -253,16 +271,16 @@ class ComboRegReferenceWalker(AILBlockRewriter):
                 if reg_vvar.reg_offset == expr.reg_offset:
                     break
                 offset += reg_vvar.size
-            addr = ailment.Expr.UnaryOp(self._ail_manager.next_atom(), ailment.Expr.UnaryOpKind.Reference, combo_reg)
+            addr = UnaryOp(self._ail_manager.next_atom(), UnaryOpKind.Reference, combo_reg)
             if offset != 0:
-                offset_expr = ailment.Expr.Const(self._ail_manager.next_atom(), offset, self.project.arch.bits)
-                addr = ailment.Expr.BinaryOp(
+                offset_expr = Const(self._ail_manager.next_atom(), offset, self.project.arch.bits)
+                addr = BinaryOp(
                     self._ail_manager.next_atom(),
-                    ailment.Expr.BinaryOpKind.Add,
+                    BinaryOpKind.Add,
                     (addr, offset_expr),
                     bits=addr.bits,
                 )
-            return ailment.Expr.Load(
+            return Load(
                 self._ail_manager.next_atom(),
                 addr,
                 expr.size,
@@ -338,12 +356,12 @@ def _remove_thumb_entry_itstate_guard(
     tmp_definitions = {}
     new_statements = []
     for stmt in statements:
-        if isinstance(stmt, ailment.Stmt.Assignment) and isinstance(stmt.dst, ailment.Expr.Tmp):
+        if isinstance(stmt, Assignment) and isinstance(stmt.dst, Tmp):
             tmp_definitions[stmt.dst.tmp_idx] = stmt.src
 
         if (
-            isinstance(stmt, ailment.Stmt.ConditionalJump)
-            and isinstance(stmt.true_target, ailment.Expr.Const)
+            isinstance(stmt, ConditionalJump)
+            and isinstance(stmt.true_target, Const)
             and stmt.true_target.value == next_instruction_addrs.get(stmt.tags.get("ins_addr"))
         ):
             dependency_walker = _ITStateDependencyWalker(tmp_definitions, itstate_offset, block.addr)
@@ -470,7 +488,7 @@ class Clinic(Analysis, Serializable):
         max_type_constraints: int = 100_000,
         type_constraint_set_degradation_threshold: int = 150,
         ail_graph: networkx.DiGraph | None = None,
-        arg_vvars: dict[int, tuple[ailment.Expr.VirtualVariable, SimVariable]] | None = None,
+        arg_vvars: dict[int, tuple[VirtualVariable, SimVariable]] | None = None,
         start_stage: ClinicStage | None = ClinicStage.INITIALIZATION,
         end_stage: ClinicStage | None = None,
         skip_stages: tuple[ClinicStage, ...] = (),
@@ -497,7 +515,7 @@ class Clinic(Analysis, Serializable):
         self.cc_graph: networkx.DiGraph | None = None
         self.unoptimized_graph: networkx.DiGraph | None = None
         self.arg_list = None
-        self.arg_vvars: dict[int, tuple[ailment.Expr.VirtualVariable, SimVariable]] | None = None
+        self.arg_vvars: dict[int, tuple[VirtualVariable, SimVariable]] | None = None
         self.func_args = None
         self.func_ret_var = SimVariable(0, "__retvar", "__retvar")
         # True once _recover_and_link_variables has populated kb.dec_variables for this function this run
@@ -588,7 +606,7 @@ class Clinic(Analysis, Serializable):
         self._type_hints: list[tuple[atoms.VirtualVariable | atoms.MemoryLocation, str]] = []
 
         # recovered variable-length arrays
-        self._vla_allocas: list[tuple[frozenset[int], ailment.Expr.Load]] = []
+        self._vla_allocas: list[tuple[frozenset[int], Load]] = []
 
         # inlining help
         self._sp_shift = sp_shift
@@ -857,9 +875,9 @@ class Clinic(Analysis, Serializable):
         for blk in ail_graph.nodes():
             for idx, stmt in enumerate(blk.statements):
                 if (
-                    isinstance(stmt, ailment.Stmt.SideEffectStatement)
+                    isinstance(stmt, SideEffectStatement)
                     and isinstance(stmt.expr, Call)
-                    and isinstance(stmt.expr.target, ailment.Expr.Const)
+                    and isinstance(stmt.expr.target, Const)
                 ):
                     assert self.function._function_manager is not None
                     callee = self.function._function_manager.function(stmt.expr.target.value)
@@ -881,13 +899,13 @@ class Clinic(Analysis, Serializable):
         # update the source block ID of all phi variables
         for idx, stmt in enumerate(block.statements):
             if is_phi_assignment(stmt):
-                assert isinstance(stmt, ailment.Stmt.Assignment) and isinstance(stmt.src, ailment.Expr.Phi)
+                assert isinstance(stmt, Assignment) and isinstance(stmt.src, Phi)
                 new_src_and_vvars: list[tuple[ailment.Address | None, ailment.expression.VirtualVariable | None]] = [
                     (None if src_block_addr is None else (src_block_addr[0], new_block_idx), vvar)
                     for src_block_addr, vvar in stmt.src.src_and_vvars
                 ]
-                new_src = ailment.Expr.Phi(stmt.src.idx, stmt.src.bits, new_src_and_vvars, **stmt.src.tags)
-                new_stmt = ailment.Stmt.Assignment(stmt.idx, stmt.dst, new_src, **stmt.tags)
+                new_src = Phi(stmt.src.idx, stmt.src.bits, new_src_and_vvars, **stmt.src.tags)
+                new_stmt = Assignment(stmt.idx, stmt.dst, new_src, **stmt.tags)
                 block.statements[idx] = new_stmt
 
     def _inline_call(self, ail_graph: networkx.DiGraph, caller_block: ailment.Block, call_idx: int, callee: Function):
@@ -926,14 +944,14 @@ class Clinic(Analysis, Serializable):
         ail_graph = networkx.union(ail_graph, callee_graph)
         for blk in callee_graph.nodes():
             for idx, stmt in enumerate(list(blk.statements)):
-                if isinstance(stmt, ailment.Stmt.Return):
+                if isinstance(stmt, Return):
                     # replace the return statement with an assignment to the return register
                     blk.statements.pop(idx)
 
                     if stmt.ret_exprs and self.project.arch.ret_offset is not None:
-                        assign_to_retreg = ailment.Stmt.Assignment(
+                        assign_to_retreg = Assignment(
                             self._ail_manager.next_atom(),
-                            ailment.Expr.Register(
+                            AILRegister(
                                 self._ail_manager.next_atom(),
                                 self.project.arch.ret_offset,
                                 self.project.arch.bits,
@@ -952,8 +970,8 @@ class Clinic(Analysis, Serializable):
         retaddr_saving_stmt_2 = caller_block.statements[call_idx - 2] if call_idx - 2 >= 0 else None
         retaddr_saving_stmt_1 = caller_block.statements[call_idx - 1] if call_idx - 1 >= 0 else None
         if (
-            isinstance(retaddr_saving_stmt_2, ailment.Stmt.Store)
-            and isinstance(retaddr_saving_stmt_2.data, ailment.Expr.Const)
+            isinstance(retaddr_saving_stmt_2, Store)
+            and isinstance(retaddr_saving_stmt_2.data, Const)
             and retaddr_saving_stmt_2.data.value == caller_successor.addr
         ):
             # don't push the return address
@@ -965,10 +983,10 @@ class Clinic(Analysis, Serializable):
             )  # STORE(addr=t5, data=0x40121b<64>, size=8, endness=Iend_LE, guard=None)
             caller_block.statements.pop(call_idx - 5)  # t7 = (t5 - 0x80<64>) <- wtf is this??
         elif (
-            isinstance(retaddr_saving_stmt_1, ailment.Stmt.Store)
-            and isinstance(retaddr_saving_stmt_1.addr, ailment.Expr.StackBaseOffset)
+            isinstance(retaddr_saving_stmt_1, Store)
+            and isinstance(retaddr_saving_stmt_1.addr, StackBaseOffset)
             and retaddr_saving_stmt_1.addr.base == "stack_base"
-            and isinstance(retaddr_saving_stmt_1.data, ailment.Expr.Const)
+            and isinstance(retaddr_saving_stmt_1.data, Const)
             and retaddr_saving_stmt_1.data.value == caller_successor.addr
         ):
             caller_block.statements.pop(call_idx - 1)  # s_10 =L 0x401225<64><8>
@@ -979,10 +997,10 @@ class Clinic(Analysis, Serializable):
                 param_vvar, reg_arg = callee_clinic.arg_vvars[arg_idx]
                 if isinstance(reg_arg, SimRegisterVariable):
                     reg_offset = reg_arg.reg
-                    stmt = ailment.Stmt.Assignment(
+                    stmt = Assignment(
                         self._ail_manager.next_atom(),
                         param_vvar,
-                        ailment.Expr.Register(
+                        AILRegister(
                             self._ail_manager.next_atom(),
                             reg_offset,
                             reg_arg.bits,
@@ -1041,16 +1059,12 @@ class Clinic(Analysis, Serializable):
         varid_to_combo = {}
         if self.arg_vvars is not None:
             for arg_vvar, _ in self.arg_vvars.values():
-                if arg_vvar.parameter_category == ailment.Expr.VirtualVariableCategory.COMBO_REGISTER:
+                if arg_vvar.parameter_category == VirtualVariableCategory.COMBO_REGISTER:
                     for reg_vvar in arg_vvar.reg_vvars or ():
                         varid_to_combo[reg_vvar.varid] = arg_vvar
         for block in ail_graph.nodes:
             for stmt in block.statements:
-                if (
-                    isinstance(stmt, ailment.Stmt.Assignment)
-                    and isinstance(stmt.dst, ailment.Expr.VirtualVariable)
-                    and stmt.dst.was_combo_reg
-                ):
+                if isinstance(stmt, Assignment) and isinstance(stmt.dst, VirtualVariable) and stmt.dst.was_combo_reg:
                     for reg_vvar in stmt.dst.reg_vvars or ():
                         varid_to_combo[reg_vvar.varid] = stmt.dst
         if not varid_to_combo:
@@ -1061,7 +1075,7 @@ class Clinic(Analysis, Serializable):
         walker.varid_to_combo_reg = varid_to_combo
         for block in list(ail_graph.nodes):
             for i, stmt in enumerate(block.statements):
-                if not (isinstance(stmt, ailment.Stmt.Assignment) and isinstance(stmt.src, ailment.Expr.Phi)):
+                if not (isinstance(stmt, Assignment) and isinstance(stmt.src, Phi)):
                     continue
                 new_sources = []
                 changed = False
@@ -1071,28 +1085,28 @@ class Clinic(Analysis, Serializable):
                         continue
                     pred = blocks[src]
                     load = walker._handle_VirtualVariable(0, vvar, 0, None, None)
-                    fresh = ailment.Expr.VirtualVariable(
+                    fresh = VirtualVariable(
                         self._ail_manager.next_atom(),
                         self.vvar_id_start,
                         vvar.bits,
-                        ailment.Expr.VirtualVariableCategory.REGISTER,
+                        VirtualVariableCategory.REGISTER,
                         oident=vvar.reg_offset,
                         **vvar.tags,
                     )
                     self.vvar_id_start += 1
-                    copy_stmt = ailment.Stmt.Assignment(self._ail_manager.next_atom(), fresh, load, **stmt.tags)
+                    copy_stmt = Assignment(self._ail_manager.next_atom(), fresh, load, **stmt.tags)
                     last = pred.statements[-1] if pred.statements else None
-                    if isinstance(last, (ailment.Stmt.Jump, ailment.Stmt.ConditionalJump)):
+                    if isinstance(last, (Jump, ConditionalJump)):
                         pred.statements.insert(len(pred.statements) - 1, copy_stmt)
                     else:
                         pred.statements.append(copy_stmt)
                     new_sources.append((src, fresh))
                     changed = True
                 if changed:
-                    block.statements[i] = ailment.Stmt.Assignment(
+                    block.statements[i] = Assignment(
                         stmt.idx,
                         stmt.dst,
-                        ailment.Expr.Phi(stmt.src.idx, stmt.src.bits, new_sources, **stmt.src.tags),
+                        Phi(stmt.src.idx, stmt.src.bits, new_sources, **stmt.src.tags),
                         **stmt.tags,
                     )
         return ail_graph
@@ -1112,7 +1126,7 @@ class Clinic(Analysis, Serializable):
         combo_arg_vvars = [
             arg_vvar
             for arg_vvar, _ in self.arg_vvars.values()
-            if arg_vvar.parameter_category == ailment.Expr.VirtualVariableCategory.COMBO_REGISTER
+            if arg_vvar.parameter_category == VirtualVariableCategory.COMBO_REGISTER
         ]
         if not combo_arg_vvars:
             return ail_graph
@@ -1131,7 +1145,7 @@ class Clinic(Analysis, Serializable):
         self.func_args = {arg_vvar for arg_vvar, _ in self.arg_vvars.values()}
         self._ail_graph = ail_graph
         # recovered variable-length arrays: (buffer virtual-variable ids, size/dimension Load) per alloca
-        self._vla_allocas: list[tuple[frozenset[int], ailment.Expr.Load]] = []
+        self._vla_allocas: list[tuple[frozenset[int], Load]] = []
 
         stages = {
             ClinicStage.MAKE_RETURN_SITES: self._stage_make_return_sites,
@@ -1485,10 +1499,10 @@ class Clinic(Analysis, Serializable):
         found_load_or_store = False
         for ail_block in self._blocks_by_addr_and_size.values():
             for stmt in ail_block.statements:
-                if isinstance(stmt, ailment.Stmt.Store):
+                if isinstance(stmt, Store):
                     found_load_or_store = True
                     break
-                if isinstance(stmt, ailment.Stmt.Assignment) and isinstance(stmt.src, ailment.Expr.Load):
+                if isinstance(stmt, Assignment) and isinstance(stmt.src, Load):
                     found_load_or_store = True
                     break
         if not found_load_or_store:
@@ -1728,19 +1742,19 @@ class Clinic(Analysis, Serializable):
                         if callsite_ail_block is not None and callsite_ail_block.statements:
                             last_stmt = callsite_ail_block.statements[-1]
                             if (
-                                isinstance(last_stmt, ailment.Stmt.SideEffectStatement)
+                                isinstance(last_stmt, SideEffectStatement)
                                 and last_stmt.ret_expr is None
                                 and isinstance(cc.cc.RETURN_VAL, SimRegArg)
                             ):
                                 reg_offset, reg_size = self.project.arch.registers[cc.cc.RETURN_VAL.reg_name]
-                                ret_expr = ailment.Expr.Register(
+                                ret_expr = AILRegister(
                                     self._ail_manager.next_atom(),
                                     reg_offset,
                                     reg_size * 8,
                                     ins_addr=callsite_ins_addr,
                                     reg_name=cc.cc.RETURN_VAL.reg_name,
                                 )
-                                last_stmt = ailment.Stmt.SideEffectStatement(
+                                last_stmt = SideEffectStatement(
                                     self._ail_manager.next_atom(),
                                     last_stmt.expr,
                                     ret_expr=ret_expr,
@@ -2008,10 +2022,10 @@ class Clinic(Analysis, Serializable):
                     stmt
                     for stmt in ail_block.statements
                     if not (
-                        isinstance(stmt, ailment.Stmt.Assignment)
-                        and isinstance(stmt.dst, ailment.Expr.Register)
+                        isinstance(stmt, Assignment)
+                        and isinstance(stmt.dst, AILRegister)
                         and stmt.dst.reg_offset == self.project.arch.ip_offset
-                        and isinstance(stmt.src, ailment.Expr.Const)
+                        and isinstance(stmt.src, Const)
                     )
                 ]
                 if len(stmts) != len(ail_block.statements):
@@ -2053,18 +2067,16 @@ class Clinic(Analysis, Serializable):
             # setup dflag; this is a hack for most sane ABIs. we may move this logic elsewhere if there are adversarial
             # binaries that mess with dflags and pass them across functions
             dflag_offset, dflag_size = self.project.arch.registers["d"]
-            dflag = ailment.Expr.Register(
+            dflag = AILRegister(
                 self._ail_manager.next_atom(),
                 dflag_offset,
                 dflag_size * self.project.arch.byte_width,
                 ins_addr=block.addr,
             )
-            forward = ailment.Expr.Const(
+            forward = Const(
                 self._ail_manager.next_atom(), 1, dflag_size * self.project.arch.byte_width, ins_addr=block.addr
             )
-            dflag_assignment = ailment.Stmt.Assignment(
-                self._ail_manager.next_atom(), dflag, forward, ins_addr=block.addr
-            )
+            dflag_assignment = Assignment(self._ail_manager.next_atom(), dflag, forward, ins_addr=block.addr)
             converted.statements.insert(0, dflag_assignment)
         elif (
             block.thumb is True
@@ -2082,18 +2094,16 @@ class Clinic(Analysis, Serializable):
             if not same_statements(stmts, converted.statements):
                 converted.statements = stmts
 
-            itstate = ailment.Expr.Register(
+            itstate = AILRegister(
                 self._ail_manager.next_atom(),
                 itstate_offset,
                 itstate_size * self.project.arch.byte_width,
                 ins_addr=block.addr,
             )
-            cleared = ailment.Expr.Const(
+            cleared = Const(
                 self._ail_manager.next_atom(), 0, itstate_size * self.project.arch.byte_width, ins_addr=block.addr
             )
-            itstate_assignment = ailment.Stmt.Assignment(
-                self._ail_manager.next_atom(), itstate, cleared, ins_addr=block.addr
-            )
+            itstate_assignment = Assignment(self._ail_manager.next_atom(), itstate, cleared, ins_addr=block.addr)
             converted.statements.insert(0, itstate_assignment)
 
         return converted
@@ -2182,9 +2192,9 @@ class Clinic(Analysis, Serializable):
                 continue
             last_stmt = block.statements[-1]
             if (
-                isinstance(last_stmt, ailment.Stmt.SideEffectStatement)
-                and isinstance(last_stmt.expr, ailment.Expr.Call)
-                and not isinstance(last_stmt.expr.target, ailment.Expr.Const)
+                isinstance(last_stmt, SideEffectStatement)
+                and isinstance(last_stmt.expr, Call)
+                and not isinstance(last_stmt.expr.target, Const)
             ):
                 # indirect call
                 # consult CFG to see if this is a call with a single successor
@@ -2202,19 +2212,19 @@ class Clinic(Analysis, Serializable):
                         self.project.hooked_by(successors[0].addr), UnresolvableCallTarget
                     ):
                         # found a single successor - replace the last statement.
-                        assert isinstance(last_stmt.expr.target, ailment.Expr.Expression)  # not a string
+                        assert isinstance(last_stmt.expr.target, Expression)  # not a string
                         assert isinstance(successors[0].addr, int)
                         old_call = last_stmt.expr
                         old_cc = self.variable_map.calling_convention(old_call)
                         old_proto = self.variable_map.prototype(old_call)
-                        new_call = ailment.Expr.Call(
+                        new_call = Call(
                             old_call.idx,
-                            ailment.Expr.Const(self._ail_manager.next_atom(), successors[0].addr, old_call.target.bits),
+                            Const(self._ail_manager.next_atom(), successors[0].addr, old_call.target.bits),
                             args=old_call.args,
                             bits=old_call.bits,
                             **old_call.tags,
                         )
-                        new_last_stmt = ailment.Stmt.SideEffectStatement(
+                        new_last_stmt = SideEffectStatement(
                             self._ail_manager.next_atom(),
                             new_call,
                             ret_expr=last_stmt.ret_expr,
@@ -2227,7 +2237,7 @@ class Clinic(Analysis, Serializable):
                             self.variable_map.set_prototype(new_call, old_proto)
                         block.statements[-1] = new_last_stmt
 
-            elif isinstance(last_stmt, ailment.Stmt.Jump) and not isinstance(last_stmt.target, ailment.Expr.Const):
+            elif isinstance(last_stmt, Jump) and not isinstance(last_stmt.target, Const):
                 # indirect jump
                 # consult CFG to see if there is a jump with a single successor
                 node = self._cfg.get_any_node(block.addr)
@@ -2240,9 +2250,7 @@ class Clinic(Analysis, Serializable):
                     # found a single successor - replace the last statement
                     assert isinstance(successors[0].addr, int)
                     block.statements[-1] = last_stmt.copy_with(
-                        target=ailment.Expr.Const(
-                            self._ail_manager.next_atom(), successors[0].addr, last_stmt.target.bits
-                        )
+                        target=Const(self._ail_manager.next_atom(), successors[0].addr, last_stmt.target.bits)
                     )
 
         return ail_graph
@@ -2258,10 +2266,10 @@ class Clinic(Analysis, Serializable):
 
             last_stmt = block.statements[-1]
             # Enumerate (slot_name, target) pairs so the call_block.addr rewrite can name the slot to replace.
-            if isinstance(last_stmt, ailment.Stmt.Jump):
+            if isinstance(last_stmt, Jump):
                 slots = [("target", last_stmt.target)]
                 replace_last_stmt = True
-            elif isinstance(last_stmt, ailment.Stmt.ConditionalJump):
+            elif isinstance(last_stmt, ConditionalJump):
                 slots = [
                     ("true_target", last_stmt.true_target),
                     ("false_target", last_stmt.false_target),
@@ -2283,7 +2291,7 @@ class Clinic(Analysis, Serializable):
                 if target_func.returning and ret_reg_offset is not None:
                     tags = dict(target.tags)
                     tags.pop("reg_name", None)
-                    ret_expr = ailment.Expr.Register(
+                    ret_expr = AILRegister(
                         self._ail_manager.next_atom(),
                         ret_reg_offset,
                         self.project.arch.bits,
@@ -2293,9 +2301,9 @@ class Clinic(Analysis, Serializable):
                 else:
                     ret_expr = None
 
-                call_stmt = ailment.Stmt.SideEffectStatement(
+                call_stmt = SideEffectStatement(
                     self._ail_manager.next_atom(),
-                    ailment.Expr.Call(
+                    Call(
                         self._ail_manager.next_atom(),
                         target.copy(),
                         **last_stmt.tags,
@@ -2311,12 +2319,12 @@ class Clinic(Analysis, Serializable):
                     call_block = ailment.Block(self.new_block_addr(), 1, statements=[call_stmt])
                     ail_graph.add_edge(block, call_block)
                     last_stmt = last_stmt.copy_with(
-                        **{slot_name: ailment.Expr.Const(target.idx, call_block.addr, target.bits, **target.tags)}
+                        **{slot_name: Const(target.idx, call_block.addr, target.bits, **target.tags)}
                     )
                     block.statements[-1] = last_stmt
 
                 if target_func.returning:
-                    ret_stmt = ailment.Stmt.Return(self._ail_manager.next_atom(), [], **last_stmt.tags)
+                    ret_stmt = Return(self._ail_manager.next_atom(), [], **last_stmt.tags)
                     ret_block = ailment.Block(self.new_block_addr(), 1, statements=[ret_stmt])
                     ail_graph.add_edge(call_block, ret_block, type="fake_return")
 
@@ -2332,8 +2340,8 @@ class Clinic(Analysis, Serializable):
             last_stmt = block.statements[-1]
             if (
                 guard_check_slots
-                and isinstance(last_stmt, ailment.Stmt.SideEffectStatement)
-                and isinstance(last_stmt.expr, ailment.Expr.Call)
+                and isinstance(last_stmt, SideEffectStatement)
+                and isinstance(last_stmt.expr, Call)
                 and self._is_call_through_pointer_slot(block, last_stmt.tags["ins_addr"], guard_check_slots)
             ):
                 # the Control-Flow-Guard check takes the target of the checked indirect call as its only argument
@@ -2342,9 +2350,9 @@ class Clinic(Analysis, Serializable):
                 continue
 
             if (
-                isinstance(last_stmt, ailment.Stmt.SideEffectStatement)
-                and isinstance(last_stmt.expr, ailment.Expr.Call)
-                and isinstance(last_stmt.expr.target, ailment.Expr.Const)
+                isinstance(last_stmt, SideEffectStatement)
+                and isinstance(last_stmt.expr, Call)
+                and isinstance(last_stmt.expr.target, Const)
             ):
                 target = last_stmt.expr.target.value
             else:
@@ -2358,16 +2366,14 @@ class Clinic(Analysis, Serializable):
 
         return ail_graph
 
-    def _make_single_reg_arg_call(
-        self, last_stmt: ailment.Stmt.SideEffectStatement
-    ) -> ailment.Stmt.SideEffectStatement:
+    def _make_single_reg_arg_call(self, last_stmt: SideEffectStatement) -> SideEffectStatement:
         """
         Rewrite an x86/AMD64 call into `void f(unsigned int)` taking its only argument in ecx/rcx.
         """
-        assert isinstance(last_stmt.expr, ailment.Expr.Call)
+        assert isinstance(last_stmt.expr, Call)
         arg = SimRegArg("ecx", 32) if self.project.arch.bits == 32 else SimRegArg("rcx", 64)
         arg_offset, arg_bits = self.project.arch.registers[arg.reg_name]
-        arg_expr = ailment.Expr.Register(
+        arg_expr = AILRegister(
             self._ail_manager.next_atom(),
             arg_offset,
             arg_bits * self.project.arch.byte_width,
@@ -2375,7 +2381,7 @@ class Clinic(Analysis, Serializable):
         )
         IntCls = SimTypeInt if self.project.arch.bits == 32 else SimTypeLongLong
         call_tags = {**last_stmt.tags, "is_prototype_guessed": False}
-        new_call = ailment.Expr.Call(
+        new_call = Call(
             self._ail_manager.next_atom(),
             last_stmt.expr.target.copy(),
             args=[arg_expr],
@@ -2386,7 +2392,7 @@ class Clinic(Analysis, Serializable):
             new_call,
             SimTypeFunction([IntCls(signed=False)], SimTypeBottom(label="void")).with_arch(self.project.arch),
         )
-        return ailment.Stmt.SideEffectStatement(
+        return SideEffectStatement(
             self._ail_manager.next_atom(),
             new_call,
             ret_expr=None,
@@ -2399,10 +2405,7 @@ class Clinic(Analysis, Serializable):
                 continue
 
             last_stmt = block.statements[-1]
-            if not (
-                isinstance(last_stmt, ailment.Stmt.SideEffectStatement)
-                and isinstance(last_stmt.expr, ailment.Expr.Call)
-            ):
+            if not (isinstance(last_stmt, SideEffectStatement) and isinstance(last_stmt.expr, Call)):
                 continue
 
             cc = self.variable_map.calling_convention(last_stmt.expr)
@@ -2422,7 +2425,7 @@ class Clinic(Analysis, Serializable):
             func = None
             if cc is None or prototype is None:
                 target = None
-                if isinstance(last_stmt.expr.target, ailment.Expr.Const):
+                if isinstance(last_stmt.expr.target, Const):
                     target = last_stmt.expr.target.value
 
                 if target is not None and target in self.kb.functions:
@@ -2610,7 +2613,7 @@ class Clinic(Analysis, Serializable):
         rewrite_ccalls=True,
         rename_ccalls=True,
         removed_vvar_ids: set[int] | None = None,
-        arg_vvars: dict[int, tuple[ailment.Expr.VirtualVariable, SimVariable]] | None = None,
+        arg_vvars: dict[int, tuple[VirtualVariable, SimVariable]] | None = None,
         preserve_vvar_ids: set[int] | None = None,
         simplify_blocks: bool = True,
         remove_dead_assignments=True,
@@ -2659,7 +2662,7 @@ class Clinic(Analysis, Serializable):
         rewrite_ccalls=True,
         rename_ccalls=True,
         removed_vvar_ids: set[int] | None = None,
-        arg_vvars: dict[int, tuple[ailment.Expr.VirtualVariable, SimVariable]] | None = None,
+        arg_vvars: dict[int, tuple[VirtualVariable, SimVariable]] | None = None,
         preserve_vvar_ids: set[int] | None = None,
         simplify_blocks: bool = True,
         remove_dead_assignments=True,
@@ -2786,29 +2789,29 @@ class Clinic(Analysis, Serializable):
         return simplified, ail_graph
 
     @timethis
-    def _create_function_argument_vvars(self, arg_list) -> dict[int, tuple[ailment.Expr.VirtualVariable, SimVariable]]:
+    def _create_function_argument_vvars(self, arg_list) -> dict[int, tuple[VirtualVariable, SimVariable]]:
         arg_vvars = {}
         for arg in arg_list:
             if isinstance(arg, SimRegisterVariable):
                 # get the full register if needed
-                arg_vvar = ailment.Expr.VirtualVariable(
+                arg_vvar = VirtualVariable(
                     self._ail_manager.next_atom(),
                     self.vvar_id_start,
                     arg.bits,
-                    ailment.Expr.VirtualVariableCategory.PARAMETER,
-                    oident=(ailment.Expr.VirtualVariableCategory.REGISTER, arg.reg),
+                    VirtualVariableCategory.PARAMETER,
+                    oident=(VirtualVariableCategory.REGISTER, arg.reg),
                     ins_addr=self.function.addr,
                     vex_block_addr=self.function.addr,
                 )
                 self.vvar_id_start += 1
                 arg_vvars[arg_vvar.varid] = arg_vvar, arg
             elif isinstance(arg, SimStackVariable):
-                arg_vvar = ailment.Expr.VirtualVariable(
+                arg_vvar = VirtualVariable(
                     self._ail_manager.next_atom(),
                     self.vvar_id_start,
                     arg.bits,
-                    ailment.Expr.VirtualVariableCategory.PARAMETER,
-                    oident=(ailment.Expr.VirtualVariableCategory.STACK, arg.offset),
+                    VirtualVariableCategory.PARAMETER,
+                    oident=(VirtualVariableCategory.STACK, arg.offset),
                     ins_addr=self.function.addr,
                     vex_block_addr=self.function.addr,
                 )
@@ -2819,23 +2822,23 @@ class Clinic(Analysis, Serializable):
                 # constituent registers, and these vvars are what those reads resolve to during ssailification
                 reg_vvars = []
                 for reg_offset in arg.reg_offsets:
-                    reg_vvar = ailment.Expr.VirtualVariable(
+                    reg_vvar = VirtualVariable(
                         self._ail_manager.next_atom(),
                         self.vvar_id_start,
                         self.project.arch.bits,
-                        ailment.Expr.VirtualVariableCategory.REGISTER,
+                        VirtualVariableCategory.REGISTER,
                         oident=reg_offset,
                         ins_addr=self.function.addr,
                         vex_block_addr=self.function.addr,
                     )
                     reg_vvars.append(reg_vvar)
                     self.vvar_id_start += 1
-                arg_vvar = ailment.Expr.VirtualVariable(
+                arg_vvar = VirtualVariable(
                     self._ail_manager.next_atom(),
                     self.vvar_id_start,
                     arg.bits,
-                    ailment.Expr.VirtualVariableCategory.PARAMETER,
-                    oident=(ailment.Expr.VirtualVariableCategory.COMBO_REGISTER, arg.reg_offsets),
+                    VirtualVariableCategory.PARAMETER,
+                    oident=(VirtualVariableCategory.COMBO_REGISTER, arg.reg_offsets),
                     ins_addr=self.function.addr,
                     vex_block_addr=self.function.addr,
                     reg_vvars=reg_vvars,
@@ -2847,7 +2850,7 @@ class Clinic(Analysis, Serializable):
 
     @timethis
     def _transform_to_ssa_level0(
-        self, ail_graph: networkx.DiGraph, func_args: set[ailment.Expr.VirtualVariable]
+        self, ail_graph: networkx.DiGraph, func_args: set[VirtualVariable]
     ) -> networkx.DiGraph:
         ssailification = self.project.analyses[Ssailification].prep(fail_fast=self._fail_fast)(
             self.function,
@@ -2866,7 +2869,7 @@ class Clinic(Analysis, Serializable):
 
     @timethis
     def _transform_to_ssa_level1(
-        self, ail_graph: networkx.DiGraph, func_args: set[ailment.Expr.VirtualVariable]
+        self, ail_graph: networkx.DiGraph, func_args: set[VirtualVariable]
     ) -> networkx.DiGraph:
         ssailification = self.project.analyses[Ssailification].prep(fail_fast=self._fail_fast)(
             self.function,
@@ -2884,9 +2887,7 @@ class Clinic(Analysis, Serializable):
         assert ssailification.out_graph is not None
         return ssailification.out_graph
 
-    def _resize_function_arguments(
-        self, resized_func_args: dict[ailment.Expr.VirtualVariable, ailment.Expr.VirtualVariable]
-    ) -> None:
+    def _resize_function_arguments(self, resized_func_args: dict[VirtualVariable, VirtualVariable]) -> None:
         for old, new in resized_func_args.items():
             if self.func_args is not None:
                 self.func_args.discard(old)
@@ -2900,7 +2901,7 @@ class Clinic(Analysis, Serializable):
 
     @timethis
     def _collect_dephi_vvar_mapping_and_rewrite_blocks(
-        self, ail_graph: networkx.DiGraph, arg_vvars: dict[int, tuple[ailment.Expr.VirtualVariable, SimVariable]]
+        self, ail_graph: networkx.DiGraph, arg_vvars: dict[int, tuple[VirtualVariable, SimVariable]]
     ) -> tuple[dict[int, int], set[int]]:
         dephication = self.project.analyses.GraphDephicationVVarMapping(
             self.function,
@@ -3042,7 +3043,7 @@ class Clinic(Analysis, Serializable):
     def _make_callsites(
         self,
         ail_graph,
-        func_args: set[ailment.Expr.VirtualVariable] | None = None,
+        func_args: set[VirtualVariable] | None = None,
         stack_pointer_tracker=None,
         preserve_vvar_ids: set[int] | None = None,
     ):
@@ -3110,14 +3111,14 @@ class Clinic(Analysis, Serializable):
             if not block.statements:
                 continue
             last_stmt = block.statements[-1]
-            if not isinstance(last_stmt, ailment.Stmt.SideEffectStatement):
+            if not isinstance(last_stmt, SideEffectStatement):
                 continue
             if last_stmt.fp_ret_expr is not None:
                 continue
 
             # Check if the callee returns a float type
             call_expr = last_stmt.expr
-            if not isinstance(call_expr, ailment.Expr.Call):
+            if not isinstance(call_expr, Call):
                 continue
             proto = self.variable_map.prototype(call_expr)
             if proto is None or not isinstance(proto.returnty, (SimTypeFloat, SimTypeDouble)):
@@ -3137,7 +3138,7 @@ class Clinic(Analysis, Serializable):
             # F64 internally, but the caller narrows via fstps/fstpl.
             ret_bits = proto.returnty.with_arch(self.project.arch).size or 64
             ret_bytes = max(ret_bits // 8, 1)
-            fp_ret_expr = ailment.Expr.Register(
+            fp_ret_expr = AILRegister(
                 self._ail_manager.next_atom(),
                 fp_reg_offset,
                 ret_bits,
@@ -3157,16 +3158,16 @@ class Clinic(Analysis, Serializable):
         for succ in ail_graph.successors(block):
             for stmt in succ.statements:
                 if (
-                    isinstance(stmt, ailment.Stmt.Assignment)
-                    and isinstance(stmt.src, ailment.Expr.Register)
+                    isinstance(stmt, Assignment)
+                    and isinstance(stmt.src, AILRegister)
                     and fpreg_offset <= stmt.src.reg_offset < fpreg_offset + fpreg_size
                 ):
                     return stmt.src.reg_offset
                 # Check return statements for fpreg references
-                if isinstance(stmt, ailment.Stmt.Return) and stmt.ret_exprs:
+                if isinstance(stmt, Return) and stmt.ret_exprs:
                     for ret_expr in stmt.ret_exprs:
                         if (
-                            isinstance(ret_expr, ailment.Expr.Register)
+                            isinstance(ret_expr, AILRegister)
                             and fpreg_offset <= ret_expr.reg_offset < fpreg_offset + fpreg_size
                         ):
                             return ret_expr.reg_offset
@@ -3194,7 +3195,7 @@ class Clinic(Analysis, Serializable):
         self,
         vvar2vvar: dict[int, int],
         ail_graph: networkx.DiGraph,
-        arg_vvars: dict[int, tuple[ailment.Expr.VirtualVariable, SimVariable]] | None,
+        arg_vvars: dict[int, tuple[VirtualVariable, SimVariable]] | None,
     ) -> dict[int, tuple[SimStackVariable, int]]:
         """
         Stack regions an optimization pass proved to hold one typed value (``optimization_scratch["stack_regions"]``:
@@ -3230,8 +3231,8 @@ class Clinic(Analysis, Serializable):
         for block in ail_graph:
             for stmt in block.statements:
                 if (
-                    isinstance(stmt, ailment.Stmt.Assignment)
-                    and isinstance(stmt.dst, ailment.Expr.VirtualVariable)
+                    isinstance(stmt, Assignment)
+                    and isinstance(stmt.dst, VirtualVariable)
                     and stmt.dst.varid in all_members
                 ):
                     vvar_sizes[stmt.dst.varid] = stmt.dst.size
@@ -3663,7 +3664,7 @@ class Clinic(Analysis, Serializable):
     def _recover_and_link_variables(
         self,
         ail_graph,
-        arg_vvars: dict[int, tuple[ailment.Expr.VirtualVariable, SimVariable]],
+        arg_vvars: dict[int, tuple[VirtualVariable, SimVariable]],
         vvar2vvar: dict[int, int],
         type_hints: list[tuple[atoms.VirtualVariable | atoms.MemoryLocation, str]],
     ):
@@ -3896,8 +3897,8 @@ class Clinic(Analysis, Serializable):
         if arg_vvars is not None:
             for vvar, var in arg_vvars.values():
                 if vvar.parameter_category in (
-                    ailment.Expr.VirtualVariableCategory.COMBO_REGISTER,
-                    ailment.Expr.VirtualVariableCategory.STACK,
+                    VirtualVariableCategory.COMBO_REGISTER,
+                    VirtualVariableCategory.STACK,
                 ):
                     self._set_expr_variable(vvar, var, 0)
 
@@ -3935,7 +3936,7 @@ class Clinic(Analysis, Serializable):
     def _map_stackvar_to_struct_member(
         self,
         variable_manager: VariableManagerInternal,
-        expr_or_stmt: ailment.Expr.Expression | ailment.Stmt.Statement,
+        expr_or_stmt: Expression | Statement,
         variable: SimVariable,
         stack_offset: int,
         size: int,
@@ -3982,7 +3983,7 @@ class Clinic(Analysis, Serializable):
         global_variables = kb.variables.get_global_manager(self.flavor)
 
         for stmt_idx, stmt in enumerate(block.statements):
-            if isinstance(stmt, ailment.Stmt.Store):
+            if isinstance(stmt, Store):
                 # find a memory variable
                 mem_vars = variable_manager.find_variables_by_atom(block.addr, stmt_idx, stmt, block_idx=block.idx)
                 if len(mem_vars) == 1:
@@ -3994,9 +3995,9 @@ class Clinic(Analysis, Serializable):
                         )
                 else:
                     # check if the dest address is a variable
-                    stmt: ailment.Stmt.Store
+                    stmt: Store
                     # special handling for constant addresses
-                    if isinstance(stmt.addr, ailment.Expr.Const):
+                    if isinstance(stmt.addr, Const):
                         # global variable?
                         variables = global_variables.get_global_variables(stmt.addr.value)
                         if variables:
@@ -4008,11 +4009,11 @@ class Clinic(Analysis, Serializable):
                         )
                 self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, stmt.data)
 
-            elif isinstance(stmt, (ailment.Stmt.Assignment, ailment.Stmt.WeakAssignment)):
+            elif isinstance(stmt, (Assignment, WeakAssignment)):
                 self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, stmt.dst)
                 self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, stmt.src)
 
-            elif isinstance(stmt, ailment.Stmt.CAS):
+            elif isinstance(stmt, CAS):
                 for expr in [
                     stmt.addr,
                     stmt.data_lo,
@@ -4025,25 +4026,25 @@ class Clinic(Analysis, Serializable):
                     if expr is not None:
                         self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, expr)
 
-            elif isinstance(stmt, ailment.Stmt.ConditionalJump):
+            elif isinstance(stmt, ConditionalJump):
                 self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, stmt.condition)
 
-            elif isinstance(stmt, ailment.Stmt.Jump) and not isinstance(stmt.target, ailment.Expr.Const):
+            elif isinstance(stmt, Jump) and not isinstance(stmt.target, Const):
                 self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, stmt.target)
 
-            elif isinstance(stmt, ailment.Stmt.SideEffectStatement):
+            elif isinstance(stmt, SideEffectStatement):
                 self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, stmt.expr)
                 if stmt.ret_expr:
                     self._link_variables_on_expr(
                         variable_manager, global_variables, block, stmt_idx, stmt, stmt.ret_expr
                     )
 
-            elif isinstance(stmt, ailment.Stmt.Return):
-                assert isinstance(stmt, ailment.Stmt.Return)
+            elif isinstance(stmt, Return):
+                assert isinstance(stmt, Return)
                 self._link_variables_on_return(variable_manager, global_variables, block, stmt_idx, stmt)
 
     def _link_variables_on_return(
-        self, variable_manager, global_variables, block: ailment.Block, stmt_idx: int, stmt: ailment.Stmt.Return
+        self, variable_manager, global_variables, block: ailment.Block, stmt_idx: int, stmt: Return
     ):
         if stmt.ret_exprs:
             for ret_expr in stmt.ret_exprs:
@@ -4058,7 +4059,7 @@ class Clinic(Analysis, Serializable):
         stmt,
         call_expr: ailment.expression.Call,
     ):
-        if not isinstance(call_expr.target, ailment.Expr.Const):
+        if not isinstance(call_expr.target, Const):
             self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, call_expr.target)
         if call_expr.args:
             for arg in call_expr.args:
@@ -4078,7 +4079,7 @@ class Clinic(Analysis, Serializable):
         :return:                    None
         """
 
-        if isinstance(expr, ailment.Expr.Register):
+        if isinstance(expr, AILRegister):
             # find a register variable
             reg_vars = variable_manager.find_variables_by_atom(block.addr, stmt_idx, expr, block_idx=block.idx)
             final_reg_vars = set()
@@ -4093,7 +4094,7 @@ class Clinic(Analysis, Serializable):
                 reg_var, offset = _pick_var_and_offset(final_reg_vars)
                 self._set_expr_variable(expr, reg_var, offset)
 
-        elif isinstance(expr, ailment.Expr.VirtualVariable):
+        elif isinstance(expr, VirtualVariable):
             vars_ = variable_manager.find_variables_by_atom(block.addr, stmt_idx, expr, block_idx=block.idx)
             if len(vars_) >= 1:
                 var, offset = _pick_var_and_offset(vars_)
@@ -4105,19 +4106,19 @@ class Clinic(Analysis, Serializable):
                 for reg_vvar in expr.reg_vvars:
                     self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, reg_vvar)
 
-        elif isinstance(expr, ailment.Expr.Load):
+        elif isinstance(expr, Load):
             variables = variable_manager.find_variables_by_atom(block.addr, stmt_idx, expr, block_idx=block.idx)
             if len(variables) == 0:
                 # if it's a constant addr, maybe it's referencing an extern location
                 base_addr, offset = self.parse_variable_addr(expr.addr)
-                if offset is not None and isinstance(offset, ailment.Expr.Expression):
+                if offset is not None and isinstance(offset, Expression):
                     self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, offset)
                 if base_addr is not None:
                     self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, base_addr)
 
                 # if we are accessing the variable directly (offset == 0), we link the variable onto this expression
                 if (
-                    offset == 0 or (isinstance(offset, ailment.Expr.Const) and offset.value == 0)
+                    offset == 0 or (isinstance(offset, Const) and offset.value == 0)
                 ) and self.variable_map.reference_variable(base_addr) is not None:
                     self._set_expr_variable(
                         expr,
@@ -4148,19 +4149,19 @@ class Clinic(Analysis, Serializable):
                         variable_manager, expr, var, var.offset + (offset or 0), expr.size
                     )
 
-        elif isinstance(expr, ailment.Expr.BinaryOp):
+        elif isinstance(expr, BinaryOp):
             variables = variable_manager.find_variables_by_atom(block.addr, stmt_idx, expr, block_idx=block.idx)
             if len(variables) >= 1:
                 var, offset = _pick_var_and_offset(variables)
                 self._set_expr_variable(expr, var, offset)
             else:
                 for operand in expr.operands:
-                    if expr.op in ailment.Expr.FLOAT_OPS and isinstance(operand, ailment.Expr.Const):
+                    if expr.op in FLOAT_OPS and isinstance(operand, Const):
                         # floating point constants aren't addresses
                         continue
                     self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, operand)
 
-        elif isinstance(expr, ailment.Expr.UnaryOp):
+        elif isinstance(expr, UnaryOp):
             variables = variable_manager.find_variables_by_atom(block.addr, stmt_idx, expr, block_idx=block.idx)
             if len(variables) >= 1:
                 var, offset = _pick_var_and_offset(variables)
@@ -4168,18 +4169,18 @@ class Clinic(Analysis, Serializable):
             else:
                 self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, expr.operand)
 
-        elif isinstance(expr, (ailment.Expr.Convert, ailment.Expr.Reinterpret)):
+        elif isinstance(expr, (Convert, Reinterpret)):
             self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, expr.operand)
 
-        elif isinstance(expr, ailment.Expr.Extract):
+        elif isinstance(expr, Extract):
             self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, expr.base)
             self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, expr.offset)
-        elif isinstance(expr, ailment.Expr.Insert):
+        elif isinstance(expr, Insert):
             self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, expr.base)
             self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, expr.offset)
             self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, expr.value)
 
-        elif isinstance(expr, ailment.Expr.ITE):
+        elif isinstance(expr, ITE):
             variables = variable_manager.find_variables_by_atom(block.addr, stmt_idx, expr, block_idx=block.idx)
             if len(variables) >= 1:
                 var, offset = _pick_var_and_offset(variables)
@@ -4189,13 +4190,13 @@ class Clinic(Analysis, Serializable):
                 self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, expr.iftrue)
                 self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, expr.iffalse)
 
-        elif isinstance(expr, ailment.Expr.BasePointerOffset):
+        elif isinstance(expr, BasePointerOffset):
             variables = variable_manager.find_variables_by_atom(block.addr, stmt_idx, expr, block_idx=block.idx)
             if len(variables) >= 1:
                 var, offset = _pick_var_and_offset(variables)
                 self._set_expr_variable(expr, var, offset)
 
-        elif isinstance(expr, ailment.Expr.Const) and expr.is_int:
+        elif isinstance(expr, Const) and expr.is_int:
             # custom string?
             if self.variable_map.custom_string(expr):
                 s = self.kb.custom_strings[expr.value]
@@ -4233,14 +4234,14 @@ class Clinic(Analysis, Serializable):
                     var, offset = _pick_var_and_offset(variables)
                     self._set_expr_variable(expr, var, offset)
 
-        elif isinstance(expr, ailment.Expr.Call):
+        elif isinstance(expr, Call):
             self._link_variables_on_call(variable_manager, global_variables, block, stmt_idx, stmt, expr)
 
-        elif isinstance(expr, ailment.Expr.VEXCCallExpression):
+        elif isinstance(expr, VEXCCallExpression):
             for operand in expr.operands:
                 self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, operand)
 
-        elif isinstance(expr, ailment.Expr.DirtyExpression):
+        elif isinstance(expr, DirtyExpression):
             for operand in expr.operands:
                 self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, operand)
             if expr.maddr:
@@ -4259,7 +4260,7 @@ class Clinic(Analysis, Serializable):
             for ele in expr.elements:
                 self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, ele)
 
-        elif isinstance(expr, ailment.Expr.Phi):
+        elif isinstance(expr, Phi):
             for _, vvar in expr.src_and_vvars:
                 if vvar is not None:
                     self._link_variables_on_expr(variable_manager, global_variables, block, stmt_idx, stmt, vvar)
@@ -4326,8 +4327,7 @@ class Clinic(Analysis, Serializable):
                 preds = list(ail_graph.predecessors(block))
                 if len(preds) > 1 and block not in preds:
                     has_ccall = any(
-                        isinstance(stmt, ailment.Stmt.Assignment)
-                        and isinstance(stmt.src, ailment.Expr.VEXCCallExpression)
+                        isinstance(stmt, Assignment) and isinstance(stmt.src, VEXCCallExpression)
                         for stmt in block.statements
                     )
                     if has_ccall:
@@ -4357,19 +4357,19 @@ class Clinic(Analysis, Serializable):
         last_ins = block.statements[-1].tags.get("ins_addr")
         if block.statements[0].tags.get("ins_addr") == last_ins:
             return True
-        if not isinstance(block.statements[-1], ailment.Stmt.ConditionalJump):
+        if not isinstance(block.statements[-1], ConditionalJump):
             return False
         extra_insns = set()
         for stmt in block.statements:
             ins_addr = stmt.tags.get("ins_addr")
-            if ins_addr == last_ins or isinstance(stmt, ailment.Stmt.Label):
+            if ins_addr == last_ins or isinstance(stmt, Label):
                 continue
-            if not isinstance(stmt, ailment.Stmt.Assignment):
+            if not isinstance(stmt, Assignment):
                 return False
-            if isinstance(stmt.dst, ailment.Expr.Register):
+            if isinstance(stmt.dst, AILRegister):
                 if stmt.dst.reg_offset in cc_reg_offsets:
                     return False
-            elif not isinstance(stmt.dst, ailment.Expr.Tmp):
+            elif not isinstance(stmt.dst, Tmp):
                 return False
             extra_insns.add(ins_addr)
         return len(extra_insns) <= max_extra_insns
@@ -4386,7 +4386,7 @@ class Clinic(Analysis, Serializable):
 
         block_addrs = {block.addr for block in ail_graph}
         for block in list(ail_graph):
-            if not block.statements or not isinstance(block.statements[-1], ailment.Stmt.ConditionalJump):
+            if not block.statements or not isinstance(block.statements[-1], ConditionalJump):
                 continue
             if not ail_graph.has_edge(block, block):
                 continue
@@ -4394,7 +4394,7 @@ class Clinic(Analysis, Serializable):
                 (
                     i
                     for i, stmt in enumerate(block.statements[:-1])
-                    if isinstance(stmt, ailment.Stmt.ConditionalJump) and is_head_controlled_loop_jump(block, stmt)
+                    if isinstance(stmt, ConditionalJump) and is_head_controlled_loop_jump(block, stmt)
                 ),
                 None,
             )
@@ -4404,16 +4404,15 @@ class Clinic(Analysis, Serializable):
 
             # copy the head statements into the split block
             if not all(
-                isinstance(stmt, ailment.Stmt.Label)
-                or (isinstance(stmt, ailment.Stmt.Assignment) and isinstance(stmt.dst, ailment.Expr.Tmp))
+                isinstance(stmt, Label) or (isinstance(stmt, Assignment) and isinstance(stmt.dst, Tmp))
                 for stmt in head_stmts
             ):
                 continue
             cond_stmt = block.statements[cond_stmt_idx]
-            assert isinstance(cond_stmt, ailment.Stmt.ConditionalJump)
+            assert isinstance(cond_stmt, ConditionalJump)
             assert block.original_size is not None
-            exit_is_true_target = isinstance(cond_stmt.true_target, ailment.Expr.Const)
-            exit_is_false_target = isinstance(cond_stmt.false_target, ailment.Expr.Const)
+            exit_is_true_target = isinstance(cond_stmt.true_target, Const)
+            exit_is_false_target = isinstance(cond_stmt.false_target, Const)
             if exit_is_true_target == exit_is_false_target:
                 continue
             exit_target, exit_target_idx = (
@@ -4448,13 +4447,11 @@ class Clinic(Analysis, Serializable):
             body = block.deep_copy(self._ail_manager)
             body.addr = body_addr
             body.statements = [
-                stmt for stmt in body.statements[:cond_stmt_idx] if not isinstance(stmt, ailment.Stmt.Label)
+                stmt for stmt in body.statements[:cond_stmt_idx] if not isinstance(stmt, Label)
             ] + body.statements[cond_stmt_idx + 1 :]
 
-            body_target = ailment.Expr.Const(
-                self._ail_manager.next_atom(), body_addr, exit_target.bits, **exit_target.tags
-            )
-            new_guard = ailment.Stmt.ConditionalJump(
+            body_target = Const(self._ail_manager.next_atom(), body_addr, exit_target.bits, **exit_target.tags)
+            new_guard = ConditionalJump(
                 cond_stmt.idx,
                 cond_stmt.condition,
                 cond_stmt.true_target if exit_is_true_target else body_target,
@@ -4492,9 +4489,7 @@ class Clinic(Analysis, Serializable):
                 continue
             assert block.addr is not None
             last_stmt = block.statements[-1]
-            if isinstance(last_stmt, ailment.Stmt.SideEffectStatement) and isinstance(
-                last_stmt.expr, ailment.Expr.Call
-            ):
+            if isinstance(last_stmt, SideEffectStatement) and isinstance(last_stmt.expr, Call):
                 # we can't examine the call target at this point because constant propagation hasn't run yet; we consult
                 # the CFG instead
                 callsite_node = self._cfg.get_any_node(block.addr, anyaddr=True)
@@ -4508,7 +4503,7 @@ class Clinic(Analysis, Serializable):
                     callee_func = self.kb.functions.get_by_addr(callee)
                     if callee_func.info.get("jmp_rax", False) is True:
                         old_call = last_stmt.expr
-                        new_target = ailment.Expr.Register(
+                        new_target = AILRegister(
                             self._ail_manager.next_atom(),
                             self.project.arch.registers["rax"][0],
                             64,
@@ -4517,7 +4512,7 @@ class Clinic(Analysis, Serializable):
                         old_cc = self.variable_map.calling_convention(old_call)
                         old_proto = self.variable_map.prototype(old_call)
                         call_stmt = last_stmt.copy_with(
-                            expr=ailment.Expr.Call(
+                            expr=Call(
                                 old_call.idx,
                                 new_target,
                                 args=old_call.args,
@@ -4535,30 +4530,30 @@ class Clinic(Analysis, Serializable):
         return ail_graph
 
     @staticmethod
-    def _resolve_tmp(expr: ailment.Expr.Expression, tmp_defs: dict, depth: int = 5) -> ailment.Expr.Expression:
+    def _resolve_tmp(expr: Expression, tmp_defs: dict, depth: int = 5) -> Expression:
         """Recursively resolve a Tmp expression through its definitions."""
-        while depth > 0 and isinstance(expr, ailment.Expr.Tmp) and expr.tmp_idx in tmp_defs:
+        while depth > 0 and isinstance(expr, Tmp) and expr.tmp_idx in tmp_defs:
             expr = tmp_defs[expr.tmp_idx]
             depth -= 1
         return expr
 
     @staticmethod
-    def _expr_contains_cmpf(expr: ailment.Expr.Expression, tmp_defs: dict, depth: int = 10) -> bool:
+    def _expr_contains_cmpf(expr: Expression, tmp_defs: dict, depth: int = 10) -> bool:
         """Check if an expression tree (resolving Tmps) contains a CmpF operation."""
-        if isinstance(expr, ailment.Expr.Tmp) and tmp_defs is not None:
+        if isinstance(expr, Tmp) and tmp_defs is not None:
             expr = Clinic._resolve_tmp(expr, tmp_defs, depth=depth)
-        if isinstance(expr, ailment.Expr.BinaryOp) and expr.op == BinaryOpKind.CmpF:
+        if isinstance(expr, BinaryOp) and expr.op == BinaryOpKind.CmpF:
             return True
-        if isinstance(expr, ailment.Expr.BinaryOp):
+        if isinstance(expr, BinaryOp):
             return any(Clinic._expr_contains_cmpf(op, tmp_defs, depth - 1) for op in expr.operands)
-        if isinstance(expr, ailment.Expr.UnaryOp):
+        if isinstance(expr, UnaryOp):
             return Clinic._expr_contains_cmpf(expr.operand, tmp_defs, depth - 1)
-        if isinstance(expr, ailment.Expr.Convert):
+        if isinstance(expr, Convert):
             return Clinic._expr_contains_cmpf(expr.operand, tmp_defs, depth - 1)
         return False
 
     @staticmethod
-    def _is_cmpf_ite(ite: ailment.Expr.ITE, tmp_defs: dict | None = None) -> bool:
+    def _is_cmpf_ite(ite: ITE, tmp_defs: dict | None = None) -> bool:
         """Check if an ITE's condition derives from a CmpF operation.
 
         CMOV instructions emitted by GCC for floating-point equality checks use
@@ -4571,7 +4566,7 @@ class Clinic(Analysis, Serializable):
         return Clinic._expr_contains_cmpf(ite.cond, tmp_defs)
 
     @staticmethod
-    def _is_fptag_nan_ite(ite: ailment.Expr.ITE, tmp_defs: dict | None = None, arch=None) -> bool:
+    def _is_fptag_nan_ite(ite: ITE, tmp_defs: dict | None = None, arch=None) -> bool:
         """Check if an ITE is an x87 fptag validity check that peephole passes will simplify.
 
         Two forms are recognized: a branch that is a NaN constant (the classic empty-tag
@@ -4583,21 +4578,21 @@ class Clinic(Analysis, Serializable):
             expr = branch
             if tmp_defs is not None:
                 expr = Clinic._resolve_tmp(expr, tmp_defs)
-            if isinstance(expr, ailment.Expr.Const) and isinstance(expr.value, float) and math.isnan(expr.value):
+            if isinstance(expr, Const) and isinstance(expr.value, float) and math.isnan(expr.value):
                 return True
         return arch is not None and Clinic._expr_reads_fptag(ite.cond, tmp_defs, arch)
 
     @staticmethod
-    def _expr_reads_fptag(expr: ailment.Expr.Expression, tmp_defs: dict | None, arch) -> bool:
+    def _expr_reads_fptag(expr: Expression, tmp_defs: dict | None, arch) -> bool:
         """True if *expr* reads a register within the x87 fptag range (directly or as a Cmp operand)."""
         fptag = arch.registers.get("fptag")
         if fptag is None:
             return False
         lo, hi = fptag[0], fptag[0] + fptag[1]
         e = Clinic._resolve_tmp(expr, tmp_defs) if tmp_defs is not None else expr
-        if isinstance(e, ailment.Expr.Register) and lo <= e.reg_offset < hi:
+        if isinstance(e, AILRegister) and lo <= e.reg_offset < hi:
             return True
-        if isinstance(e, ailment.Expr.BinaryOp) and e.op in ailment.Expr.COMPARISON_OPS:
+        if isinstance(e, BinaryOp) and e.op in COMPARISON_OPS:
             return any(Clinic._expr_reads_fptag(op, tmp_defs, arch) for op in e.operands)
         return False
 
@@ -4611,12 +4606,10 @@ class Clinic(Analysis, Serializable):
             changed = False
             stmts = list(block.statements)
             for i, stmt in enumerate(stmts):
-                if not (isinstance(stmt, ailment.Stmt.Assignment) and isinstance(stmt.src, ailment.Expr.ITE)):
+                if not (isinstance(stmt, Assignment) and isinstance(stmt.src, ITE)):
                     continue
                 ite = stmt.src
-                if ite.cond.bits != 1 or not (
-                    isinstance(ite.iftrue, ailment.Expr.Const) and isinstance(ite.iffalse, ailment.Expr.Const)
-                ):
+                if ite.cond.bits != 1 or not (isinstance(ite.iftrue, Const) and isinstance(ite.iffalse, Const)):
                     continue
                 mask = (1 << ite.bits) - 1
                 arms = (ite.iftrue.value & mask, ite.iffalse.value & mask)
@@ -4624,9 +4617,9 @@ class Clinic(Analysis, Serializable):
                     continue
                 cond = ite.cond
                 if arms == (0, 1):
-                    cond = ailment.Expr.UnaryOp(cond.idx, ailment.Expr.UnaryOpKind.Not, cond, bits=1, **cond.tags)
-                conv = ailment.Expr.Convert(ite.idx, 1, ite.bits, False, cond, **ite.tags)
-                stmts[i] = ailment.Stmt.Assignment(stmt.idx, stmt.dst, conv, **stmt.tags)
+                    cond = UnaryOp(cond.idx, UnaryOpKind.Not, cond, bits=1, **cond.tags)
+                conv = Convert(ite.idx, 1, ite.bits, False, cond, **ite.tags)
+                stmts[i] = Assignment(stmt.idx, stmt.dst, conv, **stmt.tags)
                 changed = True
             if changed:
                 block.statements = stmts
@@ -4646,10 +4639,10 @@ class Clinic(Analysis, Serializable):
             seen_ite_ins_addrs = set()
             tmp_defs = BlockDefs(block.statements).tmps
             for stmt in block.statements:
-                if isinstance(stmt, ailment.Stmt.CAS):
+                if isinstance(stmt, CAS):
                     # we do not rewrite ITE statements that are caused by CAS statements
                     cas_ins_addrs.add(stmt.tags["ins_addr"])
-                elif isinstance(stmt, ailment.Stmt.Assignment) and isinstance(stmt.src, ailment.Expr.ITE):
+                elif isinstance(stmt, Assignment) and isinstance(stmt.src, ITE):
                     ins_addr = stmt.tags["ins_addr"]
                     if ins_addr in seen_ite_ins_addrs or ins_addr in cas_ins_addrs:
                         continue
@@ -4700,11 +4693,7 @@ class Clinic(Analysis, Serializable):
         ite_expr_stmt_idx = None
         ite_expr_stmt = None
         for idx, stmt in enumerate(new_head_ail.statements):
-            if (
-                isinstance(stmt, ailment.Stmt.Assignment)
-                and isinstance(stmt.src, ailment.Expr.ITE)
-                and stmt.tags.get("ins_addr") == ite_ins_addr
-            ):
+            if isinstance(stmt, Assignment) and isinstance(stmt.src, ITE) and stmt.tags.get("ins_addr") == ite_ins_addr:
                 ite_expr_stmt_idx = idx
                 ite_expr_stmt = stmt
                 break
@@ -4712,20 +4701,16 @@ class Clinic(Analysis, Serializable):
             return None
         assert ite_expr_stmt is not None
 
-        ite_expr: ailment.Expr.ITE = ite_expr_stmt.src  # type: ignore
+        ite_expr: ITE = ite_expr_stmt.src  # type: ignore
         new_head_ail.statements = new_head_ail.statements[:ite_expr_stmt_idx]
         # build the conditional jump
         true_block_addr = ite_ins_addr + 1
         false_block_addr = ite_ins_addr + 2
-        cond_jump_stmt = ailment.Stmt.ConditionalJump(
+        cond_jump_stmt = ConditionalJump(
             ite_expr_stmt.idx,
             ite_expr.cond,
-            ailment.Expr.Const(
-                self._ail_manager.next_atom(), true_block_addr, self.project.arch.bits, **ite_expr_stmt.tags
-            ),
-            ailment.Expr.Const(
-                self._ail_manager.next_atom(), false_block_addr, self.project.arch.bits, **ite_expr_stmt.tags
-            ),
+            Const(self._ail_manager.next_atom(), true_block_addr, self.project.arch.bits, **ite_expr_stmt.tags),
+            Const(self._ail_manager.next_atom(), false_block_addr, self.project.arch.bits, **ite_expr_stmt.tags),
             **ite_expr_stmt.tags,
         )
         new_head_ail.statements.append(cond_jump_stmt)
@@ -4738,15 +4723,15 @@ class Clinic(Analysis, Serializable):
         ite_expr_stmt_idx = None
         ite_expr_stmt = None
         for idx, stmt in enumerate(true_block_ail.statements):
-            if isinstance(stmt, ailment.Stmt.Assignment) and isinstance(stmt.src, ailment.Expr.ITE):
+            if isinstance(stmt, Assignment) and isinstance(stmt.src, ITE):
                 ite_expr_stmt_idx = idx
                 ite_expr_stmt = stmt
                 break
         if ite_expr_stmt_idx is None:
             return None
-        assert ite_expr_stmt is not None and isinstance(ite_expr_stmt.src, ailment.Expr.ITE)
+        assert ite_expr_stmt is not None and isinstance(ite_expr_stmt.src, ITE)
 
-        true_block_ail.statements[ite_expr_stmt_idx] = ailment.Stmt.Assignment(
+        true_block_ail.statements[ite_expr_stmt_idx] = Assignment(
             ite_expr_stmt.idx, ite_expr_stmt.dst, ite_expr_stmt.src.iftrue, **ite_expr_stmt.tags
         )
 
@@ -4758,15 +4743,15 @@ class Clinic(Analysis, Serializable):
         ite_expr_stmt_idx = None
         ite_expr_stmt = None
         for idx, stmt in enumerate(false_block_ail.statements):
-            if isinstance(stmt, ailment.Stmt.Assignment) and isinstance(stmt.src, ailment.Expr.ITE):
+            if isinstance(stmt, Assignment) and isinstance(stmt.src, ITE):
                 ite_expr_stmt_idx = idx
                 ite_expr_stmt = stmt
                 break
         if ite_expr_stmt_idx is None:
             return None
-        assert ite_expr_stmt is not None and isinstance(ite_expr_stmt.src, ailment.Expr.ITE)
+        assert ite_expr_stmt is not None and isinstance(ite_expr_stmt.src, ITE)
 
-        false_block_ail.statements[ite_expr_stmt_idx] = ailment.Stmt.Assignment(
+        false_block_ail.statements[ite_expr_stmt_idx] = Assignment(
             ite_expr_stmt.idx, ite_expr_stmt.dst, ite_expr_stmt.src.iffalse, **ite_expr_stmt.tags
         )
 
@@ -4796,9 +4781,7 @@ class Clinic(Analysis, Serializable):
             if stmt.tags["ins_addr"] > end_block_ail.addr:
                 break
             if (  # pylint:disable=no-member
-                isinstance(stmt, ailment.Stmt.Assignment)
-                and isinstance(stmt.src, ailment.Expr.BinaryOp)
-                and stmt.src.op == BinaryOpKind.Sar
+                isinstance(stmt, Assignment) and isinstance(stmt.src, BinaryOp) and stmt.src.op == BinaryOpKind.Sar
             ):
                 return None
 
@@ -4809,7 +4792,7 @@ class Clinic(Analysis, Serializable):
 
         if self._insert_labels:
             # labels are inserted before ITEs are rewritten; relifted blocks need their own
-            if original_block.statements and isinstance(original_block.statements[0], ailment.Stmt.Label):
+            if original_block.statements and isinstance(original_block.statements[0], Label):
                 new_head_ail.statements.insert(0, original_block.statements[0])
             else:
                 self._insert_block_label(new_head_ail)
@@ -4940,8 +4923,8 @@ class Clinic(Analysis, Serializable):
                         iter(
                             stmt
                             for stmt in intended_head.statements
-                            if isinstance(stmt, ailment.Stmt.Assignment)
-                            and isinstance(stmt.dst, ailment.Expr.Register)
+                            if isinstance(stmt, Assignment)
+                            and isinstance(stmt.dst, AILRegister)
                             and stmt.dst.reg_offset == self.project.arch.registers["cc_op"][0]
                         ),
                         None,
@@ -5012,19 +4995,16 @@ class Clinic(Analysis, Serializable):
 
         last_stmt_0 = ailblock_0.statements[-1]
         last_stmt_1 = ailblock_1.statements[-1]
-        if not (
-            isinstance(last_stmt_0, ailment.Stmt.ConditionalJump)
-            and isinstance(last_stmt_1, ailment.Stmt.ConditionalJump)
-        ):
+        if not (isinstance(last_stmt_0, ConditionalJump) and isinstance(last_stmt_1, ConditionalJump)):
             return False
 
         last_cmp_stmt_0 = next(
             iter(
                 stmt
                 for stmt in reversed(ailblock_0.statements)
-                if isinstance(stmt, ailment.Stmt.Assignment)
-                and isinstance(stmt.src, ailment.Expr.BinaryOp)
-                and stmt.src.op in ailment.Expr.BinaryOp.COMPARISON_NEGATION
+                if isinstance(stmt, Assignment)
+                and isinstance(stmt.src, BinaryOp)
+                and stmt.src.op in BinaryOp.COMPARISON_NEGATION
                 and stmt.tags["ins_addr"] == last_stmt_0.tags["ins_addr"]
             ),
             None,
@@ -5033,9 +5013,9 @@ class Clinic(Analysis, Serializable):
             iter(
                 stmt
                 for stmt in reversed(ailblock_1.statements)
-                if isinstance(stmt, ailment.Stmt.Assignment)
-                and isinstance(stmt.src, ailment.Expr.BinaryOp)
-                and stmt.src.op in ailment.Expr.BinaryOp.COMPARISON_NEGATION
+                if isinstance(stmt, Assignment)
+                and isinstance(stmt.src, BinaryOp)
+                and stmt.src.op in BinaryOp.COMPARISON_NEGATION
                 and stmt.tags["ins_addr"] == last_stmt_1.tags["ins_addr"]
             ),
             None,
@@ -5142,9 +5122,9 @@ class Clinic(Analysis, Serializable):
 
             if new_head is None:
                 # the head is removed - let's replace it with a jump to the target
-                jump_stmt = ailment.Stmt.Jump(
+                jump_stmt = Jump(
                     self._ail_manager.next_atom(),
-                    ailment.Expr.Const(self._ail_manager.next_atom(), intended_head_1.addr, self.project.arch.bits),
+                    Const(self._ail_manager.next_atom(), intended_head_1.addr, self.project.arch.bits),
                     target_idx=intended_head_1.idx,
                     ins_addr=o.addr,
                 )
@@ -5152,13 +5132,13 @@ class Clinic(Analysis, Serializable):
             else:
                 if (
                     new_head.statements
-                    and isinstance(new_head.statements[-1], ailment.Stmt.Jump)
-                    and isinstance(new_head.statements[-1].target, ailment.Expr.Const)
+                    and isinstance(new_head.statements[-1], Jump)
+                    and isinstance(new_head.statements[-1].target, Const)
                 ):
                     # update the jump target
-                    new_head.statements[-1] = ailment.Stmt.Jump(
+                    new_head.statements[-1] = Jump(
                         new_head.statements[-1].idx,
-                        ailment.Expr.Const(self._ail_manager.next_atom(), intended_head_1.addr, self.project.arch.bits),
+                        Const(self._ail_manager.next_atom(), intended_head_1.addr, self.project.arch.bits),
                         target_idx=intended_head_1.idx,
                         **new_head.statements[-1].tags,
                     )
@@ -5192,29 +5172,29 @@ class Clinic(Analysis, Serializable):
             )
 
     def _remove_redundant_jump_blocks(self, ail_graph, entry_node_addr: ailment.Address):
-        def first_conditional_jump(block: ailment.Block) -> ailment.Stmt.ConditionalJump | None:
+        def first_conditional_jump(block: ailment.Block) -> ConditionalJump | None:
             for stmt in block.statements:
-                if isinstance(stmt, ailment.Stmt.ConditionalJump):
+                if isinstance(stmt, ConditionalJump):
                     return stmt
             return None
 
         # LibVEX clears ITSTATE before every Thumb branch. These writes are dead and must not hide a jump-only block.
         itstate_offset = self.project.arch.registers["itstate"][0] if "itstate" in self.project.arch.registers else None
 
-        def is_itstate_clear(stmt: ailment.Stmt.Statement) -> bool:
+        def is_itstate_clear(stmt: Statement) -> bool:
             return (
                 itstate_offset is not None
-                and isinstance(stmt, ailment.Stmt.Assignment)
-                and isinstance(stmt.dst, ailment.Expr.Register)
+                and isinstance(stmt, Assignment)
+                and isinstance(stmt.dst, AILRegister)
                 and stmt.dst.reg_offset == itstate_offset
-                and isinstance(stmt.src, ailment.Expr.Const)
+                and isinstance(stmt.src, Const)
             )
 
         def jump_only_target(block: ailment.Block) -> int | None:
             if not block.statements:
                 return None
             last_stmt = block.statements[-1]
-            if not (isinstance(last_stmt, ailment.Stmt.Jump) and isinstance(last_stmt.target, ailment.Expr.Const)):
+            if not (isinstance(last_stmt, Jump) and isinstance(last_stmt.target, Const)):
                 return None
             if not all(is_itstate_clear(stmt) for stmt in block.statements[:-1]):
                 return None
@@ -5235,23 +5215,23 @@ class Clinic(Analysis, Serializable):
                         for pred in preds:
                             if pred.statements:
                                 last_stmt = pred.statements[-1]
-                                if isinstance(last_stmt, ailment.Stmt.Jump):
+                                if isinstance(last_stmt, Jump):
                                     new_stmt = update_jump_target(last_stmt, node.addr, succs[0].addr)
                                     if new_stmt is not None:
                                         last_stmt = new_stmt
                                         pred.statements[-1] = last_stmt
-                                elif isinstance(last_stmt, ailment.Stmt.ConditionalJump):
+                                elif isinstance(last_stmt, ConditionalJump):
                                     new_stmt = update_conditional_jump_target(last_stmt, node.addr, succs[0].addr)
                                     if new_stmt is not None:
                                         last_stmt = new_stmt
                                         pred.statements[-1] = last_stmt
                                     # if both branches jump to the same location, we replace it with a jump
                                     if (
-                                        isinstance(last_stmt.true_target, ailment.Expr.Const)
-                                        and isinstance(last_stmt.false_target, ailment.Expr.Const)
+                                        isinstance(last_stmt.true_target, Const)
+                                        and isinstance(last_stmt.false_target, Const)
                                         and last_stmt.true_target.value == last_stmt.false_target.value
                                     ):
-                                        last_stmt = ailment.Stmt.Jump(
+                                        last_stmt = Jump(
                                             last_stmt.idx,
                                             last_stmt.true_target,
                                             target_idx=last_stmt.true_target.idx,
@@ -5287,20 +5267,20 @@ class Clinic(Analysis, Serializable):
             return False
 
         if (
-            isinstance(patched_block.statements[-1], ailment.Stmt.Jump)
-            and isinstance(patched_block.statements[-1].target, ailment.Expr.Const)
-            and isinstance(new_block.statements[-1], ailment.Stmt.Jump)
-            and isinstance(new_block.statements[-1].target, ailment.Expr.Const)
+            isinstance(patched_block.statements[-1], Jump)
+            and isinstance(patched_block.statements[-1].target, Const)
+            and isinstance(new_block.statements[-1], Jump)
+            and isinstance(new_block.statements[-1].target, Const)
             and not patched_block.statements[-1].likes(new_block.statements[-1])
         ):
             new_block.statements[-1] = new_block.statements[-1].copy_with(target=patched_block.statements[-1].target)
         if (
-            isinstance(patched_block.statements[-1], ailment.Stmt.ConditionalJump)
-            and isinstance(patched_block.statements[-1].true_target, ailment.Expr.Const)
-            and isinstance(patched_block.statements[-1].false_target, ailment.Expr.Const)
-            and isinstance(new_block.statements[-1], ailment.Stmt.ConditionalJump)
-            and isinstance(new_block.statements[-1].true_target, ailment.Expr.Const)
-            and isinstance(new_block.statements[-1].false_target, ailment.Expr.Const)
+            isinstance(patched_block.statements[-1], ConditionalJump)
+            and isinstance(patched_block.statements[-1].true_target, Const)
+            and isinstance(patched_block.statements[-1].false_target, Const)
+            and isinstance(new_block.statements[-1], ConditionalJump)
+            and isinstance(new_block.statements[-1].true_target, Const)
+            and isinstance(new_block.statements[-1].false_target, Const)
             and not patched_block.statements[-1].likes(new_block.statements[-1])
         ):
             new_block.statements[-1] = new_block.statements[-1].copy_with(
@@ -5315,9 +5295,7 @@ class Clinic(Analysis, Serializable):
             self._insert_block_label(node)
 
     def _insert_block_label(self, node: ailment.Block) -> None:
-        lbl = ailment.Stmt.Label(
-            self._ail_manager.next_atom(), f"LABEL_{node.addr:x}", ins_addr=node.addr, block_idx=node.idx
-        )
+        lbl = Label(self._ail_manager.next_atom(), f"LABEL_{node.addr:x}", ins_addr=node.addr, block_idx=node.idx)
         node.statements.insert(0, lbl)
 
     @staticmethod
@@ -5476,20 +5454,14 @@ class Clinic(Analysis, Serializable):
     def _next_atom(self) -> int:
         return self._ail_manager.next_atom()
 
-    def parse_variable_addr(self, addr: ailment.Expr.Expression) -> tuple[Any, Any]:
-        if isinstance(addr, ailment.Expr.Const):
+    def parse_variable_addr(self, addr: Expression) -> tuple[Any, Any]:
+        if isinstance(addr, Const):
             return addr, 0
-        if isinstance(addr, ailment.Expr.BinaryOp) and addr.op == BinaryOpKind.Add:
+        if isinstance(addr, BinaryOp) and addr.op == BinaryOpKind.Add:
             op0, op1 = addr.operands
-            if (
-                isinstance(op0, ailment.Expr.Const)
-                and self.project.loader.find_object_containing(op0.value_int) is not None
-            ):
+            if isinstance(op0, Const) and self.project.loader.find_object_containing(op0.value_int) is not None:
                 return op0, op1
-            if (
-                isinstance(op1, ailment.Expr.Const)
-                and self.project.loader.find_object_containing(op1.value_int) is not None
-            ):
+            if isinstance(op1, Const) and self.project.loader.find_object_containing(op1.value_int) is not None:
                 return op1, op0
             return op0, op1  # best-effort guess
         return None, None
@@ -5519,7 +5491,7 @@ class Clinic(Analysis, Serializable):
                     succ = succs[0]
                     value_updated = False
                     # update the last statement of pred
-                    if pred.statements and isinstance(pred.statements[-1], ailment.Stmt.ConditionalJump):
+                    if pred.statements and isinstance(pred.statements[-1], ConditionalJump):
                         new_stmt = update_conditional_jump_target(pred.statements[-1], node.addr, succ.addr)
                         if new_stmt is not None:
                             pred.statements[-1] = new_stmt
@@ -5533,24 +5505,18 @@ class Clinic(Analysis, Serializable):
                     branch_updates = 0
                     for pred in preds:
                         # test how many last statements of pred can potentially be updated
-                        if pred.statements and isinstance(pred.statements[-1], ailment.Stmt.ConditionalJump):
+                        if pred.statements and isinstance(pred.statements[-1], ConditionalJump):
                             last_stmt = pred.statements[-1]
-                            if (
-                                isinstance(last_stmt.true_target, ailment.Expr.Const)
-                                and last_stmt.true_target.value == node.addr
-                            ):
+                            if isinstance(last_stmt.true_target, Const) and last_stmt.true_target.value == node.addr:
                                 branch_updates += 1
-                            if (
-                                isinstance(last_stmt.false_target, ailment.Expr.Const)
-                                and last_stmt.false_target.value == node.addr
-                            ):
+                            if isinstance(last_stmt.false_target, Const) and last_stmt.false_target.value == node.addr:
                                 branch_updates += 1
 
                     if branch_updates == len(preds):
                         # actually do the update
                         for pred in preds:
                             graph.add_edge(pred, succ)
-                            if pred.statements and isinstance(pred.statements[-1], ailment.Stmt.ConditionalJump):
+                            if pred.statements and isinstance(pred.statements[-1], ConditionalJump):
                                 new_stmt = update_conditional_jump_target(pred.statements[-1], node.addr, succ.addr)
                                 if new_stmt is not None:
                                     pred.statements[-1] = new_stmt
@@ -5626,9 +5592,9 @@ class Clinic(Analysis, Serializable):
                 continue
             last_stmt = node.statements[-1]
             if (
-                isinstance(last_stmt, ailment.Stmt.SideEffectStatement)
-                and isinstance(last_stmt.expr, ailment.Expr.Call)
-                and isinstance(last_stmt.expr.target, ailment.Expr.Const)
+                isinstance(last_stmt, SideEffectStatement)
+                and isinstance(last_stmt.expr, Call)
+                and isinstance(last_stmt.expr.target, Const)
             ):
                 func = (
                     self.project.kb.functions.get_by_addr(last_stmt.expr.target.value)
@@ -5642,18 +5608,18 @@ class Clinic(Analysis, Serializable):
                         last_stmt = node.statements[-1]
                         succ = next(iter(ail_graph.successors(node)))
                         if (
-                            isinstance(last_stmt, ailment.Stmt.Store)
-                            and isinstance(last_stmt.addr, ailment.Expr.StackBaseOffset)
+                            isinstance(last_stmt, Store)
+                            and isinstance(last_stmt.addr, StackBaseOffset)
                             and isinstance(last_stmt.addr.offset, int)
                             and last_stmt.addr.offset < 0
-                            and isinstance(last_stmt.data, ailment.Expr.Const)
+                            and isinstance(last_stmt.data, Const)
                             and last_stmt.data.value == succ.addr
                         ) or (
-                            isinstance(last_stmt, ailment.Stmt.Assignment)
-                            and isinstance(last_stmt.dst, ailment.Expr.VirtualVariable)
+                            isinstance(last_stmt, Assignment)
+                            and isinstance(last_stmt.dst, VirtualVariable)
                             and last_stmt.dst.was_stack
                             and last_stmt.dst.stack_offset < 0
-                            and isinstance(last_stmt.src, ailment.Expr.Const)
+                            and isinstance(last_stmt.src, Const)
                             and last_stmt.src.value == succ.addr
                         ):
                             # remove the statement that pushes the return address
@@ -5670,9 +5636,9 @@ class Clinic(Analysis, Serializable):
                 continue
             last_stmt = node.statements[-1]
             if (
-                isinstance(last_stmt, ailment.Stmt.SideEffectStatement)
-                and isinstance(last_stmt.expr, ailment.Expr.Call)
-                and isinstance(last_stmt.expr.target, ailment.Expr.Const)
+                isinstance(last_stmt, SideEffectStatement)
+                and isinstance(last_stmt.expr, Call)
+                and isinstance(last_stmt.expr.target, Const)
             ):
                 func = (
                     self.project.kb.functions.get_by_addr(last_stmt.expr.target.value)
@@ -5694,18 +5660,18 @@ class Clinic(Analysis, Serializable):
             last_stmt = node.statements[-1]
             succ = next(iter(ail_graph.successors(node)))
             if (
-                isinstance(last_stmt, ailment.Stmt.Store)
-                and isinstance(last_stmt.addr, ailment.Expr.StackBaseOffset)
+                isinstance(last_stmt, Store)
+                and isinstance(last_stmt.addr, StackBaseOffset)
                 and isinstance(last_stmt.addr.offset, int)
                 and last_stmt.addr.offset < 0
-                and isinstance(last_stmt.data, ailment.Expr.Const)
+                and isinstance(last_stmt.data, Const)
                 and last_stmt.data.value == succ.addr
             ) or (
-                isinstance(last_stmt, ailment.Stmt.Assignment)
-                and isinstance(last_stmt.dst, ailment.Expr.VirtualVariable)
+                isinstance(last_stmt, Assignment)
+                and isinstance(last_stmt.dst, VirtualVariable)
                 and last_stmt.dst.was_stack
                 and last_stmt.dst.stack_offset < 0
-                and isinstance(last_stmt.src, ailment.Expr.Const)
+                and isinstance(last_stmt.src, Const)
                 and last_stmt.src.value == succ.addr
             ):
                 # remove the statement that pushes the return address
@@ -5744,8 +5710,8 @@ class Clinic(Analysis, Serializable):
                 continue
             last_stmt = node.statements[-1]
             if (
-                isinstance(last_stmt, ailment.Stmt.SideEffectStatement)
-                and isinstance(last_stmt.expr, ailment.Expr.Call)
+                isinstance(last_stmt, SideEffectStatement)
+                and isinstance(last_stmt.expr, Call)
                 and last_stmt.tags.get("ins_addr", None) in self._guard_check_icall_ins_addrs
             ):
                 self._remove_trailing_call(ail_graph, node)
@@ -5811,38 +5777,38 @@ class Clinic(Analysis, Serializable):
                     last_stmt = node.statements[-1]
                     if (
                         (
-                            isinstance(stmt0, ailment.Stmt.Assignment)
-                            and isinstance(stmt0.dst, ailment.Expr.Register)
-                            and isinstance(stmt0.src, ailment.Expr.StackBaseOffset)
+                            isinstance(stmt0, Assignment)
+                            and isinstance(stmt0.dst, AILRegister)
+                            and isinstance(stmt0.src, StackBaseOffset)
                             and stmt0.src.offset == -0x1000
                         )
                         and (
-                            isinstance(stmt1, ailment.Stmt.Store)
-                            and isinstance(stmt1.addr, ailment.Expr.StackBaseOffset)
+                            isinstance(stmt1, Store)
+                            and isinstance(stmt1.addr, StackBaseOffset)
                             and stmt1.addr.offset == -0x1000
-                            and isinstance(stmt1.data, ailment.Expr.Load)
-                            and isinstance(stmt1.data.addr, ailment.Expr.StackBaseOffset)
+                            and isinstance(stmt1.data, Load)
+                            and isinstance(stmt1.data.addr, StackBaseOffset)
                             and stmt1.data.addr.offset == -0x1000
                         )
                         and (
-                            isinstance(last_stmt, ailment.Stmt.ConditionalJump)
-                            and isinstance(last_stmt.condition, ailment.Expr.BinaryOp)
+                            isinstance(last_stmt, ConditionalJump)
+                            and isinstance(last_stmt.condition, BinaryOp)
                             and last_stmt.condition.op == BinaryOpKind.CmpEQ
-                            and isinstance(last_stmt.condition.operands[0], ailment.Expr.StackBaseOffset)
+                            and isinstance(last_stmt.condition.operands[0], StackBaseOffset)
                             and last_stmt.condition.operands[0].offset == -0x1000
-                            and isinstance(last_stmt.condition.operands[1], ailment.Expr.Register)
-                            and isinstance(last_stmt.false_target, ailment.Expr.Const)
+                            and isinstance(last_stmt.condition.operands[1], AILRegister)
+                            and isinstance(last_stmt.false_target, Const)
                             and last_stmt.false_target.value == node.addr
                         )
                     ):
                         # found it!
                         assert self.project.arch.sp_offset is not None
                         alloca_node = node
-                        sp_equal_to = ailment.Expr.BinaryOp(
+                        sp_equal_to = BinaryOp(
                             self._ail_manager.next_atom(),
-                            ailment.Expr.BinaryOpKind.Sub,
+                            BinaryOpKind.Sub,
                             [
-                                ailment.Expr.Register(
+                                AILRegister(
                                     self._ail_manager.next_atom(),
                                     self.project.arch.sp_offset,
                                     self.project.arch.bits,
@@ -5856,9 +5822,9 @@ class Clinic(Analysis, Serializable):
         if alloca_node is not None and sp_equal_to is not None:
             stmt0 = alloca_node.statements[1]
             statements: list[ailment.Statement] = [
-                ailment.Stmt.SideEffectStatement(
+                SideEffectStatement(
                     stmt0.idx,
-                    ailment.Expr.Call(stmt0.idx, "alloca", args=[sp_equal_to], **stmt0.tags),
+                    Call(stmt0.idx, "alloca", args=[sp_equal_to], **stmt0.tags),
                     **stmt0.tags,
                 )
             ]
@@ -5879,21 +5845,17 @@ class Clinic(Analysis, Serializable):
     @staticmethod
     def _vla_is_noop_touch(stmt) -> bool:
         # a stack-probe page touch writes back exactly the byte it read: STORE(a, LOAD(a')) with a ~ a'
-        return (
-            isinstance(stmt, ailment.Stmt.Store)
-            and isinstance(stmt.data, ailment.Expr.Load)
-            and stmt.addr.likes(stmt.data.addr)
-        )
+        return isinstance(stmt, Store) and isinstance(stmt.data, Load) and stmt.addr.likes(stmt.data.addr)
 
     @staticmethod
     def _vla_is_stack_ref(expr) -> bool:
         # ``&stack_slot`` (post variable-recovery) or a raw StackBaseOffset
-        if isinstance(expr, ailment.Expr.StackBaseOffset):
+        if isinstance(expr, StackBaseOffset):
             return True
         return (
-            isinstance(expr, ailment.Expr.UnaryOp)
+            isinstance(expr, UnaryOp)
             and expr.op == UnaryOpKind.Reference
-            and isinstance(expr.operand, ailment.Expr.VirtualVariable)
+            and isinstance(expr.operand, VirtualVariable)
             and expr.operand.was_stack
         )
 
@@ -5909,23 +5871,21 @@ class Clinic(Analysis, Serializable):
         stack: list[tuple[Any, int | None]] = [(expr, None)]
         while stack:
             e, owner = stack.pop()
-            if isinstance(e, ailment.Expr.Load):
+            if isinstance(e, Load):
                 return owner, e
-            if isinstance(e, ailment.Expr.VirtualVariable):
+            if isinstance(e, VirtualVariable):
                 if e.varid in defs and e.varid not in seen:
                     seen.add(e.varid)
                     stack.append((defs[e.varid], e.varid))
-            elif isinstance(e, (ailment.Expr.Convert, ailment.Expr.UnaryOp)):
+            elif isinstance(e, (Convert, UnaryOp)):
                 stack.append((e.operand, owner))
-            elif isinstance(e, ailment.Expr.BinaryOp):
+            elif isinstance(e, BinaryOp):
                 for operand in e.operands:
                     stack.append((operand, owner))
         return None, None
 
-    def _is_sp_vvar(self, vv) -> TypeGuard[ailment.Expr.VirtualVariable]:
-        return (
-            isinstance(vv, ailment.Expr.VirtualVariable) and vv.was_reg and vv.reg_offset == self.project.arch.sp_offset
-        )
+    def _is_sp_vvar(self, vv) -> TypeGuard[VirtualVariable]:
+        return isinstance(vv, VirtualVariable) and vv.was_reg and vv.reg_offset == self.project.arch.sp_offset
 
     def _excise_vla(self, ail_graph) -> None:
         """
@@ -5960,19 +5920,19 @@ class Clinic(Analysis, Serializable):
             stmt.dst.varid: stmt.src
             for node in ail_graph
             for stmt in node.statements
-            if isinstance(stmt, ailment.Stmt.Assignment) and isinstance(stmt.dst, ailment.Expr.VirtualVariable)
+            if isinstance(stmt, Assignment) and isinstance(stmt.dst, VirtualVariable)
         }
         base_varid = None
         size_load = None
         for node in ail_graph:
             for stmt in node.statements:
                 if (
-                    isinstance(stmt, ailment.Stmt.Assignment)
+                    isinstance(stmt, Assignment)
                     and self._is_sp_vvar(stmt.dst)
-                    and isinstance(stmt.src, ailment.Expr.BinaryOp)
+                    and isinstance(stmt.src, BinaryOp)
                     and stmt.src.op == BinaryOpKind.Sub
                     and self._vla_is_stack_ref(stmt.src.operands[0])
-                    and not isinstance(stmt.src.operands[1], ailment.Expr.Const)
+                    and not isinstance(stmt.src.operands[1], Const)
                 ):
                     base_varid = stmt.dst.varid
                     _, size_load = self._vla_find_size_source(stmt.src.operands[1], defs)
@@ -5990,20 +5950,18 @@ class Clinic(Analysis, Serializable):
             for node in ail_graph:
                 for stmt in node.statements:
                     if not (
-                        isinstance(stmt, ailment.Stmt.Assignment)
-                        and self._is_sp_vvar(stmt.dst)
-                        and stmt.dst.varid not in buffer_ids
+                        isinstance(stmt, Assignment) and self._is_sp_vvar(stmt.dst) and stmt.dst.varid not in buffer_ids
                     ):
                         continue
                     src = stmt.src
                     ref = None
-                    if isinstance(src, ailment.Expr.VirtualVariable):
+                    if isinstance(src, VirtualVariable):
                         ref = src.varid
                     elif (
-                        isinstance(src, ailment.Expr.BinaryOp)
+                        isinstance(src, BinaryOp)
                         and src.op in (BinaryOpKind.Add, BinaryOpKind.Sub)
-                        and isinstance(src.operands[0], ailment.Expr.VirtualVariable)
-                        and isinstance(src.operands[1], ailment.Expr.Const)
+                        and isinstance(src.operands[0], VirtualVariable)
+                        and isinstance(src.operands[1], Const)
                     ):
                         ref = src.operands[0].varid
                     if ref in buffer_ids:
@@ -6026,16 +5984,14 @@ class Clinic(Analysis, Serializable):
         # splicing the loop out collapses the entry guard into ``if (c) goto X else goto X``; turn any such
         # redundant conditional jump into a plain goto so structuring does not choke on it
         for node in ail_graph:
-            if node.statements and isinstance(node.statements[-1], ailment.Stmt.ConditionalJump):
+            if node.statements and isinstance(node.statements[-1], ConditionalJump):
                 cj = node.statements[-1]
                 if (
-                    isinstance(cj.true_target, ailment.Expr.Const)
-                    and isinstance(cj.false_target, ailment.Expr.Const)
+                    isinstance(cj.true_target, Const)
+                    and isinstance(cj.false_target, Const)
                     and cj.true_target.value == cj.false_target.value
                 ):
-                    node.statements[-1] = ailment.Stmt.Jump(
-                        cj.idx, cj.true_target, target_idx=cj.true_target_idx, **cj.tags
-                    )
+                    node.statements[-1] = Jump(cj.idx, cj.true_target, target_idx=cj.true_target_idx, **cj.tags)
 
         # record for _bind_vla (post variable-recovery). The size Load is stored as-is: codegen resolves its
         # inner pointer through the varid-keyed variable map, so the snapshot renders correctly (e.g. e->bs)
@@ -6079,9 +6035,7 @@ class Clinic(Analysis, Serializable):
                     s
                     for s in node.statements
                     if not (
-                        isinstance(s, ailment.Stmt.Assignment)
-                        and isinstance(s.dst, ailment.Expr.VirtualVariable)
-                        and s.dst.varid in buffer_ids
+                        isinstance(s, Assignment) and isinstance(s.dst, VirtualVariable) and s.dst.varid in buffer_ids
                     )
                 ]
                 if len(stmts) != len(node.statements):
@@ -6111,18 +6065,14 @@ class Clinic(Analysis, Serializable):
         # pylint:disable=unused-argument
         def _handle_Call(
             expr_idx: int,
-            expr: ailment.Expr.Call,
+            expr: Call,
             stmt_idx: int,
-            stmt: ailment.Stmt.Statement | None,
+            stmt: Statement | None,
             block: ailment.Block | None,
         ):
             assert self.arg_vvars is not None
 
-            if (
-                isinstance(expr.target, ailment.Expr.Const)
-                and expr.tags.get("is_prototype_guessed", True)
-                and expr.args is not None
-            ):
+            if isinstance(expr.target, Const) and expr.tags.get("is_prototype_guessed", True) and expr.args is not None:
                 # derive the actual prototype
                 arg_types = []
                 for arg_expr in expr.args:
@@ -6130,7 +6080,7 @@ class Clinic(Analysis, Serializable):
                     if self.variable_map.variable(arg_expr) is not None:
                         # the type is type(a)
                         t = None
-                        if isinstance(arg_expr, ailment.Expr.VirtualVariable):
+                        if isinstance(arg_expr, VirtualVariable):
                             # a function arg
                             for func_arg_vvar, func_arg_simvar in self.arg_vvars.values():
                                 if (
@@ -6154,7 +6104,7 @@ class Clinic(Analysis, Serializable):
 
                         if t is not None:
                             arg_type = t
-                    elif isinstance(arg_expr, ailment.Expr.UnaryOp) and arg_expr.op == UnaryOpKind.Reference:
+                    elif isinstance(arg_expr, UnaryOp) and arg_expr.op == UnaryOpKind.Reference:
                         # &a; the type becomes a pointer to type(a)
                         inner = arg_expr.operand
                         v = self.variable_map.variable(inner)
@@ -6169,7 +6119,7 @@ class Clinic(Analysis, Serializable):
 
         def _visit_ail_node(node: ailment.Block):
             w = AILBlockViewer()
-            w.expr_handlers[ailment.Expr.Call] = _handle_Call
+            w.expr_handlers[Call] = _handle_Call
             w.walk(node)
 
         AILGraphWalker(self._ail_graph, _visit_ail_node).walk()

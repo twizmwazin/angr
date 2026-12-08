@@ -13,15 +13,19 @@ from unittest import TestCase, main
 import archinfo
 
 import angr
-from angr import ailment, claripy
+from angr import claripy
 from angr.ailment.expression import (
     BinaryOp,
     BinaryOpKind,
+    Const,
+    Convert,
+    DirtyExpression,
     UnaryOp,
     UnaryOpKind,
     VirtualVariable,
     VirtualVariableCategory,
 )
+from angr.ailment.statement import CAS, WeakAssignment
 from angr.analyses.decompiler.optimization_passes.engine_base import SimplifierAILEngine, SimplifierAILState
 from angr.analyses.decompiler.optimization_passes.inlined_string_transformation_simplifier import (
     InlinedStringTransformationAILEngine,
@@ -93,7 +97,7 @@ class TestLightEngine(TestCase):
             engine, other = AddEngine(project), AddEngine(project)
             assert engine._binop_handlers is other._binop_handlers
             assert engine._binop_handlers is not SimplifierAILEngine(project)._binop_handlers
-            add = BinaryOp(2, BinaryOpKind.Add, [ailment.Expr.Const(0, 1, 32), ailment.Expr.Const(1, 2, 32)])
+            add = BinaryOp(2, BinaryOpKind.Add, [Const(0, 1, 32), Const(1, 2, 32)])
             assert engine._expr(add) == "add"
             # the engine does not have bound-method cycles, so it dies by refcount
             ref = weakref.ref(engine)
@@ -106,17 +110,17 @@ class TestLightEngine(TestCase):
     def test_ail_abs_unop_dispatch(self):
         arch = archinfo.ArchAMD64()
         engine = SimplifierAILEngine(SimpleNamespace(arch=arch))  # pyright: ignore[reportArgumentType]
-        operand = ailment.Expr.Const(0, 1.0, 32)  # pyright: ignore[reportArgumentType]
+        operand = Const(0, 1.0, 32)  # pyright: ignore[reportArgumentType]
 
-        abs_expr = ailment.Expr.UnaryOp(1, ailment.Expr.UnaryOpKind.Abs, operand)
+        abs_expr = UnaryOp(1, UnaryOpKind.Abs, operand)
         assert engine._handle_expr_UnaryOp(abs_expr) is abs_expr
 
     def test_inlined_string_abs_visits_operand(self):
         engine: Any = object.__new__(InlinedStringTransformationAILEngine)
         seen = []
         engine._expr = seen.append
-        operand = ailment.Expr.Const(0, 1.0, 32)  # pyright: ignore[reportArgumentType]
-        abs_expr = ailment.Expr.UnaryOp(1, ailment.Expr.UnaryOpKind.Abs, operand)
+        operand = Const(0, 1.0, 32)  # pyright: ignore[reportArgumentType]
+        abs_expr = UnaryOp(1, UnaryOpKind.Abs, operand)
 
         engine._handle_unop_Abs(abs_expr)
 
@@ -127,8 +131,8 @@ class TestLightEngine(TestCase):
         seen = []
         engine._expr = lambda expr: (seen.append(expr), MultiValues(claripy.BVV(0, expr.bits)))[1]
         engine.state = SimpleNamespace(top=lambda bits: claripy.BVS("rda_abs_top", bits))
-        operand = ailment.Expr.Const(0, 0, 32)
-        abs_expr = ailment.Expr.UnaryOp(1, ailment.Expr.UnaryOpKind.Abs, operand)
+        operand = Const(0, 0, 32)
+        abs_expr = UnaryOp(1, UnaryOpKind.Abs, operand)
 
         result = engine._handle_unop_Abs(abs_expr)
 
@@ -138,9 +142,9 @@ class TestLightEngine(TestCase):
     def test_rda_dirty_expression_visits_inputs(self):
         engine: Any = object.__new__(SimEngineRDAIL)
         engine.state = SimpleNamespace(top=lambda bits: claripy.BVS("rda_dirty_top", bits))
-        operand = ailment.Expr.Const(0, 1, 32)
-        guard = ailment.Expr.Const(1, 1, 1)
-        memory_address = ailment.Expr.Const(2, 0x4000, 64)
+        operand = Const(0, 1, 32)
+        guard = Const(1, 1, 1)
+        memory_address = Const(2, 0x4000, 64)
         cases = (
             (guard, memory_address, [operand, guard, memory_address]),
             (None, None, [operand]),
@@ -150,7 +154,7 @@ class TestLightEngine(TestCase):
             with self.subTest(guard=current_guard, memory_address=current_address):
                 seen = []
                 engine._expr = seen.append
-                dirty_expr = ailment.Expr.DirtyExpression(
+                dirty_expr = DirtyExpression(
                     3,
                     "helper",
                     [operand],
@@ -178,8 +182,8 @@ class TestLightEngine(TestCase):
             RichR(claripy.BVV(0, expr.bits), typevar=operand_typevar),
         )[1]
         engine.state = SimpleNamespace(top=lambda bits: claripy.BVS("vr_abs_top", bits))
-        operand = ailment.Expr.Const(0, 0, 32)
-        abs_expr = ailment.Expr.UnaryOp(1, ailment.Expr.UnaryOpKind.Abs, operand)
+        operand = Const(0, 0, 32)
+        abs_expr = UnaryOp(1, UnaryOpKind.Abs, operand)
 
         result = engine._handle_unop_Abs(abs_expr)
 
@@ -198,7 +202,7 @@ class TestLightEngine(TestCase):
             top=lambda bits: claripy.BVS("vr_conv_top", bits),
             add_type_constraint=lambda tc: None,
         )
-        conv = ailment.Expr.Convert(1, 32, 64, False, ailment.Expr.Const(0, 0, 32))
+        conv = Convert(1, 32, 64, False, Const(0, 0, 32))
 
         result = engine._handle_expr_Convert(conv)
 
@@ -214,8 +218,8 @@ class TestLightEngine(TestCase):
         engine: Any = object.__new__(PurityEngineAIL)
         seen = []
         engine._expr_noconst = lambda expr: (seen.append(expr), provenance)[1]
-        operand = ailment.Expr.Const(0, 0, 32)
-        abs_expr = ailment.Expr.UnaryOp(1, ailment.Expr.UnaryOpKind.Abs, operand)
+        operand = Const(0, 0, 32)
+        abs_expr = UnaryOp(1, UnaryOpKind.Abs, operand)
 
         result = engine._handle_unop_Abs(abs_expr)
 
@@ -236,12 +240,12 @@ class TestLightEngine(TestCase):
         engine._do_load = lambda ptr: (loads.append(ptr), loaded)[1]
         engine._do_store = lambda ptr, val: stores.append((ptr, val))
         old = VirtualVariable(3, 7, 32, VirtualVariableCategory.REGISTER, oident=16)
-        stmt = ailment.Stmt.CAS(
+        stmt = CAS(
             4,
-            ailment.Expr.Const(0, 0x400000, 64),
-            ailment.Expr.Const(1, 1, 32),
+            Const(0, 0x400000, 64),
+            Const(1, 1, 32),
             None,
-            ailment.Expr.Const(2, 0, 32),
+            Const(2, 0, 32),
             None,
             old,
             None,
@@ -267,13 +271,13 @@ class TestLightEngine(TestCase):
         engine._do_store = lambda ptr, val: None
         lo = VirtualVariable(5, 11, 64, VirtualVariableCategory.STACK, oident=0)
         hi = VirtualVariable(6, 12, 64, VirtualVariableCategory.STACK, oident=8)
-        stmt = ailment.Stmt.CAS(
+        stmt = CAS(
             7,
-            ailment.Expr.Const(0, 0x400000, 64),
-            ailment.Expr.Const(1, 1, 64),
-            ailment.Expr.Const(2, 2, 64),
-            ailment.Expr.Const(3, 0, 64),
-            ailment.Expr.Const(4, 0, 64),
+            Const(0, 0x400000, 64),
+            Const(1, 1, 64),
+            Const(2, 2, 64),
+            Const(3, 0, 64),
+            Const(4, 0, 64),
             lo,
             hi,
             "Iend_LE",
@@ -293,7 +297,7 @@ class TestLightEngine(TestCase):
         engine.tmps = {}
         engine._expr = lambda expr: incoming
         dst = VirtualVariable(0, 7, 64, VirtualVariableCategory.STACK, oident=0)
-        stmt = ailment.Stmt.WeakAssignment(2, dst, ailment.Expr.Const(1, 3, 64))
+        stmt = WeakAssignment(2, dst, Const(1, 3, 64))
 
         assert engine._handle_stmt_WeakAssignment(stmt) is None
 

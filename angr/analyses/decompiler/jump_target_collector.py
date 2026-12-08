@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from angr import ailment
+from angr.ailment.expression import Const
+from angr.ailment.statement import ConditionalJump, Jump
 
 from .sequence_walker import SequenceWalker
 
@@ -27,11 +29,11 @@ class JumpTargetCollector:
 
     def _handle_Block(self, block: ailment.Block, **kwargs):
         for stmt in block.statements:
-            if isinstance(stmt, ailment.Stmt.Jump):
-                if isinstance(stmt.target, ailment.Expr.Const):
+            if isinstance(stmt, Jump):
+                if isinstance(stmt.target, Const):
                     self.jump_targets.add((stmt.target.value, stmt.target_idx))
-            elif isinstance(stmt, ailment.Stmt.ConditionalJump):
-                if isinstance(stmt.true_target, ailment.Expr.Const):
+            elif isinstance(stmt, ConditionalJump):
+                if isinstance(stmt.true_target, Const):
                     self.jump_targets.add((stmt.true_target.value, stmt.true_target_idx))
-                if isinstance(stmt.false_target, ailment.Expr.Const):
+                if isinstance(stmt.false_target, Const):
                     self.jump_targets.add((stmt.false_target.value, stmt.false_target_idx))

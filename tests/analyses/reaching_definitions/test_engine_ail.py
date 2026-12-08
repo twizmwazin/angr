@@ -5,7 +5,8 @@ from typing import cast
 from archinfo import Endness
 
 import angr
-from angr import ailment, claripy
+from angr import claripy
+from angr.ailment.expression import Const, Convert, Extract, Insert
 from angr.analyses.reaching_definitions.engine_ail import SimEngineRDAIL
 from angr.analyses.reaching_definitions.function_handler import FunctionHandler
 from angr.analyses.reaching_definitions.rd_state import ReachingDefinitionsState
@@ -39,18 +40,18 @@ def test_convert_handles_operand_width_mismatches():
     engine = SimEngineRDAIL(project, FunctionHandler())
     engine.state = cast(ReachingDefinitionsState, _ConstantState())
 
-    base = ailment.Expr.Const(0, 0x0123456789ABCDEF, 64)
-    offset = ailment.Expr.Const(1, 0, 64)
+    base = Const(0, 0x0123456789ABCDEF, 64)
+    offset = Const(1, 0, 64)
 
-    extracted = ailment.Expr.Extract(2, 32, base, offset, Endness.LE)
-    widened = ailment.Expr.Convert(3, 32, 64, False, extracted)
+    extracted = Extract(2, 32, base, offset, Endness.LE)
+    widened = Convert(3, 32, 64, False, extracted)
     widened_result = engine._expr(widened)  # pylint: disable=protected-access
     assert len(widened_result) == widened.bits
     widened_value = widened_result.one_value()
     assert widened_value is not None and widened_value.symbolic
 
-    inserted = ailment.Expr.Insert(4, base, offset, ailment.Expr.Const(5, 1, 8), Endness.LE)
-    narrowed = ailment.Expr.Convert(6, 64, 32, False, inserted)
+    inserted = Insert(4, base, offset, Const(5, 1, 8), Endness.LE)
+    narrowed = Convert(6, 64, 32, False, inserted)
     narrowed_result = engine._expr(narrowed)  # pylint: disable=protected-access
     assert len(narrowed_result) == narrowed.bits
     narrowed_value = narrowed_result.one_value()

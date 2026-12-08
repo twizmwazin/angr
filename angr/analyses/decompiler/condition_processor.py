@@ -10,7 +10,29 @@ from typing import TYPE_CHECKING, Any
 import networkx
 
 from angr import ailment, claripy
-from angr.ailment.expression import BinaryOpKind, StringLiteral, UnaryOpKind
+from angr.ailment.expression import (
+    ITE,
+    BasePointerOffset,
+    BinaryOp,
+    BinaryOpKind,
+    Call,
+    Const,
+    Convert,
+    DirtyExpression,
+    Expression,
+    FunctionLikeMacro,
+    Load,
+    MultiStatementExpression,
+    Op,
+    Register,
+    StringLiteral,
+    Tmp,
+    UnaryOp,
+    UnaryOpKind,
+    VEXCCallExpression,
+    VirtualVariable,
+)
+from angr.ailment.statement import ConditionalJump, Jump, Statement
 from angr.block import Block, BlockNode
 from angr.errors import AngrRuntimeError
 from angr.utils.ail import is_head_controlled_loop_block
@@ -64,13 +86,13 @@ class AILExprIdAnnotation(claripy.Annotation):
 
 def _op_with_unified_size(op, conv: Callable, operand0, operand1, ins_addr: int, ail_manager: Manager):
     # ensure operand1 is of the same size as operand0
-    if isinstance(operand1, ailment.Expr.Const) and isinstance(operand1.value, int):
+    if isinstance(operand1, Const) and isinstance(operand1.value, int):
         # amazing - we do the easy thing here
         return op(conv(operand0, nobool=True, ins_addr=ins_addr), operand1.value)
     if operand1.bits == operand0.bits:
         return op(conv(operand0, nobool=True, ins_addr=ins_addr), conv(operand1, nobool=True, ins_addr=ins_addr))
     # extension (or, for a shift amount wider than the value, truncation) is required
-    operand1 = ailment.Expr.Convert(ail_manager.next_atom(), operand1.bits, operand0.bits, False, operand1)
+    operand1 = Convert(ail_manager.next_atom(), operand1.bits, operand0.bits, False, operand1)
     return op(conv(operand0, nobool=True, ins_addr=ins_addr), conv(operand1, nobool=True, ins_addr=ins_addr))
 
 
@@ -95,7 +117,7 @@ _FP_BITS = frozenset({32, 64})
 
 
 def _fp_ast_from_ail_expr(
-    expr: ailment.Expr.Expression,
+    expr: Expression,
     conv: Callable[..., claripy.ast.Bool | claripy.ast.Bits],
     condition_mapping: dict[Any, Any],
     ins_addr: int,
@@ -104,7 +126,7 @@ def _fp_ast_from_ail_expr(
     Convert an AIL expression that holds a floating-point value to a claripy FP AST, or return None if claripy has no
     floating-point sort of its width (an x87 long double).
     """
-    if isinstance(expr, ailment.Expr.BinaryOp) and expr.op in _BITWISE_OPS:
+    if isinstance(expr, BinaryOp) and expr.op in _BITWISE_OPS:
         # bit operations on an FP operand (fabs as x & 0x7fff...) stay opaque: claripy would simplify them into
         # extracts and concatenations
         bv = _dummy_bvs(expr, condition_mapping)
@@ -115,7 +137,7 @@ def _fp_ast_from_ail_expr(
     if bv.op == "fpToIEEEBV":
         return bv.args[0]
     fp = bv.raw_to_fp()
-    if isinstance(expr, ailment.Expr.Const):
+    if isinstance(expr, Const):
         fp = claripy.simplify(fp)
         if expr.idx is not None:
             # we do not want to lose track of this constant when it has idx
@@ -134,7 +156,7 @@ def _fp_cmp(
     """
 
     def _cmp(
-        expr: ailment.Expr.BinaryOp,
+        expr: BinaryOp,
         conv: Callable[..., claripy.ast.Bool | claripy.ast.Bits],
         condition_mapping: dict[Any, Any],
         ins_addr: int,
@@ -150,7 +172,7 @@ def _fp_cmp(
 
 
 def _fp_neg(
-    expr: ailment.Expr.UnaryOp,
+    expr: UnaryOp,
     conv: Callable[..., claripy.ast.Bool | claripy.ast.Bits],
     condition_mapping: dict[Any, Any],
     ins_addr: int,
@@ -356,19 +378,17 @@ class ConditionProcessor:
                 last_stmt_true = self.get_last_statement(cond_node.true_node)
                 last_stmt_false = self.get_last_statement(cond_node.false_node)
                 if (
-                    isinstance(last_stmt_true, ailment.Stmt.Jump)
-                    and isinstance(last_stmt_false, ailment.Stmt.Jump)
-                    and isinstance(last_stmt_true.target, ailment.Expr.Const)
-                    and isinstance(last_stmt_false.target, ailment.Expr.Const)
+                    isinstance(last_stmt_true, Jump)
+                    and isinstance(last_stmt_false, Jump)
+                    and isinstance(last_stmt_true.target, Const)
+                    and isinstance(last_stmt_false.target, Const)
                 ):
                     return {last_stmt_true.target.value, last_stmt_false.target.value} == {dst0.addr, dst1.addr}
 
         if src in graph and graph.out_degree[src] == 2 and graph.has_edge(src, dst0) and graph.has_edge(src, dst1):
             # sometimes the last statement is the conditional jump. sometimes it's the first statement of the block
             if isinstance(src, ailment.Block) and src.statements and is_head_controlled_loop_block(src):
-                last_stmt = next(
-                    iter(stmt for stmt in src.statements[:-1] if isinstance(stmt, ailment.Stmt.ConditionalJump)), None
-                )
+                last_stmt = next(iter(stmt for stmt in src.statements[:-1] if isinstance(stmt, ConditionalJump)), None)
                 assert last_stmt is not None
             else:
                 try:
@@ -376,7 +396,7 @@ class ConditionProcessor:
                 except EmptyBlockNotice:
                     last_stmt = None
 
-            if isinstance(last_stmt, ailment.Stmt.ConditionalJump):
+            if isinstance(last_stmt, ConditionalJump):
                 return True
 
         # fallback
@@ -391,8 +411,8 @@ class ConditionProcessor:
                 if isinstance(cond_block, ailment.Block) and cond_block.statements:
                     last_stmt = self.get_last_statement(cond_block)
                     if (
-                        isinstance(last_stmt, ailment.Stmt.Jump)
-                        and isinstance(last_stmt.target, ailment.Expr.Const)
+                        isinstance(last_stmt, Jump)
+                        and isinstance(last_stmt.target, Const)
                         and last_stmt.target.value == dst.addr
                     ):
                         return claripy.Not(cond_node.condition) if negate else cond_node.condition
@@ -731,9 +751,7 @@ class ConditionProcessor:
         raise NotImplementedError
 
     @classmethod
-    def get_last_statements(
-        cls, block
-    ) -> list[ailment.Stmt.Statement | ConditionalBreakNode | BreakNode | ContinueNode | None]:
+    def get_last_statements(cls, block) -> list[Statement | ConditionalBreakNode | BreakNode | ContinueNode | None]:
         if type(block) is SequenceNode:
             for last_node in reversed(block.nodes):
                 try:
@@ -833,12 +851,12 @@ class ConditionProcessor:
             # TODO: THIS IS ABSOLUTELY A HACK. AT THIS MOMENT YOU SHOULD NOT ATTEMPT TO MAKE SENSE OF EXCEPTION EDGES.
             self.EXC_COUNTER += 1
             return self.claripy_ast_from_ail_condition(
-                ailment.Expr.BinaryOp(
+                BinaryOp(
                     self.ail_manager.next_atom(),
-                    ailment.Expr.BinaryOpKind.CmpEQ,
+                    BinaryOpKind.CmpEQ,
                     (
-                        ailment.Expr.Register(self.ail_manager.next_atom(), self.EXC_COUNTER, 64),
-                        ailment.Expr.Const(self.ail_manager.next_atom(), self.EXC_COUNTER, 64),
+                        Register(self.ail_manager.next_atom(), self.EXC_COUNTER, 64),
+                        Const(self.ail_manager.next_atom(), self.EXC_COUNTER, 64),
                     ),
                     False,
                 ),
@@ -858,7 +876,7 @@ class ConditionProcessor:
         # sometimes the last statement is the conditional jump. sometimes it's the first statement of the block
         if isinstance(src_block, ailment.Block) and src_block.statements and is_head_controlled_loop_block(src_block):
             last_stmt = next(
-                iter(stmt for stmt in src_block.statements[:-1] if isinstance(stmt, ailment.Stmt.ConditionalJump)), None
+                iter(stmt for stmt in src_block.statements[:-1] if isinstance(stmt, ConditionalJump)), None
             )
             assert last_stmt is not None
         else:
@@ -866,18 +884,18 @@ class ConditionProcessor:
 
         if last_stmt is None:
             return claripy.true()
-        if isinstance(last_stmt, ailment.Stmt.Jump):
-            if isinstance(last_stmt.target, ailment.Expr.Const):
+        if isinstance(last_stmt, Jump):
+            if isinstance(last_stmt.target, Const):
                 return claripy.true()
             # indirect jump
             target_ast = self.claripy_ast_from_ail_condition(last_stmt.target, ins_addr=last_stmt.tags["ins_addr"])
             return target_ast == dst_block.addr
-        if isinstance(last_stmt, ailment.Stmt.ConditionalJump):
+        if isinstance(last_stmt, ConditionalJump):
             bool_var = self.claripy_ast_from_ail_condition(
                 last_stmt.condition, must_bool=True, ins_addr=last_stmt.tags["ins_addr"]
             )
             assert isinstance(bool_var, claripy.ast.Bool)
-            if isinstance(last_stmt.true_target, ailment.Expr.Const) and last_stmt.true_target.value == dst_block.addr:
+            if isinstance(last_stmt.true_target, Const) and last_stmt.true_target.value == dst_block.addr:
                 return bool_var
             return claripy.Not(bool_var)
 
@@ -893,17 +911,17 @@ class ConditionProcessor:
         # that truncates to the extracted width.
         converted = self.convert_claripy_bool_ast(expr)
         if lo != 0:
-            converted = ailment.Expr.BinaryOp(
+            converted = BinaryOp(
                 self.ail_manager.next_atom(),
-                ailment.Expr.BinaryOpKind.Shr,
+                BinaryOpKind.Shr,
                 (
                     converted,
-                    ailment.Expr.Const(self.ail_manager.next_atom(), lo, expr.size(), **tags),
+                    Const(self.ail_manager.next_atom(), lo, expr.size(), **tags),
                 ),
                 False,
                 **tags,
             )
-        return ailment.Expr.Convert(
+        return Convert(
             self.ail_manager.next_atom(),
             expr.size(),
             hi - lo + 1,
@@ -948,11 +966,11 @@ class ConditionProcessor:
         return r
 
     def convert_claripy_bool_ast_core(self, cond):
-        if isinstance(cond, ailment.Expr.Expression):
+        if isinstance(cond, Expression):
             return cond
 
         if cond.op in {"BoolS", "BoolV"} and claripy.is_true(claripy.simplify(cond)):
-            return ailment.Expr.Const(self.ail_manager.next_atom(), True, 1)
+            return Const(self.ail_manager.next_atom(), True, 1)
         if cond in self._condition_mapping:
             return self._condition_mapping[cond]
         if cond.op in {"BVS", "BoolS"} and cond.args[0] in self._condition_mapping:
@@ -964,7 +982,7 @@ class ConditionProcessor:
                 if r is None:
                     r = self.convert_claripy_bool_ast(arg)
                 else:
-                    r = ailment.Expr.BinaryOp(
+                    r = BinaryOp(
                         self.ail_manager.next_atom(),
                         op,
                         (r, self.convert_claripy_bool_ast(arg)),
@@ -976,7 +994,7 @@ class ConditionProcessor:
         def _unary_op_reduce(op: UnaryOpKind, arg, tags):
             r = self.convert_claripy_bool_ast(arg)
             # TODO: Keep track of tags
-            return ailment.Expr.UnaryOp(self.ail_manager.next_atom(), op, r, **tags)
+            return UnaryOp(self.ail_manager.next_atom(), op, r, **tags)
 
         def _cmp_reduce(op: BinaryOpKind, cond_, tags):
             # A bit test like `(base & 0b100) != 0` is canonicalized by clarirs into
@@ -992,23 +1010,23 @@ class ConditionProcessor:
                     hi, lo, base = ext.args
                     mask = ((1 << (hi - lo + 1)) - 1) << lo
                     base_ail = self.convert_claripy_bool_ast(base)
-                    masked = ailment.Expr.BinaryOp(
+                    masked = BinaryOp(
                         self.ail_manager.next_atom(),
-                        ailment.Expr.BinaryOpKind.And,
-                        (base_ail, ailment.Expr.Const(self.ail_manager.next_atom(), mask, base.size(), **tags)),
+                        BinaryOpKind.And,
+                        (base_ail, Const(self.ail_manager.next_atom(), mask, base.size(), **tags)),
                         False,
                         **tags,
                     )
-                    return ailment.Expr.BinaryOp(
+                    return BinaryOp(
                         self.ail_manager.next_atom(),
                         op,
-                        (masked, ailment.Expr.Const(self.ail_manager.next_atom(), 0, base.size(), **tags)),
+                        (masked, Const(self.ail_manager.next_atom(), 0, base.size(), **tags)),
                         False,
                         **tags,
                     )
             return _binary_op_reduce(op, cond_.args, tags)
 
-        def _not(cond_: claripy.ast.Bool, tags: dict[str, Any]) -> ailment.Expr.Expression:
+        def _not(cond_: claripy.ast.Bool, tags: dict[str, Any]) -> Expression:
             # claripy has no floating-point inequality
             if cond_.args[0].op == "fpEQ":
                 return _binary_op_reduce(BinaryOpKind.CmpNEF, cond_.args[0].args, tags)
@@ -1024,9 +1042,7 @@ class ConditionProcessor:
             "fpNeg": lambda cond_, tags: _unary_op_reduce(UnaryOpKind.NegF, cond_.args[0], tags),
             "fpToIEEEBV": lambda cond_, tags: self.convert_claripy_bool_ast(cond_.args[0]),
             "bvToFP": lambda cond_, tags: self.convert_claripy_bool_ast(cond_.args[0]),
-            "FPV": lambda cond_, tags: ailment.Expr.Const(
-                self.ail_manager.next_atom(), cond_.args[0], cond_.size(), **tags
-            ),
+            "FPV": lambda cond_, tags: Const(self.ail_manager.next_atom(), cond_.args[0], cond_.size(), **tags),
             "__neg__": lambda cond_, tags: _unary_op_reduce(UnaryOpKind.Neg, cond_.args[0], tags),
             "__invert__": lambda cond_, tags: _unary_op_reduce(UnaryOpKind.BitwiseNeg, cond_.args[0], tags),
             "And": lambda cond_, tags: _binary_op_reduce(BinaryOpKind.LogicalAnd, cond_.args, tags),
@@ -1058,13 +1074,11 @@ class ConditionProcessor:
             "SDiv": lambda cond_, tags: _binary_op_reduce(BinaryOpKind.Div, cond_.args, tags, signed=True),
             "SMod": lambda cond_, tags: _binary_op_reduce(BinaryOpKind.Mod, cond_.args, tags, signed=True),
             "LShR": lambda cond_, tags: _binary_op_reduce(BinaryOpKind.Shr, cond_.args, tags),
-            "BVV": lambda cond_, tags: ailment.Expr.Const(
-                self.ail_manager.next_atom(), cond_.args[0], cond_.size(), **tags
-            ),
+            "BVV": lambda cond_, tags: Const(self.ail_manager.next_atom(), cond_.args[0], cond_.size(), **tags),
             "BoolV": lambda cond_, tags: (
-                ailment.Expr.Const(self.ail_manager.next_atom(), True, 1, **tags)
+                Const(self.ail_manager.next_atom(), True, 1, **tags)
                 if cond_.args[0] is True
-                else ailment.Expr.Const(self.ail_manager.next_atom(), False, 1, **tags)
+                else Const(self.ail_manager.next_atom(), False, 1, **tags)
             ),
             "Extract": lambda cond_, tags: self._convert_extract(*cond_.args, tags),
             "ZeroExt": lambda cond_, tags: _binary_op_reduce(
@@ -1094,18 +1108,18 @@ class ConditionProcessor:
 
         if isinstance(
             condition,
-            (ailment.Expr.VEXCCallExpression, ailment.Expr.BasePointerOffset, ailment.Expr.ITE, StringLiteral),
+            (VEXCCallExpression, BasePointerOffset, ITE, StringLiteral),
         ):
             return _dummy_bvs(condition, self._condition_mapping, must_bool=must_bool)
-        if isinstance(condition, (ailment.Expr.Call, ailment.Expr.FunctionLikeMacro)):
+        if isinstance(condition, (Call, FunctionLikeMacro)):
             return _dummy_bvs(
                 condition,
                 self._condition_mapping,
                 name_suffix=hex(condition.tags.get("ins_addr", 0)),
                 must_bool=must_bool,
             )
-        if isinstance(condition, (ailment.Expr.Load, ailment.Expr.Register, ailment.Expr.VirtualVariable)):
-            if isinstance(condition, ailment.Expr.VirtualVariable):
+        if isinstance(condition, (Load, Register, VirtualVariable)):
+            if isinstance(condition, VirtualVariable):
                 # SSA: the same vvar holds the same value at every instruction
                 ins_addr = 0
             # does it have a variable associated?
@@ -1158,7 +1172,7 @@ class ConditionProcessor:
             )
             self._condition_mapping[var.args[0]] = condition
             return var
-        if isinstance(condition, ailment.Expr.Convert):
+        if isinstance(condition, Convert):
             # convert is special. if it generates a 1-bit variable, it should be treated as a BoolS
             if condition.to_bits == 1 and not nobool:
                 var_ = self.claripy_ast_from_ail_condition(condition.operands[0], ins_addr=ins_addr)
@@ -1170,7 +1184,7 @@ class ConditionProcessor:
                 var = claripy.BVS(name, condition.to_bits, explicit_name=True)
             self._condition_mapping[var.args[0]] = condition
             return var
-        if isinstance(condition, ailment.Expr.Const):
+        if isinstance(condition, Const):
             val = condition.value
             if isinstance(val, float):
                 # represent FP constants by their bit pattern
@@ -1188,7 +1202,7 @@ class ConditionProcessor:
             if isinstance(var, claripy.ast.Bits) and var.size() == 1:
                 var = claripy.true() if var.concrete_value == 1 else claripy.false()
             return var
-        if isinstance(condition, ailment.Expr.Tmp):
+        if isinstance(condition, Tmp):
             l.warning("Left-over ailment.Tmp variable %s.", condition)
             if condition.bits == 1:
                 var = claripy.BoolS(f"ailtmp_{condition.tmp_idx}", explicit_name=True)
@@ -1196,7 +1210,7 @@ class ConditionProcessor:
                 var = claripy.BVS(f"ailtmp_{condition.tmp_idx}", condition.bits, explicit_name=True)
             self._condition_mapping[var.args[0]] = condition
             return var
-        if isinstance(condition, ailment.Expr.MultiStatementExpression):
+        if isinstance(condition, MultiStatementExpression):
             # just cache it
             if condition.bits == 1:
                 var = claripy.BoolS(f"mstmtexpr_{hash(condition)}", explicit_name=True)
@@ -1207,7 +1221,7 @@ class ConditionProcessor:
 
         if not isinstance(
             condition,
-            (ailment.Expr.Op, ailment.Expr.Call, ailment.Expr.DirtyExpression, ailment.Expr.VEXCCallExpression),
+            (Op, Call, DirtyExpression, VEXCCallExpression),
         ):
             # an atom without an operator (a struct or string literal, a call): keep it opaque
             if condition.bits == 1:
@@ -1217,17 +1231,17 @@ class ConditionProcessor:
             self._condition_mapping[var.args[0]] = condition
             return var
         lambda_expr = None
-        if isinstance(condition, ailment.Expr.BinaryOp):
+        if isinstance(condition, BinaryOp):
             if condition.signed:
                 # signed operations have their own handlers where signedness changes the semantics
                 lambda_expr = _ail2claripy_signed_op_mapping.get(condition.op)
             if lambda_expr is None:
                 lambda_expr = _ail2claripy_op_mapping.get(condition.op)
-        elif isinstance(condition, ailment.Expr.UnaryOp):
+        elif isinstance(condition, UnaryOp):
             lambda_expr = _ail2claripy_op_mapping.get(condition.op)
         if lambda_expr is None:
             # fall back to the catch-all option
-            if isinstance(condition, (ailment.Expr.UnaryOp, ailment.Expr.BinaryOp)):
+            if isinstance(condition, (UnaryOp, BinaryOp)):
                 l.debug(
                     "Unsupported AIL expression operation %s. Fall back to the default catch-all dummy option. "
                     "Consider implementing.",

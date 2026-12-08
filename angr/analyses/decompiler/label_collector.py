@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from angr import ailment
+from angr.ailment.statement import Label
 
 from .sequence_walker import SequenceWalker
 
@@ -29,5 +30,5 @@ class LabelCollector:
 
     def _handle_Block(self, block: ailment.Block, **kwargs):
         for stmt in block.statements:
-            if isinstance(stmt, ailment.Stmt.Label):
+            if isinstance(stmt, Label):
                 self.labels[stmt.name].append((block.addr, block.idx))

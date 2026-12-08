@@ -4,6 +4,18 @@ from __future__ import annotations
 
 from typing import Any, cast
 
+from angr.ailment.expression import (
+    BinaryOp,
+    Call,
+    Const,
+    Convert,
+    Register,
+    UnaryOp,
+    VEXCCallExpression,
+    VirtualVariable,
+    VirtualVariableCategory,
+)
+
 __package__ = __package__ or "tests.analyses.decompiler"  # pylint:disable=redefined-builtin
 
 import itertools
@@ -14,7 +26,7 @@ import unittest
 
 import angr
 from angr import claripy
-from angr.ailment import BinaryOpKind, Expr, Manager, UnaryOpKind
+from angr.ailment import BinaryOpKind, Manager, UnaryOpKind
 from angr.analyses.decompiler.ccall_rewriters.amd64_ccalls import AMD64CCallRewriter
 from angr.engines.vex.claripy.ccall import Platform, data, pc_calculate_condition, pc_calculate_rdata_c
 from tests.common import bin_location, load_project_with_scoped_cfg, print_decompilation_result
@@ -29,18 +41,18 @@ AMD64_CondBitMasks = data["AMD64"]["CondBitMasks"]
 def _rewrite_amd64_cond(cond_v, op_v, dep_1=None, dep_2=None, bits=64) -> Any:
     """Build an amd64g_calculate_condition ccall and run the AMD64 rewriter on it."""
     if dep_1 is None:
-        dep_1 = Expr.Register(1, 16, 64)
+        dep_1 = Register(1, 16, 64)
     if dep_2 is None:
-        dep_2 = Expr.Register(2, 24, 64)
-    ccall = Expr.VEXCCallExpression(
+        dep_2 = Register(2, 24, 64)
+    ccall = VEXCCallExpression(
         idx=0,
         callee="amd64g_calculate_condition",
         operands=(
-            Expr.Const(0, cond_v, 64),
-            Expr.Const(0, op_v, 64),
+            Const(0, cond_v, 64),
+            Const(0, op_v, 64),
             dep_1,
             dep_2,
-            Expr.Const(0, 0, 64),
+            Const(0, 0, 64),
         ),
         bits=bits,
     )
@@ -50,7 +62,7 @@ def _rewrite_amd64_cond(cond_v, op_v, dep_1=None, dep_2=None, bits=64) -> Any:
 
 def _unwrap_convert(expr):
     """Strip an outer Convert wrapper if present."""
-    if isinstance(expr, Expr.Convert):
+    if isinstance(expr, Convert):
         return expr.operand
     return expr
 
@@ -97,14 +109,14 @@ class TestAMD64CondOverflowRewriting(unittest.TestCase):
     def test_logic_o_is_false(self):
         for op in ("G_CC_OP_LOGICB", "G_CC_OP_LOGICW", "G_CC_OP_LOGICL", "G_CC_OP_LOGICQ"):
             result = _rewrite_amd64_cond(AMD64_CondTypes["CondO"], AMD64_OpTypes[op])
-            assert isinstance(result, Expr.Const), op
+            assert isinstance(result, Const), op
             assert result.value_int == 0, op
             assert result.bits == 64, op
 
     def test_logic_no_is_true(self):
         for op in ("G_CC_OP_LOGICB", "G_CC_OP_LOGICW", "G_CC_OP_LOGICL", "G_CC_OP_LOGICQ"):
             result = _rewrite_amd64_cond(AMD64_CondTypes["CondNO"], AMD64_OpTypes[op])
-            assert isinstance(result, Expr.Const), op
+            assert isinstance(result, Const), op
             assert result.value_int == 1, op
 
     # ---- ADD / SUB: signed overflow helpers ----
@@ -112,7 +124,7 @@ class TestAMD64CondOverflowRewriting(unittest.TestCase):
     def test_add_o_emits_ofadd(self):
         for op in ("G_CC_OP_ADDB", "G_CC_OP_ADDW", "G_CC_OP_ADDL", "G_CC_OP_ADDQ"):
             result = _rewrite_amd64_cond(AMD64_CondTypes["CondO"], AMD64_OpTypes[op])
-            assert isinstance(result, Expr.Call), op
+            assert isinstance(result, Call), op
             assert result.target == "__OFADD__", op
             assert len(result.args) == 2, op
             assert result.bits == 64, op
@@ -120,22 +132,22 @@ class TestAMD64CondOverflowRewriting(unittest.TestCase):
     def test_sub_o_emits_ofsub(self):
         for op in ("G_CC_OP_SUBB", "G_CC_OP_SUBW", "G_CC_OP_SUBL", "G_CC_OP_SUBQ"):
             result = _rewrite_amd64_cond(AMD64_CondTypes["CondO"], AMD64_OpTypes[op])
-            assert isinstance(result, Expr.Call), op
+            assert isinstance(result, Call), op
             assert result.target == "__OFSUB__", op
 
     def test_add_no_negates_ofadd(self):
         result = _rewrite_amd64_cond(AMD64_CondTypes["CondNO"], AMD64_OpTypes["G_CC_OP_ADDQ"])
         inner = _unwrap_convert(result)
-        assert isinstance(inner, Expr.BinaryOp) and inner.op == BinaryOpKind.CmpEQ
-        assert isinstance(inner.operands[0], Expr.Call) and inner.operands[0].target == "__OFADD__"
-        assert isinstance(inner.operands[1], Expr.Const) and inner.operands[1].value_int == 0
+        assert isinstance(inner, BinaryOp) and inner.op == BinaryOpKind.CmpEQ
+        assert isinstance(inner.operands[0], Call) and inner.operands[0].target == "__OFADD__"
+        assert isinstance(inner.operands[1], Const) and inner.operands[1].value_int == 0
         assert result.bits == 64
 
     def test_sub_no_negates_ofsub(self):
         result = _rewrite_amd64_cond(AMD64_CondTypes["CondNO"], AMD64_OpTypes["G_CC_OP_SUBQ"])
         inner = _unwrap_convert(result)
-        assert isinstance(inner, Expr.BinaryOp) and inner.op == BinaryOpKind.CmpEQ
-        assert isinstance(inner.operands[0], Expr.Call) and inner.operands[0].target == "__OFSUB__"
+        assert isinstance(inner, BinaryOp) and inner.op == BinaryOpKind.CmpEQ
+        assert isinstance(inner.operands[0], Call) and inner.operands[0].target == "__OFSUB__"
 
     def test_add_operands_narrowed_to_op_width(self):
         # the byte form must narrow both operands to 8 bits
@@ -147,20 +159,20 @@ class TestAMD64CondOverflowRewriting(unittest.TestCase):
     def test_umul_o_emits_ofumul(self):
         for op in ("G_CC_OP_UMULB", "G_CC_OP_UMULW", "G_CC_OP_UMULL", "G_CC_OP_UMULQ"):
             result = _rewrite_amd64_cond(AMD64_CondTypes["CondO"], AMD64_OpTypes[op])
-            assert isinstance(result, Expr.Call), op
+            assert isinstance(result, Call), op
             assert result.target == "__OFUMUL__", op
 
     def test_smul_o_emits_ofsmul(self):
         for op in ("G_CC_OP_SMULB", "G_CC_OP_SMULW", "G_CC_OP_SMULL", "G_CC_OP_SMULQ"):
             result = _rewrite_amd64_cond(AMD64_CondTypes["CondO"], AMD64_OpTypes[op])
-            assert isinstance(result, Expr.Call), op
+            assert isinstance(result, Call), op
             assert result.target == "__OFSMUL__", op
 
     def test_umul_no_negates_ofumul(self):
         result = _rewrite_amd64_cond(AMD64_CondTypes["CondNO"], AMD64_OpTypes["G_CC_OP_UMULQ"])
         inner = _unwrap_convert(result)
-        assert isinstance(inner, Expr.BinaryOp) and inner.op == BinaryOpKind.CmpEQ
-        assert isinstance(inner.operands[0], Expr.Call) and inner.operands[0].target == "__OFUMUL__"
+        assert isinstance(inner, BinaryOp) and inner.op == BinaryOpKind.CmpEQ
+        assert isinstance(inner.operands[0], Call) and inner.operands[0].target == "__OFUMUL__"
 
     def test_umul_operands_narrowed_to_op_width(self):
         result = _rewrite_amd64_cond(AMD64_CondTypes["CondO"], AMD64_OpTypes["G_CC_OP_UMULW"])
@@ -176,12 +188,12 @@ class TestAMD64CondOverflowRewriting(unittest.TestCase):
             ("G_CC_OP_INCQ", 64),
         ):
             inner = _unwrap_convert(_rewrite_amd64_cond(AMD64_CondTypes["CondO"], AMD64_OpTypes[op]))
-            assert isinstance(inner, Expr.BinaryOp) and inner.op == BinaryOpKind.CmpEQ, op
+            assert isinstance(inner, BinaryOp) and inner.op == BinaryOpKind.CmpEQ, op
             assert inner.operands[1].value_int == 1 << (nbits - 1), op
 
     def test_inc_no_is_inverted(self):
         inner = _unwrap_convert(_rewrite_amd64_cond(AMD64_CondTypes["CondNO"], AMD64_OpTypes["G_CC_OP_INCQ"]))
-        assert isinstance(inner, Expr.BinaryOp) and inner.op == BinaryOpKind.CmpNE
+        assert isinstance(inner, BinaryOp) and inner.op == BinaryOpKind.CmpNE
 
     def test_dec_o_compares_against_signed_max(self):
         for op, nbits in (
@@ -191,25 +203,25 @@ class TestAMD64CondOverflowRewriting(unittest.TestCase):
             ("G_CC_OP_DECQ", 64),
         ):
             inner = _unwrap_convert(_rewrite_amd64_cond(AMD64_CondTypes["CondO"], AMD64_OpTypes[op]))
-            assert isinstance(inner, Expr.BinaryOp) and inner.op == BinaryOpKind.CmpEQ, op
+            assert isinstance(inner, BinaryOp) and inner.op == BinaryOpKind.CmpEQ, op
             assert inner.operands[1].value_int == (1 << (nbits - 1)) - 1, op
 
     def test_dec_no_is_inverted(self):
         inner = _unwrap_convert(_rewrite_amd64_cond(AMD64_CondTypes["CondNO"], AMD64_OpTypes["G_CC_OP_DECB"]))
-        assert isinstance(inner, Expr.BinaryOp) and inner.op == BinaryOpKind.CmpNE
+        assert isinstance(inner, BinaryOp) and inner.op == BinaryOpKind.CmpNE
 
     # ---- COPY: test the stored OF bit ----
 
     def test_copy_o_masks_of_bit(self):
         inner = _unwrap_convert(_rewrite_amd64_cond(AMD64_CondTypes["CondO"], AMD64_OpTypes["G_CC_OP_COPY"]))
-        assert isinstance(inner, Expr.BinaryOp) and inner.op == BinaryOpKind.CmpNE
+        assert isinstance(inner, BinaryOp) and inner.op == BinaryOpKind.CmpNE
         masked = inner.operands[0]
-        assert isinstance(masked, Expr.BinaryOp) and masked.op == BinaryOpKind.And
+        assert isinstance(masked, BinaryOp) and masked.op == BinaryOpKind.And
         assert masked.operands[1].value_int == AMD64_CondBitMasks["G_CC_MASK_O"]
 
     def test_copy_no_masks_of_bit(self):
         inner = _unwrap_convert(_rewrite_amd64_cond(AMD64_CondTypes["CondNO"], AMD64_OpTypes["G_CC_OP_COPY"]))
-        assert isinstance(inner, Expr.BinaryOp) and inner.op == BinaryOpKind.CmpEQ
+        assert isinstance(inner, BinaryOp) and inner.op == BinaryOpKind.CmpEQ
 
     def test_copy_b_be_mask_cf_zf_bits(self):
         # jb / jbe / ja on flags copied from an earlier ucomisd
@@ -217,15 +229,15 @@ class TestAMD64CondOverflowRewriting(unittest.TestCase):
         zf = AMD64_CondBitMasks["G_CC_MASK_Z"]
         assert isinstance(cf, int) and isinstance(zf, int)
         for cond, op, mask in (
-            ("CondB", Expr.BinaryOpKind.CmpNE, cf),
-            ("CondNB", Expr.BinaryOpKind.CmpEQ, cf),
-            ("CondBE", Expr.BinaryOpKind.CmpNE, cf | zf),
-            ("CondNBE", Expr.BinaryOpKind.CmpEQ, cf | zf),
+            ("CondB", BinaryOpKind.CmpNE, cf),
+            ("CondNB", BinaryOpKind.CmpEQ, cf),
+            ("CondBE", BinaryOpKind.CmpNE, cf | zf),
+            ("CondNBE", BinaryOpKind.CmpEQ, cf | zf),
         ):
             inner = _unwrap_convert(_rewrite_amd64_cond(AMD64_CondTypes[cond], AMD64_OpTypes["G_CC_OP_COPY"]))
-            assert isinstance(inner, Expr.BinaryOp) and inner.op == op, cond
+            assert isinstance(inner, BinaryOp) and inner.op == op, cond
             masked = inner.operands[0]
-            assert isinstance(masked, Expr.BinaryOp) and masked.op == BinaryOpKind.And
+            assert isinstance(masked, BinaryOp) and masked.op == BinaryOpKind.And
             assert masked.operands[1].value_int == mask
             assert inner.operands[1].value_int == 0
 
@@ -237,37 +249,37 @@ class TestAMD64CondOverflowRewriting(unittest.TestCase):
         masks = data["X86"]["CondBitMasks"]
         proj = angr.load_shellcode(b"\x90", arch="X86")
         for cond, op, mask_name in (
-            ("CondP", Expr.BinaryOpKind.CmpNE, "G_CC_MASK_P"),
-            ("CondNZ", Expr.BinaryOpKind.CmpEQ, "G_CC_MASK_Z"),
+            ("CondP", BinaryOpKind.CmpNE, "G_CC_MASK_P"),
+            ("CondNZ", BinaryOpKind.CmpEQ, "G_CC_MASK_Z"),
         ):
-            ccall = Expr.VEXCCallExpression(
+            ccall = VEXCCallExpression(
                 idx=0,
                 callee="x86g_calculate_condition",
                 operands=(
-                    Expr.Const(0, cond_types[cond], 32),
-                    Expr.Const(0, op_types["G_CC_OP_COPY"], 32),
-                    Expr.Register(1, 8, 32),
-                    Expr.Const(0, 0, 32),
-                    Expr.Const(0, 0, 32),
+                    Const(0, cond_types[cond], 32),
+                    Const(0, op_types["G_CC_OP_COPY"], 32),
+                    Register(1, 8, 32),
+                    Const(0, 0, 32),
+                    Const(0, 0, 32),
                 ),
                 bits=32,
             )
             inner = _unwrap_convert(X86CCallRewriter(ccall, proj, Manager()).result)
-            assert isinstance(inner, Expr.BinaryOp) and inner.op == op, cond
+            assert isinstance(inner, BinaryOp) and inner.op == op, cond
             assert inner.operands[0].operands[1].value_int == masks[mask_name]
 
     # ---- guards ----
 
     def test_symbolic_cond_returns_none(self):
-        ccall = Expr.VEXCCallExpression(
+        ccall = VEXCCallExpression(
             idx=0,
             callee="amd64g_calculate_condition",
             operands=(
-                Expr.Register(0, 0, 64),  # non-constant cond
-                Expr.Const(0, AMD64_OpTypes["G_CC_OP_UMULQ"], 64),
-                Expr.Register(1, 16, 64),
-                Expr.Register(2, 24, 64),
-                Expr.Const(0, 0, 64),
+                Register(0, 0, 64),  # non-constant cond
+                Const(0, AMD64_OpTypes["G_CC_OP_UMULQ"], 64),
+                Register(1, 16, 64),
+                Register(2, 24, 64),
+                Const(0, 0, 64),
             ),
             bits=64,
         )
@@ -275,15 +287,15 @@ class TestAMD64CondOverflowRewriting(unittest.TestCase):
         assert AMD64CCallRewriter(ccall, proj, Manager()).result is None
 
     def test_symbolic_op_returns_none(self):
-        ccall = Expr.VEXCCallExpression(
+        ccall = VEXCCallExpression(
             idx=0,
             callee="amd64g_calculate_condition",
             operands=(
-                Expr.Const(0, AMD64_CondTypes["CondO"], 64),
-                Expr.Register(0, 0, 64),  # non-constant cc_op
-                Expr.Register(1, 16, 64),
-                Expr.Register(2, 24, 64),
-                Expr.Const(0, 0, 64),
+                Const(0, AMD64_CondTypes["CondO"], 64),
+                Register(0, 0, 64),  # non-constant cc_op
+                Register(1, 16, 64),
+                Register(2, 24, 64),
+                Const(0, 0, 64),
             ),
             bits=64,
         )
@@ -390,15 +402,15 @@ class TestAMD64CondOverflowBinary(unittest.TestCase):
 def _make_ccall(cond, op, dep1=None, dep2=None, ndep=None, bits=64):
     """Build a VEXCCallExpression for amd64g_calculate_condition."""
     if dep1 is None:
-        dep1 = Expr.Register(1, 16, 64)  # rax
+        dep1 = Register(1, 16, 64)  # rax
     if dep2 is None:
-        dep2 = Expr.Register(2, 24, 64)  # rcx
+        dep2 = Register(2, 24, 64)  # rcx
     if ndep is None:
-        ndep = Expr.Const(3, 0, 64)
-    return Expr.VEXCCallExpression(
+        ndep = Const(3, 0, 64)
+    return VEXCCallExpression(
         idx=0,
         callee="amd64g_calculate_condition",
-        operands=(Expr.Const(0, cond, 64), Expr.Const(0, op, 64), dep1, dep2, ndep),
+        operands=(Const(0, cond, 64), Const(0, op, 64), dep1, dep2, ndep),
         bits=bits,
     )
 
@@ -421,19 +433,19 @@ def _sext(v, bits):
 
 def _eval(expr):
     """Concretely evaluate a rewritten (constant-folded) AIL expression. Returns (value, bits)."""
-    if isinstance(expr, Expr.Const):
+    if isinstance(expr, Const):
         return _mask(expr.value_int, expr.bits), expr.bits
-    if isinstance(expr, Expr.Convert):
+    if isinstance(expr, Convert):
         v, _ = _eval(expr.operand)
         v = _mask(_sext(v, expr.from_bits) if expr.is_signed else v, expr.to_bits)
         return v, expr.to_bits
-    if isinstance(expr, Expr.Call) and expr.target == "__CFADD__":
+    if isinstance(expr, Call) and expr.target == "__CFADD__":
         # carry-out of the addition at the operands' width
         left, lbits = _eval(expr.args[0])
         right, rbits = _eval(expr.args[1])
         bits = max(lbits, rbits)
         return int(_mask(left + right, bits) < left), expr.bits
-    if isinstance(expr, Expr.BinaryOp):
+    if isinstance(expr, BinaryOp):
         left, lbits = _eval(expr.operands[0])
         right, rbits = _eval(expr.operands[1])
         bits = max(lbits, rbits)
@@ -456,7 +468,7 @@ def _eval(expr):
         if expr.op not in cmps:
             raise NotImplementedError(expr.op)
         return cmps[expr.op]()
-    if isinstance(expr, Expr.UnaryOp) and expr.op == UnaryOpKind.Not:
+    if isinstance(expr, UnaryOp) and expr.op == UnaryOpKind.Not:
         v, bits = _eval(expr.operand)
         return int(v == 0), bits
     raise NotImplementedError(type(expr))
@@ -477,7 +489,7 @@ def _oracle(cond, op, dep1, dep2, ndep=0):
 
 
 def _rewritten_value(cond, op, dep1, dep2, ndep=0):
-    ccall = _make_ccall(cond, op, Expr.Const(1, dep1, 64), Expr.Const(2, dep2, 64), Expr.Const(3, ndep, 64))
+    ccall = _make_ccall(cond, op, Const(1, dep1, 64), Const(2, dep2, 64), Const(3, ndep, 64))
     result = _rewrite(ccall)
     assert result is not None
     return bool(_eval(result)[0])
@@ -489,14 +501,14 @@ class TestAMD64CCallRewriterCondNL(unittest.TestCase):
     def test_condnl_sub_is_signed_ge(self):
         for op in ("G_CC_OP_SUBB", "G_CC_OP_SUBW", "G_CC_OP_SUBL", "G_CC_OP_SUBQ"):
             cmp = _unwrap_convert(_rewrite(_make_ccall(AMD64_CondTypes["CondNL"], AMD64_OpTypes[op])))
-            assert isinstance(cmp, Expr.BinaryOp), f"{op}: not rewritten"
+            assert isinstance(cmp, BinaryOp), f"{op}: not rewritten"
             assert cmp.op == BinaryOpKind.CmpGE, f"{op}: got {cmp.op}"
             assert cmp.signed is True, f"{op}: expected signed"
 
     def test_condnl_logic_is_signed_ge_zero(self):
         for op in ("G_CC_OP_LOGICB", "G_CC_OP_LOGICW", "G_CC_OP_LOGICL", "G_CC_OP_LOGICQ"):
             cmp = _unwrap_convert(_rewrite(_make_ccall(AMD64_CondTypes["CondNL"], AMD64_OpTypes[op])))
-            assert isinstance(cmp, Expr.BinaryOp), f"{op}: not rewritten"
+            assert isinstance(cmp, BinaryOp), f"{op}: not rewritten"
             assert cmp.op == BinaryOpKind.CmpGE, f"{op}: got {cmp.op}"
             assert cmp.signed is True, f"{op}: expected signed"
             assert cmp.operands[1].value_int == 0, f"{op}: expected comparison against 0"
@@ -509,7 +521,7 @@ class TestAMD64CCallRewriterCondBE(unittest.TestCase):
         for op in ("G_CC_OP_SUBB", "G_CC_OP_SUBW", "G_CC_OP_SUBL", "G_CC_OP_SUBQ"):
             ccall = _make_ccall(AMD64_CondTypes["CondBE"], AMD64_OpTypes[op])
             result = _unwrap_convert(_rewrite(ccall))
-            assert isinstance(result, Expr.BinaryOp), f"{op}: not rewritten"
+            assert isinstance(result, BinaryOp), f"{op}: not rewritten"
             assert result.op == BinaryOpKind.CmpLE, f"{op}: got {result.op}"
             assert result.signed is False, f"{op}: expected unsigned"
 
@@ -518,7 +530,7 @@ class TestAMD64CCallRewriterCondBE(unittest.TestCase):
         for op in ("G_CC_OP_SUBB", "G_CC_OP_SUBW", "G_CC_OP_SUBL", "G_CC_OP_SUBQ"):
             ccall = _make_ccall(AMD64_CondTypes["CondB"], AMD64_OpTypes[op])
             result = _unwrap_convert(_rewrite(ccall))
-            assert isinstance(result, Expr.BinaryOp), f"{op}: not rewritten"
+            assert isinstance(result, BinaryOp), f"{op}: not rewritten"
             assert result.op == BinaryOpKind.CmpLT, f"{op}: got {result.op}"
             assert result.signed is False, f"{op}: expected unsigned"
 
@@ -526,7 +538,7 @@ class TestAMD64CCallRewriterCondBE(unittest.TestCase):
         # control: CondB x ADD must keep emitting __CFADD__, not a comparison
         ccall = _make_ccall(AMD64_CondTypes["CondB"], AMD64_OpTypes["G_CC_OP_ADDL"])
         result = _rewrite(ccall)
-        assert isinstance(result, Expr.Call) and result.target == "__CFADD__"
+        assert isinstance(result, Call) and result.target == "__CFADD__"
 
     def test_condbe_add_is_not_rewritten(self):
         # CondBE x ADD needs CF|ZF, which the CondB __CFADD__ form does not express: leave it alone
@@ -537,19 +549,19 @@ class TestAMD64CCallRewriterCondBE(unittest.TestCase):
         # and/or/xor clear CF, so BE == CF|ZF degenerates to ZF
         ccall = _make_ccall(AMD64_CondTypes["CondBE"], AMD64_OpTypes["G_CC_OP_LOGICL"])
         result = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(result, Expr.BinaryOp) and result.op == BinaryOpKind.CmpEQ
+        assert isinstance(result, BinaryOp) and result.op == BinaryOpKind.CmpEQ
 
     def test_condb_logic_is_always_false(self):
         ccall = _make_ccall(AMD64_CondTypes["CondB"], AMD64_OpTypes["G_CC_OP_LOGICL"])
         result = _rewrite(ccall)
-        assert isinstance(result, Expr.Const) and result.value_int == 0
+        assert isinstance(result, Const) and result.value_int == 0
         assert result.bits == ccall.bits
 
     def test_condnb_sub_is_unsigned_ge(self):
         for op in ("G_CC_OP_SUBB", "G_CC_OP_SUBW", "G_CC_OP_SUBL", "G_CC_OP_SUBQ"):
             ccall = _make_ccall(AMD64_CondTypes["CondNB"], AMD64_OpTypes[op])
             result = _unwrap_convert(_rewrite(ccall))
-            assert isinstance(result, Expr.BinaryOp), f"{op}: not rewritten"
+            assert isinstance(result, BinaryOp), f"{op}: not rewritten"
             assert result.op == BinaryOpKind.CmpGE, f"{op}: got {result.op}"
             assert result.signed is False, f"{op}: expected unsigned"
 
@@ -559,16 +571,16 @@ class TestAMD64CCallRewriterCondBE(unittest.TestCase):
         for op in ("G_CC_OP_ADDB", "G_CC_OP_ADDW", "G_CC_OP_ADDL", "G_CC_OP_ADDQ"):
             ccall = _make_ccall(AMD64_CondTypes["CondNB"], AMD64_OpTypes[op])
             result = _unwrap_convert(_rewrite(ccall))
-            assert isinstance(result, Expr.BinaryOp), f"{op}: not rewritten"
+            assert isinstance(result, BinaryOp), f"{op}: not rewritten"
             assert result.op == BinaryOpKind.CmpEQ, f"{op}: got {result.op}"
             lhs, rhs = result.operands
-            assert isinstance(lhs, Expr.Call) and lhs.target == "__CFADD__", f"{op}: expected a __CFADD__ call"
-            assert isinstance(rhs, Expr.Const) and rhs.value_int == 0, f"{op}: expected comparison against 0"
+            assert isinstance(lhs, Call) and lhs.target == "__CFADD__", f"{op}: expected a __CFADD__ call"
+            assert isinstance(rhs, Const) and rhs.value_int == 0, f"{op}: expected comparison against 0"
 
     def test_condnb_logic_is_always_true(self):
         ccall = _make_ccall(AMD64_CondTypes["CondNB"], AMD64_OpTypes["G_CC_OP_LOGICL"])
         result = _rewrite(ccall)
-        assert isinstance(result, Expr.Const) and result.value_int == 1
+        assert isinstance(result, Const) and result.value_int == 1
         assert result.bits == ccall.bits
 
 
@@ -698,14 +710,14 @@ class TestLiveInFlagsRewriting(unittest.TestCase):
 
     @staticmethod
     def _eval(expr, flags: int) -> int:
-        if isinstance(expr, Expr.Const):
+        if isinstance(expr, Const):
             return expr.value_int
-        if isinstance(expr, Expr.Call):
+        if isinstance(expr, Call):
             assert expr.target == "__readeflags" and not expr.args
             return _mask(flags, expr.bits)
-        if isinstance(expr, Expr.Convert):
+        if isinstance(expr, Convert):
             return _mask(TestLiveInFlagsRewriting._eval(expr.operand, flags), expr.to_bits)
-        assert isinstance(expr, Expr.BinaryOp), expr
+        assert isinstance(expr, BinaryOp), expr
         a, b = (TestLiveInFlagsRewriting._eval(op, flags) for op in expr.operands)
         return {
             BinaryOpKind.And: lambda: a & b,
@@ -723,12 +735,12 @@ class TestLiveInFlagsRewriting(unittest.TestCase):
         proj = angr.load_shellcode(b"\x90", arch=arch)
         bits = proj.arch.bits
         thunk = tuple(
-            Expr.VirtualVariable(
-                10 + i, 100 + i, bits, Expr.VirtualVariableCategory.REGISTER, oident=proj.arch.registers[name][0]
+            VirtualVariable(
+                10 + i, 100 + i, bits, VirtualVariableCategory.REGISTER, oident=proj.arch.registers[name][0]
             )
             for i, name in enumerate(self._THUNK)
         )
-        ccall = Expr.VEXCCallExpression(0, callee, (*leading, *thunk), bits)
+        ccall = VEXCCallExpression(0, callee, (*leading, *thunk), bits)
         return CCALL_REWRITERS[arch](ccall, proj, Manager(), livein_vvar_ids=livein).result
 
     def test_conditions_match_oracle(self):
@@ -741,9 +753,7 @@ class TestLiveInFlagsRewriting(unittest.TestCase):
             bits = 64 if arch == "AMD64" else 32
             copy = cast("dict[str, int]", data[arch]["OpTypes"])["G_CC_OP_COPY"]
             for cond in range(16):
-                r = self._rewrite(
-                    arch, f"{prefix}calculate_condition", (Expr.Const(0, cond, bits),), {100, 101, 102, 103}
-                )
+                r = self._rewrite(arch, f"{prefix}calculate_condition", (Const(0, cond, bits),), {100, 101, 102, 103})
                 assert r is not None and r.bits == bits, (arch, cond)
                 for flags in all_flags:
                     want = pc_calculate_condition(
@@ -770,7 +780,7 @@ class TestLiveInFlagsRewriting(unittest.TestCase):
 
     def test_partially_defined_thunk_is_kept(self):
         # cc_ndep has a definition in the function
-        r = self._rewrite("AMD64", "amd64g_calculate_condition", (Expr.Const(0, 4, 64),), {100, 101, 102})
+        r = self._rewrite("AMD64", "amd64g_calculate_condition", (Const(0, 4, 64),), {100, 101, 102})
         assert r is None
 
 
@@ -819,10 +829,10 @@ def _adc_sbb_thunk(arch: Platform, op_name: str, arg_l: int, arg_r: int, old_c: 
     """The thunk the lifter stores: DEP1 = argL, DEP2 = argR ^ oldC, NDEP = oldC."""
     ops = cast("dict[str, int]", data[arch]["OpTypes"])
     return (
-        Expr.Const(0, ops[f"G_CC_OP_{op_name}"], word),
-        Expr.Const(1, arg_l, word),
-        Expr.Const(2, arg_r ^ old_c, word),
-        Expr.Const(3, old_c, word),
+        Const(0, ops[f"G_CC_OP_{op_name}"], word),
+        Const(1, arg_l, word),
+        Const(2, arg_r ^ old_c, word),
+        Const(3, old_c, word),
     )
 
 
@@ -839,7 +849,7 @@ class TestAdcSbbCarryRewriting(unittest.TestCase):
                 is_adc = op_name.startswith("ADC")
                 for arg_l, arg_r, old_c in _adc_sbb_cases(nbits):
                     thunk = _adc_sbb_thunk(arch, op_name, arg_l, arg_r, old_c, word)
-                    ccall = Expr.VEXCCallExpression(idx=0, callee=callee, operands=thunk, bits=word)
+                    ccall = VEXCCallExpression(idx=0, callee=callee, operands=thunk, bits=word)
                     result = rewriter(ccall, proj, Manager()).result
                     assert result is not None, (arch, op_name)
                     assert result.bits == word
@@ -854,74 +864,74 @@ class TestAdcSbbCarryRewriting(unittest.TestCase):
     def test_adc_with_zero_is_a_single_compare(self):
         # adc x, 0: DEP2 == NDEP (0 ^ oldC) -> (x + oldC) <u x
         ops = cast("dict[str, int]", data["X86"]["OpTypes"])
-        old_c = Expr.Convert(
+        old_c = Convert(
             5,
             1,
             32,
             False,
-            Expr.BinaryOp(4, Expr.BinaryOpKind.CmpLT, (Expr.Register(1, 8, 32), Expr.Const(6, 7, 32)), False, bits=1),
+            BinaryOp(4, BinaryOpKind.CmpLT, (Register(1, 8, 32), Const(6, 7, 32)), False, bits=1),
         )
-        ccall = Expr.VEXCCallExpression(
+        ccall = VEXCCallExpression(
             idx=0,
             callee="x86g_calculate_eflags_c",
-            operands=(Expr.Const(0, ops["G_CC_OP_ADCL"], 32), Expr.Register(1, 16, 32), old_c, old_c),
+            operands=(Const(0, ops["G_CC_OP_ADCL"], 32), Register(1, 16, 32), old_c, old_c),
             bits=32,
         )
         proj = angr.load_shellcode(b"\x90", arch="X86")
         r = _unwrap_convert(_adc_sbb_rewriter("X86")(ccall, proj, Manager()).result)
-        assert isinstance(r, Expr.BinaryOp) and r.op == BinaryOpKind.CmpLT and r.signed is False
+        assert isinstance(r, BinaryOp) and r.op == BinaryOpKind.CmpLT and r.signed is False
         add, x = r.operands
-        assert isinstance(add, Expr.BinaryOp) and add.op == BinaryOpKind.Add and add.operands[0].likes(x)
+        assert isinstance(add, BinaryOp) and add.op == BinaryOpKind.Add and add.operands[0].likes(x)
         assert add.operands[1].likes(old_c)
 
     def test_sbb_with_zero_is_oldc_and_zero_test(self):
         # sbb x, 0: borrow iff oldC && x == 0; the 1-bit carry is unwrapped from its zero extension
         ops = cast("dict[str, int]", data["AMD64"]["OpTypes"])
-        cmp = Expr.BinaryOp(4, Expr.BinaryOpKind.CmpLT, (Expr.Register(1, 8, 64), Expr.Const(6, 7, 64)), False, bits=1)
-        old_c = Expr.Convert(5, 1, 64, False, cmp)
-        ccall = Expr.VEXCCallExpression(
+        cmp = BinaryOp(4, BinaryOpKind.CmpLT, (Register(1, 8, 64), Const(6, 7, 64)), False, bits=1)
+        old_c = Convert(5, 1, 64, False, cmp)
+        ccall = VEXCCallExpression(
             idx=0,
             callee="amd64g_calculate_rflags_c",
-            operands=(Expr.Const(0, ops["G_CC_OP_SBBQ"], 64), Expr.Register(1, 16, 64), old_c, old_c),
+            operands=(Const(0, ops["G_CC_OP_SBBQ"], 64), Register(1, 16, 64), old_c, old_c),
             bits=64,
         )
         r = _unwrap_convert(_rewrite(ccall))
-        assert isinstance(r, Expr.BinaryOp) and r.op == BinaryOpKind.LogicalAnd
+        assert isinstance(r, BinaryOp) and r.op == BinaryOpKind.LogicalAnd
         assert r.operands[0].likes(cmp)
         eq = r.operands[1]
-        assert isinstance(eq, Expr.BinaryOp) and eq.op == BinaryOpKind.CmpEQ and eq.operands[1].value_int == 0
+        assert isinstance(eq, BinaryOp) and eq.op == BinaryOpKind.CmpEQ and eq.operands[1].value_int == 0
 
     def test_argr_recovered_from_xor(self):
         # 16-bit adc r, m: DEP2 = widen(argR ^ narrow(oldC)); argR must be peeled out of the xor
         ops = cast("dict[str, int]", data["X86"]["OpTypes"])
-        old_c = Expr.Convert(
+        old_c = Convert(
             5,
             1,
             32,
             False,
-            Expr.BinaryOp(4, Expr.BinaryOpKind.CmpLT, (Expr.Register(1, 8, 32), Expr.Const(6, 7, 32)), False, bits=1),
+            BinaryOp(4, BinaryOpKind.CmpLT, (Register(1, 8, 32), Const(6, 7, 32)), False, bits=1),
         )
-        arg_r = Expr.Register(7, 24, 16)
-        dep_2 = Expr.Convert(
+        arg_r = Register(7, 24, 16)
+        dep_2 = Convert(
             9,
             16,
             32,
             False,
-            Expr.BinaryOp(8, Expr.BinaryOpKind.Xor, (arg_r, Expr.Convert(10, 32, 16, False, old_c)), False, bits=16),
+            BinaryOp(8, BinaryOpKind.Xor, (arg_r, Convert(10, 32, 16, False, old_c)), False, bits=16),
         )
-        ccall = Expr.VEXCCallExpression(
+        ccall = VEXCCallExpression(
             idx=0,
             callee="x86g_calculate_eflags_c",
-            operands=(Expr.Const(0, ops["G_CC_OP_ADCW"], 32), Expr.Register(1, 16, 32), dep_2, old_c),
+            operands=(Const(0, ops["G_CC_OP_ADCW"], 32), Register(1, 16, 32), dep_2, old_c),
             bits=32,
         )
         proj = angr.load_shellcode(b"\x90", arch="X86")
         r = _unwrap_convert(_adc_sbb_rewriter("X86")(ccall, proj, Manager()).result)
-        assert isinstance(r, Expr.BinaryOp) and r.op == BinaryOpKind.LogicalOr
+        assert isinstance(r, BinaryOp) and r.op == BinaryOpKind.LogicalOr
         first = r.operands[0]
-        assert isinstance(first, Expr.BinaryOp) and first.op == BinaryOpKind.CmpLT
+        assert isinstance(first, BinaryOp) and first.op == BinaryOpKind.CmpLT
         partial = first.operands[0]
-        assert isinstance(partial, Expr.BinaryOp) and partial.op == BinaryOpKind.Add and partial.bits == 16
+        assert isinstance(partial, BinaryOp) and partial.op == BinaryOpKind.Add and partial.bits == 16
         assert partial.operands[1].likes(arg_r)
 
     def test_conditions_match_oracle(self):
@@ -934,10 +944,10 @@ class TestAdcSbbCarryRewriting(unittest.TestCase):
                 for cond in conds:
                     for arg_l, arg_r, old_c in _adc_sbb_cases(nbits)[::3]:
                         thunk = _adc_sbb_thunk(arch, op_name, arg_l, arg_r, old_c, word)
-                        ccall = Expr.VEXCCallExpression(
+                        ccall = VEXCCallExpression(
                             idx=0,
                             callee=f"{prefix}calculate_condition",
-                            operands=(Expr.Const(0, cond_types[cond], word), *thunk),
+                            operands=(Const(0, cond_types[cond], word), *thunk),
                             bits=word,
                         )
                         result = rewriter(ccall, proj, Manager()).result

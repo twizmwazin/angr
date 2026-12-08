@@ -4,6 +4,7 @@ from collections.abc import Generator, Iterable
 from typing import TYPE_CHECKING, Any
 
 from angr import ailment, claripy
+from angr.ailment.expression import BinaryOp, BinaryOpKind, Const, Convert, Expression
 from angr.utils.ail import is_scalar_int_convert
 
 if TYPE_CHECKING:
@@ -90,7 +91,7 @@ class PropValue:
         if not self.offset_and_details:
             return
         for detail in self.offset_and_details.values():
-            if isinstance(detail.expr, ailment.Expr.Const) and detail.expr.value == 0:
+            if isinstance(detail.expr, Const) and detail.expr.value == 0:
                 continue
             yield detail.expr
 
@@ -170,29 +171,25 @@ class PropValue:
         return PropValue(value, offset_and_details={0: d})
 
     @staticmethod
-    def extract_ail_expression(
-        start: int, bits: int, expr: ailment.Expr.Expression | None
-    ) -> ailment.Expr.Expression | None:
+    def extract_ail_expression(start: int, bits: int, expr: Expression | None) -> Expression | None:
         if expr is None:
             return None
 
-        if isinstance(expr, ailment.Expr.Const):
+        if isinstance(expr, Const):
             mask = (1 << bits) - 1
-            return ailment.Expr.Const(expr.idx, (expr.value >> start) & mask, bits, **expr.tags)
+            return Const(expr.idx, (expr.value >> start) & mask, bits, **expr.tags)
 
         if start == 0:
-            return ailment.Expr.Convert(None, expr.bits, bits, False, expr, **expr.tags)
-        a = ailment.Expr.BinaryOp(
-            None, ailment.Expr.BinaryOpKind.Shr, (expr, ailment.Expr.Const(None, bits, expr.bits)), False, **expr.tags
-        )
-        return ailment.Expr.Convert(None, a.bits, bits, False, a, **expr.tags)
+            return Convert(None, expr.bits, bits, False, expr, **expr.tags)
+        a = BinaryOp(None, BinaryOpKind.Shr, (expr, Const(None, bits, expr.bits)), False, **expr.tags)
+        return Convert(None, a.bits, bits, False, a, **expr.tags)
 
     @staticmethod
-    def extend_ail_expression(bits: int, expr: ailment.Expr.Expression | None) -> ailment.Expr.Expression | None:
+    def extend_ail_expression(bits: int, expr: Expression | None) -> Expression | None:
         if expr is None:
             return None
-        if isinstance(expr, ailment.Expr.Const):
-            return ailment.Expr.Const(expr.idx, expr.value, bits + expr.bits, **expr.tags)
-        if isinstance(expr, ailment.Expr.Convert) and is_scalar_int_convert(expr):
-            return ailment.Expr.Convert(None, expr.from_bits, bits + expr.to_bits, False, expr.operand, **expr.tags)
-        return ailment.Expr.Convert(None, expr.bits, bits + expr.bits, False, expr, **expr.tags)
+        if isinstance(expr, Const):
+            return Const(expr.idx, expr.value, bits + expr.bits, **expr.tags)
+        if isinstance(expr, Convert) and is_scalar_int_convert(expr):
+            return Convert(None, expr.from_bits, bits + expr.to_bits, False, expr.operand, **expr.tags)
+        return Convert(None, expr.bits, bits + expr.bits, False, expr, **expr.tags)

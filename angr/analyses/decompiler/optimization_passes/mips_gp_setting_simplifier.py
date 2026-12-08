@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 
 from angr import ailment
+from angr.ailment.expression import BinaryOp, Const, VirtualVariable
+from angr.ailment.statement import Assignment
 from angr.rustylib.ailment import BinaryOpKind
 
 from .optimization_pass import OptimizationPass, OptimizationPassStage
@@ -71,29 +73,25 @@ class MipsGpSettingSimplifier(OptimizationPass):
         t9_offset = self.project.arch.registers["t9"][0]
 
         for idx, stmt in enumerate(first_block.statements):
-            if not (
-                isinstance(stmt, ailment.Stmt.Assignment)
-                and isinstance(stmt.dst, ailment.Expr.VirtualVariable)
-                and stmt.dst.was_stack
-            ):
+            if not (isinstance(stmt, Assignment) and isinstance(stmt.dst, VirtualVariable) and stmt.dst.was_stack):
                 continue
 
             src = stmt.src
 
             # Pattern 1: direct constant assignment
-            if isinstance(src, ailment.Expr.Const) and src.value == gp_value:
+            if isinstance(src, Const) and src.value == gp_value:
                 return first_block, idx
 
             # Pattern 2: t9 + offset (PIC-style GP computation)
-            if isinstance(src, ailment.Expr.BinaryOp) and src.op == BinaryOpKind.Add and len(src.operands) == 2:
+            if isinstance(src, BinaryOp) and src.op == BinaryOpKind.Add and len(src.operands) == 2:
                 op0, op1 = src.operands
                 # Either order: Const + VVar{t9} or VVar{t9} + Const
                 const_op = None
                 vvar_op = None
                 for op in (op0, op1):
-                    if isinstance(op, ailment.Expr.Const):
+                    if isinstance(op, Const):
                         const_op = op
-                    elif isinstance(op, ailment.Expr.VirtualVariable) and op.was_reg and op.reg_offset == t9_offset:
+                    elif isinstance(op, VirtualVariable) and op.was_reg and op.reg_offset == t9_offset:
                         vvar_op = op
                 if const_op is not None and vvar_op is not None and self._func.addr + const_op.value == gp_value:
                     # Verify the offset matches: func_addr + offset == gp_value

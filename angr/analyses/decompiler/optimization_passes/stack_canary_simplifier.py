@@ -5,6 +5,8 @@ import logging
 from collections import defaultdict
 
 from angr import ailment
+from angr.ailment.expression import BinaryOp, Const, Load, UnaryOp, VirtualVariable
+from angr.ailment.statement import Assignment, ConditionalJump, Jump, SideEffectStatement
 from angr.analyses.decompiler.stack_item import StackItem, StackItemType
 from angr.rustylib.ailment import BinaryOpKind, UnaryOpKind
 from angr.utils.bits import s2u
@@ -54,7 +56,7 @@ class StackCanarySimplifier(OptimizationPass):
         first_block, stmt_idx = init_stmt
         canary_init_stmt = first_block.statements[stmt_idx]
         # where is the stack canary stored?
-        if not (isinstance(canary_init_stmt.dst, ailment.Expr.VirtualVariable) and canary_init_stmt.dst.was_stack):
+        if not (isinstance(canary_init_stmt.dst, VirtualVariable) and canary_init_stmt.dst.was_stack):
             _l.debug(
                 "Unsupported canary storing location %s. Expects a stack VirtualVariable.",
                 canary_init_stmt.addr,
@@ -126,7 +128,7 @@ class StackCanarySimplifier(OptimizationPass):
                     continue
 
                 # Check the last statement
-                if not isinstance(pred.statements[-1], ailment.Stmt.ConditionalJump):
+                if not isinstance(pred.statements[-1], ConditionalJump):
                     _l.debug("The predecessor does not end with a conditional jump.")
                     continue
 
@@ -147,9 +149,9 @@ class StackCanarySimplifier(OptimizationPass):
             for pred, _canary_check_stmt_idx, stack_chk_fail_caller, ret_node in nodes_to_process:
                 # Patch the pred so that it jumps to the one that is not stack_chk_fail_caller
                 pred_copy = pred.copy()
-                pred_copy.statements[-1] = ailment.Stmt.Jump(
+                pred_copy.statements[-1] = Jump(
                     len(pred_copy.statements) - 1,
-                    ailment.Expr.Const(self.manager.next_atom(), ret_node.addr, self.project.arch.bits),
+                    Const(self.manager.next_atom(), ret_node.addr, self.project.arch.bits),
                     ins_addr=pred_copy.statements[-1].tags["ins_addr"],
                 )
 
@@ -187,21 +189,21 @@ class StackCanarySimplifier(OptimizationPass):
 
             for idx, stmt in enumerate(first_block.statements):
                 if (
-                    isinstance(stmt, ailment.Stmt.Assignment)
-                    and isinstance(stmt.dst, ailment.Expr.VirtualVariable)
+                    isinstance(stmt, Assignment)
+                    and isinstance(stmt.dst, VirtualVariable)
                     and stmt.dst.was_stack
                     and isinstance(stmt.dst.stack_offset, int)
-                    and isinstance(stmt.src, ailment.Expr.Load)
+                    and isinstance(stmt.src, Load)
                     and self._is_add(stmt.src.addr)
                 ):
                     # Check addr: must be fs+0x28
                     op0, op1 = stmt.src.addr.operands
-                    if isinstance(op1, ailment.Expr.VirtualVariable) and op1.was_reg:
+                    if isinstance(op1, VirtualVariable) and op1.was_reg:
                         op0, op1 = op1, op0
                     if (
-                        isinstance(op0, ailment.Expr.VirtualVariable)
+                        isinstance(op0, VirtualVariable)
                         and op0.was_reg
-                        and isinstance(op1, ailment.Expr.Const)
+                        and isinstance(op1, Const)
                         and op0.reg_offset == self.project.arch.get_register_offset("fs")
                         and op1.value == 0x28
                     ):
@@ -218,15 +220,15 @@ class StackCanarySimplifier(OptimizationPass):
 
     def _find_canary_comparison_stmt(self, block, canary_value_stack_offset):
         for idx, stmt in enumerate(block.statements):
-            if isinstance(stmt, ailment.Stmt.ConditionalJump):
-                if isinstance(stmt.condition, ailment.Expr.UnaryOp) and stmt.condition.op == UnaryOpKind.Not:
+            if isinstance(stmt, ConditionalJump):
+                if isinstance(stmt.condition, UnaryOp) and stmt.condition.op == UnaryOpKind.Not:
                     # !(s_10 ^ fs:0x28 == 0)
                     negated = True
                     condition = stmt.condition.operand
                 else:
                     negated = False
                     condition = stmt.condition
-                if isinstance(condition, ailment.Expr.BinaryOp) and (
+                if isinstance(condition, BinaryOp) and (
                     (not negated and condition.op == BinaryOpKind.CmpEQ)
                     or (negated and condition.op == BinaryOpKind.CmpNE)
                 ):
@@ -235,10 +237,10 @@ class StackCanarySimplifier(OptimizationPass):
                     continue
 
                 expr0, expr1 = condition.operands
-                if isinstance(expr0, ailment.Expr.BinaryOp) and expr0.op == BinaryOpKind.Xor:
+                if isinstance(expr0, BinaryOp) and expr0.op == BinaryOpKind.Xor:
                     # a ^ b
                     op0, op1 = expr0.operands
-                    if isinstance(op0, ailment.Expr.VirtualVariable) and op0.was_reg:
+                    if isinstance(op0, VirtualVariable) and op0.was_reg:
                         # maybe op0 holds the value of another stack variable, like the following:
                         #
                         # 00 | 0x404e75 | LABEL_404e75:
@@ -248,7 +250,7 @@ class StackCanarySimplifier(OptimizationPass):
                         # 03 | 0x404e83 | if (((vvar_62{reg 16} ^ Load(addr=(0x28<64> + vvar_31{reg 208}), size=8,
                         #                 endness=Iend_LE)) == 0x0<64>)) { Goto ... } else { Goto ... }
                         op0_v = self._get_vvar_value(block, op0.varid)
-                        if isinstance(op0_v, ailment.Expr.VirtualVariable) and op0_v.was_stack:
+                        if isinstance(op0_v, VirtualVariable) and op0_v.was_stack:
                             op0 = op0_v
 
                     if not (
@@ -263,8 +265,8 @@ class StackCanarySimplifier(OptimizationPass):
                     ):
                         continue
                 elif (
-                    isinstance(expr0, ailment.Expr.Load)
-                    and isinstance(expr1, ailment.Expr.Load)
+                    isinstance(expr0, Load)
+                    and isinstance(expr1, Load)
                     and condition.op == BinaryOpKind.CmpEQ
                     and not (
                         (
@@ -287,7 +289,7 @@ class StackCanarySimplifier(OptimizationPass):
 
     def _calls_stack_chk_fail(self, node):
         for stmt in node.statements:
-            if isinstance(stmt, ailment.Stmt.SideEffectStatement) and isinstance(stmt.expr.target, ailment.Expr.Const):
+            if isinstance(stmt, SideEffectStatement) and isinstance(stmt.expr.target, Const):
                 const_target = stmt.expr.target.value
                 if const_target in self.kb.functions:
                     func = self.kb.functions.function(addr=const_target)
@@ -298,21 +300,19 @@ class StackCanarySimplifier(OptimizationPass):
 
     @staticmethod
     def _is_stack_canary_load_expr(expr, bits: int, canary_value_stack_offset: int) -> bool:
-        if not (
-            isinstance(expr, ailment.Expr.VirtualVariable) and expr.was_stack and isinstance(expr.stack_offset, int)
-        ):
+        if not (isinstance(expr, VirtualVariable) and expr.was_stack and isinstance(expr.stack_offset, int)):
             return False
         return s2u(expr.stack_offset, bits) == s2u(canary_value_stack_offset, bits)
 
     @staticmethod
     def _is_random_number_load_expr(expr, fs_reg_offset: int) -> bool:
         return (
-            isinstance(expr, ailment.Expr.Load)
-            and isinstance(expr.addr, ailment.Expr.BinaryOp)
+            isinstance(expr, Load)
+            and isinstance(expr.addr, BinaryOp)
             and expr.addr.op == BinaryOpKind.Add
-            and isinstance(expr.addr.operands[0], ailment.Expr.Const)
+            and isinstance(expr.addr.operands[0], Const)
             and expr.addr.operands[0].value == 0x28
-            and isinstance(expr.addr.operands[1], ailment.Expr.VirtualVariable)
+            and isinstance(expr.addr.operands[1], VirtualVariable)
             and expr.addr.operands[1].was_reg
             and expr.addr.operands[1].reg_offset == fs_reg_offset
         )
@@ -320,10 +320,6 @@ class StackCanarySimplifier(OptimizationPass):
     @staticmethod
     def _get_vvar_value(block: ailment.Block, vvar_id: int) -> ailment.Expression | None:
         for stmt in block.statements:
-            if (
-                isinstance(stmt, ailment.Stmt.Assignment)
-                and isinstance(stmt.dst, ailment.Expr.VirtualVariable)
-                and stmt.dst.varid == vvar_id
-            ):
+            if isinstance(stmt, Assignment) and isinstance(stmt.dst, VirtualVariable) and stmt.dst.varid == vvar_id:
                 return stmt.src
         return None

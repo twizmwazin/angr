@@ -4,6 +4,8 @@ from __future__ import annotations
 from collections import defaultdict
 
 from angr import ailment
+from angr.ailment.expression import BinaryOp, Const, Phi, VirtualVariable
+from angr.ailment.statement import Assignment, ConditionalJump, Jump, Return, SideEffectStatement, Statement, Store
 from angr.analyses.decompiler.condition_processor import ConditionProcessor, EmptyBlockNotice
 from angr.analyses.decompiler.sequence_walker import SequenceWalker
 from angr.analyses.decompiler.structurer_nodes import (
@@ -42,10 +44,10 @@ class LoopSimplifier(SequenceWalker):
         self.walk(node)
 
     @staticmethod
-    def _control_transferring_statement(stmt: ailment.Stmt.Statement) -> bool:
+    def _control_transferring_statement(stmt: Statement) -> bool:
         return isinstance(
             stmt,
-            (ailment.Stmt.SideEffectStatement, ailment.Stmt.Return, ailment.Stmt.Jump, ailment.Stmt.ConditionalJump),
+            (SideEffectStatement, Return, Jump, ConditionalJump),
         )
 
     def _handle_sequencenode(self, node, predecessor=None, successor=None, loop=None, loop_successor=None, **kwargs):
@@ -90,7 +92,7 @@ class LoopSimplifier(SequenceWalker):
                 node.sort == "while"
                 and self.continue_preludes[node]
                 and (
-                    (node.condition is not None and not isinstance(node.condition, ailment.Expr.Const))
+                    (node.condition is not None and not isinstance(node.condition, Const))
                     or len(self.continue_preludes[node]) > 1
                 )
             )
@@ -130,7 +132,7 @@ class LoopSimplifier(SequenceWalker):
             node.sort == "for"
             and isinstance(predecessor, ailment.Block)
             and predecessor.statements
-            and isinstance(predecessor.statements[-1], (ailment.Stmt.Assignment, ailment.Stmt.Store))
+            and isinstance(predecessor.statements[-1], (Assignment, Store))
         ):
             node.initializer = predecessor.statements[-1]
             predecessor.statements = predecessor.statements[:-1]
@@ -147,36 +149,36 @@ class LoopSimplifier(SequenceWalker):
         *result*, but VEX compares the pre-decrement value.
         """
         cond = node.condition
-        if not (isinstance(cond, ailment.Expr.BinaryOp) and cond.op in (BinaryOpKind.CmpNE, BinaryOpKind.CmpEQ)):
+        if not (isinstance(cond, BinaryOp) and cond.op in (BinaryOpKind.CmpNE, BinaryOpKind.CmpEQ)):
             return cond
 
         cond_var, cond_const = cond.operands
-        if isinstance(cond_const, ailment.Expr.VirtualVariable) and isinstance(cond_var, ailment.Expr.Const):
+        if isinstance(cond_const, VirtualVariable) and isinstance(cond_var, Const):
             cond_var, cond_const = cond_const, cond_var
-        if not (isinstance(cond_var, ailment.Expr.VirtualVariable) and isinstance(cond_const, ailment.Expr.Const)):
+        if not (isinstance(cond_var, VirtualVariable) and isinstance(cond_const, Const)):
             return cond
 
         # Pattern: body has  phi_var = phi(back_def, init)  and  back_def = phi_var - C.
         # Dephication may have renamed the phi destination and inserted a copy
         # (cond_var = phi_var), so follow copies from cond_var back to the phi.
-        phis: dict[int, ailment.Stmt.Assignment] = {}
+        phis: dict[int, Assignment] = {}
         copies: dict[int, int] = {}
-        mods: list[ailment.Stmt.Assignment] = []
+        mods: list[Assignment] = []
 
         def _scan_body(n):
             if isinstance(n, ailment.Block):
                 for s in n.statements:
-                    if not (isinstance(s, ailment.Stmt.Assignment) and isinstance(s.dst, ailment.Expr.VirtualVariable)):
+                    if not (isinstance(s, Assignment) and isinstance(s.dst, VirtualVariable)):
                         continue
-                    if isinstance(s.src, ailment.Expr.Phi):
+                    if isinstance(s.src, Phi):
                         phis[s.dst.varid] = s
-                    elif isinstance(s.src, ailment.Expr.VirtualVariable):
+                    elif isinstance(s.src, VirtualVariable):
                         copies[s.dst.varid] = s.src.varid
                     elif (
-                        isinstance(s.src, ailment.Expr.BinaryOp)
+                        isinstance(s.src, BinaryOp)
                         and s.src.op in (BinaryOpKind.Sub, BinaryOpKind.Add)
-                        and isinstance(s.src.operands[0], ailment.Expr.VirtualVariable)
-                        and isinstance(s.src.operands[1], ailment.Expr.Const)
+                        and isinstance(s.src.operands[0], VirtualVariable)
+                        and isinstance(s.src.operands[1], Const)
                     ):
                         mods.append(s)
             for attr in ("nodes", "node"):
@@ -197,8 +199,8 @@ class LoopSimplifier(SequenceWalker):
             (
                 s
                 for s in mods
-                if isinstance(s.src, ailment.Expr.BinaryOp)
-                and isinstance(s.src.operands[0], ailment.Expr.VirtualVariable)
+                if isinstance(s.src, BinaryOp)
+                and isinstance(s.src.operands[0], VirtualVariable)
                 and s.src.operands[0].varid in aliases
             ),
             None,
@@ -209,15 +211,14 @@ class LoopSimplifier(SequenceWalker):
 
         # guaranteed by _scan_body
         phi_src, mod_src, mod_dst = phi_stmt.src, mod_stmt.src, mod_stmt.dst
-        assert isinstance(phi_src, ailment.Expr.Phi)
-        assert isinstance(mod_src, ailment.Expr.BinaryOp) and isinstance(mod_src.operands[1], ailment.Expr.Const)
-        assert isinstance(mod_dst, ailment.Expr.VirtualVariable)
+        assert isinstance(phi_src, Phi)
+        assert isinstance(mod_src, BinaryOp) and isinstance(mod_src.operands[1], Const)
+        assert isinstance(mod_dst, VirtualVariable)
 
         # Verify the modifier's destination feeds back into the phi
         mod_dst_varid = mod_dst.varid
         feeds_phi = any(
-            isinstance(src, ailment.Expr.VirtualVariable) and src.varid == mod_dst_varid
-            for _, src in phi_src.src_and_vvars
+            isinstance(src, VirtualVariable) and src.varid == mod_dst_varid for _, src in phi_src.src_and_vvars
         )
         if not feeds_phi:
             return cond
@@ -234,9 +235,9 @@ class LoopSimplifier(SequenceWalker):
             return cond
 
         # Also update the condition to reference the post-modification variable
-        new_const = ailment.Expr.Const(cond_const.idx, new_k, cond_const.bits, **cond_const.tags)
+        new_const = Const(cond_const.idx, new_k, cond_const.bits, **cond_const.tags)
         new_var = mod_stmt.dst
-        return ailment.Expr.BinaryOp(cond.idx, cond.op, [new_var, new_const], cond.signed, **cond.tags)
+        return BinaryOp(cond.idx, cond.op, [new_var, new_const], cond.signed, **cond.tags)
 
     def _handle_multinode(self, node, predecessor=None, successor=None, loop=None, loop_successor=None, **kwargs):
         for n0, n1, n2 in zip(node.nodes, [*node.nodes[1:], successor], [predecessor, *node.nodes[:-1]]):

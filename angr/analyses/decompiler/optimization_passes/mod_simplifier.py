@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import logging
 
-from angr.ailment import BinaryOpKind, Expr
+from angr.ailment import BinaryOpKind
+from angr.ailment.expression import BinaryOp, Const, Convert
 from angr.engines.light import ail_binop_handler
 
 from .engine_base import SimplifierAILEngine, SimplifierAILState
@@ -19,13 +20,13 @@ class ModSimplifierAILEngine(SimplifierAILEngine):
 
         x_0, c_0, x_1, c_1 = None, None, None, None
         if (
-            isinstance(operand_1, Expr.BinaryOp)
-            and isinstance(operand_1.operands[1], Expr.Const)
+            isinstance(operand_1, BinaryOp)
+            and isinstance(operand_1.operands[1], Const)
             and operand_1.op == BinaryOpKind.Mul
         ):
             if (
-                isinstance(operand_1.operands[0], Expr.BinaryOp)
-                and isinstance(operand_1.operands[0].operands[1], Expr.Const)
+                isinstance(operand_1.operands[0], BinaryOp)
+                and isinstance(operand_1.operands[0].operands[1], Const)
                 and operand_1.operands[0].op in [BinaryOpKind.Div, BinaryOpKind.Mod]
             ):
                 x_0 = operand_1.operands[0].operands[0]
@@ -33,8 +34,8 @@ class ModSimplifierAILEngine(SimplifierAILEngine):
                 c_0 = operand_1.operands[1]
                 c_1 = operand_1.operands[0].operands[1]
             elif (
-                isinstance(operand_1.operands[0], Expr.Convert)
-                and isinstance(operand_1.operands[0].operand, Expr.BinaryOp)
+                isinstance(operand_1.operands[0], Convert)
+                and isinstance(operand_1.operands[0].operand, BinaryOp)
                 and operand_1.operands[0].operand.op in [BinaryOpKind.Div, BinaryOpKind.Mod]
             ):
                 x_0 = operand_1.operands[0].operand.operands[0]
@@ -51,10 +52,10 @@ class ModSimplifierAILEngine(SimplifierAILEngine):
                 and x_0.likes(x_1)
                 and c_0.value == c_1.value
             ):
-                return Expr.BinaryOp(expr.idx, Expr.BinaryOpKind.Mod, [x_0, c_0], expr.signed, **expr.tags)
+                return BinaryOp(expr.idx, BinaryOpKind.Mod, [x_0, c_0], expr.signed, **expr.tags)
 
         if (operand_0, operand_1) != (expr.operands[0], expr.operands[1]):
-            return Expr.BinaryOp(expr.idx, Expr.BinaryOpKind.Sub, [operand_0, operand_1], expr.signed, **expr.tags)
+            return BinaryOp(expr.idx, BinaryOpKind.Sub, [operand_0, operand_1], expr.signed, **expr.tags)
         return expr
 
 

@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any
 import networkx
 
 from angr import ailment, claripy
+from angr.ailment.expression import Const
+from angr.ailment.statement import ConditionalJump, Jump
 from angr.analyses.decompiler.condition_processor import ConditionProcessor
 from angr.analyses.decompiler.empty_node_remover import EmptyNodeRemover
 from angr.analyses.decompiler.jumptable_entry_condition_rewriter import JumpTableEntryConditionRewriter
@@ -536,7 +538,7 @@ class DreamStructurer(StructurerBase):
 
         try:
             last_stmt = self.cond_proc.get_last_statement(node)
-            if not isinstance(last_stmt, ailment.Stmt.ConditionalJump):
+            if not isinstance(last_stmt, ConditionalJump):
                 return False
         except EmptyBlockNotice:
             return False
@@ -620,7 +622,7 @@ class DreamStructurer(StructurerBase):
             return False
         last_stmt = last_stmts[0]
 
-        if not isinstance(last_stmt, ailment.Stmt.ConditionalJump):
+        if not isinstance(last_stmt, ConditionalJump):
             return False
 
         # Typical look:
@@ -636,7 +638,7 @@ class DreamStructurer(StructurerBase):
         jumptable_entries = jump_table.jumptable_entries
         assert jumptable_entries is not None
 
-        if isinstance(last_stmt.false_target, ailment.Expr.Const):
+        if isinstance(last_stmt.false_target, Const):
             default_addr = last_stmt.false_target.value
             assert isinstance(default_addr, int)
         else:
@@ -956,9 +958,9 @@ class DreamStructurer(StructurerBase):
                     0,
                     0,
                     statements=[
-                        ailment.Stmt.Jump(
+                        Jump(
                             self.ail_manager.next_atom(),
-                            ailment.Expr.Const(self.ail_manager.next_atom(), entry_addr, self.project.arch.bits),
+                            Const(self.ail_manager.next_atom(), entry_addr, self.project.arch.bits),
                             ins_addr=0,
                             stmt_idx=0,
                         )
@@ -980,9 +982,9 @@ class DreamStructurer(StructurerBase):
                     0,
                     0,
                     statements=[
-                        ailment.Stmt.Jump(
+                        Jump(
                             self.ail_manager.next_atom(),
-                            ailment.Expr.Const(self.ail_manager.next_atom(), entry_addr, self.project.arch.bits),
+                            Const(self.ail_manager.next_atom(), entry_addr, self.project.arch.bits),
                             ins_addr=0,
                             stmt_idx=0,
                         )
@@ -1018,7 +1020,7 @@ class DreamStructurer(StructurerBase):
 
             # do we have a default node?
             case_last_stmt = self.cond_proc.get_last_statement(case_node)
-            if isinstance(case_last_stmt, ailment.Stmt.Jump):
+            if isinstance(case_last_stmt, Jump):
                 targets = extract_jump_targets(case_last_stmt)
                 if len(targets) == 1 and targets[0] == node_b_addr:
                     # jump to the default case is rare - it's more likely that there is no default for this

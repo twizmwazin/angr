@@ -8,15 +8,34 @@ from typing import TYPE_CHECKING, TypeGuard, cast
 from angr import ailment, claripy
 from angr.ailment.constant import UNDETERMINED_SIZE
 from angr.ailment.expression import (
+    FLOAT_OPS,
+    ITE,
     Array,
+    BinaryOp,
     BinaryOpKind,
+    Call,
+    Const,
+    Convert,
+    DirtyExpression,
+    Expression,
     FunctionLikeMacro,
     Let,
+    Load,
+    Phi,
+    Register,
+    Reinterpret,
     RustEnum,
+    StackBaseOffset,
     StringLiteral,
     Struct,
+    Tmp,
+    UnaryOp,
     UnaryOpKind,
+    VEXCCallExpression,
+    VirtualVariable,
+    VirtualVariableCategory,
 )
+from angr.ailment.statement import Jump, Store
 from angr.ailment.utils import is_lsb_extract, is_lsb_overwrite
 from angr.analyses.typehoon import typeconsts, typevars
 from angr.analyses.typehoon.translator import TypeTranslator
@@ -157,10 +176,10 @@ class SimEngineVRAIL(
             return self.vvar_to_vvar[vvar_id]
         return None
 
-    def _is_artificial_register(self, dst: ailment.Expr.Expression) -> bool:
-        if isinstance(dst, ailment.Expr.Register):
+    def _is_artificial_register(self, dst: Expression) -> bool:
+        if isinstance(dst, Register):
             return self.project.arch.is_artificial_register(dst.reg_offset, dst.size)
-        if isinstance(dst, ailment.Expr.VirtualVariable) and dst.was_reg:
+        if isinstance(dst, VirtualVariable) and dst.was_reg:
             return self.project.arch.is_artificial_register(dst.reg_offset, dst.size)
         return False
 
@@ -174,13 +193,13 @@ class SimEngineVRAIL(
             # flag thunks and other artificial registers carry bits, not program values: their writes (e.g. the
             # zero-extension of cmp operands into cc_dep1) say nothing about the types of the values written
             top = RichR(self.state.top(stmt.dst.bits))
-            if isinstance(stmt.dst, ailment.Expr.VirtualVariable):
+            if isinstance(stmt.dst, VirtualVariable):
                 self._assign_to_vvar(stmt.dst, top, dst=stmt.dst, vvar_id=self._mapped_vvarid(stmt.dst.varid))
             else:
                 self._assign_to_register(stmt.dst.reg_offset, top, stmt.dst.bits // 8, create_variable=False)
             return
 
-        if isinstance(stmt.dst, ailment.Expr.Register):
+        if isinstance(stmt.dst, Register):
             offset = stmt.dst.reg_offset
             data = self._expr(stmt.src)
             size = stmt.src.bits // 8
@@ -196,7 +215,7 @@ class SimEngineVRAIL(
 
             self._assign_to_register(offset, data, size, src=stmt.src, dst=stmt.dst)
 
-        elif isinstance(stmt.dst, ailment.Expr.Tmp):
+        elif isinstance(stmt.dst, Tmp):
             # simply write to self.tmps
             data = self._expr(stmt.src)
             if data is None:
@@ -204,13 +223,13 @@ class SimEngineVRAIL(
 
             self.tmps[stmt.dst.tmp_idx] = data
 
-        elif isinstance(stmt.dst, ailment.Expr.VirtualVariable):
+        elif isinstance(stmt.dst, VirtualVariable):
             data = self._expr(stmt.src)
             variable = self._assign_to_vvar(
                 stmt.dst, data, src=stmt.src, dst=stmt.dst, vvar_id=self._mapped_vvarid(stmt.dst.varid)
             )
 
-            if variable is not None and isinstance(stmt.src, ailment.Expr.Phi):
+            if variable is not None and isinstance(stmt.src, Phi):
                 # this is a phi node - we update variable manager's phi variable tracking
                 for _, vvar in stmt.src.src_and_vvars:
                     if vvar is not None:
@@ -253,7 +272,7 @@ class SimEngineVRAIL(
             self._expr(stmt.expd_hi)
 
         for old in (stmt.old_lo, stmt.old_hi):
-            if isinstance(old, ailment.Expr.VirtualVariable):
+            if isinstance(old, VirtualVariable):
                 self._assign_to_vvar(
                     old,
                     RichR(self.state.top(old.bits)),
@@ -261,7 +280,7 @@ class SimEngineVRAIL(
                     vvar_id=self._mapped_vvarid(old.varid),
                 )
 
-    def _handle_stmt_Store(self, stmt: ailment.Stmt.Store):
+    def _handle_stmt_Store(self, stmt: Store):
         addr_r = self._expr_bv(stmt.addr)
         data = self._expr(stmt.data)
         size = stmt.size
@@ -272,8 +291,8 @@ class SimEngineVRAIL(
                 self.state.add_type_constraint(typevars.Subtype(ft, data.typevar))
         self._store(addr_r, data, size, atom=stmt)
 
-    def _handle_stmt_Jump(self, stmt: ailment.Stmt.Jump):
-        if not isinstance(stmt.target, ailment.Expr.Const):
+    def _handle_stmt_Jump(self, stmt: Jump):
+        if not isinstance(stmt.target, Const):
             self._expr(stmt.target)
 
     def _handle_stmt_ConditionalJump(self, stmt):
@@ -302,9 +321,7 @@ class SimEngineVRAIL(
 
         ret_expr_bits = expr.bits
 
-        if isinstance(target, ailment.Expr.Expression) and not isinstance(
-            target, (ailment.Expr.Const, ailment.Expr.DirtyExpression)
-        ):
+        if isinstance(target, Expression) and not isinstance(target, (Const, DirtyExpression)):
             # this is a dynamically calculated call target
             target_expr = self._expr(target)
             funcaddr_typevar = target_expr.typevar
@@ -360,7 +377,7 @@ class SimEngineVRAIL(
         expr_prototype = self._variable_map.prototype(expr) if self._variable_map is not None else None
         if expr_prototype is not None:
             prototype = expr_prototype
-        if isinstance(expr.target, ailment.Expr.Const):
+        if isinstance(expr.target, Const):
             func_addr = expr.target.value
             if isinstance(func_addr, self.kb.functions.address_types) and func_addr in self.kb.functions:
                 func = self.kb.functions[func_addr]
@@ -372,8 +389,7 @@ class SimEngineVRAIL(
         if prototype is not None:
             # add type constraints
             if (
-                isinstance(expr.target, (ailment.Expr.Const, str))
-                or expr.tags.get("is_prototype_guessed", True) is False
+                isinstance(expr.target, (Const, str)) or expr.tags.get("is_prototype_guessed", True) is False
             ) and expr.args is not None:
                 self._call_add_arg_based_type_constraints(
                     prototype,
@@ -410,7 +426,7 @@ class SimEngineVRAIL(
         return RichR(self.state.top(ret_expr_bits), typevar=ret_ty)
 
     def _handle_stmt_SideEffectStatement(self, stmt):
-        if not isinstance(stmt.expr, ailment.Expr.Call):
+        if not isinstance(stmt.expr, Call):
             return
         target = stmt.expr.target
         args: list[RichR] = []
@@ -427,15 +443,13 @@ class SimEngineVRAIL(
         # this is a call statement. we need to update the return value register later
         ret_expr = stmt.ret_expr
         if ret_expr is not None:
-            if ret_expr.category == ailment.Expr.VirtualVariableCategory.REGISTER:
+            if ret_expr.category == VirtualVariableCategory.REGISTER:
                 ret_expr_bits = ret_expr.bits
         else:
             # the return expression is not used, so we treat this call as not returning anything
             create_variable = False
 
-        if isinstance(target, ailment.Expr.Expression) and not isinstance(
-            target, (ailment.Expr.Const, ailment.Expr.DirtyExpression)
-        ):
+        if isinstance(target, Expression) and not isinstance(target, (Const, DirtyExpression)):
             # this is a dynamically calculated call target
             target_expr = self._expr(target)
             funcaddr_typevar = target_expr.typevar
@@ -450,7 +464,7 @@ class SimEngineVRAIL(
         stmt_expr_prototype = self._variable_map.prototype(stmt.expr) if self._variable_map is not None else None
         if stmt_expr_prototype is not None:
             prototype = stmt_expr_prototype
-        if isinstance(stmt.expr.target, ailment.Expr.Const):
+        if isinstance(stmt.expr.target, Const):
             func_addr = stmt.expr.target.value
             if isinstance(func_addr, self.kb.functions.address_types) and func_addr in self.kb.functions:
                 func = self.kb.functions[func_addr]
@@ -460,10 +474,7 @@ class SimEngineVRAIL(
 
         ret_ty = None
         if prototype is not None:
-            if (
-                isinstance(stmt.expr.target, (ailment.Expr.Const, str))
-                or stmt.tags.get("is_prototype_guessed", True) is False
-            ):
+            if isinstance(stmt.expr.target, (Const, str)) or stmt.tags.get("is_prototype_guessed", True) is False:
                 self._call_add_arg_based_type_constraints(
                     prototype,
                     prototype_libname,
@@ -489,7 +500,7 @@ class SimEngineVRAIL(
         return_value_use_full_width_reg = True
 
         # update the return value register
-        if isinstance(ret_expr, ailment.Expr.VirtualVariable):
+        if isinstance(ret_expr, VirtualVariable):
             expr_bits = ret_expr_bits
             self._assign_to_vvar(
                 ret_expr,
@@ -498,7 +509,7 @@ class SimEngineVRAIL(
                 create_variable=create_variable,
                 vvar_id=self._mapped_vvarid(ret_expr.varid),
             )
-        elif isinstance(ret_expr, ailment.Expr.Register):
+        elif isinstance(ret_expr, Register):
             l.warning("Left-over register found in call.ret_expr.")
             expr_bits = self.state.arch.bits if return_value_use_full_width_reg else ret_expr_bits
             self._assign_to_register(
@@ -517,7 +528,7 @@ class SimEngineVRAIL(
         the member, so we must not use the parameter type to constrain the global object. We record a one-byte access at
         the offset of the member instead, because the size of the member is unknown.
         """
-        if not isinstance(arg_atom, ailment.Expr.Const) or not isinstance(arg_atom.value, int):
+        if not isinstance(arg_atom, Const) or not isinstance(arg_atom.value, int):
             return False
         addr = arg_atom.value
         for variable in self.state.global_variable_manager.get_global_variables(addr):
@@ -558,7 +569,7 @@ class SimEngineVRAIL(
             ):
                 # we record the SSA ID of the argument value, because variable recovery may map SSA values that hold
                 # different objects to the same variable
-                value_id = _arg_atom.varid if isinstance(_arg_atom, ailment.Expr.VirtualVariable) else None
+                value_id = _arg_atom.varid if isinstance(_arg_atom, VirtualVariable) else None
                 self.state._analysis.arg_struct_observations[arg.typevar].append(
                     (callee_addr, arg_idx, arg_type, value_id)
                 )
@@ -646,10 +657,7 @@ class SimEngineVRAIL(
         """
         if call_args is None:
             return None
-        values = [
-            arg.value if isinstance(arg, ailment.Expr.Const) and isinstance(arg.value, int) else None
-            for arg in call_args
-        ]
+        values = [arg.value if isinstance(arg, Const) and isinstance(arg.value, int) else None for arg in call_args]
         return format_string_arg_types(self.project, func_name, values)
 
     def _load_string_from_loader(self, addr: int) -> bytes | None:
@@ -675,7 +683,7 @@ class SimEngineVRAIL(
             # no prototype available - find the format string argument index and variadic args start after it
             n_fixed = None
             for idx, arg_expr in enumerate(call_args):
-                if isinstance(arg_expr, ailment.Expr.Const) and isinstance(arg_expr.value, int):
+                if isinstance(arg_expr, Const) and isinstance(arg_expr.value, int):
                     candidate = self._load_string_from_loader(arg_expr.value)
                     if candidate and b"%" in candidate:
                         n_fixed = idx + 1
@@ -727,7 +735,7 @@ class SimEngineVRAIL(
                     tc = typevars.Subtype(word_typevar, src.typevar)
                     self.state.add_type_constraint(tc)
 
-    def _handle_expr_DirtyExpression(self, expr: ailment.Expr.DirtyExpression) -> RichR:
+    def _handle_expr_DirtyExpression(self, expr: DirtyExpression) -> RichR:
         for op in expr.operands:
             self._expr(op)
         if expr.guard:
@@ -736,18 +744,18 @@ class SimEngineVRAIL(
             self._expr(expr.maddr)
         return RichR(self.state.top(expr.bits))
 
-    def _handle_expr_VEXCCallExpression(self, expr: ailment.Expr.VEXCCallExpression) -> RichR:
+    def _handle_expr_VEXCCallExpression(self, expr: VEXCCallExpression) -> RichR:
         for op in expr.operands:
             self._expr(op)
         return RichR(self.state.top(expr.bits))
 
     @staticmethod
-    def _is_x87_fp_widening(expr) -> TypeGuard[ailment.Expr.Convert]:
+    def _is_x87_fp_widening(expr) -> TypeGuard[Convert]:
         """Check if expr is a VEX x87 FP widening Conv (e.g. Conv(32F->64F))."""
         return (
-            isinstance(expr, ailment.Expr.Convert)
-            and expr.from_type == ailment.Expr.Convert.TYPE_FP
-            and expr.to_type == ailment.Expr.Convert.TYPE_FP
+            isinstance(expr, Convert)
+            and expr.from_type == Convert.TYPE_FP
+            and expr.to_type == Convert.TYPE_FP
             and expr.to_bits > expr.from_bits
         )
 
@@ -766,10 +774,10 @@ class SimEngineVRAIL(
         """
         if cls._is_x87_fp_widening(expr):
             inner = expr.operand
-            if isinstance(inner, ailment.Expr.VirtualVariable) and inner.was_parameter:
+            if isinstance(inner, VirtualVariable) and inner.was_parameter:
                 return expr  # genuine promotion, keep it
             return inner
-        if isinstance(expr, ailment.Expr.ITE):
+        if isinstance(expr, ITE):
             iftrue = expr.iftrue
             iffalse = expr.iffalse
             if cls._is_x87_fp_widening(iftrue) and cls._is_x87_fp_widening(iffalse):
@@ -777,16 +785,16 @@ class SimEngineVRAIL(
                 inner_false = iffalse.operand
                 # Both branches are parameter pass-throughs -- genuine promotion
                 if (
-                    isinstance(inner_true, ailment.Expr.VirtualVariable)
+                    isinstance(inner_true, VirtualVariable)
                     and inner_true.was_parameter
-                    and isinstance(inner_false, ailment.Expr.VirtualVariable)
+                    and isinstance(inner_false, VirtualVariable)
                     and inner_false.was_parameter
                     and iftrue.from_bits == iffalse.from_bits
                 ):
                     # Both branches widen the same-size params -- this is x87
                     # widening, not a genuine promotion (e.g. float_max returns
                     # one of its float params).  Build a narrower ITE.
-                    return ailment.Expr.ITE(expr.idx, expr.cond, iftrue.operand, iffalse.operand, **expr.tags)
+                    return ITE(expr.idx, expr.cond, iftrue.operand, iffalse.operand, **expr.tags)
         return expr
 
     # Expression handlers
@@ -806,7 +814,7 @@ class SimEngineVRAIL(
         # pattern, a mask, a shift amount or a multiplier, never an address: typing it as the global at that address
         # would share its type variable with every other use of the same constant (e.g. `return 0` after
         # `x < 0.0f`, or `&SRAM_BASE` for the flag 0x20000000)
-        if non_pointer and isinstance(expr, ailment.Expr.Const) and isinstance(expr.value, int):
+        if non_pointer and isinstance(expr, Const) and isinstance(expr.value, int):
             return self._get_const(expr.value, expr.bits, expr=expr, non_pointer=True)
         return self._expr(expr)
 
@@ -864,7 +872,7 @@ class SimEngineVRAIL(
             return result
         return self._top(8)
 
-    def _handle_expr_VirtualVariable(self, expr: ailment.Expr.VirtualVariable):
+    def _handle_expr_VirtualVariable(self, expr: VirtualVariable):
         result = self._read_from_vvar(expr, expr=expr, vvar_id=self._mapped_vvarid(expr.varid))
         # An 80-bit VirtualVariable can only originate from x87 long double
         # (loadF80le produces 10-byte stack slots).  Add a Float80 lower
@@ -877,7 +885,7 @@ class SimEngineVRAIL(
             result.type_constraints.add(constraint)
         return result
 
-    def _handle_expr_Phi(self, expr: ailment.Expr.Phi):
+    def _handle_expr_Phi(self, expr: Phi):
         tvs = set()
         for _, vvar in expr.src_and_vvars:
             if vvar is not None:
@@ -918,10 +926,10 @@ class SimEngineVRAIL(
         ret_ty = self.tv_manager.new_tv()
         return RichR(self.state.top(expr.bits), typevar=ret_ty)
 
-    def _handle_expr_Const(self, expr: ailment.Expr.Const):
+    def _handle_expr_Const(self, expr: Const):
         return self._get_const(expr.value, expr.bits, expr=expr)
 
-    def _is_register_width_zero_extension(self, expr: ailment.Expr.Convert) -> bool:
+    def _is_register_width_zero_extension(self, expr: Convert) -> bool:
         """
         Check if a conversion zero-extends a 32-bit integer to the width of a general-purpose register that is longer
         than 32 bits.
@@ -931,14 +939,14 @@ class SimEngineVRAIL(
         """
         return not expr.is_signed and expr.from_bits == 32 and expr.to_bits == self.arch.bits
 
-    def _handle_expr_Convert(self, expr: ailment.Expr.Convert):
+    def _handle_expr_Convert(self, expr: Convert):
         r = self._expr(expr.operand)
         if expr.vector_count is not None:
             return RichR(self.state.top(expr.to_bits))
         typevar = None
 
         # If the source is FP, constrain the operand to be a float type
-        if expr.from_type == ailment.Expr.Convert.TYPE_FP and r.typevar is not None:
+        if expr.from_type == Convert.TYPE_FP and r.typevar is not None:
             ft = self._fp_type(expr.from_bits)
             if ft is not None:
                 self.state.add_type_constraint(typevars.Subtype(ft, r.typevar))
@@ -947,8 +955,8 @@ class SimEngineVRAIL(
         # cvtsi2sd / fild treat the integer as signed; cvttsd2si / fistp
         # produce a signed integer result.
         if (
-            expr.from_type == ailment.Expr.Convert.TYPE_INT
-            and expr.to_type == ailment.Expr.Convert.TYPE_FP
+            expr.from_type == Convert.TYPE_INT
+            and expr.to_type == Convert.TYPE_FP
             and expr.is_signed
             and r.typevar is not None
             and isinstance(r.typevar, typevars.TypeVariable)
@@ -971,8 +979,8 @@ class SimEngineVRAIL(
                     )
 
         if (
-            expr.from_type == ailment.Expr.Convert.TYPE_INT
-            and expr.to_type == ailment.Expr.Convert.TYPE_INT
+            expr.from_type == Convert.TYPE_INT
+            and expr.to_type == Convert.TYPE_INT
             and expr.from_bits != expr.to_bits
             and r.typevar is not None
             and not isinstance(r.typevar, typeconsts.TypeConstant)
@@ -985,8 +993,8 @@ class SimEngineVRAIL(
 
         # FP result: use a float type. For FP->FP widening, constrain with the source precision (the widening is
         # an ISA artifact), via a fresh typevar isolated from downstream constraints.
-        if expr.to_type == ailment.Expr.Convert.TYPE_FP:
-            if expr.from_type == ailment.Expr.Convert.TYPE_FP and expr.from_bits < expr.to_bits:
+        if expr.to_type == Convert.TYPE_FP:
+            if expr.from_type == Convert.TYPE_FP and expr.from_bits < expr.to_bits:
                 ft = self._fp_type(expr.from_bits)
                 if ft is not None:
                     typevar = self.tv_manager.new_tv()
@@ -998,7 +1006,7 @@ class SimEngineVRAIL(
 
         # FP -> Int: emit signedness constraint based on the conversion type.
         # fistp/cvttsd2si produce signed integers; unsigned variants are rare.
-        if expr.from_type == ailment.Expr.Convert.TYPE_FP and expr.to_type == ailment.Expr.Convert.TYPE_INT:
+        if expr.from_type == Convert.TYPE_FP and expr.to_type == Convert.TYPE_INT:
             int_type_func = typeconsts.signed_int_type if expr.is_signed else typeconsts.unsigned_int_type
             typevar = int_type_func(expr.to_bits)
 
@@ -1057,15 +1065,15 @@ class SimEngineVRAIL(
                 return RichR(self.state.top(expr.bits), typevar=typevar)
         return self._top(expr.bits)
 
-    def _is_fp_value(self, expr: ailment.Expr.Expression, r: RichR) -> bool:
+    def _is_fp_value(self, expr: Expression, r: RichR) -> bool:
         """Whether an expression is known to produce a floating-point value, by its shape or its type so far."""
-        if isinstance(expr, ailment.Expr.Convert) and expr.to_type == ailment.Expr.Convert.TYPE_FP:
+        if isinstance(expr, Convert) and expr.to_type == Convert.TYPE_FP:
             return True
-        if isinstance(expr, ailment.Expr.Reinterpret) and expr.to_type == "F":
+        if isinstance(expr, Reinterpret) and expr.to_type == "F":
             return True
-        if isinstance(expr, (ailment.Expr.BinaryOp, ailment.Expr.UnaryOp)) and expr.op in ailment.Expr.FLOAT_OPS:
+        if isinstance(expr, (BinaryOp, UnaryOp)) and expr.op in FLOAT_OPS:
             return True
-        if isinstance(expr, ailment.Expr.Load) and (
+        if isinstance(expr, Load) and (
             expr.tags.get("long_double_load") or expr.tags.get("data_type") in ("Ity_F32", "Ity_F64", "Ity_F128")
         ):
             return True
@@ -1078,7 +1086,7 @@ class SimEngineVRAIL(
             for tc in r.type_constraints
         )
 
-    def _handle_expr_Reinterpret(self, expr: ailment.Expr.Reinterpret):
+    def _handle_expr_Reinterpret(self, expr: Reinterpret):
         r = self._expr(expr.operand)
         typevar = None
         if r.typevar is not None:
@@ -1096,7 +1104,7 @@ class SimEngineVRAIL(
 
         return RichR(self.state.top(expr.to_bits), typevar=typevar)
 
-    def _handle_expr_StackBaseOffset(self, expr: ailment.Expr.StackBaseOffset):
+    def _handle_expr_StackBaseOffset(self, expr: StackBaseOffset):
         refbase_typevar = self.state.stack_offset_typevars.get(expr.offset, None)
         if refbase_typevar is None:
             # allocate a new type variable
@@ -1117,15 +1125,15 @@ class SimEngineVRAIL(
         return richr
 
     @ail_unop_handler
-    def _handle_unop_Reference(self, expr: ailment.Expr.UnaryOp):
+    def _handle_unop_Reference(self, expr: UnaryOp):
         operand = expr.operand
         # a stack-passed parameter is a stack variable of the caller's frame (e.g., Go's all-stack ABI0)
         is_stack_param = (
-            isinstance(operand, ailment.Expr.VirtualVariable)
+            isinstance(operand, VirtualVariable)
             and operand.was_parameter
-            and operand.parameter_category == ailment.Expr.VirtualVariableCategory.STACK
+            and operand.parameter_category == VirtualVariableCategory.STACK
         )
-        if isinstance(operand, ailment.Expr.VirtualVariable) and (operand.was_stack or is_stack_param):
+        if isinstance(operand, VirtualVariable) and (operand.was_stack or is_stack_param):
             vvar_id = self._mapped_vvarid(operand.varid)
             if expr.tags.get("extra_def", False):
                 self._assign_to_vvar(operand, self._top(operand.bits), dst=operand, vvar_id=vvar_id)
@@ -1166,7 +1174,7 @@ class SimEngineVRAIL(
         # TODO
         return self._top(expr.bits)
 
-    def _handle_expr_ITE(self, expr: ailment.Expr.ITE):
+    def _handle_expr_ITE(self, expr: ITE):
         self._expr(expr.cond)  # cond
         r0 = self._expr(expr.iftrue)
         r1 = self._expr(expr.iffalse)
@@ -1764,8 +1772,8 @@ class SimEngineVRAIL(
     def _handle_binop_Default(self, expr):
         arg0, arg1 = expr.operands
 
-        r0 = self._operand(arg0, expr.op in ailment.Expr.FLOAT_OPS)
-        r1 = self._operand(arg1, expr.op in ailment.Expr.FLOAT_OPS)
+        r0 = self._operand(arg0, expr.op in FLOAT_OPS)
+        r1 = self._operand(arg1, expr.op in FLOAT_OPS)
 
         if expr.op in _FP_MATH_BINOPS:
             return self._fp_math_result(expr, (r0, r1))

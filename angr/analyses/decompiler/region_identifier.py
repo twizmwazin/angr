@@ -8,10 +8,9 @@ from typing import Any, Literal, cast, overload
 
 import networkx
 
-from angr import ailment
 from angr.ailment import Block, Manager
 from angr.ailment.expression import Const
-from angr.ailment.statement import ConditionalJump, IncompleteSwitchCaseHeadStatement, Jump
+from angr.ailment.statement import ConditionalJump, IncompleteSwitchCaseHeadStatement, Jump, Label
 from angr.analyses.analysis import Analysis, register_analysis
 from angr.errors import AngrRuntimeError
 from angr.knowledge_plugins.functions.function import Function
@@ -783,36 +782,30 @@ class RegionIdentifier(Analysis):
                 last_stmts = self.cond_proc.get_last_statements(src)
                 for last_stmt in last_stmts:
                     if isinstance(last_stmt, ConditionalJump):
-                        if (
-                            isinstance(last_stmt.true_target, ailment.Expr.Const)
-                            and last_stmt.true_target.value == succ.addr
-                        ):
+                        if isinstance(last_stmt.true_target, Const) and last_stmt.true_target.value == succ.addr:
                             new_last_stmt = ConditionalJump(
                                 last_stmt.idx,
                                 last_stmt.condition,
-                                ailment.Expr.Const(self.ail_manager.next_atom(), condnode_addr, self.project.arch.bits),
+                                Const(self.ail_manager.next_atom(), condnode_addr, self.project.arch.bits),
                                 last_stmt.false_target,
                                 ins_addr=last_stmt.tags["ins_addr"],
                             )
-                        elif (
-                            isinstance(last_stmt.false_target, ailment.Expr.Const)
-                            and last_stmt.false_target.value == succ.addr
-                        ):
+                        elif isinstance(last_stmt.false_target, Const) and last_stmt.false_target.value == succ.addr:
                             new_last_stmt = ConditionalJump(
                                 last_stmt.idx,
                                 last_stmt.condition,
                                 last_stmt.true_target,
-                                ailment.Expr.Const(self.ail_manager.next_atom(), condnode_addr, self.project.arch.bits),
+                                Const(self.ail_manager.next_atom(), condnode_addr, self.project.arch.bits),
                                 ins_addr=last_stmt.tags["ins_addr"],
                             )
                         else:
                             # none of the two branches is jumping out of the loop
                             continue
                     elif isinstance(last_stmt, Jump):
-                        if isinstance(last_stmt.target, ailment.Expr.Const):
+                        if isinstance(last_stmt.target, Const):
                             new_last_stmt = Jump(
                                 last_stmt.idx,
-                                ailment.Expr.Const(self.ail_manager.next_atom(), condnode_addr, self.project.arch.bits),
+                                Const(self.ail_manager.next_atom(), condnode_addr, self.project.arch.bits),
                                 ins_addr=last_stmt.tags["ins_addr"],
                             )
                         else:
@@ -1188,7 +1181,7 @@ class RegionIdentifier(Analysis):
             if node in seen or node not in within or not isinstance(node, Block):
                 return False
             seen.add(node)
-            stmts = [stmt for stmt in node.statements if not isinstance(stmt, ailment.Stmt.Label)]
+            stmts = [stmt for stmt in node.statements if not isinstance(stmt, Label)]
             if len(stmts) != 1 or not isinstance(stmts[0], Jump) or graph.out_degree(node) != 1:
                 return False
             node = next(iter(graph.successors(node)))

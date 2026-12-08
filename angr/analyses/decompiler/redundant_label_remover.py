@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from angr import ailment
+from angr.ailment.expression import Const
+from angr.ailment.statement import ConditionalJump, Jump, Label
 
 from .sequence_walker import SequenceWalker
 from .structurer_nodes import SequenceNode
@@ -22,7 +24,7 @@ class RedundantLabelRemover:
         self.root = node
         self._jump_targets = jump_targets
 
-        self._labels_to_remove: set[ailment.Stmt.Label] = set()
+        self._labels_to_remove: set[Label] = set()
         self._new_jump_target: dict[tuple[int, int], tuple[int, int]] = {}
 
         handlers0 = {
@@ -68,7 +70,7 @@ class RedundantLabelRemover:
             if isinstance(node_, ailment.Block):
                 if node_.statements:
                     for stmt in node_.statements:
-                        if isinstance(stmt, ailment.Stmt.Label) and "ins_addr" in stmt.tags:
+                        if isinstance(stmt, Label) and "ins_addr" in stmt.tags:
                             if last_label_addr is None:
                                 # record the label address
                                 last_label_addr = stmt.tags["ins_addr"], stmt.tags.get("block_idx")
@@ -92,7 +94,7 @@ class RedundantLabelRemover:
             while True:
                 for idx, stmt in enumerate(block.statements):
                     if (
-                        isinstance(stmt, ailment.Stmt.Label)
+                        isinstance(stmt, Label)
                         and "ins_addr" in stmt.tags
                         and (
                             (stmt.tags["ins_addr"], stmt.tags.get("block_idx")) not in self._jump_targets
@@ -108,24 +110,24 @@ class RedundantLabelRemover:
             # statement objects are shared between a block and its copies (and so between a structuring probe and
             # the graph it probed), so a retargeted jump is a new statement written into this block only
             first_stmt = first_nonlabel_nonphi_statement(block)
-            if isinstance(first_stmt, ailment.Stmt.ConditionalJump):
+            if isinstance(first_stmt, ConditionalJump):
                 new_first_stmt = None
-                if isinstance(first_stmt.true_target, ailment.Expr.Const):
+                if isinstance(first_stmt.true_target, Const):
                     tpl = first_stmt.true_target.value, first_stmt.true_target_idx
                     if tpl in self._new_jump_target:
                         new_first_stmt = first_stmt.copy_with(
-                            true_target=ailment.Expr.Const(
+                            true_target=Const(
                                 first_stmt.true_target.idx,
                                 self._new_jump_target[tpl][0],
                                 first_stmt.true_target.bits,
                                 **first_stmt.true_target.tags,
                             )
                         )
-                if isinstance(first_stmt.false_target, ailment.Expr.Const):
+                if isinstance(first_stmt.false_target, Const):
                     tpl = first_stmt.false_target.value, first_stmt.false_target_idx
                     if tpl in self._new_jump_target:
                         new_first_stmt = (new_first_stmt or first_stmt).copy_with(
-                            false_target=ailment.Expr.Const(
+                            false_target=Const(
                                 first_stmt.false_target.idx,
                                 self._new_jump_target[tpl][0],
                                 first_stmt.false_target.bits,
@@ -139,11 +141,11 @@ class RedundantLabelRemover:
 
             if block.statements:
                 last_stmt = block.statements[-1]
-                if isinstance(last_stmt, ailment.Stmt.Jump) and isinstance(last_stmt.target, ailment.Expr.Const):
+                if isinstance(last_stmt, Jump) and isinstance(last_stmt.target, Const):
                     tpl = last_stmt.target.value, last_stmt.target_idx
                     if tpl in self._new_jump_target:
                         new_last_stmt = last_stmt.copy_with(
-                            target=ailment.Expr.Const(
+                            target=Const(
                                 last_stmt.target.idx,
                                 self._new_jump_target[tpl][0],
                                 last_stmt.target.bits,

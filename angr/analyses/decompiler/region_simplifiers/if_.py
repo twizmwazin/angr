@@ -4,6 +4,8 @@ from __future__ import annotations
 import logging
 
 from angr import ailment
+from angr.ailment.expression import Const
+from angr.ailment.statement import ConditionalJump
 from angr.analyses.decompiler.sequence_walker import SequenceWalker
 from angr.analyses.decompiler.structurer_nodes import (
     CascadingConditionNode,
@@ -102,11 +104,11 @@ class IfSimplifier(SequenceWalker):
         :return:
         """
 
-        if block.statements and isinstance(block.statements[-1], ailment.Stmt.ConditionalJump):
-            cond_stmt = block.statements[-1]  # ailment.Stmt.ConditionalJump
+        if block.statements and isinstance(block.statements[-1], ConditionalJump):
+            cond_stmt = block.statements[-1]  # ConditionalJump
             if (
                 isinstance(successor, ConditionNode)
-                and isinstance(cond_stmt.true_target, ailment.Expr.Const)
+                and isinstance(cond_stmt.true_target, Const)
                 and (
                     (
                         (successor.true_node is not None and cond_stmt.true_target.value == successor.true_node.addr)

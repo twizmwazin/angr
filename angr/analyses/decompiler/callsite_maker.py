@@ -6,8 +6,25 @@ from typing import TYPE_CHECKING, Any, cast
 
 import archinfo
 
-from angr.ailment import Const, Expr, Stmt
+from angr.ailment import Const
+from angr.ailment.expression import (
+    BinaryOp,
+    BinaryOpKind,
+    Call,
+    ComboRegister,
+    Convert,
+    Expression,
+    Extract,
+    Insert,
+    Load,
+    Phi,
+    Register,
+    StackBaseOffset,
+    VirtualVariable,
+    VirtualVariableCategory,
+)
 from angr.ailment.manager import Manager
+from angr.ailment.statement import Assignment, SideEffectStatement, Statement, Store
 from angr.analyses.s_reaching_definitions import SRDAView
 from angr.calling_conventions import (
     SimArrayArg,
@@ -90,26 +107,26 @@ class CallSiteMaker:
 
         last_stmt = self.block.statements[-1]
 
-        if isinstance(last_stmt, Stmt.SideEffectStatement):
+        if isinstance(last_stmt, SideEffectStatement):
             call_expr = last_stmt.expr
-        elif isinstance(last_stmt, Stmt.Assignment) and isinstance(last_stmt.src, Expr.Call):
+        elif isinstance(last_stmt, Assignment) and isinstance(last_stmt.src, Call):
             call_expr = last_stmt.src
         elif (
-            isinstance(last_stmt, Stmt.Assignment)
-            and isinstance(last_stmt.src, Expr.Convert)
-            and isinstance(last_stmt.src.operand, Expr.Call)
+            isinstance(last_stmt, Assignment)
+            and isinstance(last_stmt.src, Convert)
+            and isinstance(last_stmt.src.operand, Call)
         ):
             call_expr = last_stmt.src.operand
         elif (
-            isinstance(last_stmt, Stmt.Assignment)
-            and isinstance(last_stmt.src, Expr.Insert)
-            and isinstance(last_stmt.src.value, Expr.Call)
+            isinstance(last_stmt, Assignment)
+            and isinstance(last_stmt.src, Insert)
+            and isinstance(last_stmt.src.value, Call)
         ):
             call_expr = last_stmt.src.value
         elif (
-            isinstance(last_stmt, Stmt.Assignment)
-            and isinstance(last_stmt.src, Expr.Extract)
-            and isinstance(last_stmt.src.base, Expr.Call)
+            isinstance(last_stmt, Assignment)
+            and isinstance(last_stmt.src, Extract)
+            and isinstance(last_stmt.src.base, Call)
         ):
             call_expr = last_stmt.src.base
         else:
@@ -216,7 +233,7 @@ class CallSiteMaker:
                     if value_and_def is not None:
                         vvar_def = value_and_def[1]
                         arg_vvars.append(vvar_def)
-                        vvar_use = Expr.VirtualVariable(
+                        vvar_use = VirtualVariable(
                             self._ail_manager.next_atom(),
                             vvar_def.varid,
                             vvar_def.bits,
@@ -228,20 +245,17 @@ class CallSiteMaker:
                         vvar_def_reg_offset = None
                         if vvar_def.was_reg:
                             vvar_def_reg_offset = vvar_def.reg_offset
-                        elif (
-                            vvar_def.was_parameter
-                            and vvar_def.parameter_category == Expr.VirtualVariableCategory.REGISTER
-                        ):
+                        elif vvar_def.was_parameter and vvar_def.parameter_category == VirtualVariableCategory.REGISTER:
                             vvar_def_reg_offset = vvar_def.parameter_reg_offset
 
                         if vvar_def_reg_offset is not None and offset > vvar_def_reg_offset:
                             # we need to shift the value
-                            vvar_use = Expr.BinaryOp(
+                            vvar_use = BinaryOp(
                                 self._ail_manager.next_atom(),
-                                Expr.BinaryOpKind.Shr,
+                                BinaryOpKind.Shr,
                                 [
                                     vvar_use,
-                                    Expr.Const(
+                                    Const(
                                         self._ail_manager.next_atom(),
                                         (offset - vvar_def_reg_offset) * 8,
                                         8,
@@ -251,7 +265,7 @@ class CallSiteMaker:
                             )
                         if vvar_def.size > arg_loc.size:
                             # we need to narrow the value
-                            vvar_use = Expr.Convert(
+                            vvar_use = Convert(
                                 self._ail_manager.next_atom(),
                                 vvar_use.bits,
                                 arg_loc.size * self.project.arch.byte_width,
@@ -261,7 +275,7 @@ class CallSiteMaker:
                             )
                         arg_expr = vvar_use
                     else:
-                        reg = Expr.Register(
+                        reg = Register(
                             self._atom_idx(),
                             offset,
                             size * 8,
@@ -285,7 +299,7 @@ class CallSiteMaker:
                     assert False, "Unreachable"
 
                 if arg_expr is not None and dereference_size is not None:
-                    arg_expr = Expr.Load(self._atom_idx(), arg_expr, dereference_size, endness=archinfo.Endness.BE)
+                    arg_expr = Load(self._atom_idx(), arg_expr, dereference_size, endness=archinfo.Endness.BE)
                 if arg_expr is not None:
                     args.append(arg_expr)
 
@@ -297,19 +311,19 @@ class CallSiteMaker:
             # check if the last statement is storing the return address onto the top of the stack
             for stmt_idx_r, the_stmt in enumerate(reversed(new_stmts)):
                 stmt_idx = len(new_stmts) - 1 - stmt_idx_r
-                if isinstance(the_stmt, Stmt.SideEffectStatement):
+                if isinstance(the_stmt, SideEffectStatement):
                     break
-                if isinstance(the_stmt, Stmt.Assignment):
-                    if not (isinstance(the_stmt.dst, Expr.VirtualVariable) and the_stmt.dst.was_stack):
+                if isinstance(the_stmt, Assignment):
+                    if not (isinstance(the_stmt.dst, VirtualVariable) and the_stmt.dst.was_stack):
                         continue
                     src = the_stmt.src
                     varid = the_stmt.dst.varid
-                elif isinstance(the_stmt, Stmt.Store):
+                elif isinstance(the_stmt, Store):
                     src = the_stmt.data
                     varid = None
                 else:
                     continue
-                if isinstance(src, Expr.Const) and src.value == self.block.addr + self.block.original_size:
+                if isinstance(src, Const) and src.value == self.block.addr + self.block.original_size:
                     # yes it is!
                     if varid is not None:
                         self.removed_vvar_ids.add(varid)
@@ -326,14 +340,14 @@ class CallSiteMaker:
             if lr_offset is not None:
                 for stmt_idx_r, the_stmt in enumerate(reversed(new_stmts)):
                     stmt_idx = len(new_stmts) - 1 - stmt_idx_r
-                    if isinstance(the_stmt, Stmt.SideEffectStatement):
+                    if isinstance(the_stmt, SideEffectStatement):
                         break
-                    if not isinstance(the_stmt, Stmt.Assignment):
+                    if not isinstance(the_stmt, Assignment):
                         continue
-                    if isinstance(the_stmt.dst, Expr.Register) and the_stmt.dst.reg_offset == lr_offset:
+                    if isinstance(the_stmt.dst, Register) and the_stmt.dst.reg_offset == lr_offset:
                         varid = None
                     elif (
-                        isinstance(the_stmt.dst, Expr.VirtualVariable)
+                        isinstance(the_stmt.dst, VirtualVariable)
                         and the_stmt.dst.was_reg
                         and the_stmt.dst.reg_offset == lr_offset
                     ):
@@ -378,7 +392,7 @@ class CallSiteMaker:
                         arg.size,
                     )
 
-        if isinstance(last_stmt, Stmt.SideEffectStatement):
+        if isinstance(last_stmt, SideEffectStatement):
             ret_expr = last_stmt.ret_expr
             fp_ret_expr = last_stmt.fp_ret_expr
         else:
@@ -400,7 +414,7 @@ class CallSiteMaker:
             else:
                 fp_ret_expr = None
 
-        if isinstance(ret_expr, Expr.Register) and cc is not None and prototype is not None:
+        if isinstance(ret_expr, Register) and cc is not None and prototype is not None:
             ret_expr = self._combo_ret_expr(ret_expr, cc, prototype)
 
         ret_type_bits = None
@@ -412,16 +426,12 @@ class CallSiteMaker:
             ret_type_bits = prototype.returnty.with_arch(self.project.arch).size
             if ret_type_bits is not None:
                 # Narrow the return expression to match the prototype's return type
-                if (
-                    ret_expr is not None
-                    and not isinstance(ret_expr, Expr.VirtualVariable)
-                    and ret_expr.bits > ret_type_bits
-                ):
+                if ret_expr is not None and not isinstance(ret_expr, VirtualVariable) and ret_expr.bits > ret_type_bits:
                     ret_expr = ret_expr.copy()
                     ret_expr.bits = ret_type_bits
                 if (
                     fp_ret_expr is not None
-                    and not isinstance(fp_ret_expr, Expr.VirtualVariable)
+                    and not isinstance(fp_ret_expr, VirtualVariable)
                     and fp_ret_expr.bits > ret_type_bits
                 ):
                     fp_ret_expr = fp_ret_expr.copy()
@@ -431,7 +441,7 @@ class CallSiteMaker:
         tags.pop("arg_vvars", None)
         if func is not None:
             tags["is_prototype_guessed"] = func.is_prototype_guessed_for(self.flavor)
-        new_call = Expr.Call(
+        new_call = Call(
             call_expr.idx,
             call_expr.target,
             args=args,
@@ -445,19 +455,19 @@ class CallSiteMaker:
         hidden_result = self._hidden_result_pointer(cc, prototype)
         if hidden_result is not None and ret_expr is not None:
             hidden_ptr_bits = self.project.arch.registers[hidden_result[0].reg_name][1] * self.project.arch.byte_width
-            if not isinstance(ret_expr, Expr.Register) or ret_expr.bits != hidden_ptr_bits:
+            if not isinstance(ret_expr, Register) or ret_expr.bits != hidden_ptr_bits:
                 hidden_result = None
-        if isinstance(last_stmt, Stmt.Assignment):
+        if isinstance(last_stmt, Assignment):
             if not new_call.bits:
                 new_call.bits = last_stmt.src.bits
-            new_stmt = Stmt.Assignment(last_stmt.idx, last_stmt.dst, new_call, **last_stmt.tags)
+            new_stmt = Assignment(last_stmt.idx, last_stmt.dst, new_call, **last_stmt.tags)
         elif stack_result is not None:
             # the callee leaves its result in the caller's frame (Go's ABI0): the call defines that slot
             sp_offset, size = stack_result
             new_call.bits = size * self.project.arch.byte_width
-            new_stmt = Stmt.Store(
+            new_stmt = Store(
                 call_expr.idx,
-                Expr.StackBaseOffset(self._atom_idx(), self.project.arch.bits, sp_offset),
+                StackBaseOffset(self._atom_idx(), self.project.arch.bits, sp_offset),
                 new_call,
                 size,
                 self.project.arch.memory_endness,
@@ -467,9 +477,9 @@ class CallSiteMaker:
             # the callee writes its result in the hidden pointer and returns the pointer in the return register
             ptr_loc, size = hidden_result
             if ret_expr is not None:
-                new_stmts.append(Stmt.Assignment(self._atom_idx(), ret_expr, self._reg_expr(ptr_loc, tags), **tags))
+                new_stmts.append(Assignment(self._atom_idx(), ret_expr, self._reg_expr(ptr_loc, tags), **tags))
             new_call.bits = size * self.project.arch.byte_width
-            new_stmt = Stmt.Store(
+            new_stmt = Store(
                 call_expr.idx,
                 self._reg_expr(ptr_loc, tags),
                 new_call,
@@ -483,7 +493,7 @@ class CallSiteMaker:
                     new_call.bits = ret_expr.bits
                 elif fp_ret_expr is not None:
                     new_call.bits = fp_ret_expr.bits
-            new_stmt = Stmt.SideEffectStatement(
+            new_stmt = SideEffectStatement(
                 call_expr.idx,
                 new_call,
                 ret_expr=ret_expr,
@@ -497,7 +507,7 @@ class CallSiteMaker:
 
         self.result_block = new_block
 
-    def _stack_result_slot(self, cc, prototype, call_expr: Expr.Expression) -> tuple[int, int] | None:
+    def _stack_result_slot(self, cc, prototype, call_expr: Expression) -> tuple[int, int] | None:
         """(stack offset, size) of a result returned on the stack, relative to this function's stack base."""
         if (
             cc is None
@@ -546,10 +556,10 @@ class CallSiteMaker:
             return None
         return ret_loc.ptr_loc, returnty.size // self.project.arch.byte_width
 
-    def _reg_expr(self, loc: SimRegArg, tags: dict) -> Expr.Register:
+    def _reg_expr(self, loc: SimRegArg, tags: dict) -> Register:
         reg_offset, reg_size = self.project.arch.registers[loc.reg_name]
         tags = {k: v for k, v in tags.items() if k != "reg_name"}
-        return Expr.Register(
+        return Register(
             self._atom_idx(), reg_offset, reg_size * self.project.arch.byte_width, reg_name=loc.reg_name, **tags
         )
 
@@ -565,14 +575,14 @@ class CallSiteMaker:
             return None
 
         stmt = self.block.statements[def_.codeloc.stmt_idx]
-        if isinstance(stmt, Stmt.Assignment):
+        if isinstance(stmt, Assignment):
             return stmt.dst
-        if isinstance(stmt, Stmt.Store):
+        if isinstance(stmt, Store):
             return stmt.addr
         l.warning("TODO: Unsupported statement type %s for definitions.", stmt.kind_name)
         return None
 
-    def _x87_arg_offset(self, index: int, call_stmt: Stmt.Statement) -> int:
+    def _x87_arg_offset(self, index: int, call_stmt: Statement) -> int:
         """The register holding st(index) at the call site (ftop is 0 there unless IRegisterResolver says otherwise)."""
         ins_addr = call_stmt.tags.get("ins_addr")
         ftop = 0
@@ -582,7 +592,7 @@ class CallSiteMaker:
 
     def _resolve_register_argument(
         self, arg_loc: SimRegArg, offset: int | None = None
-    ) -> tuple[Expr.Expression | None, Expr.VirtualVariable] | None:
+    ) -> tuple[Expression | None, VirtualVariable] | None:
         if offset is None:
             offset = arg_loc.check_offset(self.project.arch)
 
@@ -600,13 +610,13 @@ class CallSiteMaker:
 
             if vvar is not None:
                 vvar_value = view.get_vvar_value(vvar)
-                if not isinstance(vvar_value, Expr.Phi):
+                if not isinstance(vvar_value, Phi):
                     return vvar_value, vvar
                 return None, vvar
 
         return None
 
-    def _resolve_stack_argument(self, call_stmt: Expr.Call, arg_loc: SimStackArg, cc: SimCC | None) -> tuple[Any, Any]:
+    def _resolve_stack_argument(self, call_stmt: Call, arg_loc: SimStackArg, cc: SimCC | None) -> tuple[Any, Any]:
         assert self._stack_pointer_tracker is not None
 
         size = arg_loc.size
@@ -636,10 +646,10 @@ class CallSiteMaker:
                 if vvar is not None:
                     # FIXME: vvar may be larger than that we ask; we may need to chop the correct value of vvar
                     value = view.get_vvar_value(vvar)
-                    if value is not None and not isinstance(value, Expr.Phi):
-                        v: Expr.Expression = value
+                    if value is not None and not isinstance(value, Phi):
+                        v: Expression = value
                     else:
-                        v: Expr.Expression = Expr.VirtualVariable(
+                        v: Expression = VirtualVariable(
                             self._atom_idx(),
                             vvar.varid,
                             vvar.bits,
@@ -649,7 +659,7 @@ class CallSiteMaker:
                             ins_addr=call_addr,
                         )
                     if v.bits // self.project.arch.byte_width > size:
-                        v = Expr.Convert(
+                        v = Convert(
                             self._atom_idx(),
                             v.bits,
                             size * self.project.arch.byte_width,
@@ -659,17 +669,17 @@ class CallSiteMaker:
                         )
                     return None, v
 
-            return None, Expr.Load(
+            return None, Load(
                 self._atom_idx(),
-                Expr.StackBaseOffset(self._atom_idx(), self.project.arch.bits, sp_offset),
+                StackBaseOffset(self._atom_idx(), self.project.arch.bits, sp_offset),
                 size,
                 self.project.arch.memory_endness,
                 func_arg=True,
             )
 
-        return None, Expr.Load(
+        return None, Load(
             self._atom_idx(),
-            Expr.StackBaseOffset(self._atom_idx(), self.project.arch.bits, offset),
+            StackBaseOffset(self._atom_idx(), self.project.arch.bits, offset),
             size,
             self.project.arch.memory_endness,
             func_arg=True,
@@ -679,11 +689,11 @@ class CallSiteMaker:
     def _get_call_target(stmt):
         """
 
-        :param Stmt.Call stmt:
+        :param Call stmt:
         :return:
         """
 
-        if isinstance(stmt.target, Expr.Const):
+        if isinstance(stmt.target, Const):
             return stmt.target.value
 
         return None
@@ -707,12 +717,12 @@ class CallSiteMaker:
 
         return s
 
-    def _determine_variadic_arguments(self, func: Function, cc: SimCC, call_expr: Expr.Call) -> list[SimType]:
+    def _determine_variadic_arguments(self, func: Function, cc: SimCC, call_expr: Call) -> list[SimType]:
         if "printf" in func.name or "scanf" in func.name:
             return self._determine_variadic_arguments_for_format_strings(func, cc, call_expr)
         return []
 
-    def _determine_variadic_arguments_for_format_strings(self, func, cc: SimCC, call_expr: Expr.Call) -> list[SimType]:
+    def _determine_variadic_arguments_for_format_strings(self, func, cc: SimCC, call_expr: Call) -> list[SimType]:
         proto = func.get_prototype(self.flavor)
         if proto is None:
             # TODO: Support cases where prototypes are not available
@@ -778,7 +788,7 @@ class CallSiteMaker:
             return []
         return [spec.ty for spec in specifiers]
 
-    def _combo_ret_expr(self, ret_expr: Expr.Register, cc: SimCC, prototype: SimTypeFunction) -> Expr.Expression:
+    def _combo_ret_expr(self, ret_expr: Register, cc: SimCC, prototype: SimTypeFunction) -> Expression:
         """A scalar return value wider than a register (e.g., a long long in edx:eax on x86) defines every register
         the calling convention returns it in."""
         returnty = prototype.returnty
@@ -798,8 +808,8 @@ class CallSiteMaker:
         for loc in ret_loc.locations:
             assert isinstance(loc, SimRegArg)
             reg_offset, reg_size = self.project.arch.registers[loc.reg_name]
-            regs.append(Expr.Register(self._atom_idx(), reg_offset, reg_size * 8, reg_name=loc.reg_name, **tags))
-        return Expr.ComboRegister(self._atom_idx(), regs, **tags)
+            regs.append(Register(self._atom_idx(), reg_offset, reg_size * 8, reg_name=loc.reg_name, **tags))
+        return ComboRegister(self._atom_idx(), regs, **tags)
 
     def _expand_arglocs(
         self, arg_locs: list[SimFunctionArgument]

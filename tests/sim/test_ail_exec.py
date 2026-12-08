@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import angr
 from angr import ailment, claripy
+from angr.ailment.expression import Const, Convert
 from angr.analyses.decompiler.clinic import Clinic
 from angr.engines.ail.callstack import AILCallStack
 from angr.engines.ail.engine_light import SimEngineAILSimState
@@ -30,17 +31,17 @@ class TestAILExec(unittest.TestCase):
                 return self.value
 
         engine = object.__new__(_Engine)
-        operand = ailment.Expr.Const(None, 0, 128)
+        operand = Const(None, 0, 128)
         # lanes: 1.0, 2.0, 3.0, -4.0 -> truncating float-to-int keeps the sign of the last lane
         engine.value = claripy.BVV(0x3F800000_40000000_40400000_C0800000, 128)
-        f2i = ailment.Expr.Convert(
+        f2i = Convert(
             None,
             128,
             128,
             True,
             operand,
-            from_type=ailment.Expr.Convert.TYPE_FP,
-            to_type=ailment.Expr.Convert.TYPE_INT,
+            from_type=Convert.TYPE_FP,
+            to_type=Convert.TYPE_INT,
             rounding_mode=RoundingMode.RM_TowardsZero,
             vector_count=4,
         )
@@ -49,14 +50,14 @@ class TestAILExec(unittest.TestCase):
         assert r.concrete and r.concrete_value == 0x00000001_00000002_00000003_FFFFFFFC
 
         engine.value = claripy.BVV(0x00000001_00000002_00000003_FFFFFFFC, 128)
-        i2f = ailment.Expr.Convert(
+        i2f = Convert(
             None,
             128,
             128,
             True,
             operand,
-            from_type=ailment.Expr.Convert.TYPE_INT,
-            to_type=ailment.Expr.Convert.TYPE_FP,
+            from_type=Convert.TYPE_INT,
+            to_type=Convert.TYPE_FP,
             vector_count=4,
         )
         r = engine._handle_expr_Convert(i2f)  # pylint: disable=protected-access
@@ -71,7 +72,7 @@ class TestAILExec(unittest.TestCase):
                 return self.value
 
         engine = object.__new__(_Engine)
-        operand = ailment.Expr.Const(None, 0, 64)
+        operand = Const(None, 0, 64)
         # No rounding mode means a C cast, which truncates
         for value, rm, expected in (
             (1.5, RoundingMode.RM_TowardsZero, 1),
@@ -81,14 +82,14 @@ class TestAILExec(unittest.TestCase):
             (2.5, RoundingMode.RM_NearestTiesAwayFromZero, 3),
         ):
             engine.value = claripy.FPV(value, claripy.FSORT_DOUBLE)
-            conv = ailment.Expr.Convert(
+            conv = Convert(
                 None,
                 64,
                 32,
                 True,
                 operand,
-                from_type=ailment.Expr.Convert.TYPE_FP,
-                to_type=ailment.Expr.Convert.TYPE_INT,
+                from_type=Convert.TYPE_FP,
+                to_type=Convert.TYPE_INT,
                 rounding_mode=rm,
             )
             r = engine._handle_expr_Convert(conv)  # pylint: disable=protected-access

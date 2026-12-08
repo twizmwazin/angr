@@ -16,6 +16,7 @@ from cle.backends.elf.compilation_unit import CompilationUnit
 from cle.backends.elf.variable import Variable
 
 from angr import ailment
+from angr.ailment.expression import VirtualVariable
 from angr.enums import Flavors
 from angr.keyed_region import KeyedRegion
 from angr.knowledge_plugins.plugin import KnowledgeBasePlugin
@@ -752,7 +753,7 @@ class VariableManagerInternal(Serializable):
         atom: ailment.expression.Atom | None = None,
     ):
         atom_hash = (hash(atom) & 0xFFFF_FFFF) if atom is not None else None
-        vvar_id = atom.varid if isinstance(atom, ailment.Expr.VirtualVariable) else None
+        vvar_id = atom.varid if isinstance(atom, VirtualVariable) else None
         self.record_variable_access_by_hash(sort, variable, offset, location, atom_hash, vvar_id, overwrite=overwrite)
 
     def record_variable_access_by_hash(
@@ -788,7 +789,7 @@ class VariableManagerInternal(Serializable):
         atom: ailment.expression.Atom | None = None,
     ):
         atom_hash = (hash(atom) & 0xFFFF_FFFF) if atom is not None else None
-        vvar_id = atom.varid if isinstance(atom, ailment.Expr.VirtualVariable) else None
+        vvar_id = atom.varid if isinstance(atom, VirtualVariable) else None
         self.record_variable_by_hash(location, variable, offset, atom_hash, vvar_id, overwrite=overwrite)
 
     def record_variable_by_hash(

@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING, Any
 
 from angr import ailment
 from angr.ailment import BinaryOpKind, UnaryOp, UnaryOpKind
-from angr.ailment.expression import negate
+from angr.ailment.expression import BinaryOp, Const, Expression, VirtualVariable, negate
+from angr.ailment.statement import ConditionalJump, Jump, Label
 from angr.analyses.decompiler.condition_processor import ConditionProcessor, EmptyBlockNotice
 from angr.analyses.decompiler.sequence_walker import SequenceWalker
 from angr.analyses.decompiler.structurer_nodes import (
@@ -100,7 +101,7 @@ class SwitchClusterFinder(SequenceWalker):
         self.walk(node)
 
     def _handle_Block(self, node: ailment.Block, parent=None, **kwargs):  # pylint:disable=unused-argument
-        if node.statements and isinstance(node.statements[-1], ailment.Stmt.ConditionalJump):
+        if node.statements and isinstance(node.statements[-1], ConditionalJump):
             cond = node.statements[-1].condition
             self._process_condition(cond, node, parent)
 
@@ -116,12 +117,12 @@ class SwitchClusterFinder(SequenceWalker):
         self.var2switches[variable].append(scr)
         return super()._handle_SwitchCase(node, parent=parent, **kwargs)
 
-    def _process_condition(self, cond: ailment.Expr.Expression, node: ConditionNode | ailment.Block, parent):
+    def _process_condition(self, cond: Expression, node: ConditionNode | ailment.Block, parent):
         negated = False
-        if isinstance(cond, ailment.Expr.UnaryOp) and cond.op == UnaryOpKind.Not:
+        if isinstance(cond, UnaryOp) and cond.op == UnaryOpKind.Not:
             negated = True
             cond = cond.operand
-        if isinstance(cond, ailment.Expr.BinaryOp) and cond.op in {
+        if isinstance(cond, BinaryOp) and cond.op in {
             BinaryOpKind.CmpLE,
             BinaryOpKind.CmpLT,
             BinaryOpKind.CmpGE,
@@ -131,14 +132,14 @@ class SwitchClusterFinder(SequenceWalker):
         }:
             v = None
             variable = None
-            if isinstance(cond.operands[1], ailment.Expr.Const):
+            if isinstance(cond.operands[1], Const):
                 v = cond.operands[1].value
-            if isinstance(cond.operands[0], ailment.Expr.VirtualVariable):
+            if isinstance(cond.operands[0], VirtualVariable):
                 # there we go
                 variable = self._variable_map.variable(cond.operands[0])
 
             if v is not None and variable is not None:
-                real_op = ailment.Expr.BinaryOp.COMPARISON_NEGATION[cond.op] if negated else cond.op
+                real_op = BinaryOp.COMPARISON_NEGATION[cond.op] if negated else cond.op
                 # eliminate equal
                 if real_op == BinaryOpKind.CmpLE:
                     real_op = CmpOp.LT
@@ -187,25 +188,21 @@ def is_simple_jump_node(node, case_addrs, targets: set[int] | None = None) -> bo
         return all(is_simple_jump_node(nn, case_addrs) for nn in node.nodes)
     if isinstance(node, ailment.Block):
         for stmt in node.statements:
-            if isinstance(stmt, ailment.Stmt.Label):
+            if isinstance(stmt, Label):
                 pass
-            elif (
-                isinstance(stmt, ailment.Stmt.Jump)
-                and isinstance(stmt.target, ailment.Expr.Const)
-                and stmt.target.value in case_addrs
-            ):
+            elif isinstance(stmt, Jump) and isinstance(stmt.target, Const) and stmt.target.value in case_addrs:
                 if targets is not None:
                     targets.add(stmt.target.value)
-            elif isinstance(stmt, ailment.Stmt.ConditionalJump):
+            elif isinstance(stmt, ConditionalJump):
                 ok = False
                 if stmt.true_target is None or (
-                    isinstance(stmt.true_target, ailment.Expr.Const) and stmt.true_target.value in case_addrs
+                    isinstance(stmt.true_target, Const) and stmt.true_target.value in case_addrs
                 ):
                     ok = True
                     if stmt.true_target is not None and targets is not None:
                         targets.add(stmt.true_target.value)
                 if stmt.false_target is None or (
-                    isinstance(stmt.false_target, ailment.Expr.Const) and stmt.false_target.value in case_addrs
+                    isinstance(stmt.false_target, Const) and stmt.false_target.value in case_addrs
                 ):
                     ok = True
                     if stmt.false_target is not None and targets is not None:
@@ -317,8 +314,8 @@ def simplify_switch_clusters(
                     # parse the jump target out of the manually created default node
                     if (
                         isinstance(dn, ailment.Block)
-                        and isinstance(dn.statements[-1], ailment.Stmt.Jump)
-                        and isinstance(dn.statements[-1].target, ailment.Expr.Const)
+                        and isinstance(dn.statements[-1], Jump)
+                        and isinstance(dn.statements[-1].target, Const)
                     ):
                         default_node_addrs.add(dn.statements[-1].target.value)
                     else:
@@ -630,12 +627,12 @@ def simplify_lowered_switches_core(
             )
         cases[k] = case_node
 
-    if not isinstance(outermost_node.condition.operands[0], ailment.Expr.Const) and isinstance(
-        outermost_node.condition.operands[1], ailment.Expr.Const
+    if not isinstance(outermost_node.condition.operands[0], Const) and isinstance(
+        outermost_node.condition.operands[1], Const
     ):
         switch_expr = outermost_node.condition.operands[0]
-    elif not isinstance(outermost_node.condition.operands[1], ailment.Expr.Const) and isinstance(
-        outermost_node.condition.operands[0], ailment.Expr.Const
+    elif not isinstance(outermost_node.condition.operands[1], Const) and isinstance(
+        outermost_node.condition.operands[0], Const
     ):
         switch_expr = outermost_node.condition.operands[1]
     else:

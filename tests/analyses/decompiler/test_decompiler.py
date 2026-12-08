@@ -2,6 +2,9 @@
 # pylint: disable=missing-class-docstring,no-self-use,line-too-long,no-member
 from __future__ import annotations
 
+from angr.ailment.expression import VirtualVariable
+from angr.ailment.statement import SideEffectStatement
+
 __package__ = __package__ or "tests.analyses.decompiler"  # pylint:disable=redefined-builtin
 
 import logging
@@ -4103,9 +4106,9 @@ class TestDecompiler(unittest.TestCase):
             for target_node in target_nodes:
                 # these are the two calls, their last arg should actually be r14
                 assert target_node.statements
-                assert isinstance(target_node.statements[-1], ailment.Stmt.SideEffectStatement)
+                assert isinstance(target_node.statements[-1], SideEffectStatement)
                 arg = target_node.statements[-1].expr.args[2]
-                assert isinstance(arg, ailment.Expr.VirtualVariable)
+                assert isinstance(arg, VirtualVariable)
                 assert arg.was_reg
                 assert arg.reg_offset == proj.arch.registers["r14"][0]
 

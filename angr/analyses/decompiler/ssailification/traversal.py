@@ -5,6 +5,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from angr import ailment
+from angr.ailment.expression import VirtualVariable, VirtualVariableCategory
 from angr.analyses.decompiler.ailgraph_walker import traverse_in_order
 from angr.enums import Flavors
 from angr.utils.ssa import get_reg_offset_base_and_size
@@ -36,7 +37,7 @@ class TraversalAnalysis:
         bp_as_gpr: bool,
         stackvars: bool,
         tmps: bool,
-        func_args: set[ailment.Expr.VirtualVariable],
+        func_args: set[VirtualVariable],
         functions: Callable[[int | str], Function | None] | None,
         variable_map=None,
         ail_manager=None,
@@ -93,7 +94,7 @@ class TraversalAnalysis:
         # update it with function arguments
         if self._func_args:
             for func_arg in self._func_args:
-                if func_arg.parameter_category == ailment.Expr.VirtualVariableCategory.REGISTER:
+                if func_arg.parameter_category == VirtualVariableCategory.REGISTER:
                     reg_offset = func_arg.parameter_reg_offset
                     assert reg_offset is not None
                     reg_size = func_arg.size
@@ -104,7 +105,7 @@ class TraversalAnalysis:
                     )
                     if basereg_size != reg_size or basereg_offset != reg_offset:
                         state.live_registers[basereg_offset].update(())
-                elif func_arg.parameter_category == ailment.Expr.VirtualVariableCategory.STACK:
+                elif func_arg.parameter_category == VirtualVariableCategory.STACK:
                     offset = func_arg.parameter_stack_offset
                     assert offset is not None
                     state.live_stackvars[offset].update(())

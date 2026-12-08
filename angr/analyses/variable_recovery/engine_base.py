@@ -5,6 +5,7 @@ import logging
 from typing import Any, Generic, TypeVar, cast
 
 from angr import ailment, claripy
+from angr.ailment.expression import VirtualVariableCategory
 from angr.analyses.typehoon import typeconsts, typevars
 from angr.analyses.typehoon.typevars import AddN, DerivedTypeVariable, Load, Store, SubN, TypeVariable
 from angr.analyses.variable_recovery.variable_recovery_base import VariableRecoveryStateBase
@@ -1267,7 +1268,7 @@ class SimEngineVRBase[VRStateType: VariableRecoveryStateBase, BlockType: BlockPr
         if value is None and vvar.was_reg:
             return self._read_from_register(vvar.reg_offset, vvar.size, expr=vvar, create_variable=True)
 
-        if vvar.category == ailment.Expr.VirtualVariableCategory.REGISTER and vvar.oident in (
+        if vvar.category == VirtualVariableCategory.REGISTER and vvar.oident in (
             self.project.arch.sp_offset,
             self.project.arch.ip_offset,
         ):
@@ -1281,7 +1282,7 @@ class SimEngineVRBase[VRStateType: VariableRecoveryStateBase, BlockType: BlockPr
 
             # is there already a variable?
             variable = None
-            if vvar.category == ailment.Expr.VirtualVariableCategory.REGISTER:
+            if vvar.category == VirtualVariableCategory.REGISTER:
                 var_candidates: list[tuple[SimVariable, int | None]] = self.state.variable_manager[
                     self.func_addr
                 ].find_variables_by_stmt(
@@ -1297,7 +1298,7 @@ class SimEngineVRBase[VRStateType: VariableRecoveryStateBase, BlockType: BlockPr
                 if existing_vars:
                     variable, _ = existing_vars[0]
                     value = self.state.annotate_with_variables(value, [(0, variable)])
-            elif vvar.category == ailment.Expr.VirtualVariableCategory.STACK:
+            elif vvar.category == VirtualVariableCategory.STACK:
                 var_candidates: list[tuple[SimVariable, int | None]] = self.state.variable_manager[
                     self.func_addr
                 ].find_variables_by_stmt(
@@ -1316,7 +1317,7 @@ class SimEngineVRBase[VRStateType: VariableRecoveryStateBase, BlockType: BlockPr
 
             if variable is None and create_variable:
                 # create a new variable if necessary
-                if vvar.category == ailment.Expr.VirtualVariableCategory.REGISTER:
+                if vvar.category == VirtualVariableCategory.REGISTER:
                     variable = SimRegisterVariable(
                         vvar.reg_offset,
                         vvar.size,
@@ -1325,7 +1326,7 @@ class SimEngineVRBase[VRStateType: VariableRecoveryStateBase, BlockType: BlockPr
                     )
                     value = self.state.annotate_with_variables(value, [(0, variable)])
                     self.state.variable_manager[self.func_addr].add_variable("register", vvar.reg_offset, variable)
-                elif vvar.category == ailment.Expr.VirtualVariableCategory.STACK:
+                elif vvar.category == VirtualVariableCategory.STACK:
                     covering = self._covering_stack_variable(vvar)
                     if covering is not None:
                         variable, var_offset = covering
@@ -1340,12 +1341,12 @@ class SimEngineVRBase[VRStateType: VariableRecoveryStateBase, BlockType: BlockPr
                         )
                         value = self.state.annotate_with_variables(value, [(0, variable)])
                         self.state.variable_manager[self.func_addr].add_variable("stack", vvar.stack_offset, variable)
-                elif vvar.category == ailment.Expr.VirtualVariableCategory.PARAMETER:
+                elif vvar.category == VirtualVariableCategory.PARAMETER:
                     raise KeyError(f"Missing virtual variable for parameter {vvar}")
-                elif vvar.category == ailment.Expr.VirtualVariableCategory.TMP:
+                elif vvar.category == VirtualVariableCategory.TMP:
                     # we don't track variables for tmps
                     pass
-                elif vvar.category == ailment.Expr.VirtualVariableCategory.COMBO_REGISTER:
+                elif vvar.category == VirtualVariableCategory.COMBO_REGISTER:
                     variable = SimComboRegisterVariable(
                         vvar.reg_offsets,
                         vvar.size,
@@ -1366,10 +1367,7 @@ class SimEngineVRBase[VRStateType: VariableRecoveryStateBase, BlockType: BlockPr
             )
             variable_set.add(var)
 
-        if (
-            vvar.category == ailment.Expr.VirtualVariableCategory.REGISTER
-            and vvar.oident == self.project.arch.sp_offset
-        ):
+        if vvar.category == VirtualVariableCategory.REGISTER and vvar.oident == self.project.arch.sp_offset:
             # ignore sp
             typevar = None
             var = None

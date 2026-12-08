@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any, Self
 import archinfo
 
 from angr import ailment, claripy
+from angr.ailment.expression import Call, Const
+from angr.ailment.statement import Statement
 from angr.code_location import CodeLocation
 from angr.engines.light.engine import SimEngineLight
 from angr.errors import SimMemoryMissingError
@@ -34,9 +36,9 @@ class CallExprFinder(ailment.AILBlockRewriter):
     def _handle_Call(
         self,
         expr_idx: int,
-        expr: ailment.Expr.Call,
+        expr: Call,
         stmt_idx: int,
-        stmt: ailment.Stmt.Statement,
+        stmt: Statement,
         block: ailment.Block | None,
     ):
         self.has_call = True
@@ -126,7 +128,7 @@ class PropagatorState:
 
     @staticmethod
     def _is_const(v) -> bool:
-        if isinstance(v, (int, ailment.Expr.Const)):
+        if isinstance(v, (int, Const)):
             return True
         if isinstance(v, claripy.ast.BV) and v.op == "BVV":
             return True

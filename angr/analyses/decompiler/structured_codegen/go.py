@@ -15,11 +15,47 @@ from collections.abc import Callable, Iterable, Sequence
 from struct import pack, unpack
 from typing import TYPE_CHECKING, Any, TypeGuard, cast
 
-from angr.ailment import BinaryOpKind, Block, Expr, Stmt, Tmp, UnaryOpKind
+from angr.ailment import BinaryOpKind, Block, Tmp, UnaryOpKind
 from angr.ailment.block_walker import _dispatch_key
 from angr.ailment.constant import UNDETERMINED_SIZE
-from angr.ailment.expression import BinaryOp, StackBaseOffset, StringLiteral, Struct
-from angr.ailment.statement import IncompleteSwitchCaseHeadStatement
+from angr.ailment.expression import (
+    COMPARISON_OPS,
+    ITE,
+    BinaryOp,
+    Call,
+    Const,
+    Convert,
+    ConvertType,
+    DirtyExpression,
+    Expression,
+    Extract,
+    Insert,
+    IRegister,
+    Load,
+    MultiStatementExpression,
+    Register,
+    Reinterpret,
+    StackBaseOffset,
+    StringLiteral,
+    Struct,
+    UnaryOp,
+    VEXCCallExpression,
+    VirtualVariable,
+)
+from angr.ailment.statement import (
+    CAS,
+    Assignment,
+    ConditionalJump,
+    DirtyStatement,
+    IncompleteSwitchCaseHeadStatement,
+    Jump,
+    Label,
+    Return,
+    SideEffectStatement,
+    Statement,
+    Store,
+    WeakAssignment,
+)
 from angr.analyses.analysis import Analysis, register_analysis
 from angr.analyses.decompiler.notes.deobfuscated_strings import DeobfuscatedStringsNote
 from angr.analyses.decompiler.peephole_optimizations.cas_intrinsics import cas_intrinsic_name
@@ -271,7 +307,7 @@ def type_equals(t0: SimType, t1: SimType) -> bool:
 
 def _ail_kind(node):
     """The kind of an AIL expression or statement, None for any other node."""
-    return node.kind if isinstance(node, (Expr.Expression, Stmt.Statement)) else None
+    return node.kind if isinstance(node, (Expression, Statement)) else None
 
 
 def _safe_type_size(ty) -> int:
@@ -1265,9 +1301,9 @@ _GO_MATH_PREDICATES = frozenset({UnaryOpKind.IsNaN, UnaryOpKind.IsInf, UnaryOpKi
 _GO_ROUND_UNOPS = {0: "RoundEven", 1: "Floor", 2: "Ceil", 3: "Trunc", 4: "RoundAway"}
 
 
-def _go_round_unop(rm: Expr.Expression) -> str | None:
+def _go_round_unop(rm: Expression) -> str | None:
     """The math unop for AIL ``Round(rm, x)``; the dynamic mode is round-to-nearest-even in Go."""
-    if isinstance(rm, Expr.Const):
+    if isinstance(rm, Const):
         return _GO_ROUND_UNOPS.get(rm.value) if isinstance(rm.value, int) else None
     return "Rint"
 
@@ -3636,7 +3672,7 @@ class GoDirtyExpression(GoExpression):
 
     def intrinsic_name(self) -> str | None:
         """Return the dirty callee if it is a clean C identifier, else None."""
-        callee = self.dirty.callee if isinstance(self.dirty, (Expr.DirtyExpression, Expr.VEXCCallExpression)) else None
+        callee = self.dirty.callee if isinstance(self.dirty, (DirtyExpression, VEXCCallExpression)) else None
         if isinstance(callee, str) and self._IDENT_RE.fullmatch(callee):
             return callee
         return None
@@ -3991,36 +4027,36 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
             IncompleteSwitchCaseNode: self._handle_IncompleteSwitchCase,
             ContinueNode: self._handle_Continue,
             # AIL statements
-            Stmt.Store: self._handle_Stmt_Store,
-            Stmt.Assignment: self._handle_Stmt_Assignment,
-            Stmt.WeakAssignment: self._handle_Stmt_Assignment,
-            Stmt.SideEffectStatement: self._handle_Stmt_SideEffectStatement,
-            Stmt.Jump: self._handle_Stmt_Jump,
-            Stmt.ConditionalJump: self._handle_Stmt_ConditionalJump,
+            Store: self._handle_Stmt_Store,
+            Assignment: self._handle_Stmt_Assignment,
+            WeakAssignment: self._handle_Stmt_Assignment,
+            SideEffectStatement: self._handle_Stmt_SideEffectStatement,
+            Jump: self._handle_Stmt_Jump,
+            ConditionalJump: self._handle_Stmt_ConditionalJump,
             IncompleteSwitchCaseHeadStatement: self._handle_Stmt_IncompleteSwitchCaseHead,
-            Stmt.Return: self._handle_Stmt_Return,
-            Stmt.Label: self._handle_Stmt_Label,
-            Stmt.DirtyStatement: self._handle_Stmt_Dirty,
-            Stmt.CAS: self._handle_Stmt_CAS,
+            Return: self._handle_Stmt_Return,
+            Label: self._handle_Stmt_Label,
+            DirtyStatement: self._handle_Stmt_Dirty,
+            CAS: self._handle_Stmt_CAS,
             # AIL expressions
-            Expr.Register: self._handle_Expr_Register,
-            Expr.IRegister: self._handle_Expr_IRegister,
-            Expr.Load: self._handle_Expr_Load,
-            Expr.Tmp: self._handle_Expr_Tmp,
-            Expr.Const: self._handle_Expr_Const,
-            Expr.UnaryOp: self._handle_Expr_UnaryOp,
-            Expr.BinaryOp: self._handle_Expr_BinaryOp,
-            Expr.Convert: self._handle_Expr_Convert,
-            Expr.Extract: self._handle_Expr_Extract,
-            Expr.Insert: self._handle_Expr_Insert,
-            Expr.StackBaseOffset: self._handle_Expr_StackBaseOffset,
-            Expr.VEXCCallExpression: self._handle_Expr_VEXCCallExpression,
-            Expr.DirtyExpression: self._handle_Expr_Dirty,
-            Expr.ITE: self._handle_Expr_ITE,
-            Expr.Call: self._handle_Expr_Call,
-            Expr.Reinterpret: self._handle_Reinterpret,
-            Expr.MultiStatementExpression: self._handle_MultiStatementExpression,
-            Expr.VirtualVariable: self._handle_VirtualVariable,
+            Register: self._handle_Expr_Register,
+            IRegister: self._handle_Expr_IRegister,
+            Load: self._handle_Expr_Load,
+            Tmp: self._handle_Expr_Tmp,
+            Const: self._handle_Expr_Const,
+            UnaryOp: self._handle_Expr_UnaryOp,
+            BinaryOp: self._handle_Expr_BinaryOp,
+            Convert: self._handle_Expr_Convert,
+            Extract: self._handle_Expr_Extract,
+            Insert: self._handle_Expr_Insert,
+            StackBaseOffset: self._handle_Expr_StackBaseOffset,
+            VEXCCallExpression: self._handle_Expr_VEXCCallExpression,
+            DirtyExpression: self._handle_Expr_Dirty,
+            ITE: self._handle_Expr_ITE,
+            Call: self._handle_Expr_Call,
+            Reinterpret: self._handle_Reinterpret,
+            MultiStatementExpression: self._handle_MultiStatementExpression,
+            VirtualVariable: self._handle_VirtualVariable,
             Struct: self._handle_Expr_Struct,
             StringLiteral: self._handle_Expr_StringLiteral,
         }
@@ -4035,8 +4071,8 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
         self._variables_in_use: dict | None = None
         self._inlined_strings: set[SimVariable] = set()
         self._function_pointers: set[SimVariable] = set()
-        self.ailexpr2cnode: dict[tuple[Expr.Expression | Stmt.Statement, bool], GoExpression] | None = None
-        self.cnode2ailexpr: dict[GoExpression, Expr.Expression | Stmt.Statement] | None = None
+        self.ailexpr2cnode: dict[tuple[Expression | Statement, bool], GoExpression] | None = None
+        self.cnode2ailexpr: dict[GoExpression, Expression | Statement] | None = None
         self._indent = indent
         self.show_casts = show_casts
         self.comment_gotos = comment_gotos
@@ -4872,7 +4908,7 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
             # special case for Call
             converted = (
                 handler(node, is_expr=is_expr)
-                if isinstance(node, Stmt.SideEffectStatement)
+                if isinstance(node, SideEffectStatement)
                 else handler(node, lvalue=lvalue, likely_signed=likely_signed, type_=type_, ref=ref)
             )
             self.ailexpr2cnode[(node, is_expr)] = converted
@@ -5029,7 +5065,7 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
     # AIL statement handlers
     #
 
-    def _handle_Stmt_Store(self, stmt: Stmt.Store, **kwargs):
+    def _handle_Stmt_Store(self, stmt: Store, **kwargs):
         cdata = self._handle(stmt.data)
 
         store_bits = stmt.size * self.project.arch.byte_width
@@ -5072,7 +5108,7 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
 
         return GoAssignment(cdst, cdata, tags=stmt.tags, codegen=self)
 
-    def variables_unify(self, v1: Expr.VirtualVariable, v2: Expr.VirtualVariable) -> bool:
+    def variables_unify(self, v1: VirtualVariable, v2: VirtualVariable) -> bool:
         vmi = self.kb.dec_variables[self._func.addr]
         v1_var = self._variable_map.variable(v1)
         v2_var = self._variable_map.variable(v2)
@@ -5082,14 +5118,14 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
 
     def _handle_Stmt_Assignment(self, stmt, **kwargs):
         if (
-            isinstance(stmt.dst, Expr.VirtualVariable)
+            isinstance(stmt.dst, VirtualVariable)
             and stmt.dst.was_stack
             and self._variable_map.variable(stmt.dst) is not None
-            and isinstance(stmt.src, Expr.Insert)
-            and isinstance(stmt.src.offset, Expr.Const)
+            and isinstance(stmt.src, Insert)
+            and isinstance(stmt.src.offset, Const)
             and isinstance(stmt.src.offset.value, int)
             and (
-                (isinstance(stmt.src.base, Expr.VirtualVariable) and self.variables_unify(stmt.src.base, stmt.dst))
+                (isinstance(stmt.src.base, VirtualVariable) and self.variables_unify(stmt.src.base, stmt.dst))
                 or stmt.src.base.tags.get("uninitialized", False)
             )
         ):
@@ -5124,8 +5160,8 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
 
         return GoAssignment(cdst, csrc, tags=stmt.tags, codegen=self)
 
-    def _handle_Stmt_SideEffectStatement(self, stmt: Stmt.SideEffectStatement, is_expr: bool = False, **kwargs):
-        call = cast(Expr.Call, stmt.expr)  # the statements this handler sees wrap calls
+    def _handle_Stmt_SideEffectStatement(self, stmt: SideEffectStatement, is_expr: bool = False, **kwargs):
+        call = cast(Call, stmt.expr)  # the statements this handler sees wrap calls
         if not is_expr and call.target == "memset":
             cleared = self._whole_variable_clear(call)
             if cleared is not None:
@@ -5162,7 +5198,7 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
                     if target_func.prototype_libname is not None:
                         type_ = dereference_simtype_by_lib(type_, target_func.prototype_libname)
 
-                if isinstance(arg, Expr.Const):
+                if isinstance(arg, Const):
                     if isinstance(arg.value, int) and (
                         type_ is None or is_machine_word_size_type(type_, self.project.arch)
                     ):
@@ -5218,10 +5254,10 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
         # Standalone call statement
         return GoExpressionStatement(call_expr, returning=returning, tags=stmt.tags, codegen=self)
 
-    def _whole_variable_clear(self, call: Expr.Call) -> GoAssignment | None:
+    def _whole_variable_clear(self, call: Call) -> GoAssignment | None:
         """``memset(&v, 0, sizeof(v))`` of a struct variable is ``v = T{}``."""
         args = list(call.args or [])
-        if len(args) != 3 or not all(isinstance(a, Expr.Const) for a in args[1:]) or args[1].value != 0:
+        if len(args) != 3 or not all(isinstance(a, Const) for a in args[1:]) or args[1].value != 0:
             return None
         ref = self._handle(args[0])
         if not (isinstance(ref, GoUnaryOp) and ref.op == "Reference" and isinstance(ref.operand, GoVariable)):
@@ -5232,7 +5268,7 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
         literal = GoStructLiteral(ty.go_repr(), OrderedDict(), {}, tags=call.tags, codegen=self)
         return GoAssignment(ref.operand, literal, tags=call.tags, codegen=self)
 
-    def _handle_Expr_Call(self, expr: Expr.Call, **kwargs):
+    def _handle_Expr_Call(self, expr: Call, **kwargs):
         """Handle a Call expression (not wrapped in SideEffectStatement)."""
         if isinstance(expr.target, str):
             kind = expr.tags.get("go_render")
@@ -5288,7 +5324,7 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
                 elif site_proto is not None and i < len(site_proto.args):
                     type_ = site_proto.args[i].with_arch(self.project.arch)
 
-                if isinstance(arg, Expr.Const):
+                if isinstance(arg, Const):
                     if isinstance(arg.value, int) and (
                         type_ is None or is_machine_word_size_type(type_, self.project.arch)
                     ):
@@ -5337,10 +5373,10 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
             )
         return call_expr
 
-    def _handle_Stmt_Jump(self, stmt: Stmt.Jump, **kwargs):
+    def _handle_Stmt_Jump(self, stmt: Jump, **kwargs):
         return GoGoto(self._handle(stmt.target), stmt.target_idx, tags=stmt.tags, codegen=self)
 
-    def _handle_Stmt_ConditionalJump(self, stmt: Stmt.ConditionalJump, **kwargs):
+    def _handle_Stmt_ConditionalJump(self, stmt: ConditionalJump, **kwargs):
         else_node = (
             None
             if stmt.false_target is None
@@ -5392,7 +5428,7 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
             codegen=self,
         )
 
-    def _handle_Stmt_Return(self, stmt: Stmt.Return, **kwargs):
+    def _handle_Stmt_Return(self, stmt: Return, **kwargs):
         if not stmt.ret_exprs:
             return GoReturn(None, tags=stmt.tags, codegen=self)
         # constants take the declared result type of their position (type inference merges all result positions)
@@ -5406,12 +5442,12 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
         return GoReturn(
             [
                 self._handle_Expr_Const(e, type_=ty.with_arch(self.project.arch))
-                if isinstance(e, Expr.Const)
+                if isinstance(e, Const)
                 and isinstance(ty, GoSimType)
                 and (not isinstance(ty, GoSimStruct) or (_go_is_nilable(ty) and e.value == 0))
                 # a fused load of a whole struct result (``*p``, not its first field)
                 else self._whole_struct_load(e, ty)
-                if isinstance(e, Expr.Load) and isinstance(ty, GoSimStruct) and ty.size == e.bits
+                if isinstance(e, Load) and isinstance(ty, GoSimStruct) and ty.size == e.bits
                 else self._handle(e)
                 for e, ty in zip(stmt.ret_exprs, result_types)
             ],
@@ -5424,7 +5460,7 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
         returnty = unpack_typeref(proto.returnty) if proto is not None else None
         return [unpack_typeref(t) for t in returnty.elems] if isinstance(returnty, GoSimTypeTuple) else [returnty]
 
-    def _whole_struct_load(self, load: Expr.Load, ty: SimType):
+    def _whole_struct_load(self, load: Load, ty: SimType):
         """``*p`` for a load of a whole struct through a pointer to it."""
         addr = self._handle(load.addr)
         pointee = unpack_typeref(addr.type.pts_to) if isinstance(addr.type, SimTypePointer) else None
@@ -5432,31 +5468,31 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
             return GoUnaryOp("Dereference", addr, codegen=self)
         return self._handle(load)
 
-    def _handle_Stmt_Label(self, stmt: Stmt.Label, **kwargs):
+    def _handle_Stmt_Label(self, stmt: Label, **kwargs):
         clabel = GoLabel(stmt.name, tags=stmt.tags, codegen=self)
         if "ins_addr" in stmt.tags:
             self.map_addr_to_label[(stmt.tags["ins_addr"], stmt.tags.get("block_idx"))] = clabel
         return clabel
 
-    def _handle_Stmt_Dirty(self, stmt: Stmt.DirtyStatement, **kwargs):
+    def _handle_Stmt_Dirty(self, stmt: DirtyStatement, **kwargs):
         dirty = self._handle(stmt.dirty)
         return GoDirtyStatement(dirty, codegen=self)
 
-    def _handle_Stmt_CAS(self, stmt: Stmt.CAS, **kwargs):
+    def _handle_Stmt_CAS(self, stmt: CAS, **kwargs):
         # CASIntrinsics normally rewrites compare-and-swap statements into intrinsic calls before we get here, but it
         # only recognizes a handful of statement shapes. Render whatever it left behind as the same intrinsic call
         # instead of failing the whole function.
         if stmt.old_hi is None:
             os_name = self.project.simos.name if self.project.simos is not None else None
             bits = stmt.bits  # pyright: ignore[reportAttributeAccessIssue]  # missing from the CAS stub
-            call = Expr.Call(
+            call = Call(
                 stmt.idx,
                 cas_intrinsic_name(f"cmpxchg{bits}", os_name),
                 args=[stmt.addr, stmt.data_lo, stmt.expd_lo],
                 bits=bits,
                 **stmt.tags,
             )
-            return self._handle(Stmt.Assignment(stmt.idx, stmt.old_lo, call, **stmt.tags), is_expr=False)
+            return self._handle(Assignment(stmt.idx, stmt.old_lo, call, **stmt.tags), is_expr=False)
         # a double-width CAS writes two destinations, which no single C expression captures
         return GoUnsupportedStatement(stmt, codegen=self)
 
@@ -5464,7 +5500,7 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
     # AIL expression handlers
     #
 
-    def _handle_Expr_Register(self, expr: Expr.Register, lvalue: bool = False, **kwargs):
+    def _handle_Expr_Register(self, expr: Register, lvalue: bool = False, **kwargs):
         def negotiate(old_ty: SimType, proposed_ty: SimType) -> SimType:
             # we do not allow returning a struct for a primitive type
             if old_ty.size == proposed_ty.size and (
@@ -5485,7 +5521,7 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
             return self._access_constant_offset(self._get_variable_reference(cvar), offset, type_, lvalue, negotiate)
         return GoRegister(expr, tags=expr.tags, codegen=self)
 
-    def _handle_Expr_IRegister(self, expr: Expr.IRegister, **kwargs):
+    def _handle_Expr_IRegister(self, expr: IRegister, **kwargs):
         # an unresolved indexed register-array access (x87 fpreg[ftop]); render it as a pseudo register
         base = self.project.arch.translate_register_name(expr.array_base)
         index = self._handle(expr.reg_offset).c_repr()
@@ -5494,7 +5530,7 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
         type_ = SimTypeDouble() if base == "fpreg" else self.default_simtype_from_bits(expr.bits, signed=False)
         return GoFakeVariable(f"{base}[{index}]", type_, codegen=self)
 
-    def _handle_Expr_Load(self, expr: Expr.Load, type_: SimType | None = None, **kwargs):
+    def _handle_Expr_Load(self, expr: Load, type_: SimType | None = None, **kwargs):
         if expr.size == UNDETERMINED_SIZE:
             # the size is undetermined; we force it to 1
             expr_size = 1
@@ -5503,7 +5539,7 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
             expr_size = expr.size
             expr_bits = expr.bits
 
-        if expr_size > 100 and isinstance(expr.addr, Expr.Const):
+        if expr_size > 100 and isinstance(expr.addr, Const):
             return self._handle_Expr_Const(expr.addr, type_=SimTypePointer(SimTypeChar()).with_arch(self.project.arch))
 
         # the type the consumer expects (a typed call argument) beats the width-based default
@@ -5548,19 +5584,17 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
         """``&param + k`` for a stack parameter wider than ``k + size``: (the parameter's variable, k)."""
         offset = 0
         if (
-            isinstance(addr, Expr.BinaryOp)
+            isinstance(addr, BinaryOp)
             and addr.op == BinaryOpKind.Add
-            and isinstance(addr.operands[1], Expr.Const)
+            and isinstance(addr.operands[1], Const)
             and isinstance(addr.operands[1].value, int)
         ):
             offset = addr.operands[1].value
             addr = addr.operands[0]
-        if not (isinstance(addr, Expr.UnaryOp) and addr.op == UnaryOpKind.Reference):
+        if not (isinstance(addr, UnaryOp) and addr.op == UnaryOpKind.Reference):
             return None
         vvar = addr.operand
-        if not (
-            isinstance(vvar, Expr.VirtualVariable) and vvar.was_parameter and vvar.parameter_stack_offset is not None
-        ):
+        if not (isinstance(vvar, VirtualVariable) and vvar.was_parameter and vvar.parameter_stack_offset is not None):
             return None
         if offset < 0 or offset + size > vvar.size:
             return None
@@ -5575,7 +5609,7 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
 
     def _handle_Expr_Const(
         self,
-        expr: Expr.Const,
+        expr: Const,
         type_: SimType | None = None,
         reference_values: dict[SimType, str | bytes | int | float | Function | GoExpression] | None = None,
         variable=None,
@@ -5711,7 +5745,7 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
             return var_access
         return GoConstant(expr.value, type_, reference_values=reference_values, tags=expr.tags, codegen=self)
 
-    def _handle_Expr_UnaryOp(self, expr: Expr.UnaryOp, type_: SimType | None = None, **kwargs):
+    def _handle_Expr_UnaryOp(self, expr: UnaryOp, type_: SimType | None = None, **kwargs):
         data_type = None
         ref = False
         if expr.op == UnaryOpKind.Reference:
@@ -5737,14 +5771,14 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
             codegen=self,
         )
 
-    def _math_call(self, op: UnaryOpKind | str, operand: Expr.Expression, tags) -> GoExpression:
+    def _math_call(self, op: UnaryOpKind | str, operand: Expression, tags) -> GoExpression:
         """``math.F(x)`` for a float unop; math works on float64, so a float32 operand is widened (and narrowed back)."""
         fn, extra_args = _GO_MATH_UNOPS[op]
         arch = self.project.arch
         widened = (
-            isinstance(operand, Expr.Convert)
-            and operand.from_type == Expr.Convert.TYPE_FP
-            and operand.to_type == Expr.Convert.TYPE_FP
+            isinstance(operand, Convert)
+            and operand.from_type == Convert.TYPE_FP
+            and operand.to_type == Convert.TYPE_FP
             and operand.from_bits == 32
             and operand.to_bits == 64
         )
@@ -5763,7 +5797,7 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
             return GoTypeCast(None, SimTypeFloat(), call, codegen=self)
         return call
 
-    def _math_unop(self, op: UnaryOpKind, operand: Expr.Expression, tags) -> GoExpression:
+    def _math_unop(self, op: UnaryOpKind, operand: Expression, tags) -> GoExpression:
         if op == UnaryOpKind.IsFinite:
             # no math.IsFinite
             not_inf = GoUnaryOp("Not", self._math_call(UnaryOpKind.IsInf, operand, tags), codegen=self)
@@ -5775,7 +5809,7 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
         """isunordered(a, b): math.IsNaN on each operand that can be NaN."""
         a, b = expr.operands
         terms = [a] if a.likes(b) else [a, b]
-        terms = [t for t in terms if not (isinstance(t, Expr.Const) and not const_is_nan(t))] or terms[:1]
+        terms = [t for t in terms if not (isinstance(t, Const) and not const_is_nan(t))] or terms[:1]
         r = self._math_call(UnaryOpKind.IsNaN, terms[0], expr.tags)
         if len(terms) == 2:
             r = GoBinaryOp(
@@ -5817,7 +5851,7 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
             op = _GO_CMP_SWAP[expr.op]
         else:
             op = expr.op
-        if expr.op in Expr.COMPARISON_OPS:
+        if expr.op in COMPARISON_OPS:
             # `x > 0` with a nilable-typed zero on one side and an integer on the other is an integer comparison
             for const, other in ((lhs, rhs), (rhs, lhs)):
                 if (
@@ -5841,11 +5875,11 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
             r.signed = expr.signed
         return r
 
-    def _handle_Expr_Convert(self, expr: Expr.Convert, **kwargs):
+    def _handle_Expr_Convert(self, expr: Convert, **kwargs):
         child = self._handle(expr.operand)
 
-        from_fp = expr.from_type == Expr.ConvertType.TYPE_FP
-        if expr.to_type == Expr.ConvertType.TYPE_FP and expr.to_bits in (32, 64):
+        from_fp = expr.from_type == ConvertType.TYPE_FP
+        if expr.to_type == ConvertType.TYPE_FP and expr.to_bits in (32, 64):
             # INT->FP or FP->FP
             dst_fp = GoSimTypeFloat(expr.to_bits).with_arch(self.project.arch)
             return GoTypeCast(None, dst_fp, child, tags=expr.tags, codegen=self)
@@ -5917,19 +5951,17 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
     def _handle_Expr_StringLiteral(self, expr: StringLiteral, **kwargs):
         return GoStringLiteral(expr.data, tags=expr.tags, codegen=self)
 
-    def _handle_Expr_Extract(self, expr: Expr.Extract, **kwargs):
-        offset = (
-            expr.offset.value if isinstance(expr.offset, Expr.Const) and isinstance(expr.offset.value, int) else None
-        )
+    def _handle_Expr_Extract(self, expr: Extract, **kwargs):
+        offset = expr.offset.value if isinstance(expr.offset, Const) and isinstance(expr.offset.value, int) else None
         base = expr.base
         if (
-            isinstance(base, Expr.Convert)
+            isinstance(base, Convert)
             and offset is not None
             and (offset + expr.size) * self.project.arch.byte_width <= base.from_bits < base.to_bits
         ):
             # a slice of the unwidened part of a widened value
             base = base.operand
-        if isinstance(base, Expr.VirtualVariable) and offset is not None:
+        if isinstance(base, VirtualVariable) and offset is not None:
             base_var = self._variable_map.variable(base)
             base_off = self._variable_map.variable_offset(base) or 0
             if base_var is not None and base_var.size is not None and base_var.size > base.size:
@@ -5974,7 +6006,7 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
             codegen=self,
         )
 
-    def _handle_Expr_Insert(self, expr: Expr.Insert, **kwargs):
+    def _handle_Expr_Insert(self, expr: Insert, **kwargs):
         # should never really be used - should be handled by Assignment
         return GoFunctionCall(
             "_INSERT",
@@ -5983,19 +6015,19 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
             codegen=self,
         )
 
-    def _handle_Expr_VEXCCallExpression(self, expr: Expr.VEXCCallExpression, **kwargs):
+    def _handle_Expr_VEXCCallExpression(self, expr: VEXCCallExpression, **kwargs):
         operands = [self._handle(arg) for arg in expr.operands]
         return GoVEXCCallExpression(expr.callee, operands, tags=expr.tags, codegen=self)
 
-    def _handle_Expr_Dirty(self, expr: Expr.DirtyExpression, **kwargs):
+    def _handle_Expr_Dirty(self, expr: DirtyExpression, **kwargs):
         return GoDirtyExpression(expr, codegen=self)
 
-    def _handle_Expr_ITE(self, expr: Expr.ITE, **kwargs):
+    def _handle_Expr_ITE(self, expr: ITE, **kwargs):
         return GoITE(
             self._handle(expr.cond), self._handle(expr.iftrue), self._handle(expr.iffalse), tags=expr.tags, codegen=self
         )
 
-    def _handle_Reinterpret(self, expr: Expr.Reinterpret, **kwargs):
+    def _handle_Reinterpret(self, expr: Reinterpret, **kwargs):
         def _to_type(bits, typestr):
             if typestr == "I":
                 if bits == 32:
@@ -6019,14 +6051,14 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
         dst_type = _to_type(expr.to_bits, expr.to_type)
         return GoTypeCast(src_type, dst_type, self._handle(expr.operand), tags=expr.tags, codegen=self)
 
-    def _handle_MultiStatementExpression(self, expr: Expr.MultiStatementExpression, **kwargs):
+    def _handle_MultiStatementExpression(self, expr: MultiStatementExpression, **kwargs):
         cstmts = GoStatements([self._handle(stmt, is_expr=False) for stmt in expr.stmts], codegen=self)
         cexpr = self._handle(expr.expr)
         return GoMultiStatementExpression(cstmts, cexpr, tags=expr.tags, codegen=self)
 
     def _handle_VirtualVariable(
         self,
-        expr: Expr.VirtualVariable,
+        expr: VirtualVariable,
         lvalue: bool = False,
         type_: SimType | None = None,
         ref: bool = False,

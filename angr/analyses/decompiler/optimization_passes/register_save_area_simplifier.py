@@ -9,6 +9,8 @@ from itertools import chain
 import archinfo
 
 from angr import ailment
+from angr.ailment.expression import Const, Extract, Insert, Load, StackBaseOffset, VirtualVariable
+from angr.ailment.statement import Assignment, SideEffectStatement, Store
 from angr.analyses.decompiler.stack_item import StackItem, StackItemType
 from angr.calling_conventions import SimRegArg
 from angr.code_location import CodeLocation
@@ -104,26 +106,18 @@ class RegisterSaveAreaSimplifier(OptimizationPass):
         ignored_regs: set[int] = set()
 
         for idx, stmt in enumerate(first_block.statements):
-            if (
-                isinstance(stmt, ailment.Stmt.Assignment)
-                and isinstance(stmt.dst, ailment.Expr.VirtualVariable)
-                and stmt.dst.was_reg
-            ):
+            if isinstance(stmt, Assignment) and isinstance(stmt.dst, VirtualVariable) and stmt.dst.was_reg:
                 ignored_regs.add(stmt.dst.reg_offset)
-            if (
-                isinstance(stmt, ailment.Stmt.Store)
-                and isinstance(stmt.addr, ailment.Expr.StackBaseOffset)
-                and isinstance(stmt.addr.offset, int)
-            ):
+            if isinstance(stmt, Store) and isinstance(stmt.addr, StackBaseOffset) and isinstance(stmt.addr.offset, int):
                 reg_offset = None
-                if isinstance(stmt.data, ailment.Expr.VirtualVariable) and stmt.data.was_reg:
+                if isinstance(stmt.data, VirtualVariable) and stmt.data.was_reg:
                     reg_offset = stmt.data.reg_offset
                 elif (
                     self.project.arch.name == "AMD64"
-                    and isinstance(stmt.data, ailment.Expr.Extract)
-                    and isinstance(stmt.data.offset, ailment.Expr.Const)
+                    and isinstance(stmt.data, Extract)
+                    and isinstance(stmt.data.offset, Const)
                     and isinstance(stmt.data.offset.value, int)
-                    and isinstance(stmt.data.base, ailment.Expr.VirtualVariable)
+                    and isinstance(stmt.data.base, VirtualVariable)
                     and stmt.data.base.was_reg
                     and stmt.data.base.bits in (256, 512)
                     and stmt.data.bits in (128, 256)
@@ -152,9 +146,9 @@ class RegisterSaveAreaSimplifier(OptimizationPass):
                 preds = list(self._graph.predecessors(ret_blocks[0]))
                 if len(preds) == 1:
                     pred = preds[0]
-                    if pred.statements and isinstance(pred.statements[-1], ailment.Stmt.SideEffectStatement):
+                    if pred.statements and isinstance(pred.statements[-1], SideEffectStatement):
                         last_stmt = pred.statements[-1]
-                        if isinstance(last_stmt.expr.target, ailment.Expr.Const):
+                        if isinstance(last_stmt.expr.target, Const):
                             callee_addr = last_stmt.expr.target.value
                             if self.project.kb.functions.contains_addr(callee_addr):
                                 callee_func = self.project.kb.functions.get_by_addr(callee_addr)
@@ -164,23 +158,17 @@ class RegisterSaveAreaSimplifier(OptimizationPass):
             for block in ret_blocks:
                 results = []
                 for idx, stmt in enumerate(block.statements):
-                    if (
-                        isinstance(stmt, ailment.Stmt.Assignment)
-                        and isinstance(stmt.dst, ailment.Expr.VirtualVariable)
-                        and stmt.dst.was_reg
-                    ):
+                    if isinstance(stmt, Assignment) and isinstance(stmt.dst, VirtualVariable) and stmt.dst.was_reg:
                         reg_offset = stmt.dst.reg_offset
                         stack_offset = None
-                        if isinstance(stmt.src, ailment.Expr.Load) and isinstance(
-                            stmt.src.addr, ailment.Expr.StackBaseOffset
-                        ):
+                        if isinstance(stmt.src, Load) and isinstance(stmt.src.addr, StackBaseOffset):
                             stack_offset = stmt.src.addr.offset
                         elif (
-                            isinstance(stmt.src, ailment.Expr.Insert)
-                            and isinstance(stmt.src.offset, ailment.Expr.Const)
+                            isinstance(stmt.src, Insert)
+                            and isinstance(stmt.src.offset, Const)
                             and isinstance(stmt.src.offset.value, int)
-                            and isinstance(stmt.src.value, ailment.Expr.Load)
-                            and isinstance(stmt.src.value.addr, ailment.Expr.StackBaseOffset)
+                            and isinstance(stmt.src.value, Load)
+                            and isinstance(stmt.src.value.addr, StackBaseOffset)
                         ):
                             stack_offset = stmt.src.value.addr.offset
                             reg_offset += stmt.src.offset.value

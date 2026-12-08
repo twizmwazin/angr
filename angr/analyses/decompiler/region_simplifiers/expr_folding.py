@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from angr import ailment
 from angr.ailment import AILBlockRewriter, Block, Expression
 from angr.ailment.expression import ITE, Atom, Call, Load, VirtualVariable
-from angr.ailment.statement import Assignment, Return, Statement
+from angr.ailment.statement import Assignment, Return, SideEffectStatement, Statement, Store
 from angr.analyses.decompiler.sequence_walker import SequenceWalker
 from angr.analyses.decompiler.structurer_nodes import (
     CascadingConditionNode,
@@ -227,8 +227,8 @@ class ExpressionUseFinder(AILBlockRewriter):
     def _handle_expr(
         self, expr_idx: int, expr: Expression, stmt_idx: int, stmt: Statement | None, block: Block | None
     ) -> Any:
-        if isinstance(expr, ailment.Expr.VirtualVariable) and expr.was_reg:
-            if not (isinstance(stmt, ailment.Stmt.Assignment) and stmt.dst.idx == expr.idx):
+        if isinstance(expr, VirtualVariable) and expr.was_reg:
+            if not (isinstance(stmt, Assignment) and stmt.dst.idx == expr.idx):
                 if block is not None:
                     self.uses[expr.varid].add(
                         (
@@ -247,7 +247,7 @@ class ExpressionUseFinder(AILBlockRewriter):
             return expr
         return super()._handle_expr(expr_idx, expr, stmt_idx, stmt, block)
 
-    def _handle_Load(self, expr_idx: int, expr: ailment.Expr.Load, stmt_idx: int, stmt: Statement, block: Block | None):
+    def _handle_Load(self, expr_idx: int, expr: Load, stmt_idx: int, stmt: Statement, block: Block | None):
         self.has_load = True
         return super()._handle_Load(expr_idx, expr, stmt_idx, stmt, block)
 
@@ -283,10 +283,10 @@ class ExpressionCounter(SequenceWalker):
     def _handle_Statement(self, idx: int, stmt: Statement, node: ailment.Block | LoopNode):
         if not self._outer_scope:
             return
-        if isinstance(stmt, ailment.Stmt.Assignment):
+        if isinstance(stmt, Assignment):
             if is_phi_assignment(stmt):
                 return
-            if isinstance(stmt.dst, ailment.Expr.VirtualVariable) and stmt.dst.was_reg:
+            if isinstance(stmt.dst, VirtualVariable) and stmt.dst.was_reg:
                 # dependency
                 dependency_finder = ExpressionUseFinder()
                 dependency_finder.walk_expression(stmt.src)
@@ -300,8 +300,8 @@ class ExpressionCounter(SequenceWalker):
                     )
                 )
         if (
-            isinstance(stmt, ailment.Stmt.SideEffectStatement)
-            and isinstance(stmt.ret_expr, ailment.Expr.VirtualVariable)
+            isinstance(stmt, SideEffectStatement)
+            and isinstance(stmt.ret_expr, VirtualVariable)
             and stmt.ret_expr.was_reg
         ):
             dependency_finder = ExpressionUseFinder()
@@ -330,7 +330,7 @@ class ExpressionCounter(SequenceWalker):
         # a call inside a multi-statement expression stays there: folding its result into a use elsewhere would move
         # the call out of the condition that evaluates it, and ExpressionReplacer cannot place a statement in an
         # expression slot anyway
-        if isinstance(stmt, ailment.Stmt.SideEffectStatement):
+        if isinstance(stmt, SideEffectStatement):
             return
         self._handle_Statement(idx, stmt, node)
 
@@ -466,16 +466,12 @@ class InterferenceChecker(SequenceWalker):
             # special case: we process the call arguments first, then the call itself. this is to allow more expression
             # folding opportunities.
             the_call = None
-            if (
-                isinstance(stmt, Assignment)
-                and isinstance(stmt.src, ailment.Expr.Call)
-                and not isinstance(stmt.src.target, str)
-            ):
+            if isinstance(stmt, Assignment) and isinstance(stmt.src, Call) and not isinstance(stmt.src.target, str):
                 the_call = stmt.src
-            elif isinstance(stmt, ailment.Stmt.SideEffectStatement) and not isinstance(stmt.expr.target, str):
+            elif isinstance(stmt, SideEffectStatement) and not isinstance(stmt.expr.target, str):
                 the_call = stmt.expr
             if the_call is not None:
-                assert isinstance(the_call.target, ailment.Expr.Expression)
+                assert isinstance(the_call.target, Expression)
                 spotter.walk_expression(the_call.target)
                 if the_call.args:
                     for arg in the_call.args:
@@ -489,20 +485,20 @@ class InterferenceChecker(SequenceWalker):
                 for vid in self._assignment_interferences:
                     self._assignment_interferences[vid].append(stmt)
 
-            if isinstance(stmt, ailment.Stmt.Store):
+            if isinstance(stmt, Store):
                 # mark all existing assignments as interfered
                 for vid in self._assignment_interferences:
                     self._assignment_interferences[vid].append(stmt)
 
-            if isinstance(stmt, ailment.Stmt.SideEffectStatement):
+            if isinstance(stmt, SideEffectStatement):
                 # mark all existing assignments as interfered
                 for vid in self._assignment_interferences:
                     self._assignment_interferences[vid].append(stmt)
 
             # deal with defs
             if (
-                isinstance(stmt, ailment.Stmt.Assignment)
-                and isinstance(stmt.dst, ailment.Expr.VirtualVariable)
+                isinstance(stmt, Assignment)
+                and isinstance(stmt.dst, VirtualVariable)
                 and stmt.dst.was_reg
                 and stmt.dst.varid in self._assignments
             ):
@@ -510,8 +506,8 @@ class InterferenceChecker(SequenceWalker):
                 self._assignment_interferences[stmt.dst.varid] = []
 
             if (
-                isinstance(stmt, ailment.Stmt.SideEffectStatement)
-                and isinstance(stmt.ret_expr, ailment.Expr.VirtualVariable)
+                isinstance(stmt, SideEffectStatement)
+                and isinstance(stmt.ret_expr, VirtualVariable)
                 and stmt.ret_expr.was_reg
                 and self._variable_map.variable(stmt.ret_expr) is not None
                 and stmt.ret_expr.varid in self._assignments
@@ -589,7 +585,7 @@ class ExpressionReplacer(AILBlockRewriter):
         for idx, stmt_ in enumerate(expr.stmts):
             if (
                 isinstance(stmt_, Assignment)
-                and isinstance(stmt_.dst, ailment.Expr.VirtualVariable)
+                and isinstance(stmt_.dst, VirtualVariable)
                 and stmt_.dst.was_reg
                 and self._variable_map.variable(stmt_.dst) is not None
             ) and self._variable_map.variable(stmt_.dst) in self._assignments:
@@ -658,9 +654,9 @@ class ExpressionReplacer(AILBlockRewriter):
     def _handle_expr(
         self, expr_idx: int, expr: Expression, stmt_idx: int, stmt: Statement | None, block: Block | None
     ) -> Expression:
-        if isinstance(expr, ailment.Expr.VirtualVariable) and expr.was_reg and expr.varid in self._uses:
+        if isinstance(expr, VirtualVariable) and expr.was_reg and expr.varid in self._uses:
             replace_with, _ = self._assignments[expr.varid]
-            if isinstance(replace_with, ailment.Stmt.SideEffectStatement):
+            if isinstance(replace_with, SideEffectStatement):
                 # the value of a call definition is its call expression; a statement cannot fill an expression slot
                 return replace_with.expr
             return replace_with
@@ -688,16 +684,16 @@ class ExpressionFolder(SequenceWalker):
         new_stmts = []
         for stmt in node.statements:
             if (
-                isinstance(stmt, ailment.Stmt.Assignment)
-                and isinstance(stmt.dst, ailment.Expr.VirtualVariable)
+                isinstance(stmt, Assignment)
+                and isinstance(stmt.dst, VirtualVariable)
                 and stmt.dst.was_reg
                 and stmt.dst.varid in self._assignments
             ):
                 # remove this statement
                 continue
             if (
-                isinstance(stmt, ailment.Stmt.SideEffectStatement)
-                and isinstance(stmt.ret_expr, ailment.Expr.VirtualVariable)
+                isinstance(stmt, SideEffectStatement)
+                and isinstance(stmt.ret_expr, VirtualVariable)
                 and stmt.ret_expr.was_reg
                 and self._variable_map.variable(stmt.ret_expr) is not None
                 and stmt.ret_expr.varid in self._assignments
@@ -821,7 +817,7 @@ class StoreStatementFinder(SequenceWalker):
             if stmt_loc in self._end_to_starts:
                 for start in self._end_to_starts[stmt_loc]:
                     self._active_intervals.discard((start, stmt_loc))
-            if isinstance(stmt, ailment.Stmt.Store):
+            if isinstance(stmt, Store):
                 for interval in self._active_intervals:
                     self.interval_to_hasstore[interval] = True
 

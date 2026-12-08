@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from angr import ailment
+from angr.ailment.statement import SideEffectStatement
 from angr.analyses.decompiler.empty_node_remover import EmptyNodeRemover
 from angr.analyses.decompiler.goto_manager import GotoManager
 from angr.analyses.decompiler.jump_target_collector import JumpTargetCollector
@@ -203,13 +203,13 @@ class OneUseExpressionFolding(RegionSimplificationPass):
             if fail:
                 continue
 
-            if isinstance(definition, ailment.Stmt.SideEffectStatement):
+            if isinstance(definition, SideEffectStatement):
                 # clear the existing variable since we no longer write to this variable after expression folding.
                 # deep_copy the ret_expr so it gets a fresh .idx; otherwise clearing its VariableMap entry (which is
                 # idx-keyed) would also clear the variable of the original ret_expr, which shares the same .idx.
                 if definition.ret_expr is not None:
                     new_ret_expr = definition.ret_expr.deep_copy(ail_manager)
-                    definition = ailment.Stmt.SideEffectStatement(
+                    definition = SideEffectStatement(
                         definition.idx,
                         definition.expr,
                         ret_expr=new_ret_expr,

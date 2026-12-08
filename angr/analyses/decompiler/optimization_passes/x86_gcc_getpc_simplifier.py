@@ -3,7 +3,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from angr import ailment
+from angr.ailment.expression import Const, Register
+from angr.ailment.statement import Assignment, SideEffectStatement, Store
 
 from .optimization_pass import OptimizationPass, OptimizationPassStage
 
@@ -51,14 +52,14 @@ class X86GccGetPcSimplifier(OptimizationPass):
             old_block = self.blocks_by_addr_and_idx[block_key]
             block = old_block.copy()
             old_stmt = block.statements[stmt_idx]
-            block.statements[stmt_idx] = ailment.Stmt.Assignment(
+            block.statements[stmt_idx] = Assignment(
                 old_stmt.idx,
-                ailment.Expr.Register(self.manager.next_atom(), pcreg_offset, 32, reg_name=getpc_reg),
-                ailment.Expr.Const(self.manager.next_atom(), getpc_reg_value, 32),
+                Register(self.manager.next_atom(), pcreg_offset, 32, reg_name=getpc_reg),
+                Const(self.manager.next_atom(), getpc_reg_value, 32),
                 **old_stmt.tags,
             )
             # remove the statement that pushes return address onto the stack
-            if stmt_idx > 0 and isinstance(block.statements[stmt_idx - 1], ailment.Stmt.Store):
+            if stmt_idx > 0 and isinstance(block.statements[stmt_idx - 1], Store):
                 block.statements = block.statements[: stmt_idx - 1] + block.statements[stmt_idx:]
             self._update_block(old_block, block)
 
@@ -74,8 +75,8 @@ class X86GccGetPcSimplifier(OptimizationPass):
         for key, block in self._blocks_by_addr_and_idx.items():
             if (
                 block.statements
-                and isinstance(block.statements[-1], ailment.Stmt.SideEffectStatement)
-                and isinstance(block.statements[-1].expr.target, ailment.Expr.Const)
+                and isinstance(block.statements[-1], SideEffectStatement)
+                and isinstance(block.statements[-1].expr.target, Const)
             ):
                 call_func_addr = block.statements[-1].expr.target.value
                 try:

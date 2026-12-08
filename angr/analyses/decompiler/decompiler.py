@@ -12,6 +12,8 @@ import networkx
 from cle import SymbolType
 
 from angr import ailment
+from angr.ailment.expression import Const, Expression
+from angr.ailment.statement import Statement
 from angr.analyses.analysis import AnalysesHub, Analysis
 from angr.analyses.cfg import CFGFast
 from angr.analyses.s_propagator import sprop_cache_scope
@@ -86,16 +88,16 @@ class ConstantCollector(SequenceWalker):
         self._block_viewer = ailment.AILBlockViewer()
         # updating the default handler table keeps the handlers that descend into subexpressions; passing
         # expr_handlers to the constructor would replace them, and no constant below the top level would be reached
-        self._block_viewer.expr_handlers[ailment.Expr.Const] = self._handle_Const
+        self._block_viewer.expr_handlers[Const] = self._handle_Const
         super().__init__(handlers={ailment.Block: self._handle_Block}, update_seqnode_in_place=False)
 
     def _handle(self, node, **kwargs):
         # a node's condition, switch expression, loop initializer and loop iterator are AIL expressions and
         # statements rather than nodes, and the base walker has no handler for them
-        if isinstance(node, ailment.Expr.Expression):
+        if isinstance(node, Expression):
             self._block_viewer.walk_expression(node)
             return None
-        if isinstance(node, ailment.Stmt.Statement):
+        if isinstance(node, Statement):
             self._block_viewer.walk_statement(node)
             return None
         return super()._handle(node, **kwargs)
@@ -104,7 +106,7 @@ class ConstantCollector(SequenceWalker):
     # Handlers
     #
 
-    def _handle_Const(self, expr_idx: int, expr: ailment.Expr.Const, *args, **kwargs):
+    def _handle_Const(self, expr_idx: int, expr: Const, *args, **kwargs):
         if isinstance(expr.value, int):
             self.const_values.add(expr.value)
 

@@ -7,6 +7,8 @@ import networkx
 
 from angr import ailment
 from angr.ailment.block_walker import AILBlockViewer
+from angr.ailment.expression import Call, Const
+from angr.ailment.statement import Statement
 from angr.codenode import BlockNode, FuncNode
 from angr.knowledge_plugins.functions import Function
 from angr.sim_variable import SimMemoryVariable
@@ -315,7 +317,7 @@ class ProximityGraphAnalysis(Analysis):
 
     # TODO look into harnessing ailblock_walker to find Strings, Constants, or Function Calls
     def _arg_handler(self, arg, args, string_refs):
-        if isinstance(arg, ailment.Expr.Const) and arg.is_int:
+        if isinstance(arg, Const) and arg.is_int:
             # is it a reference to a string?
             if arg.value_int in self._cfg_model.memory_data:
                 md = self._cfg_model.memory_data[arg.value_int]
@@ -366,12 +368,12 @@ class ProximityGraphAnalysis(Analysis):
 
         def _handle_Call(
             expr_idx: int,
-            expr: ailment.Expr.Call,
+            expr: Call,
             stmt_idx: int,  # pylint:disable=unused-argument
-            stmt: ailment.Stmt.Statement,  # pylint:disable=unused-argument
+            stmt: Statement,  # pylint:disable=unused-argument
             block: ailment.Block | None,
         ):  # pylint:disable=unused-argument
-            if isinstance(expr.target, ailment.Expr.Const) and self.kb.functions.contains_addr(expr.target.value):
+            if isinstance(expr.target, Const) and self.kb.functions.contains_addr(expr.target.value):
                 func_node = FuncNode(expr.target.value)
                 ref_at = {stmt.tags["ins_addr"]}
 
@@ -396,7 +398,7 @@ class ProximityGraphAnalysis(Analysis):
 
         # Keep all default handlers, but overwrite necessary ones:
         bw = AILBlockViewer()
-        bw.expr_handlers[ailment.Expr.Call] = _handle_Call
+        bw.expr_handlers[Call] = _handle_Call
 
         # Custom Graph walker, go through AIL edges
         for ail_edge in ail_graph.edges:

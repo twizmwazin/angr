@@ -108,9 +108,9 @@ class TestPeepholeOptimizations(unittest.TestCase):
         proj = angr.Project(os.path.join(test_location, "armel", "decompiler", "rm"), auto_load_libs=False)
         manager = Manager()
 
-        expr = ailment.Expr.Load(
+        expr = Load(
             manager.next_atom(),
-            ailment.Expr.Const(manager.next_atom(), 0xA000, proj.arch.bits),
+            Const(manager.next_atom(), 0xA000, proj.arch.bits),
             proj.arch.bytes,
             archinfo.Endness.LE,
             ins_addr=0x400100,
@@ -123,9 +123,9 @@ class TestPeepholeOptimizations(unittest.TestCase):
 
         # multiple cases that no optimization should happen
         # a. Loading a pointer from a writable location
-        expr = ailment.Expr.Load(
+        expr = Load(
             manager.next_atom(),
-            ailment.Expr.Const(manager.next_atom(), 0x21DF4, proj.arch.bits),
+            Const(manager.next_atom(), 0x21DF4, proj.arch.bits),
             1,
             archinfo.Endness.LE,
         )
@@ -318,11 +318,11 @@ class TestPeepholeOptimizations(unittest.TestCase):
         manager = Manager()
         opt = CmpMaskedShift(proj, proj.kb, manager)
 
-        x = ailment.Expr.Register(manager.next_atom(), 0, 32)
+        x = Register(manager.next_atom(), 0, 32)
 
         # Convert(32->28, x >> 4) == 0x184d2a5  ==>  (x & 0xfffffff0) == 0x184d2a50
         shr = BinaryOp(manager.next_atom(), BinaryOpKind.Shr, [x, Const(manager.next_atom(), 4, 32)], False, bits=32)
-        conv = ailment.Expr.Convert(manager.next_atom(), 32, 28, False, shr)
+        conv = Convert(manager.next_atom(), 32, 28, False, shr)
         expr = BinaryOp(
             manager.next_atom(), BinaryOpKind.CmpEQ, [conv, Const(manager.next_atom(), 0x184D2A5, 28)], False, bits=1
         )
@@ -367,7 +367,7 @@ class TestPeepholeOptimizations(unittest.TestCase):
         assert opt.optimize(expr) is None
 
         # constant too wide for the compared width: not this pattern
-        conv = ailment.Expr.Convert(
+        conv = Convert(
             manager.next_atom(),
             32,
             28,
@@ -384,7 +384,7 @@ class TestPeepholeOptimizations(unittest.TestCase):
         manager = Manager()
         opt = CmpSubConst(proj, proj.kb, manager)
 
-        x = ailment.Expr.Register(manager.next_atom(), 0, 32)
+        x = Register(manager.next_atom(), 0, 32)
 
         # (x - 50) == 0  ==>  x == 50
         sub = BinaryOp(manager.next_atom(), BinaryOpKind.Sub, [x, Const(manager.next_atom(), 50, 32)], False, bits=32)
@@ -447,7 +447,7 @@ class TestPeepholeOptimizations(unittest.TestCase):
         sub = BinaryOp(
             manager.next_atom(),
             BinaryOpKind.Sub,
-            [x, ailment.Expr.Register(manager.next_atom(), 8, 32)],
+            [x, Register(manager.next_atom(), 8, 32)],
             False,
             bits=32,
         )
@@ -464,7 +464,7 @@ class TestPeepholeOptimizations(unittest.TestCase):
         manager = Manager()
         opts = [cls(proj, proj.kb, manager) for cls in EXPR_OPTS]
 
-        x = ailment.Expr.Register(manager.next_atom(), 0, 32)
+        x = Register(manager.next_atom(), 0, 32)
         chain = BinaryOp(manager.next_atom(), BinaryOpKind.Sub, [x, Const(manager.next_atom(), 50, 32)], False, bits=32)
         chain = BinaryOp(
             manager.next_atom(), BinaryOpKind.Sub, [chain, Const(manager.next_atom(), 1, 32)], False, bits=32

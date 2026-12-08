@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+from angr.ailment.expression import BinaryOp, Const
+
 __package__ = __package__ or "tests.analyses"  # pylint:disable=redefined-builtin
 
 import logging
@@ -11,7 +13,7 @@ from typing import Any
 import pyvex
 
 import angr
-from angr import ailment, claripy
+from angr import claripy
 from angr.ailment.expression import BinaryOpKind
 from angr.analyses.typehoon.typevars import AddN, DerivedTypeVariable, SubN, TypeVariable, TypeVariableManager
 from angr.analyses.variable_recovery.engine_ail import SimEngineVRAIL
@@ -508,7 +510,7 @@ class TestPointerOffsetLabels(unittest.TestCase):
             RichR(claripy.BVS("ptr", bits), typevar=ptr_typevar),
             RichR(claripy.BVV(value, bits)),
         )
-        expr = ailment.Expr.BinaryOp(0, op, [ailment.Expr.Const(0, 0, bits), ailment.Expr.Const(1, value, bits)], False)
+        expr = BinaryOp(0, op, [Const(0, 0, bits), Const(1, value, bits)], False)
 
         result = engine._handle_binop_Add(expr) if op == BinaryOpKind.Add else engine._handle_binop_Sub(expr)
         assert isinstance(result.typevar, DerivedTypeVariable)

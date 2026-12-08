@@ -12,6 +12,7 @@ import networkx
 
 import angr
 from angr import ailment
+from angr.ailment.expression import BinaryOp, VirtualVariable
 from angr.ailment.manager import Manager
 from angr.analyses.decompiler.ailgraph_walker import AILGraphWalker
 from angr.analyses.decompiler.block_simplifier import BlockSimplifier, PeepholeOptimizationBundle
@@ -152,7 +153,7 @@ class OptimizationPass(BaseOptimizationPass):
         force_single_loop_entry: bool = False,
         fold_expressions: bool = True,
         avoid_vvar_ids: set[int] | None = None,
-        arg_vvars: dict[int, tuple[ailment.Expr.VirtualVariable, SimVariable]] | None = None,
+        arg_vvars: dict[int, tuple[VirtualVariable, SimVariable]] | None = None,
         peephole_optimizations=None,
         stack_pointer_tracker=None,
         notes: dict | None = None,
@@ -334,11 +335,11 @@ class OptimizationPass(BaseOptimizationPass):
 
     @staticmethod
     def _is_add(expr):
-        return isinstance(expr, ailment.Expr.BinaryOp) and expr.op == BinaryOpKind.Add
+        return isinstance(expr, BinaryOp) and expr.op == BinaryOpKind.Add
 
     @staticmethod
     def _is_sub(expr):
-        return isinstance(expr, ailment.Expr.BinaryOp) and expr.op == BinaryOpKind.Sub
+        return isinstance(expr, BinaryOp) and expr.op == BinaryOpKind.Sub
 
     def _simplify_blocks(
         self,

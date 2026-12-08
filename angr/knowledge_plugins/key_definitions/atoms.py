@@ -4,7 +4,9 @@ from enum import Enum, auto
 
 from archinfo import Arch, Endness, RegisterOffset
 
-from angr import ailment, claripy
+from angr import claripy
+from angr.ailment.expression import Expression, VirtualVariableCategory
+from angr.ailment.expression import Register as AILRegister
 from angr.calling_conventions import SimFunctionArgument, SimRegArg, SimStackArg
 from angr.engines.light import SpOffset
 
@@ -76,8 +78,8 @@ class Atom:
         self.size = v
 
     @staticmethod
-    def from_ail_expr(expr: ailment.Expr.Expression, arch: Arch, full_reg: bool = False) -> Register:
-        if isinstance(expr, ailment.Expr.Register):
+    def from_ail_expr(expr: Expression, arch: Arch, full_reg: bool = False) -> Register:
+        if isinstance(expr, AILRegister):
             if full_reg:
                 reg_name = arch.translate_register_name(expr.reg_offset)
                 return Register(arch.registers[reg_name][0], arch.registers[reg_name][1])
@@ -274,7 +276,7 @@ class VirtualVariable(Atom):
         self,
         varid: int,
         size: int,
-        category: ailment.Expr.VirtualVariableCategory,
+        category: VirtualVariableCategory,
         oident: str | int | tuple | None = None,
     ):
         super().__init__(size)
@@ -291,19 +293,19 @@ class VirtualVariable(Atom):
 
     @property
     def was_reg(self) -> bool:
-        return self.category == ailment.Expr.VirtualVariableCategory.REGISTER
+        return self.category == VirtualVariableCategory.REGISTER
 
     @property
     def was_stack(self) -> bool:
-        return self.category == ailment.Expr.VirtualVariableCategory.STACK
+        return self.category == VirtualVariableCategory.STACK
 
     @property
     def was_parameter(self) -> bool:
-        return self.category == ailment.Expr.VirtualVariableCategory.PARAMETER
+        return self.category == VirtualVariableCategory.PARAMETER
 
     @property
     def was_tmp(self) -> bool:
-        return self.category == ailment.Expr.VirtualVariableCategory.TMP
+        return self.category == VirtualVariableCategory.TMP
 
     @property
     def reg_offset(self) -> int | None:

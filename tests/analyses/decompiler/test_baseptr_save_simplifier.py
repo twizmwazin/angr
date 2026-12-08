@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+from angr.ailment.expression import Register, StackBaseOffset
+from angr.ailment.statement import Assignment, Store
+
 __package__ = __package__ or "tests.analyses.decompiler"  # pylint:disable=redefined-builtin
 
 import os.path
 import unittest
 
 import angr
-from angr import ailment
 from angr.analyses.decompiler.optimization_passes.base_ptr_save_simplifier import (
     BasePointerSaveSimplifier,
 )
@@ -31,9 +33,9 @@ def check_bp_save_fauxware(arch):
     dra = p.analyses.Decompiler(main, cfg=cfg, optimization_passes=optimization_passes)
     first_block_stmts = dra.codegen._sequence.nodes[0].nodes[0].statements
     for stmt in first_block_stmts:
-        if isinstance(stmt, ailment.Stmt.Store):
-            assert not (isinstance(stmt.data, ailment.Expr.Register) and stmt.data.reg_offset == p.arch.bp_offset) or (
-                isinstance(stmt.data, ailment.Expr.StackBaseOffset) and stmt.data.offset == 0
+        if isinstance(stmt, Store):
+            assert not (isinstance(stmt.data, Register) and stmt.data.reg_offset == p.arch.bp_offset) or (
+                isinstance(stmt.data, StackBaseOffset) and stmt.data.offset == 0
             )
 
 
@@ -58,13 +60,13 @@ class TestBaseptrSaveSimplifier(unittest.TestCase):
         assert endpoint_block is not None
 
         for stmt in entry_block.statements:
-            if isinstance(stmt, ailment.Stmt.Store) and isinstance(stmt.data, ailment.Expr.StackBaseOffset):
+            if isinstance(stmt, Store) and isinstance(stmt.data, StackBaseOffset):
                 assert False, "Found a base-pointer saving statement in the first block."
 
         for stmt in endpoint_block.statements:
             if (
-                isinstance(stmt, ailment.Stmt.Assignment)
-                and isinstance(stmt.dst, ailment.Expr.Register)
+                isinstance(stmt, Assignment)
+                and isinstance(stmt.dst, Register)
                 and stmt.dst.reg_offset == proj.arch.bp_offset
             ):
                 assert False, "Found a base-pointer restoring statement in the last block."

@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 
 from angr import ailment
+from angr.ailment.expression import Load, Register, StackBaseOffset
+from angr.ailment.statement import Return
 from angr.calling_conventions import (
     SimArrayArg,
     SimCC,
@@ -65,7 +67,7 @@ class ReturnMaker(AILGraphWalker):
         l.warning("Cannot resolve return register %s to a concrete offset.", ret_val.reg_name)
         return None
 
-    def _handle_Return(self, stmt_idx: int, stmt: ailment.Stmt.Return, block: ailment.Block | None):  # pylint:disable=unused-argument
+    def _handle_Return(self, stmt_idx: int, stmt: Return, block: ailment.Block | None):  # pylint:disable=unused-argument
         prototype = self.function.get_prototype(self.flavor)
         if block is None or stmt.ret_exprs:
             return stmt
@@ -102,7 +104,7 @@ class ReturnMaker(AILGraphWalker):
             reg = self._resolve_return_register(ret_val)
             if reg is not None:
                 new_ret_exprs.append(
-                    ailment.Expr.Register(
+                    Register(
                         self._next_atom(),
                         reg[0],
                         ret_val.size * self.arch.byte_width,
@@ -116,7 +118,7 @@ class ReturnMaker(AILGraphWalker):
                     reg = self._resolve_return_register(ret_val_loc)
                     if reg is not None:
                         new_ret_exprs.append(
-                            ailment.Expr.Register(
+                            Register(
                                 self._next_atom(),
                                 reg[0],
                                 ret_val_loc.size * self.arch.byte_width,
@@ -134,7 +136,7 @@ class ReturnMaker(AILGraphWalker):
             l.warning("Unsupported type of return expression %s.", type(ret_val))
         if deref_size is not None:
             new_ret_exprs = [
-                ailment.Expr.Load(
+                Load(
                     self._next_atom(),
                     ret_expr,
                     deref_size,
@@ -145,12 +147,10 @@ class ReturnMaker(AILGraphWalker):
             ]
         return stmt.copy_with(ret_exprs=new_ret_exprs)
 
-    def _stack_load(self, loc: SimStackArg, stmt) -> ailment.Expr.Load:
+    def _stack_load(self, loc: SimStackArg, stmt) -> Load:
         """A result the callee leaves in the caller's frame (Go's ABI0): read it back from the stack slot."""
-        addr = ailment.Expr.StackBaseOffset(self._next_atom(), self.arch.bits, loc.stack_offset)
-        return ailment.Expr.Load(
-            self._next_atom(), addr, loc.size, self.arch.memory_endness, ins_addr=stmt.tags.get("ins_addr")
-        )
+        addr = StackBaseOffset(self._next_atom(), self.arch.bits, loc.stack_offset)
+        return Load(self._next_atom(), addr, loc.size, self.arch.memory_endness, ins_addr=stmt.tags.get("ins_addr"))
 
     @classmethod
     def _flatten_locs(cls, loc) -> list:

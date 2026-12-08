@@ -15,6 +15,8 @@ import angr
 from angr import ailment
 from angr.ailment import Address, BinaryOpKind
 from angr.ailment.block import Block
+from angr.ailment.expression import ITE, BinaryOp, Call, Const, Convert, Expression, Load, VirtualVariable
+from angr.ailment.statement import ConditionalJump, Jump, Label, Return, SideEffectStatement, Statement
 from angr.analyses.decompiler.counters.call_counter import AILBlockCallCounter
 from angr.analyses.decompiler.peephole_optimizations.base import (
     PeepholeOptimizationExprBase,
@@ -59,15 +61,15 @@ def type_fits_variable(ty: SimType, variable: SimVariable, arch: Arch) -> bool:
     return size is None or size <= variable.size * arch.byte_width
 
 
-def const_with_value(expr: ailment.Expr.Const, value: int) -> ailment.Expr.Const:
+def const_with_value(expr: Const, value: int) -> Const:
     """
     Return a copy of ``expr`` carrying ``value``. AIL expressions must not be mutated in place: attribute access on a
     statement returns a fresh wrapper, so ``stmt.target.value = x`` silently updates a throwaway copy.
     """
-    return ailment.Expr.Const(expr.idx, value, expr.bits, **expr.tags)
+    return Const(expr.idx, value, expr.bits, **expr.tags)
 
 
-def copy_expr_with_tags(expr: ailment.Expr.Expression, **tags) -> ailment.Expr.Expression:
+def copy_expr_with_tags(expr: Expression, **tags) -> Expression:
     """
     Return a copy of expr (same idx) with tags merged in.
 
@@ -78,7 +80,7 @@ def copy_expr_with_tags(expr: ailment.Expr.Expression, **tags) -> ailment.Expr.E
     return new_expr
 
 
-def replace_statement(block: ailment.Block, old_stmt: ailment.Stmt.Statement, new_stmt: ailment.Stmt.Statement) -> None:
+def replace_statement(block: ailment.Block, old_stmt: Statement, new_stmt: Statement) -> None:
     """
     Put ``new_stmt`` where ``block`` holds the statement object ``old_stmt``. Statements are immutable, and blocks and
     their copies share them, so a changed statement is written into one block at a time.
@@ -87,30 +89,28 @@ def replace_statement(block: ailment.Block, old_stmt: ailment.Stmt.Statement, ne
     stmts[next(i for i, stmt in enumerate(stmts) if stmt is old_stmt)] = new_stmt
 
 
-def update_jump_target(stmt: ailment.Stmt.Jump, old_addr: int, new_addr: int) -> ailment.Stmt.Jump | None:
+def update_jump_target(stmt: Jump, old_addr: int, new_addr: int) -> Jump | None:
     """
     A copy of a Jump statement that goes to ``new_addr`` instead of ``old_addr``, or None if the statement does not
     jump to ``old_addr``.
     """
     target = stmt.target
-    if isinstance(target, ailment.Expr.Const) and target.value == old_addr:
+    if isinstance(target, Const) and target.value == old_addr:
         return stmt.copy_with(target=const_with_value(target, new_addr))
     return None
 
 
-def update_conditional_jump_target(
-    stmt: ailment.Stmt.ConditionalJump, old_addr: int, new_addr: int
-) -> ailment.Stmt.ConditionalJump | None:
+def update_conditional_jump_target(stmt: ConditionalJump, old_addr: int, new_addr: int) -> ConditionalJump | None:
     """
     A copy of a ConditionalJump in which every branch that points to ``old_addr`` points to ``new_addr``, or None if
     no branch points to ``old_addr``.
     """
     updates = {}
     tt = stmt.true_target
-    if isinstance(tt, ailment.Expr.Const) and tt.value == old_addr:
+    if isinstance(tt, Const) and tt.value == old_addr:
         updates["true_target"] = const_with_value(tt, new_addr)
     ft = stmt.false_target
-    if isinstance(ft, ailment.Expr.Const) and ft.value == old_addr:
+    if isinstance(ft, Const) and ft.value == old_addr:
         updates["false_target"] = const_with_value(ft, new_addr)
     return stmt.copy_with(**updates) if updates else None
 
@@ -127,24 +127,20 @@ def update_jump_target_idx(block: ailment.Block, addr: int, old_idx: int | None,
     if not block.statements:
         return False
     stmt = block.statements[-1]
-    if isinstance(stmt, ailment.Stmt.Jump):
+    if isinstance(stmt, Jump):
         target = stmt.target
-        if (
-            isinstance(target, ailment.Expr.Const)
-            and target.value == addr
-            and (old_idx is None or stmt.target_idx == old_idx)
-        ):
-            block.statements[-1] = ailment.Stmt.Jump(stmt.idx, target, target_idx=new_idx, **stmt.tags)
+        if isinstance(target, Const) and target.value == addr and (old_idx is None or stmt.target_idx == old_idx):
+            block.statements[-1] = Jump(stmt.idx, target, target_idx=new_idx, **stmt.tags)
             return True
-    elif isinstance(stmt, ailment.Stmt.ConditionalJump):
+    elif isinstance(stmt, ConditionalJump):
         tt, ft = stmt.true_target, stmt.false_target
         true_idx, false_idx = stmt.true_target_idx, stmt.false_target_idx
-        if isinstance(tt, ailment.Expr.Const) and tt.value == addr and (old_idx is None or true_idx == old_idx):
+        if isinstance(tt, Const) and tt.value == addr and (old_idx is None or true_idx == old_idx):
             true_idx = new_idx
-        if isinstance(ft, ailment.Expr.Const) and ft.value == addr and (old_idx is None or false_idx == old_idx):
+        if isinstance(ft, Const) and ft.value == addr and (old_idx is None or false_idx == old_idx):
             false_idx = new_idx
         if (true_idx, false_idx) != (stmt.true_target_idx, stmt.false_target_idx):
-            block.statements[-1] = ailment.Stmt.ConditionalJump(
+            block.statements[-1] = ConditionalJump(
                 stmt.idx,
                 stmt.condition,
                 tt,
@@ -157,15 +153,13 @@ def update_jump_target_idx(block: ailment.Block, addr: int, old_idx: int | None,
     return False
 
 
-def set_conditional_jump_targets(
-    stmt: ailment.Stmt.ConditionalJump, true_addr: int, false_addr: int
-) -> ailment.Stmt.ConditionalJump:
+def set_conditional_jump_targets(stmt: ConditionalJump, true_addr: int, false_addr: int) -> ConditionalJump:
     """
     A copy of a ConditionalJump (with constant targets) whose branches point at ``true_addr`` and ``false_addr``.
     """
     tt = stmt.true_target
     ft = stmt.false_target
-    assert isinstance(tt, ailment.Expr.Const) and isinstance(ft, ailment.Expr.Const)
+    assert isinstance(tt, Const) and isinstance(ft, Const)
     return stmt.copy_with(true_target=const_with_value(tt, true_addr), false_target=const_with_value(ft, false_addr))
 
 
@@ -284,20 +278,20 @@ def extract_jump_targets(stmt):
 
     targets = []
 
-    if isinstance(stmt, ailment.Stmt.Jump):
-        if isinstance(stmt.target, ailment.Expr.Const):
+    if isinstance(stmt, Jump):
+        if isinstance(stmt.target, Const):
             targets.append(stmt.target.value)
-    elif isinstance(stmt, ailment.Stmt.ConditionalJump):
-        if isinstance(stmt.true_target, ailment.Expr.Const):
+    elif isinstance(stmt, ConditionalJump):
+        if isinstance(stmt.true_target, Const):
             targets.append(stmt.true_target.value)
-        if isinstance(stmt.false_target, ailment.Expr.Const):
+        if isinstance(stmt.false_target, Const):
             targets.append(stmt.false_target.value)
 
     return targets
 
 
 def switch_extract_cmp_bounds(
-    last_stmt: ailment.Stmt.ConditionalJump | ailment.Stmt.Statement,
+    last_stmt: ConditionalJump | Statement,
 ) -> tuple[Any, int, int] | None:
     """
     Check the last statement of the switch-case header node, and extract lower+upper bounds for the comparison.
@@ -306,17 +300,17 @@ def switch_extract_cmp_bounds(
     :return:            A tuple of (comparison expression, lower bound, upper bound), or None
     """
 
-    if not isinstance(last_stmt, ailment.Stmt.ConditionalJump):
+    if not isinstance(last_stmt, ConditionalJump):
         return None
     return switch_extract_cmp_bounds_from_condition(last_stmt.condition)
 
 
-def switch_extract_cmp_bounds_from_condition(cond: ailment.Expr.Expression) -> tuple[Any, int, int] | None:
+def switch_extract_cmp_bounds_from_condition(cond: Expression) -> tuple[Any, int, int] | None:
     # TODO: Add more operations
-    if isinstance(cond, ailment.Expr.BinaryOp):
+    if isinstance(cond, BinaryOp):
         op = cond.op
         op0, op1 = cond.operands
-        if not isinstance(op1, ailment.Expr.Const):
+        if not isinstance(op1, Const):
             # swap them
             match op:
                 case BinaryOpKind.CmpLE:
@@ -333,15 +327,15 @@ def switch_extract_cmp_bounds_from_condition(cond: ailment.Expr.Expression) -> t
             op0, op1 = op1, op0
 
         if op in {BinaryOpKind.CmpLE, BinaryOpKind.CmpLT}:
-            if not (isinstance(op1, ailment.Expr.Const) and isinstance(op1.value, int)):
+            if not (isinstance(op1, Const) and isinstance(op1.value, int)):
                 return None
             cmp_ub = op1.value if op == BinaryOpKind.CmpLE else op1.value - 1
             cmp_lb = 0
             cmp = op0
             if (
-                isinstance(cmp, ailment.Expr.BinaryOp)
+                isinstance(cmp, BinaryOp)
                 and cmp.op == BinaryOpKind.Sub
-                and isinstance(cmp.operands[1], ailment.Expr.Const)
+                and isinstance(cmp.operands[1], Const)
                 and isinstance(cmp.operands[1].value, int)
             ):
                 cmp_ub += cmp.operands[1].value
@@ -353,15 +347,15 @@ def switch_extract_cmp_bounds_from_condition(cond: ailment.Expr.Expression) -> t
             # We got the negated condition here
             #  CmpGE -> CmpLT
             #  CmpGT -> CmpLE
-            if not (isinstance(op1, ailment.Expr.Const) and isinstance(op1.value, int)):
+            if not (isinstance(op1, Const) and isinstance(op1.value, int)):
                 return None
             cmp_ub = op1.value if op == BinaryOpKind.CmpGT else op1.value - 1
             cmp_lb = 0
             cmp = op0
             if (
-                isinstance(cmp, ailment.Expr.BinaryOp)
+                isinstance(cmp, BinaryOp)
                 and cmp.op == BinaryOpKind.Sub
-                and isinstance(cmp.operands[1], ailment.Expr.Const)
+                and isinstance(cmp.operands[1], Const)
                 and isinstance(cmp.operands[1].value, int)
             ):
                 cmp_ub += cmp.operands[1].value
@@ -372,7 +366,7 @@ def switch_extract_cmp_bounds_from_condition(cond: ailment.Expr.Expression) -> t
     return None
 
 
-def switch_extract_switch_expr_from_jump_target(target: ailment.Expr.Expression) -> ailment.Expr.Expression | None:
+def switch_extract_switch_expr_from_jump_target(target: Expression) -> Expression | None:
     """
     Extract the switch expression from the indirect jump target expression.
 
@@ -387,46 +381,42 @@ def switch_extract_switch_expr_from_jump_target(target: ailment.Expr.Expression)
 
     found_load = False
     while True:
-        if isinstance(target, ailment.Expr.Convert):
+        if isinstance(target, Convert):
             if target.from_bits < target.to_bits:
                 target = target.operand
             else:
                 return None
-        elif isinstance(target, ailment.Expr.BinaryOp):
+        elif isinstance(target, BinaryOp):
             if target.op == BinaryOpKind.Add:
                 # it must be adding the target expr with a constant
-                if isinstance(target.operands[0], ailment.Expr.Const):
+                if isinstance(target.operands[0], Const):
                     target = target.operands[1]
-                elif isinstance(target.operands[1], ailment.Expr.Const):
+                elif isinstance(target.operands[1], Const):
                     target = target.operands[0]
                 else:
                     return None
             elif target.op == BinaryOpKind.Mul:
                 # it must be multiplying the target expr with a constant
-                if isinstance(target.operands[0], ailment.Expr.Const):
+                if isinstance(target.operands[0], Const):
                     target = target.operands[1]
-                elif isinstance(target.operands[1], ailment.Expr.Const):
+                elif isinstance(target.operands[1], Const):
                     target = target.operands[0]
                 else:
                     return None
             elif target.op == BinaryOpKind.And:
                 # it must be and-ing the target expr with a constant
-                if (
-                    isinstance(target.operands[1], ailment.Expr.VirtualVariable)
-                    and isinstance(target.operands[0], ailment.Expr.Const)
-                ) or (
-                    isinstance(target.operands[0], ailment.Expr.VirtualVariable)
-                    and isinstance(target.operands[1], ailment.Expr.Const)
+                if (isinstance(target.operands[1], VirtualVariable) and isinstance(target.operands[0], Const)) or (
+                    isinstance(target.operands[0], VirtualVariable) and isinstance(target.operands[1], Const)
                 ):
                     break
                 return None
             else:
                 return None
-        elif isinstance(target, ailment.Expr.Load):
+        elif isinstance(target, Load):
             # we want the address!
             found_load = True
             target = target.addr
-        elif isinstance(target, ailment.Expr.VirtualVariable):
+        elif isinstance(target, VirtualVariable):
             break
         else:
             return None
@@ -438,35 +428,29 @@ def _is_niche_decoded_index(expr) -> bool:
     Match ``(x >> (bits - 1)) ? x ^ SIGN_BIT : C`` (or the ``x < 0`` form), the jump table index that rustc computes from
     a niche-encoded enum discriminant.
     """
-    if not isinstance(expr, ailment.Expr.ITE) or not isinstance(expr.iffalse, ailment.Expr.Const):
+    if not isinstance(expr, ITE) or not isinstance(expr.iffalse, Const):
         return False
     iftrue = expr.iftrue
-    if not (isinstance(iftrue, ailment.Expr.BinaryOp) and iftrue.op == BinaryOpKind.Xor):
+    if not (isinstance(iftrue, BinaryOp) and iftrue.op == BinaryOpKind.Xor):
         return False
     x, mask = iftrue.operands
-    if isinstance(x, ailment.Expr.Const):
+    if isinstance(x, Const):
         x, mask = mask, x
-    if not (isinstance(mask, ailment.Expr.Const) and mask.value == 1 << (iftrue.bits - 1)):
+    if not (isinstance(mask, Const) and mask.value == 1 << (iftrue.bits - 1)):
         return False
     cond = expr.cond
-    if isinstance(cond, ailment.Expr.Convert) and cond.to_bits == 1:
+    if isinstance(cond, Convert) and cond.to_bits == 1:
         cond = cond.operand
-    if isinstance(cond, ailment.Expr.BinaryOp) and cond.op == BinaryOpKind.Shr:
+    if isinstance(cond, BinaryOp) and cond.op == BinaryOpKind.Shr:
         return (
-            isinstance(cond.operands[1], ailment.Expr.Const)
-            and cond.operands[1].value == x.bits - 1
-            and cond.operands[0].likes(x)
+            isinstance(cond.operands[1], Const) and cond.operands[1].value == x.bits - 1 and cond.operands[0].likes(x)
         )
-    if isinstance(cond, ailment.Expr.BinaryOp) and cond.op == BinaryOpKind.CmpLT and cond.signed:
-        return (
-            isinstance(cond.operands[1], ailment.Expr.Const)
-            and cond.operands[1].value == 0
-            and cond.operands[0].likes(x)
-        )
+    if isinstance(cond, BinaryOp) and cond.op == BinaryOpKind.CmpLT and cond.signed:
+        return isinstance(cond.operands[1], Const) and cond.operands[1].value == 0 and cond.operands[0].likes(x)
     return False
 
 
-def switch_extract_bitwiseand_jumptable_info(last_stmt: ailment.Stmt.Jump) -> tuple[Any, int, int | None] | None:
+def switch_extract_bitwiseand_jumptable_info(last_stmt: Jump) -> tuple[Any, int, int | None] | None:
     """
     Check the last statement of the switch-case header node (whose address is loaded from a jump table and computed
     using an index) and extract necessary information for rebuilding the switch-case construct.
@@ -492,7 +476,7 @@ def switch_extract_bitwiseand_jumptable_info(last_stmt: ailment.Stmt.Jump) -> tu
     :return:            A tuple of ``(index expression, lower bound, upper bound)``, or None.
     """
 
-    if not isinstance(last_stmt, ailment.Stmt.Jump):
+    if not isinstance(last_stmt, Jump):
         return None
 
     # unpack the target expression
@@ -500,24 +484,24 @@ def switch_extract_bitwiseand_jumptable_info(last_stmt: ailment.Stmt.Jump) -> tu
     jump_addr_offset = None
     jumptable_load_addr = None
     while True:
-        if isinstance(target, ailment.Expr.Convert) and (
+        if isinstance(target, Convert) and (
             (target.from_bits == 32 and target.to_bits == 64) or (target.from_bits == 16 and target.to_bits == 32)
         ):
             target = target.operand
             continue
-        if isinstance(target, ailment.Expr.BinaryOp) and target.op == BinaryOpKind.Add:
-            if isinstance(target.operands[0], ailment.Expr.Const) and isinstance(target.operands[1], ailment.Expr.Load):
+        if isinstance(target, BinaryOp) and target.op == BinaryOpKind.Add:
+            if isinstance(target.operands[0], Const) and isinstance(target.operands[1], Load):
                 jump_addr_offset = target.operands[0].value
                 jumptable_load_addr = target.operands[1].addr
                 break
-            if isinstance(target.operands[1], ailment.Expr.Const) and isinstance(target.operands[0], ailment.Expr.Load):
+            if isinstance(target.operands[1], Const) and isinstance(target.operands[0], Load):
                 jump_addr_offset = target.operands[1].value
                 jumptable_load_addr = target.operands[0].addr
                 break
             return None
-        if isinstance(target, ailment.Expr.Const):
+        if isinstance(target, Const):
             return None
-        if isinstance(target, ailment.Expr.Load):
+        if isinstance(target, Load):
             jumptable_load_addr = target.addr
             jump_addr_offset = 0
             break
@@ -529,11 +513,11 @@ def switch_extract_bitwiseand_jumptable_info(last_stmt: ailment.Stmt.Jump) -> tu
     # parse jumptable_load_addr
     jumptable_offset = None
     jumptable_base_addr = None
-    if isinstance(jumptable_load_addr, ailment.Expr.BinaryOp) and jumptable_load_addr.op == BinaryOpKind.Add:
-        if isinstance(jumptable_load_addr.operands[0], ailment.Expr.Const):
+    if isinstance(jumptable_load_addr, BinaryOp) and jumptable_load_addr.op == BinaryOpKind.Add:
+        if isinstance(jumptable_load_addr.operands[0], Const):
             jumptable_base_addr = jumptable_load_addr.operands[0]
             jumptable_offset = jumptable_load_addr.operands[1]
-        elif isinstance(jumptable_load_addr.operands[1], ailment.Expr.Const):
+        elif isinstance(jumptable_load_addr.operands[1], Const):
             jumptable_offset = jumptable_load_addr.operands[0]
             jumptable_base_addr = jumptable_load_addr.operands[1]
 
@@ -547,30 +531,30 @@ def switch_extract_bitwiseand_jumptable_info(last_stmt: ailment.Stmt.Jump) -> tu
     lb = None
     ub: int | None = None
     while expr is not None:
-        if isinstance(expr, ailment.Expr.BinaryOp):
+        if isinstance(expr, BinaryOp):
             if expr.op == BinaryOpKind.Mul:
-                if isinstance(expr.operands[1], ailment.Expr.Const):
+                if isinstance(expr.operands[1], Const):
                     coeff = expr.operands[1].value
                     expr = expr.operands[0]
-                elif isinstance(expr.operands[0], ailment.Expr.Const):
+                elif isinstance(expr.operands[0], Const):
                     coeff = expr.operands[0].value
                     expr = expr.operands[1]
                 else:
                     return None
             elif expr.op == BinaryOpKind.And:
                 masks = {0x1, 0x3, 0x7, 0xF, 0x1F, 0x3F, 0x7F, 0xFF, 0x1FF, 0x3FF}
-                if isinstance(expr.operands[1], ailment.Expr.Const) and expr.operands[1].value in masks:
+                if isinstance(expr.operands[1], Const) and expr.operands[1].value in masks:
                     lb = 0
                     ub = expr.operands[1].value  # type: ignore
                     index_expr = expr
                     break
-                if isinstance(expr.operands[0], ailment.Expr.Const) and expr.operands[0].value in masks:
+                if isinstance(expr.operands[0], Const) and expr.operands[0].value in masks:
                     lb = 0
                     ub = expr.operands[0].value  # type: ignore
                     index_expr = expr
                     break
                 return None
-            elif expr.op == BinaryOpKind.Shr and isinstance(expr.operands[1], ailment.Expr.Const):
+            elif expr.op == BinaryOpKind.Shr and isinstance(expr.operands[1], Const):
                 shift = expr.operands[1].value
                 bits = expr.operands[0].bits
                 if not isinstance(shift, int) or not 0 <= shift < bits:
@@ -585,7 +569,7 @@ def switch_extract_bitwiseand_jumptable_info(last_stmt: ailment.Stmt.Jump) -> tu
                 break
             else:
                 return None
-        elif isinstance(expr, ailment.Expr.Convert):
+        elif isinstance(expr, Convert):
             if expr.is_signed is False and expr.from_bits <= expr.to_bits:
                 expr = expr.operand
             else:
@@ -724,7 +708,7 @@ def _merge_ail_nodes(graph, node_a: ailment.Block, node_b: ailment.Block) -> ail
     new_node = node_a.copy()
     old_node = node_b
     # remove jumps in the middle of nodes when merging
-    if new_node.statements and isinstance(new_node.statements[-1], ailment.Stmt.Jump):
+    if new_node.statements and isinstance(new_node.statements[-1], Jump):
         new_node.statements = new_node.statements[:-1]
     new_node.statements += old_node.statements
     if new_node.original_size is not None and old_node.original_size is not None:
@@ -817,17 +801,16 @@ def is_empty_or_label_only_node(node) -> bool:
 
 
 def has_nonlabel_statements(block: ailment.Block) -> bool:
-    return bool(block.statements and any(not isinstance(stmt, ailment.Stmt.Label) for stmt in block.statements))
+    return bool(block.statements and any(not isinstance(stmt, Label) for stmt in block.statements))
 
 
 def has_nonlabel_nonphi_statements(block: ailment.Block) -> bool:
     return bool(
-        block.statements
-        and any(not (isinstance(stmt, ailment.Stmt.Label) or is_phi_assignment(stmt)) for stmt in block.statements)
+        block.statements and any(not (isinstance(stmt, Label) or is_phi_assignment(stmt)) for stmt in block.statements)
     )
 
 
-def first_nonlabel_statement(block: ailment.Block | MultiNode) -> ailment.Stmt.Statement | None:
+def first_nonlabel_statement(block: ailment.Block | MultiNode) -> Statement | None:
     if isinstance(block, MultiNode):
         for n in block.nodes:
             stmt = first_nonlabel_statement(n)
@@ -836,19 +819,19 @@ def first_nonlabel_statement(block: ailment.Block | MultiNode) -> ailment.Stmt.S
         return None
 
     for stmt in block.statements:
-        if not isinstance(stmt, ailment.Stmt.Label):
+        if not isinstance(stmt, Label):
             return stmt
     return None
 
 
 def first_nonlabel_statement_id(block: ailment.Block) -> int | None:
     for idx, stmt in enumerate(block.statements):
-        if not isinstance(stmt, ailment.Stmt.Label):
+        if not isinstance(stmt, Label):
             return idx
     return len(block.statements)
 
 
-def first_nonlabel_nonphi_statement(block: ailment.Block | MultiNode) -> ailment.Stmt.Statement | None:
+def first_nonlabel_nonphi_statement(block: ailment.Block | MultiNode) -> Statement | None:
     if isinstance(block, MultiNode):
         for n in block.nodes:
             stmt = first_nonlabel_nonphi_statement(n)
@@ -857,14 +840,14 @@ def first_nonlabel_nonphi_statement(block: ailment.Block | MultiNode) -> ailment
         return None
 
     for stmt in block.statements:
-        if not (isinstance(stmt, ailment.Stmt.Label) or is_phi_assignment(stmt)):
+        if not (isinstance(stmt, Label) or is_phi_assignment(stmt)):
             return stmt
     return None
 
 
-def last_nonlabel_statement(block: ailment.Block) -> ailment.Stmt.Statement | None:
+def last_nonlabel_statement(block: ailment.Block) -> Statement | None:
     for stmt in reversed(block.statements):
-        if not isinstance(stmt, ailment.Stmt.Label):
+        if not isinstance(stmt, Label):
             return stmt
     return None
 
@@ -905,7 +888,7 @@ def remove_labels(graph: networkx.DiGraph):
     nodes_map = {}
     for node in graph:
         node_copy = node.copy()
-        stmts = [stmt for stmt in node_copy.statements if not isinstance(stmt, ailment.Stmt.Label)]
+        stmts = [stmt for stmt in node_copy.statements if not isinstance(stmt, Label)]
         if len(stmts) != len(node_copy.statements):
             node_copy.statements = stmts
         nodes_map[node] = node_copy
@@ -923,9 +906,7 @@ def add_labels(graph: networkx.DiGraph, ail_manager: ailment.Manager):
     new_graph = networkx.DiGraph()
     nodes_map = {}
     for node in graph:
-        lbl = ailment.Stmt.Label(
-            ail_manager.next_atom(), f"LABEL_{node.addr:x}", ins_addr=node.addr, block_idx=node.idx
-        )
+        lbl = Label(ail_manager.next_atom(), f"LABEL_{node.addr:x}", ins_addr=node.addr, block_idx=node.idx)
         node_copy = node.copy()
         node_copy.statements = [lbl, *node_copy.statements]
         nodes_map[node] = node_copy
@@ -1020,7 +1001,7 @@ def structured_node_is_simple_return(
 
     valid_last_stmt = last_block is not None
     if last_block is not None and last_block.statements:
-        valid_last_stmt = not isinstance(last_block.statements[-1], (ailment.Stmt.ConditionalJump, ailment.Stmt.Jump))
+        valid_last_stmt = not isinstance(last_block.statements[-1], (ConditionalJump, Jump))
 
     if use_packed_successors:
         last_block = node
@@ -1046,21 +1027,13 @@ def structured_node_is_simple_return_strict(node: BaseNode | SequenceNode | Mult
             return False
         node = flat_blocks[-1]
 
-    return (
-        isinstance(node, ailment.Block)
-        and len(node.statements) == 1
-        and isinstance(node.statements[0], ailment.Stmt.Return)
-    )
+    return isinstance(node, ailment.Block) and len(node.statements) == 1 and isinstance(node.statements[0], Return)
 
 
 def is_statement_terminating(stmt: ailment.statement.Statement, functions) -> bool:
-    if isinstance(stmt, ailment.Stmt.Return):
+    if isinstance(stmt, Return):
         return True
-    if (
-        isinstance(stmt, ailment.Stmt.SideEffectStatement)
-        and isinstance(stmt.expr, ailment.Expr.Call)
-        and isinstance(stmt.expr.target, ailment.Expr.Const)
-    ):
+    if isinstance(stmt, SideEffectStatement) and isinstance(stmt.expr, Call) and isinstance(stmt.expr.target, Const):
         # is it calling a non-returning function?
         target_func_addr = stmt.expr.target.value
         try:
@@ -1111,7 +1084,7 @@ class _PeepholeExprsWalker(ailment.AILBlockRewriter):
         finally:
             self._block_defs = None
 
-    def _handle_stmt(self, stmt_idx: int, stmt: ailment.Stmt.Statement, block) -> ailment.Stmt.Statement:
+    def _handle_stmt(self, stmt_idx: int, stmt: Statement, block) -> Statement:
         if stmt.peephole_optimized is True:
             # a previous peephole pass ran this statement (and its expressions) to fixpoint
             return stmt
@@ -1127,7 +1100,7 @@ class _PeepholeExprsWalker(ailment.AILBlockRewriter):
         return new_stmt
 
     def _handle_expr(
-        self, expr_idx: int, expr: ailment.Expr.Expression, stmt_idx: int, stmt: ailment.Stmt.Statement | None, block
+        self, expr_idx: int, expr: Expression, stmt_idx: int, stmt: Statement | None, block
     ) -> ailment.Expression:
         # process the expr
         expr = super()._handle_expr(expr_idx, expr, stmt_idx, stmt, block)
@@ -1193,7 +1166,7 @@ class _PeepholeExprWalker(ailment.AILBlockRewriter):
         super().__init__(*args, **kwargs)
 
     def _handle_expr(
-        self, expr_idx: int, expr: ailment.Expr.Expression, stmt_idx: int, stmt: ailment.Stmt.Statement | None, block
+        self, expr_idx: int, expr: Expression, stmt_idx: int, stmt: Statement | None, block
     ) -> ailment.Expression:
         expr = peephole_optimize_expr_shallow(expr, self.expr_opts)
         # continue to process the expr

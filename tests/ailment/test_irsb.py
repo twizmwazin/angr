@@ -15,6 +15,8 @@ from pyvex.types import Arch as PyvexArch
 
 import angr
 from angr import ailment
+from angr.ailment.expression import BinaryOp, Const, Convert, DirtyExpression, Expression, IRegister, Load, Tmp, UnaryOp
+from angr.ailment.statement import Assignment, ConditionalJump, Jump, Store
 from angr.engines.pcode.lifter import IRSB as PCodeIRSB
 from angr.engines.vex.claripy import irop
 from angr.rustylib.ailment import (  # pylint:disable=import-error,no-name-in-module
@@ -73,14 +75,14 @@ class TestIrsb(unittest.TestCase):
         converter._statement_idx = 0
 
         load = converter._get_value(load_varnode)
-        store = converter._set_value(store_varnode, ailment.Expr.Const(None, 0xAA, 8))
+        store = converter._set_value(store_varnode, Const(None, 0xAA, 8))
 
-        assert isinstance(load, ailment.Expr.Load)
-        assert isinstance(load.addr, ailment.Expr.Const)
+        assert isinstance(load, Load)
+        assert isinstance(load.addr, Const)
         assert load.addr.value == 0x1234
         assert load.size == 1
-        assert isinstance(store, ailment.Stmt.Store)
-        assert isinstance(store.addr, ailment.Expr.Const)
+        assert isinstance(store, Store)
+        assert isinstance(store.addr, Const)
         assert store.addr.value == 0x5678
         assert store.size == 1
 
@@ -106,8 +108,8 @@ class TestSkippedExits(unittest.TestCase):
         irsb = pyvex.IRSB(bytes.fromhex("21fcdfc8e11700f9"), 0x1000, _vex_arch(arch), opt_level=1)
         assert any(isinstance(stmt, pyvex.IRStmt.Exit) and stmt.jumpkind == "Ijk_SigBUS" for stmt in irsb.statements)
         block = VEXIRSBConverter.convert(irsb, ailment.Manager())
-        assert not any(isinstance(stmt, ailment.Stmt.ConditionalJump) for stmt in block.statements)
-        assert isinstance(block.statements[-1], ailment.Stmt.Jump)
+        assert not any(isinstance(stmt, ConditionalJump) for stmt in block.statements)
+        assert isinstance(block.statements[-1], Jump)
         assert block.statements[-1].target.value == 0x1008
 
 
@@ -120,10 +122,7 @@ class TestDirtyWithoutMemoryEffect(unittest.TestCase):
         dirty = next(stmt for stmt in irsb.statements if isinstance(stmt, pyvex.IRStmt.Dirty))
         assert dirty.mFx is None
         block = VEXIRSBConverter.convert(irsb, ailment.Manager())
-        assert any(
-            isinstance(stmt, ailment.Stmt.Assignment) and isinstance(stmt.src, ailment.Expr.DirtyExpression)
-            for stmt in block.statements
-        )
+        assert any(isinstance(stmt, Assignment) and isinstance(stmt.src, DirtyExpression) for stmt in block.statements)
 
 
 class TestGetITmpWidth(unittest.TestCase):
@@ -138,9 +137,9 @@ class TestGetITmpWidth(unittest.TestCase):
         from_lift = VEXIRSBConverter.convert_from_lift(arch, self.block_addr, self.block_bytes, ailment.Manager())
         seen = 0
         for stmt in from_lift.statements:
-            if isinstance(stmt, ailment.Stmt.Assignment) and isinstance(stmt.dst, ailment.Expr.Tmp):
+            if isinstance(stmt, Assignment) and isinstance(stmt.dst, Tmp):
                 assert stmt.dst.bits == stmt.src.bits, stmt
-                seen += isinstance(stmt.src, ailment.Expr.IRegister)
+                seen += isinstance(stmt.src, IRegister)
         assert seen == 2
 
 
@@ -155,7 +154,7 @@ class TestNonConstRoundingMode(unittest.TestCase):
 
     @staticmethod
     def _find_convert(expr):
-        if isinstance(expr, ailment.Expr.Convert):
+        if isinstance(expr, Convert):
             return expr
         for attr in ("operand", "src"):
             inner = getattr(expr, attr, None)
@@ -175,9 +174,9 @@ class TestNonConstRoundingMode(unittest.TestCase):
         conv = next(c for c in (self._find_convert(getattr(s, "src", s)) for s in from_py.statements) if c is not None)
         rm = conv.rounding_mode
         assert isinstance(rm, ailment.expression.Expression)
-        assert isinstance(rm, ailment.Expr.Tmp)
+        assert isinstance(rm, Tmp)
         # a rebuilt Convert accepts the expression form back
-        rebuilt = ailment.Expr.Convert(
+        rebuilt = Convert(
             conv.idx,
             conv.from_bits,
             conv.to_bits,
@@ -199,7 +198,7 @@ class TestNonConstRoundingMode(unittest.TestCase):
         binop = next(
             src
             for s in blk.statements
-            if isinstance(src := getattr(s, "src", None), ailment.Expr.BinaryOp) and src.op == BinaryOpKind.AddF
+            if isinstance(src := getattr(s, "src", None), BinaryOp) and src.op == BinaryOpKind.AddF
         )
         assert isinstance(binop.rounding_mode, RoundingMode)
 
@@ -210,7 +209,7 @@ class TestVectorSignedness(unittest.TestCase):
         return next(
             stmt.src
             for stmt in block.statements
-            if isinstance(getattr(stmt, "src", None), ailment.Expr.BinaryOp) and stmt.src.op == BinaryOpKind.HAddV
+            if isinstance(getattr(stmt, "src", None), BinaryOp) and stmt.src.op == BinaryOpKind.HAddV
         )
 
     def test_haddv_signedness(self):
@@ -441,8 +440,8 @@ class TestVexEnumParity(unittest.TestCase):
             assert from_py == from_lift, hexbytes
             # keep the wrappers alive while inspecting them: Rust-backed AIL
             # objects are fresh Python wrappers on every attribute access
-            srcs = [stmt.src for stmt in from_lift.statements if isinstance(stmt, ailment.Stmt.Assignment)]
-            consts = [(src.bits, src.value) for src in srcs if isinstance(src, ailment.Expr.Const)]
+            srcs = [stmt.src for stmt in from_lift.statements if isinstance(stmt, Assignment)]
+            consts = [(src.bits, src.value) for src in srcs if isinstance(src, Const)]
             assert (bits, value) in consts, (hexbytes, consts)
 
 
@@ -461,9 +460,7 @@ class TestVectorConversions(unittest.TestCase):
         return [
             stmt.src
             for stmt in from_py.statements
-            if isinstance(stmt, ailment.Stmt.Assignment)
-            and isinstance(stmt.src, ailment.Expr.Convert)
-            and stmt.src.vector_count is not None
+            if isinstance(stmt, Assignment) and isinstance(stmt.src, Convert) and stmt.src.vector_count is not None
         ]
 
     def test_sse_float_int_conversions(self):
@@ -473,19 +470,19 @@ class TestVectorConversions(unittest.TestCase):
 
         # Iop_F32toI32Sx4 with a constant rounding mode (truncation)
         assert (f2i.from_bits, f2i.to_bits, f2i.vector_count) == (128, 128, 4)
-        assert f2i.from_type == ailment.Expr.Convert.TYPE_FP and f2i.to_type == ailment.Expr.Convert.TYPE_INT
+        assert f2i.from_type == Convert.TYPE_FP and f2i.to_type == Convert.TYPE_INT
         assert f2i.is_signed
         assert f2i.rounding_mode == RoundingMode.RM_TowardsZero
         assert str(f2i).startswith("ConvV(32F->s32x4, ")
 
         # Iop_I32StoF32x4; cvtdq2ps takes its rounding mode from MXCSR, so it stays an expression
         assert (i2f.from_bits, i2f.to_bits, i2f.vector_count) == (128, 128, 4)
-        assert i2f.from_type == ailment.Expr.Convert.TYPE_INT and i2f.to_type == ailment.Expr.Convert.TYPE_FP
+        assert i2f.from_type == Convert.TYPE_INT and i2f.to_type == Convert.TYPE_FP
         assert i2f.is_signed
-        assert isinstance(i2f.rounding_mode, ailment.Expr.Expression)
+        assert isinstance(i2f.rounding_mode, Expression)
 
         # the field survives a rebuild, equality, hashing, and pickling
-        rebuilt = ailment.Expr.Convert(
+        rebuilt = Convert(
             f2i.idx,
             f2i.from_bits,
             f2i.to_bits,
@@ -498,7 +495,7 @@ class TestVectorConversions(unittest.TestCase):
             **f2i.tags,
         )
         assert rebuilt == f2i and hash(rebuilt) == hash(f2i)
-        scalar = ailment.Expr.Convert(
+        scalar = Convert(
             f2i.idx, f2i.from_bits, f2i.to_bits, f2i.is_signed, f2i.operand, f2i.from_type, f2i.to_type, **f2i.tags
         )
         assert scalar != f2i
@@ -511,12 +508,12 @@ class TestVectorConversions(unittest.TestCase):
 
         # Iop_F32toI32Sx4_RZ: the rounding mode is baked into the op name
         assert (rz4.from_bits, rz4.to_bits, rz4.vector_count) == (128, 128, 4)
-        assert rz4.from_type == ailment.Expr.Convert.TYPE_FP and rz4.to_type == ailment.Expr.Convert.TYPE_INT
+        assert rz4.from_type == Convert.TYPE_FP and rz4.to_type == Convert.TYPE_INT
         assert rz4.is_signed and rz4.rounding_mode == RoundingMode.RM_TowardsZero
 
         # Iop_I32StoF32x4_DEP: no rounding mode at all
         assert (dep4.from_bits, dep4.to_bits, dep4.vector_count) == (128, 128, 4)
-        assert dep4.from_type == ailment.Expr.Convert.TYPE_INT and dep4.to_type == ailment.Expr.Convert.TYPE_FP
+        assert dep4.from_type == Convert.TYPE_INT and dep4.to_type == Convert.TYPE_FP
         assert dep4.is_signed and dep4.rounding_mode is None
 
         # Iop_F32toI32Sx2_RZ on a D register
@@ -530,9 +527,7 @@ class TestVectorConversions(unittest.TestCase):
         conv = next(
             stmt.src
             for stmt in blk.statements
-            if isinstance(stmt, ailment.Stmt.Assignment)
-            and isinstance(stmt.src, ailment.Expr.Convert)
-            and stmt.src.from_type == ailment.Expr.Convert.TYPE_FP
+            if isinstance(stmt, Assignment) and isinstance(stmt.src, Convert) and stmt.src.from_type == Convert.TYPE_FP
         )
         assert conv.vector_count is None
         assert conv.is_signed
@@ -547,18 +542,18 @@ class TestX87MathOps(unittest.TestCase):
     """
 
     @staticmethod
-    def _assignments(arch_name: str, block_hex: str) -> list[ailment.Expr.Expression]:
+    def _assignments(arch_name: str, block_hex: str) -> list[Expression]:
         arch = archinfo.arch_from_id(arch_name)
         block_bytes = bytes.fromhex(block_hex)
         irsb = pyvex.IRSB(block_bytes, 0x1000, _vex_arch(arch), opt_level=1)
         from_py = VEXIRSBConverter.convert(irsb, ailment.Manager())
         from_lift = VEXIRSBConverter.convert_from_lift(arch, 0x1000, block_bytes, ailment.Manager(), opt_level=1)
         assert from_py == from_lift
-        srcs = [stmt.src for stmt in from_py.statements if isinstance(stmt, ailment.Stmt.Assignment)]
-        assert not any(isinstance(s, ailment.Expr.DirtyExpression) and "unsupported_" in s.callee for s in srcs)
+        srcs = [stmt.src for stmt in from_py.statements if isinstance(stmt, Assignment)]
+        assert not any(isinstance(s, DirtyExpression) and "unsupported_" in s.callee for s in srcs)
         return srcs
 
-    def _x87(self, insn_hex: str) -> list[ailment.Expr.Expression]:
+    def _x87(self, insn_hex: str) -> list[Expression]:
         # <insn> ; ret
         return self._assignments("X86", insn_hex + "c3")
 
@@ -576,61 +571,57 @@ class TestX87MathOps(unittest.TestCase):
             ("d9ff", UnaryOpKind.Cos),
             ("d9f2", UnaryOpKind.Tan),
         ):
-            unop = self._only(self._x87(insn), ailment.Expr.UnaryOp, lambda e, op=op: e.op == op)
+            unop = self._only(self._x87(insn), UnaryOp, lambda e, op=op: e.op == op)
             assert unop.bits == 64
-            assert isinstance(unop.operand, ailment.Expr.Expression)
+            assert isinstance(unop.operand, Expression)
 
     def test_fprem_and_status_bits(self):
         # fprem: ST0 = fmod(ST0, ST1); C3210 = x87_fprem_c3210(ST0, ST1)
         srcs = self._x87("d9f8")
-        prem = self._only(srcs, ailment.Expr.BinaryOp, lambda e: e.op == BinaryOpKind.PRem)
+        prem = self._only(srcs, BinaryOp, lambda e: e.op == BinaryOpKind.PRem)
         assert prem.bits == 64
-        flags = self._only(srcs, ailment.Expr.DirtyExpression, lambda e: e.callee == "x87_fprem_c3210")
+        flags = self._only(srcs, DirtyExpression, lambda e: e.callee == "x87_fprem_c3210")
         assert flags.bits == 32
         assert [str(o) for o in flags.operands] == [str(o) for o in prem.operands]
         # fprem1 is the IEEE remainder
         srcs = self._x87("d9f5")
-        self._only(srcs, ailment.Expr.BinaryOp, lambda e: e.op == BinaryOpKind.PRem1)
-        self._only(srcs, ailment.Expr.DirtyExpression, lambda e: e.callee == "x87_fprem1_c3210")
+        self._only(srcs, BinaryOp, lambda e: e.op == BinaryOpKind.PRem1)
+        self._only(srcs, DirtyExpression, lambda e: e.callee == "x87_fprem1_c3210")
 
     def test_fpatan(self):
         # fpatan: atan2(ST1, ST0)
-        binop = self._only(self._x87("d9f3"), ailment.Expr.BinaryOp, lambda e: e.op == BinaryOpKind.Atan2)
+        binop = self._only(self._x87("d9f3"), BinaryOp, lambda e: e.op == BinaryOpKind.Atan2)
         assert binop.bits == 64
 
     def test_fscale(self):
         # fscale: ST0 * 2^trunc(ST1) == Scale(ST0, Conv(64F->s32 RZ, ST1))
-        binop = self._only(self._x87("d9fd"), ailment.Expr.BinaryOp, lambda e: e.op == BinaryOpKind.Scale)
+        binop = self._only(self._x87("d9fd"), BinaryOp, lambda e: e.op == BinaryOpKind.Scale)
         exp = binop.operands[1]
-        assert isinstance(exp, ailment.Expr.Convert)
-        assert exp.from_type == ailment.Expr.Convert.TYPE_FP and exp.to_type == ailment.Expr.Convert.TYPE_INT
+        assert isinstance(exp, Convert)
+        assert exp.from_type == Convert.TYPE_FP and exp.to_type == Convert.TYPE_INT
         assert (exp.from_bits, exp.to_bits, exp.is_signed) == (64, 32, True)
         assert exp.rounding_mode == RoundingMode.RM_TowardsZero
 
     def test_f2xm1_and_fyl2x(self):
         # f2xm1: 2^x - 1
-        sub = self._only(self._x87("d9f0"), ailment.Expr.BinaryOp, lambda e: e.op == BinaryOpKind.SubF)
-        assert isinstance(sub.operands[0], ailment.Expr.UnaryOp) and sub.operands[0].op == UnaryOpKind.Exp2
-        assert isinstance(sub.operands[1], ailment.Expr.Const) and sub.operands[1].value == 1.0
+        sub = self._only(self._x87("d9f0"), BinaryOp, lambda e: e.op == BinaryOpKind.SubF)
+        assert isinstance(sub.operands[0], UnaryOp) and sub.operands[0].op == UnaryOpKind.Exp2
+        assert isinstance(sub.operands[1], Const) and sub.operands[1].value == 1.0
         # fyl2x: y * log2(x); fyl2xp1: y * log2(x + 1)
-        mul = self._only(self._x87("d9f1"), ailment.Expr.BinaryOp, lambda e: e.op == BinaryOpKind.MulF)
+        mul = self._only(self._x87("d9f1"), BinaryOp, lambda e: e.op == BinaryOpKind.MulF)
         assert mul.op == BinaryOpKind.MulF
-        assert isinstance(mul.operands[1], ailment.Expr.UnaryOp) and mul.operands[1].op == UnaryOpKind.Log2
-        mul = self._only(self._x87("d9f9"), ailment.Expr.BinaryOp, lambda e: e.op == BinaryOpKind.MulF)
+        assert isinstance(mul.operands[1], UnaryOp) and mul.operands[1].op == UnaryOpKind.Log2
+        mul = self._only(self._x87("d9f9"), BinaryOp, lambda e: e.op == BinaryOpKind.MulF)
         log2 = mul.operands[1]
-        assert isinstance(log2, ailment.Expr.UnaryOp) and log2.op == UnaryOpKind.Log2
-        assert isinstance(log2.operand, ailment.Expr.BinaryOp) and log2.operand.op == BinaryOpKind.AddF
+        assert isinstance(log2, UnaryOp) and log2.op == UnaryOpKind.Log2
+        assert isinstance(log2.operand, BinaryOp) and log2.operand.op == BinaryOpKind.AddF
 
     def test_sse_sqrt_and_unordered_compare(self):
         # sqrtpd xmm0, xmm0 ; ret -> Iop_Sqrt64Fx2(rm, x)
-        unop = self._only(
-            self._assignments("AMD64", "660f51c0c3"), ailment.Expr.UnaryOp, lambda e: e.op == UnaryOpKind.SqrtV
-        )
+        unop = self._only(self._assignments("AMD64", "660f51c0c3"), UnaryOp, lambda e: e.op == UnaryOpKind.SqrtV)
         assert unop.bits == 128
         # cmpunordps xmm0, xmm1 ; ret -> Iop_CmpUN32Fx4(a, b)
-        binop = self._only(
-            self._assignments("AMD64", "0fc2c103c3"), ailment.Expr.BinaryOp, lambda e: e.op == BinaryOpKind.CmpUNV
-        )
+        binop = self._only(self._assignments("AMD64", "0fc2c103c3"), BinaryOp, lambda e: e.op == BinaryOpKind.CmpUNV)
         assert (binop.bits, binop.vector_count, binop.vector_size) == (128, 4, 32)
 
 
@@ -649,9 +640,7 @@ class TestPackedFPOps(unittest.TestCase):
         from_lift = VEXIRSBConverter.convert_from_lift(arch, 0x1000, block_bytes, ailment.Manager(), opt_level=1)
         assert [str(s) for s in from_lift.statements] == [str(s) for s in from_py.statements]
         binops = [
-            stmt.src
-            for stmt in from_py.statements
-            if isinstance(stmt, ailment.Stmt.Assignment) and isinstance(stmt.src, ailment.Expr.BinaryOp)
+            stmt.src for stmt in from_py.statements if isinstance(stmt, Assignment) and isinstance(stmt.src, BinaryOp)
         ]
         mul, cmp, sub = binops[:3]
         assert mul.op == BinaryOpKind.MulFV and (mul.vector_count, mul.vector_size) == (2, 64)
@@ -668,12 +657,12 @@ class TestFusedMultiplyAdd(unittest.TestCase):
     """
 
     @staticmethod
-    def _fma(arch_name: str, block_hex: str, op: ailment.Expr.BinaryOpKind, bits: int) -> ailment.Expr.BinaryOp:
+    def _fma(arch_name: str, block_hex: str, op: BinaryOpKind, bits: int) -> BinaryOp:
         srcs = TestX87MathOps._assignments(arch_name, block_hex)
-        outer = TestX87MathOps._only(srcs, ailment.Expr.BinaryOp, lambda e: e.op == op)
+        outer = TestX87MathOps._only(srcs, BinaryOp, lambda e: e.op == op)
         assert outer.bits == bits
         mul = outer.operands[0]
-        assert isinstance(mul, ailment.Expr.BinaryOp) and mul.op == BinaryOpKind.MulF
+        assert isinstance(mul, BinaryOp) and mul.op == BinaryOpKind.MulF
         assert mul.bits == bits
         assert mul.rounding_mode == outer.rounding_mode
         assert len({str(e) for e in (*mul.operands, outer.operands[1])}) == 3
@@ -681,29 +670,29 @@ class TestFusedMultiplyAdd(unittest.TestCase):
 
     def test_amd64_vfmadd(self):
         # vfmadd213sd xmm0, xmm1, xmm2 ; ret -> MAddF64(0, xmm1, xmm0, xmm2)
-        outer = self._fma("AMD64", "c4e2f1a9c2c3", ailment.Expr.BinaryOpKind.AddF, 64)
+        outer = self._fma("AMD64", "c4e2f1a9c2c3", BinaryOpKind.AddF, 64)
         assert outer.rounding_mode == RoundingMode.RM_NearestTiesEven
         # vfmadd213ss
-        self._fma("AMD64", "c4e271a9c2c3", ailment.Expr.BinaryOpKind.AddF, 32)
+        self._fma("AMD64", "c4e271a9c2c3", BinaryOpKind.AddF, 32)
 
     def test_ppc64_fmadd_fmsub(self):
         # fmadd f1, f1, f12, f0 ; blr: the rounding mode is a tmp derived from fpround
-        outer = self._fma("PPC64", "fc21033a4e800020", ailment.Expr.BinaryOpKind.AddF, 64)
-        assert isinstance(outer.rounding_mode, ailment.Expr.Expression)
+        outer = self._fma("PPC64", "fc21033a4e800020", BinaryOpKind.AddF, 64)
+        assert isinstance(outer.rounding_mode, Expression)
         # fmsub f1, f1, f12, f0 ; blr
-        self._fma("PPC64", "fc21033c4e800020", ailment.Expr.BinaryOpKind.SubF, 64)
+        self._fma("PPC64", "fc21033c4e800020", BinaryOpKind.SubF, 64)
 
     def test_aarch64_fmadd_fmsub(self):
         # fmadd d0, d0, d1, d2 ; ret / fmsub d0, d0, d1, d2 ; ret / fmadd s0, s0, s1, s2 ; ret
-        self._fma("AARCH64", "0008411fc0035fd6", ailment.Expr.BinaryOpKind.AddF, 64)
-        self._fma("AARCH64", "0088411fc0035fd6", ailment.Expr.BinaryOpKind.SubF, 64)
-        self._fma("AARCH64", "0008011fc0035fd6", ailment.Expr.BinaryOpKind.AddF, 32)
+        self._fma("AARCH64", "0008411fc0035fd6", BinaryOpKind.AddF, 64)
+        self._fma("AARCH64", "0088411fc0035fd6", BinaryOpKind.SubF, 64)
+        self._fma("AARCH64", "0008011fc0035fd6", BinaryOpKind.AddF, 32)
 
     def test_s390x_madbr_msdbr_maebr(self):
         # madbr / msdbr / maebr %f4, %f0, %f2 ; br %r14
-        self._fma("S390X", "b31e400207fe", ailment.Expr.BinaryOpKind.AddF, 64)
-        self._fma("S390X", "b31f400207fe", ailment.Expr.BinaryOpKind.SubF, 64)
-        self._fma("S390X", "b30e400207fe", ailment.Expr.BinaryOpKind.AddF, 32)
+        self._fma("S390X", "b31e400207fe", BinaryOpKind.AddF, 64)
+        self._fma("S390X", "b31f400207fe", BinaryOpKind.SubF, 64)
+        self._fma("S390X", "b30e400207fe", BinaryOpKind.AddF, 32)
 
 
 class TestPPCSinglePrecisionOps(unittest.TestCase):
@@ -714,16 +703,16 @@ class TestPPCSinglePrecisionOps(unittest.TestCase):
     """
 
     @staticmethod
-    def _f32_rounded(srcs: list[ailment.Expr.Expression]) -> list[ailment.Expr.Expression]:
+    def _f32_rounded(srcs: list[Expression]) -> list[Expression]:
         inner = []
         for e in srcs:
-            if not (isinstance(e, ailment.Expr.Convert) and (e.from_bits, e.to_bits) == (32, 64)):
+            if not (isinstance(e, Convert) and (e.from_bits, e.to_bits) == (32, 64)):
                 continue
-            assert e.from_type == ailment.Expr.Convert.TYPE_FP and e.to_type == ailment.Expr.Convert.TYPE_FP
+            assert e.from_type == Convert.TYPE_FP and e.to_type == Convert.TYPE_FP
             narrow = e.operand
-            assert isinstance(narrow, ailment.Expr.Convert) and (narrow.from_bits, narrow.to_bits) == (64, 32)
-            assert narrow.from_type == ailment.Expr.Convert.TYPE_FP and narrow.to_type == ailment.Expr.Convert.TYPE_FP
-            assert isinstance(narrow.rounding_mode, ailment.Expr.Expression)
+            assert isinstance(narrow, Convert) and (narrow.from_bits, narrow.to_bits) == (64, 32)
+            assert narrow.from_type == Convert.TYPE_FP and narrow.to_type == Convert.TYPE_FP
+            assert isinstance(narrow.rounding_mode, Expression)
             inner.append(narrow.operand)
         return inner
 
@@ -731,18 +720,18 @@ class TestPPCSinglePrecisionOps(unittest.TestCase):
         # fmuls f1, f1, f2 ; stfs f1, -0x10(r1) ; blr
         srcs = TestX87MathOps._assignments("PPC64", "ec2100b2d021fff04e800020")
         (mul,) = self._f32_rounded(srcs)
-        assert isinstance(mul, ailment.Expr.BinaryOp) and mul.op == BinaryOpKind.MulF and mul.bits == 64
+        assert isinstance(mul, BinaryOp) and mul.op == BinaryOpKind.MulF and mul.bits == 64
         trunc = TestX87MathOps._only(
-            srcs, ailment.Expr.Convert, lambda e: (e.from_bits, e.to_bits) == (64, 32) and e.rounding_mode is None
+            srcs, Convert, lambda e: (e.from_bits, e.to_bits) == (64, 32) and e.rounding_mode is None
         )
-        assert trunc.from_type == ailment.Expr.Convert.TYPE_FP and trunc.to_type == ailment.Expr.Convert.TYPE_FP
+        assert trunc.from_type == Convert.TYPE_FP and trunc.to_type == Convert.TYPE_FP
 
     def test_fadds_fsubs_fdivs(self):
         # fadds f1, f1, f2 ; fsubs f1, f1, f2 ; fdivs f1, f1, f2 ; blr
         srcs = TestX87MathOps._assignments("PPC64", "ec21102aec211028ec2110244e800020")
         ops = self._f32_rounded(srcs)
-        assert all(isinstance(e, ailment.Expr.BinaryOp) and e.bits == 64 for e in ops)
-        assert [e.op for e in ops if isinstance(e, ailment.Expr.BinaryOp)] == [
+        assert all(isinstance(e, BinaryOp) and e.bits == 64 for e in ops)
+        assert [e.op for e in ops if isinstance(e, BinaryOp)] == [
             BinaryOpKind.AddF,
             BinaryOpKind.SubF,
             BinaryOpKind.DivF,
@@ -751,20 +740,20 @@ class TestPPCSinglePrecisionOps(unittest.TestCase):
     def test_fmadds_frsp(self):
         # fmadds f1, f1, f12, f0 ; blr
         (add,) = self._f32_rounded(TestX87MathOps._assignments("PPC64", "ec21033a4e800020"))
-        assert isinstance(add, ailment.Expr.BinaryOp) and add.op == BinaryOpKind.AddF
-        assert isinstance(add.operands[0], ailment.Expr.BinaryOp) and add.operands[0].op == BinaryOpKind.MulF
+        assert isinstance(add, BinaryOp) and add.op == BinaryOpKind.AddF
+        assert isinstance(add.operands[0], BinaryOp) and add.operands[0].op == BinaryOpKind.MulF
         # frsp f1, f1 ; blr
         (x,) = self._f32_rounded(TestX87MathOps._assignments("PPC64", "fc2008184e800020"))
-        assert isinstance(x, ailment.Expr.Tmp) and x.bits == 64
+        assert isinstance(x, Tmp) and x.bits == 64
 
 
 class TestF128Ops(unittest.TestCase):
     def test_s390x_sqxbr(self):
         # sqxbr %f0, %f0 ; br %r14 -> Iop_SqrtF128(rm, F64HLtoF128(f0, f2))
         srcs = TestX87MathOps._assignments("S390X", "b316000007fe")
-        sqrt = TestX87MathOps._only(srcs, ailment.Expr.UnaryOp, lambda e: e.op == UnaryOpKind.Sqrt)
+        sqrt = TestX87MathOps._only(srcs, UnaryOp, lambda e: e.op == UnaryOpKind.Sqrt)
         assert sqrt.bits == 128
-        assert isinstance(sqrt.operand, ailment.Expr.Tmp) and sqrt.operand.bits == 128
+        assert isinstance(sqrt.operand, Tmp) and sqrt.operand.bits == 128
 
 
 class TestMiscFPOps(unittest.TestCase):
@@ -772,13 +761,13 @@ class TestMiscFPOps(unittest.TestCase):
         # vmaxnm.f64 d0, d0, d1 ; vminnm.f64 d0, d0, d1 ; bx lr -> Iop_MaxNumF64 / Iop_MinNumF64 = fmax / fmin
         srcs = TestX87MathOps._assignments("ARMEL", "010b80fe410b80fe1eff2fe1")
         for op in (BinaryOpKind.MaxF, BinaryOpKind.MinF):
-            e = TestX87MathOps._only(srcs, ailment.Expr.BinaryOp, lambda e, op=op: e.op == op)
+            e = TestX87MathOps._only(srcs, BinaryOp, lambda e, op=op: e.op == op)
             assert e.bits == 64
 
     def test_amd64_vsqrtpd_ymm(self):
         # vsqrtpd ymm0, ymm1 ; ret -> Iop_Sqrt64Fx4 (a unop)
         srcs = TestX87MathOps._assignments("AMD64", "c5fd51c1c3")
-        e = TestX87MathOps._only(srcs, ailment.Expr.UnaryOp, lambda e: e.op == UnaryOpKind.SqrtV)
+        e = TestX87MathOps._only(srcs, UnaryOp, lambda e: e.op == UnaryOpKind.SqrtV)
         assert e.bits == 256
 
 
@@ -786,7 +775,7 @@ class TestUnsupportedOpsKeepOperands(unittest.TestCase):
     """An op with no AIL mapping becomes an `unsupported_<Iop>` DirtyExpression that keeps its operands."""
 
     @staticmethod
-    def _dirty(arch_name: str, block_hex: str) -> ailment.Expr.DirtyExpression:
+    def _dirty(arch_name: str, block_hex: str) -> DirtyExpression:
         arch = archinfo.arch_from_id(arch_name)
         block_bytes = bytes.fromhex(block_hex)
         irsb = pyvex.IRSB(block_bytes, 0x1000, _vex_arch(arch), opt_level=1)
@@ -796,7 +785,7 @@ class TestUnsupportedOpsKeepOperands(unittest.TestCase):
         dirties = [
             stmt.src
             for stmt in from_py.statements
-            if isinstance(stmt, ailment.Stmt.Assignment) and isinstance(stmt.src, ailment.Expr.DirtyExpression)
+            if isinstance(stmt, Assignment) and isinstance(stmt.src, DirtyExpression)
         ]
         assert len(dirties) == 1, dirties
         return dirties[0]
@@ -811,7 +800,7 @@ class TestUnsupportedOpsKeepOperands(unittest.TestCase):
         # vcmppd k1, zmm0, zmm1, 0 ; ret -> Iop_Cmp64Fx8(a, b, imm, mask): a deliberately unsupported AVX-512 Qop
         d = self._dirty("AMD64", "62f1fd48c2c900c3")
         assert d.callee == "unsupported_Iop_Cmp64Fx8"
-        assert len(d.operands) == 4 and isinstance(d.operands[3], ailment.Expr.Const)
+        assert len(d.operands) == 4 and isinstance(d.operands[3], Const)
 
 
 class TestVectorLaneExtraction(unittest.TestCase):
@@ -821,7 +810,7 @@ class TestVectorLaneExtraction(unittest.TestCase):
     """
 
     @staticmethod
-    def _lanes(block_hex: str, from_bits: int, to_bits: int) -> list[ailment.Expr.Convert]:
+    def _lanes(block_hex: str, from_bits: int, to_bits: int) -> list[Convert]:
         arch = archinfo.arch_from_id("AMD64")
         block_bytes = bytes.fromhex(block_hex)
         irsb = pyvex.IRSB(block_bytes, 0x1000, _vex_arch(arch), opt_level=1)
@@ -831,19 +820,19 @@ class TestVectorLaneExtraction(unittest.TestCase):
         return [
             stmt.src
             for stmt in from_py.statements
-            if isinstance(stmt, ailment.Stmt.Assignment)
-            and isinstance(stmt.src, ailment.Expr.Convert)
+            if isinstance(stmt, Assignment)
+            and isinstance(stmt.src, Convert)
             and (stmt.src.from_bits, stmt.src.to_bits) == (from_bits, to_bits)
         ]
 
     @staticmethod
-    def _offset(lane: ailment.Expr.Convert) -> int:
+    def _offset(lane: Convert) -> int:
         assert lane.bits == lane.to_bits and lane.operand.bits == lane.from_bits and not lane.is_signed
-        if not isinstance(lane.operand, ailment.Expr.BinaryOp):
+        if not isinstance(lane.operand, BinaryOp):
             return 0
         assert lane.operand.op == BinaryOpKind.Shr
         amount = lane.operand.operands[1]
-        assert isinstance(amount, ailment.Expr.Const)
+        assert isinstance(amount, Const)
         return amount.value_int
 
     def test_v512_to_v256(self):
@@ -880,9 +869,7 @@ class TestVectorLaneExtraction(unittest.TestCase):
             wrtmp.data = pyvex.expr.Unop(f"Iop_V512to64_{lane_idx}", wrtmp.data.args)
             block = VEXIRSBConverter.convert(irsb, ailment.Manager())
             (lane,) = (
-                stmt.src
-                for stmt in block.statements
-                if isinstance(stmt, ailment.Stmt.Assignment) and isinstance(stmt.src, ailment.Expr.Convert)
+                stmt.src for stmt in block.statements if isinstance(stmt, Assignment) and isinstance(stmt.src, Convert)
             )
             assert (lane.from_bits, lane.to_bits) == (512, 64)
             assert self._offset(lane) == lane_idx * 64
