@@ -139,29 +139,78 @@ class SequenceWalker:
         return SequenceNode(node.addr, nodes=nodes_copy)
 
     def _handle_MultiNode(self, node, **kwargs):
-        changed = False
-        nodes = node.nodes if self._update_seqnode_in_place else list(node.nodes)
+        # a MultiNode only holds Blocks: walk them in a SequenceNode, which replaces the MultiNode if it gets other nodes
+        seq = SequenceNode(node.addr, nodes=list(node.nodes))
+        replaced = False
 
         if self._force_forward_scan:
-            for i, node_ in enumerate(nodes):
-                new_node = self._handle(node_, parent=node, index=i)
+            for i, node_ in enumerate(list(seq.nodes)):
+                new_node = self._handle(node_, parent=seq, index=i)
                 if new_node is not None:
-                    changed = True
-                    nodes[i] = new_node
+                    replaced = True
+                    seq.nodes[i] = new_node
         else:
-            i = len(nodes) - 1
+            i = len(seq.nodes) - 1
             while i > -1:
-                node_ = nodes[i]
-                new_node = self._handle(node_, parent=node, index=i)
+                new_node = self._handle(seq.nodes[i], parent=seq, index=i)
                 if new_node is not None:
-                    changed = True
-                    nodes[i] = new_node
+                    replaced = True
+                    seq.nodes[i] = new_node
                 i -= 1
-        if not changed:
+
+        if any(not isinstance(node_, ailment.Block) for node_ in seq.nodes):
+            if self._update_seqnode_in_place and self._replace_child_in_place(node, seq, **kwargs):
+                return None
+            return seq
+        if not replaced and len(seq.nodes) == len(node.nodes):
             return None
         if self._update_seqnode_in_place:
-            return node
-        return MultiNode(nodes, addr=node.addr, idx=node.idx)
+            node.nodes = seq.nodes
+            return node if replaced else None
+        return MultiNode(seq.nodes, addr=node.addr, idx=node.idx)
+
+    @staticmethod
+    def _replace_child_in_place(node, new_node, parent=None, index=None, label=None, **kwargs) -> bool:
+        """
+        Replace the child `node` of `parent` with `new_node` in place. Return False if it could not be replaced.
+        """
+        match parent:
+            case SequenceNode():
+                for i, child in enumerate(parent.nodes):
+                    if child is node:
+                        parent.nodes[i] = new_node
+                        return True
+            case CodeNode():
+                if parent.node is node:
+                    parent.node = new_node
+                    return True
+            case ConditionNode():
+                if parent.true_node is node:
+                    parent.true_node = new_node
+                    return True
+                if parent.false_node is node:
+                    parent.false_node = new_node
+                    return True
+            case CascadingConditionNode():
+                for i, (cond, child) in enumerate(parent.condition_and_nodes):
+                    if child is node:
+                        parent.condition_and_nodes[i] = (cond, new_node)
+                        return True
+                if parent.else_node is node:
+                    parent.else_node = new_node
+                    return True
+            case SwitchCaseNode():
+                if label == "case" and parent.cases.get(index) is node:
+                    parent.cases[index] = new_node
+                    return True
+                if label == "default" and parent.default_node is node:
+                    parent.default_node = new_node
+                    return True
+            case LoopNode():
+                if label == "body" and parent.sequence_node is node:
+                    parent.sequence_node = new_node
+                    return True
+        return False
 
     def _handle_SwitchCase(self, node, **kwargs):
         self._handle(node.switch_expr, parent=node, label="switch_expr")
