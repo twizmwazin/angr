@@ -22,6 +22,7 @@ from angr.ailment.expression import (
     VirtualVariable,
     VirtualVariableCategory,
 )
+from angr.analyses.decompiler.optimization_passes.div_simplifier import DivSimplifierAILEngine
 from angr.analyses.decompiler.optimization_passes.engine_base import SimplifierAILEngine, SimplifierAILState
 from angr.analyses.decompiler.optimization_passes.inlined_string_transformation_simplifier import (
     InlinedStringTransformationAILEngine,
@@ -345,6 +346,24 @@ class TestVectorConversionUnops(TestCase):
                 proj.analyses.Propagator(func=func)
                 proj.analyses.XRefs(func=func)
                 proj.analyses.VariableRecoveryFast(func)
+
+
+class TestDivSimplifierMagicDivision(TestCase):
+    def test_truncated_magic_product_is_an_unsigned_division(self):
+        # (((uint128)x >> 1) * 0x199999999999999a) >> 64, the high half of an unsigned 128-bit product, is x / 20.
+        # the widened operand keeps the Mul handler away, so this is the Convert handler's rewrite
+        engine = DivSimplifierAILEngine(
+            SimpleNamespace(arch=archinfo.ArchAMD64()),
+            ailment.Manager(),  # pyright: ignore[reportArgumentType]
+        )
+        engine.state = SimplifierAILState(engine.arch)
+        x = VirtualVariable(10, 1, 64, VirtualVariableCategory.REGISTER, oident=16)
+        widened = ailment.Expr.Convert(11, 64, 128, False, x)
+        shifted = BinaryOp(12, BinaryOpKind.Shr, [widened, ailment.Expr.Const(13, 1, 8)], False, bits=128)
+        product = BinaryOp(14, BinaryOpKind.Mul, [shifted, ailment.Expr.Const(15, 0x199999999999999A, 128)], False)
+        result = engine._handle_expr_Convert(ailment.Expr.Convert(16, 128, 64, True, product))
+        assert isinstance(result, BinaryOp) and result.op == BinaryOpKind.Div and result.signed is False, result
+        assert result.operands[0].likes(widened) and result.operands[1].value == 20
 
 
 if __name__ == "__main__":

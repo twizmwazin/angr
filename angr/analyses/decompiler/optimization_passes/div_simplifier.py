@@ -55,7 +55,8 @@ class DivSimplifierAILEngine(SimplifierAILEngine):
                 if divisor:
                     X = operand_expr.operands[0].operands[0]
                     new_const = Expr.Const(expr.idx, divisor, 64)
-                    return Expr.BinaryOp(expr.idx, Expr.BinaryOpKind.Div, [X, new_const], expr.signed, **expr.tags)
+                    # the magic constant comes from an unsigned 128-bit product: this is an unsigned division
+                    return Expr.BinaryOp(expr.idx, Expr.BinaryOpKind.Div, [X, new_const], False, **expr.tags)
 
         return expr
 
