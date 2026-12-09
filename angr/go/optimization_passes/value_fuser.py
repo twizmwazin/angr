@@ -21,12 +21,12 @@ from angr.ailment.expression import (
 )
 from angr.ailment.expression import VirtualVariableCategory as VVC
 from angr.ailment.statement import Assignment, Return
-from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPassStage
 from angr.calling_conventions import SimArrayArg, SimComboArg, SimStructArg
 from angr.enums import Flavors
+from angr.go.optimization_passes.base import GoOptimizationPass
 from angr.go.sim_type import GoSimStruct, GoSimType, GoSimTypeFunction, GoSimTypeString, go_type_repr
 from angr.go.utils.multiword import extract_piece, multiword_vvars, vvar_use_counts
-from angr.go.utils.names import call_target_name
 from angr.sim_type import SimType
 
 l = logging.getLogger(__name__)
@@ -62,7 +62,7 @@ def _load_base_and_offset(expr) -> tuple | None:
     return addr, 0
 
 
-class GoValueFuser(OptimizationPass):
+class GoValueFuser(GoOptimizationPass):
     """
     Re-assemble string, slice, interface and multi-result values that the ABI splits across several registers.
 
@@ -155,17 +155,6 @@ class GoValueFuser(OptimizationPass):
     #
     # Grouping
     #
-
-    def callee_prototype(self, call: Call) -> GoSimTypeFunction | None:
-        name = call_target_name(self.project, call)
-        if name is None:
-            return None
-        if isinstance(call.target, Const) and self.kb.functions.contains_addr(call.target.value_int):
-            func = self.kb.functions.get_by_addr(call.target.value_int)
-            proto = func.get_prototype(Flavors.GO_FLAVOR)
-            if isinstance(proto, GoSimTypeFunction):
-                return proto
-        return self.kb.go_signatures.prototype(name)
 
     def fuse_args(self, call: Call, proto: GoSimTypeFunction) -> list | None:
         # a Go variadic parameter is an ordinary slice: the prototype describes every argument
@@ -422,7 +411,7 @@ class _FusingRewriter(AILBlockRewriter):
 
     def _handle_Call(self, expr_idx: int, expr: Call, stmt_idx: int, stmt, block):
         expr = cast(Call, super()._handle_Call(expr_idx, expr, stmt_idx, stmt, block))
-        proto = self._fuser.callee_prototype(expr)
+        proto = self._fuser._callee_prototype(expr)
         if proto is None:
             return expr
         new_args = self._fuser.fuse_args(expr, proto)

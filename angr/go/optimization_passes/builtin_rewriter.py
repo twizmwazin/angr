@@ -38,7 +38,7 @@ from angr.ailment.statement import (
     Store,
 )
 from angr.analyses.decompiler.mixins.cfg_transformation_mixin import CFGTransformationMixin
-from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPassStage
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.enums import Flavors
 from angr.go.sim_type import (
@@ -53,12 +53,12 @@ from angr.go.sim_type import (
 from angr.go.utils.copies import copy_roots
 from angr.go.utils.graph import conditional_pred, is_jump_only, leads_to, skip_jumps
 from angr.go.utils.multiword import extract_piece, multiword_vvars
-from angr.go.utils.names import call_target_name
 from angr.go.utils.types import go_type_at, go_type_name_at
-from angr.sim_type import SimStruct, SimType, SimTypeFunction, SimTypePointer
+from angr.sim_type import SimStruct, SimType, SimTypePointer
 from angr.utils.ail import find_call
 from angr.utils.go_runtime import normalize_go_func_name
 
+from .base import GoOptimizationPass
 from .errors_folder import ErrorsFolder
 from .string_compares import LengthFacts, StringCompareFolder, StringSwitchFlattener
 
@@ -415,7 +415,7 @@ class _Values:
         return self.piece(expr, base) == self._len_off
 
 
-class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
+class GoBuiltinRewriter(GoOptimizationPass, CFGTransformationMixin):
     """
     Turn calls into the Go runtime back into the builtins and operators the compiler lowered them from: ``new``,
     ``make``, ``append``, ``copy``, ``panic``, string concatenation/comparison and the string/slice conversions.
@@ -495,31 +495,15 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
 
     def _drop_dead_defs(self, blocks: list[Block]) -> None:
         """Drop side-effect-free assignments in ``blocks`` whose variable is no longer used anywhere."""
-        while True:
-            counts = self._use_counts()
-            dropped = False
-            for block in blocks:
-                kept = []
-                for stmt in block.statements:
-                    if (
-                        isinstance(stmt, Assignment)
-                        and isinstance(stmt.dst, VirtualVariable)
-                        # an address parked in a stack slot is read through memory (a closure capturing &s)
-                        and not (
-                            stmt.dst.was_stack
-                            and isinstance(stmt.src, UnaryOp)
-                            and stmt.src.op == UnaryOpKind.Reference
-                        )
-                        and not isinstance(stmt.src, (Call, Phi))
-                        and counts[stmt.dst.varid] <= 1
-                    ):
-                        dropped = True
-                        continue
-                    kept.append(stmt)
-                if len(kept) != len(block.statements):
-                    block.statements = kept
-            if not dropped:
-                return
+        self._drop_dead_vvar_defs(
+            blocks,
+            _VVarCounter,
+            # an address parked in a stack slot is read through memory (a closure capturing &s)
+            lambda stmt: (
+                not (stmt.dst.was_stack and isinstance(stmt.src, UnaryOp) and stmt.src.op == UnaryOpKind.Reference)
+                and not isinstance(stmt.src, (Call, Phi))
+            ),
+        )
 
     def _drop_unused_call_results(self) -> bool:
         """``v = f(...)`` with ``v`` never read becomes the call statement ``f(...)``."""
@@ -711,10 +695,6 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
     #
     # Helpers
     #
-
-    def callee_name(self, call: Call) -> str | None:
-        name = call_target_name(self.project, call)
-        return normalize_go_func_name(name) if name is not None else None
 
     def type_name(self, expr: Expression) -> str | None:
         addr = _const(expr)
@@ -1093,19 +1073,9 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
     def _rw_rename(self, call: Call, args: list, name: str) -> Expression | None:
         return self.builtin(call, name, args)
 
-    def _callee_prototype(self, call: Call) -> SimTypeFunction | None:
-        proto = variable_map_of(self.manager).prototype(call)
-        if proto is None and isinstance(call.target, Const) and self.kb.functions.contains_addr(call.target.value_int):
-            proto = self.kb.functions.get_by_addr(call.target.value_int).get_prototype(Flavors.GO_FLAVOR)
-        if not isinstance(proto, GoSimTypeFunction):
-            name = self.callee_name(call)
-            with contextlib.suppress(Exception):
-                proto = self.kb.go_signatures.prototype(name) if name is not None else None
-        return proto
-
     def _rw_public(self, call: Call, args: list, name: str, nargs: int | None = None) -> Expression | None:
         """An unexported helper the compiler inlined a public wrapper into: call it by the wrapper's name."""
-        proto = self._callee_prototype(call)
+        proto = self._mapped_callee_prototype(call)
         if nargs is not None:
             if len(args) < nargs:
                 return None
@@ -1139,7 +1109,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             return self._rw_public(call, args, base, nargs=2)
         new_call = self._rw_public(call, [args[0], args[1], args[3]], base + "N")
         if new_call is not None:
-            proto = self._callee_prototype(call)
+            proto = self._mapped_callee_prototype(call)
             if proto is not None and len(proto.args) == 4:
                 variable_map_of(self.manager).set_prototype(
                     new_call,
@@ -3042,11 +3012,6 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             if names[0] in regs and names[1] in regs:
                 return regs[names[0]][0], regs[names[1]][0]
         return None
-
-    def _new_varid(self) -> int:
-        varid = self.vvar_id_start
-        self.vvar_id_start += 1
-        return varid
 
     def _rw_makemap_small(self, call: Call, args: list) -> Expression | None:  # pylint:disable=unused-argument
         """``makemap_small()`` is ``make(map[K]V)`` of the typed struct field it is stored into."""

@@ -21,13 +21,11 @@ from angr.ailment.expression import BinaryOp, Call, Const, Expression, Extract, 
 from angr.ailment.expression import VirtualVariableCategory as VVC
 from angr.ailment.statement import Assignment, ConditionalJump, Jump, Label, SideEffectStatement, Store
 from angr.analyses.decompiler.mixins.cfg_transformation_mixin import CFGTransformationMixin
-from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPassStage
 from angr.analyses.decompiler.variable_map import variable_map_of
-from angr.enums import Flavors
+from angr.go.optimization_passes.base import GoOptimizationPass
 from angr.go.sim_type import GoSimTypeFunction, GoSimTypeMap
-from angr.go.utils.names import call_target_name
 from angr.go.utils.types import go_type_at, go_type_name_at
-from angr.utils.go_runtime import normalize_go_func_name
 
 if TYPE_CHECKING:
     from angr.ailment.block import Block
@@ -727,7 +725,7 @@ class SmallMapFolder(_StackScan):
                 ty = go_type_at(p.project, args[0].value_int)
                 if isinstance(ty, GoSimTypeMap):
                     return go_type_name_at(p.project, args[0].value_int), ty
-            proto = p._callee_prototype(call)
+            proto = p._mapped_callee_prototype(call)
             if proto is not None:
                 ty = self._param_at(proto, args, positions[0])
                 if isinstance(ty, GoSimTypeMap):
@@ -923,7 +921,7 @@ def _covers(intervals: list[tuple[int, int]], size: int) -> bool:
     return end == size
 
 
-class GoSmallMapFolder(OptimizationPass, CFGTransformationMixin):
+class GoSmallMapFolder(GoOptimizationPass, CFGTransformationMixin):
     """
     ``make(map[K]V)`` of a non-escaping map, inlined onto the stack (see the module docstring). Runs before the map
     accesses are rewritten, while their type descriptors still name the map type.
@@ -946,26 +944,7 @@ class GoSmallMapFolder(OptimizationPass, CFGTransformationMixin):
         if SmallMapFolder(self).run():
             self.out_graph = self._graph
 
-    def callee_name(self, call: Call) -> str | None:
-        name = call_target_name(self.project, call)
-        return normalize_go_func_name(name) if name is not None else None
-
-    def _callee_prototype(self, call: Call):
-        proto = variable_map_of(self.manager).prototype(call)
-        if proto is None and isinstance(call.target, Const) and self.kb.functions.contains_addr(call.target.value_int):
-            proto = self.kb.functions.get_by_addr(call.target.value_int).get_prototype(Flavors.GO_FLAVOR)
-        if not isinstance(proto, GoSimTypeFunction):
-            name = self.callee_name(call)
-            with contextlib.suppress(Exception):
-                proto = self.kb.go_signatures.prototype(name) if name is not None else None
-        return proto
-
     def _result_registers(self) -> tuple[int, int]:
         regs = self.project.arch.registers
         names = ("rax", "rbx") if "rax" in regs else ("x0", "x1")
         return regs[names[0]][0], regs[names[1]][0]
-
-    def _new_varid(self) -> int:
-        varid = self.vvar_id_start
-        self.vvar_id_start += 1
-        return varid

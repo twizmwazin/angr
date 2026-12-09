@@ -30,7 +30,7 @@ from angr.ailment.expression import (
 )
 from angr.ailment.expression import VirtualVariableCategory as VVC
 from angr.ailment.statement import Assignment, Return, SideEffectStatement, Statement, Store
-from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPassStage
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.enums import Flavors
 from angr.go.analyses.block_scan import (
@@ -43,6 +43,7 @@ from angr.go.analyses.block_scan import (
     loads_in,
 )
 from angr.go.analyses.runtime_globals import is_readonly_data
+from angr.go.optimization_passes.base import GoOptimizationPass
 from angr.go.runtime_types import CONTEXT_REGISTERS
 from angr.go.sim_type import (
     GoSimStruct,
@@ -208,7 +209,7 @@ class _CallFinder(AILBlockViewer):
         super()._handle_Call(expr_idx, expr, stmt_idx, stmt, block)
 
 
-class GoRuntimeRewriter(OptimizationPass):
+class GoRuntimeRewriter(GoOptimizationPass):
     """
     Rewrite Go runtime calls into map, channel, goroutine, defer and panic/recover statements.
 
@@ -289,11 +290,6 @@ class GoRuntimeRewriter(OptimizationPass):
         self._index = _UseIndex()
         for block in self._graph.nodes:
             self._index.walk(block)
-
-    def _new_varid(self) -> int:
-        varid = self.vvar_id_start
-        self.vvar_id_start += 1
-        return varid
 
     def _kind(self, call: Call) -> str | None:
         kind = classify_runtime_call(call_target_name(self.project, call))
@@ -593,16 +589,6 @@ class GoRuntimeRewriter(OptimizationPass):
         if isinstance(proto.returnty, GoSimTypeTuple):
             return list(proto.returnty.elems)
         return [proto.returnty]
-
-    def _callee_prototype(self, call: Call) -> GoSimTypeFunction | None:
-        name = call_target_name(self.project, call)
-        if name is None:
-            return None
-        if isinstance(call.target, Const) and self.kb.functions.contains_addr(call.target.value_int):
-            proto = self.kb.functions.get_by_addr(call.target.value_int).get_prototype(Flavors.GO_FLAVOR)
-            if isinstance(proto, GoSimTypeFunction):
-                return proto
-        return self.kb.go_signatures.prototype(name)
 
     def _note_from_callee(self, stmt: Statement, call: Call) -> None:
         """Map/channel arguments and results of calls to functions with known Go prototypes."""

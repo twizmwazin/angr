@@ -18,7 +18,8 @@ from angr.ailment.expression import (
 )
 from angr.ailment.statement import Assignment, ConditionalJump, Jump, Label, Return, SideEffectStatement, Store
 from angr.analyses.decompiler.mixins import CFGTransformationMixin
-from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPassStage
+from angr.go.optimization_passes.base import GoOptimizationPass
 from angr.go.utils.names import call_target_name, normalize_go_func_name
 from angr.utils.ail import find_call
 
@@ -38,7 +39,7 @@ _HASH_COMPARES = frozenset(
 _CACHED_DISPATCH = frozenset({"runtime.interfaceSwitch", "runtime.typeAssert"})
 
 
-class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
+class GoTypeSwitchSimplifier(GoOptimizationPass, CFGTransformationMixin):
     """
     Strip the search machinery the compiler puts in front of a type switch.
 
@@ -601,28 +602,9 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
     #
 
     def _drop_dead_defs(self) -> None:
-        while True:
-            counter = _VVarUseCounter()
-            for block in self._graph.nodes:
-                counter.walk(block)
-            dropped = False
-            for block in self._graph.nodes:
-                kept = []
-                for stmt in block.statements:
-                    if (
-                        isinstance(stmt, Assignment)
-                        and isinstance(stmt.dst, VirtualVariable)
-                        and not stmt.dst.was_stack
-                        and not isinstance(stmt.src, Call)
-                        and counter.counts[stmt.dst.varid] <= 1
-                    ):
-                        dropped = True
-                        continue
-                    kept.append(stmt)
-                if len(kept) != len(block.statements):
-                    block.statements = kept
-            if not dropped:
-                return
+        self._drop_dead_vvar_defs(
+            self._graph.nodes, _VVarUseCounter, lambda stmt: not stmt.dst.was_stack and not isinstance(stmt.src, Call)
+        )
 
 
 class _ConstLoadFinder(AILBlockViewer):

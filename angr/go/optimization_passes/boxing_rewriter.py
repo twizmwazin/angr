@@ -29,9 +29,10 @@ from angr.ailment.expression import (
 from angr.ailment.expression import VirtualVariableCategory as VVC
 from angr.ailment.statement import Assignment, ConditionalJump, Jump, Label, Return, SideEffectStatement, Store
 from angr.analyses.decompiler.mixins.cfg_transformation_mixin import CFGTransformationMixin
-from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPassStage
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.go.analyses.runtime_globals import is_readonly_data, runtime_global_addr
+from angr.go.optimization_passes.base import GoOptimizationPass
 from angr.go.optimization_passes.builtin_rewriter import _VVarCounter
 from angr.go.sim_type import (
     GoSimTypeBool,
@@ -47,7 +48,6 @@ from angr.go.sim_type import (
     GoSimTypeUnsafePointer,
 )
 from angr.go.utils.graph import conditional_pred
-from angr.go.utils.names import call_target_name, normalize_go_func_name
 from angr.go.utils.types import go_type_name_at
 from angr.utils.ail import get_terminal_call
 from angr.utils.go_runtime import GO_ASSERT_PANIC_NAMES
@@ -66,7 +66,7 @@ _CONTEXT_CTORS = {"context.backgroundCtx": "context.Background", "context.todoCt
 _NO_PAIR_CALLEES = ("runtime.", "internal/", "reflect.", "unsafe.")
 
 
-class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
+class GoBoxingRewriter(GoOptimizationPass, CFGTransformationMixin):
     """
     Recover the values behind interface conversions and type assertions.
 
@@ -170,35 +170,20 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
         """``convT*``: an allocation whose only effect is the data word it returns."""
         if not isinstance(expr, Call):
             return False
-        name = self._callee(expr)
+        name = self.callee_name(expr)
         return name in _CONVT_VALUE or name in _CONVT_POINTER
 
     def _drop_dead_defs(self) -> None:
         """Drop side-effect-free definitions (phis, loads and box allocations) left without uses by the folding."""
-        while True:
-            counter = _UseCounter()
-            for block in self._graph.nodes:
-                counter.walk(block)
-            counts = counter.counts
-            dropped = False
-            for block in self._graph.nodes:
-                kept = []
-                for stmt in block.statements:
-                    if (
-                        isinstance(stmt, Assignment)
-                        and isinstance(stmt.dst, VirtualVariable)
-                        # stack slots may be read through memory, except data words folded into boxes
-                        and (not stmt.dst.was_stack or stmt.dst.varid in self._folded_defs)
-                        and (not isinstance(stmt.src, Call) or self._is_box_alloc(stmt.src))
-                        and counts[stmt.dst.varid] <= 1
-                    ):
-                        dropped = True
-                        continue
-                    kept.append(stmt)
-                if len(kept) != len(block.statements):
-                    block.statements = kept
-            if not dropped:
-                return
+        self._drop_dead_vvar_defs(
+            self._graph.nodes,
+            _UseCounter,
+            # stack slots may be read through memory, except data words folded into boxes
+            lambda stmt: (
+                (not stmt.dst.was_stack or stmt.dst.varid in self._folded_defs)
+                and (not isinstance(stmt.src, Call) or self._is_box_alloc(stmt.src))
+            ),
+        )
 
     #
     # Type assertions
@@ -212,7 +197,7 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
             call = get_terminal_call(block)
             if call is None:
                 continue
-            name = self._callee(cast(Call, call))
+            name = self.callee_name(cast(Call, call))
             if name not in GO_ASSERT_PANIC_NAMES or not _only_spills(block):
                 continue
             cond_block = conditional_pred(self._graph, block)
@@ -325,11 +310,6 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
             if name in regs:
                 return regs[name][0]
         return 16
-
-    def _new_varid(self) -> int:
-        varid = self.vvar_id_start
-        self.vvar_id_start += 1
-        return varid
 
     def _dominates(self, a: Block, b: Block) -> bool:
         idoms = self._idoms
@@ -733,11 +713,11 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
             # a variable holding a convT* result: the box is the call's argument
             definition = self._defs.get(resolved.varid)
             src = definition.src if definition is not None else None
-            if isinstance(src, Call) and self._callee(src) in _CONVT_VALUE | _CONVT_POINTER:
+            if isinstance(src, Call) and self.callee_name(src) in _CONVT_VALUE | _CONVT_POINTER:
                 data_word = src
                 self._folded_defs.add(resolved.varid)
         if isinstance(data_word, Call):
-            name = self._callee(data_word)
+            name = self.callee_name(data_word)
             args = list(data_word.args or [])
             if name in _CONVT_VALUE and len(args) == 1:
                 arg = args[0]
@@ -807,10 +787,6 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
     #
     # Helpers
     #
-
-    def _callee(self, call: Call) -> str | None:
-        name = call_target_name(self.project, call)
-        return normalize_go_func_name(name) if name is not None else None
 
     def _type_named(self, name: str):
         try:
@@ -1128,7 +1104,7 @@ class _BoxingRewriter:
         if isinstance(expr, Call):
             args = list(expr.args or [])
             new_args = [self._rewrite_expr(a) for a in args]
-            callee = self._pass._callee(expr) or ""
+            callee = self._pass.callee_name(expr) or ""
             if not callee.startswith(_NO_PAIR_CALLEES):
                 new_args = self._pass.fuse_pairs(new_args, cast(Statement, self._stmt))
             if len(new_args) != len(args) or any(a is not b for a, b in zip(args, new_args)):
