@@ -203,7 +203,7 @@ class TestBasicsGo122(GoDecompilationTarget):
             for v in dvars.get_global_manager(Flavors.GO_FLAVOR).get_variables()
         }
         assert str(go_globals["os.Args"]) == "[]string"
-        c_globals = dvars.get_global_manager(None)
+        c_globals = dvars.get_global_manager(Flavors.DEFAULT_FLAVOR)
         assert not any(isinstance(c_globals.get_variable_type(v), GoSimType) for v in c_globals.get_variables())
 
     def check_main(self):

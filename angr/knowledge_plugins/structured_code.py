@@ -27,8 +27,8 @@ l = logging.getLogger(name=__name__)
 DECOMPILATION_CACHE_LIMIT = 128
 USE_SPILLING_CODE_CACHE = os.environ.get("USE_SPILLING_CODE_CACHE", "True").lower() not in ("0", "false", "no")
 
-# (function address, flavor); imported source code is cached under a key that is not a flavor ("source")
-CacheKey = tuple[int, Flavors | str]
+# (function address, flavor)
+CacheKey = tuple[int, Flavors]
 
 
 class SpillingDecompilationDict(collections.abc.MutableMapping):
@@ -310,7 +310,7 @@ class StructuredCodeManager(KnowledgeBasePlugin):
         if normalized_key in self.cached:
             del self.cached[normalized_key]
 
-    def available_flavors(self, item) -> list[Flavors | str]:
+    def available_flavors(self, item) -> list[Flavors]:
         if type(item) is str:
             item = self._kb.labels.lookup(item)
         return [flavor for func, flavor in self.cached if func == item]

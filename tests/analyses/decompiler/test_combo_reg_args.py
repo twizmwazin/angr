@@ -11,6 +11,8 @@ RewritingAnalysis._initial_abstract_state.
 
 from __future__ import annotations
 
+from angr.enums import Flavors
+
 __package__ = __package__ or "tests.analyses.decompiler"  # pylint:disable=redefined-builtin
 
 import os
@@ -112,7 +114,7 @@ class TestComboRegArgs(unittest.TestCase):
             arg_names=["numerator", "denominator"],
         ).with_arch(proj.arch)
         assert isinstance(proto, SimTypeFunction)
-        func.set_prototype(None, proto, PrototypeSource.USER)
+        func.set_prototype(Flavors.DEFAULT_FLAVOR, proto, PrototypeSource.USER)
         func.calling_convention = SimCCARM(proj.arch)
         func.prototype_libname = None
 

@@ -425,7 +425,7 @@ class VariableManagerInternal(Serializable):
     @classmethod
     def parse_from_cmessage(cls, cmsg, variable_manager=None, func_addr=None, **kwargs) -> VariableManagerInternal:  # pylint:disable=arguments-differ
         model = VariableManagerInternal(variable_manager, func_addr=func_addr)
-        model.flavor = Flavors(cmsg.flavor) if cmsg.HasField("flavor") else None
+        model.flavor = Flavors.from_str(cmsg.flavor) if cmsg.HasField("flavor") else None
 
         variable_by_ident = {}
 
@@ -1680,29 +1680,27 @@ class VariableManager(KnowledgeBasePlugin):
         The global manager of the default flavor. Code with no decompilation flavor (CFG, DWARF, SimProcedures)
         uses it.
         """
-        return self.get_global_manager(None)
+        return self.get_global_manager(Flavors.DEFAULT_FLAVOR)
 
     @global_manager.setter
     def global_manager(self, manager: VariableManagerInternal) -> None:
-        self.set_global_manager(None, manager)
+        self.set_global_manager(Flavors.DEFAULT_FLAVOR, manager)
 
-    def get_global_manager(self, flavor: Flavors | None) -> VariableManagerInternal:
+    def get_global_manager(self, flavor: Flavors) -> VariableManagerInternal:
         """
-        The global manager that a decompilation of the given flavor (None means the default flavor) reads and
+        The global manager that a decompilation of the given flavor reads and
         writes. A new flavor starts empty: global names are re-derived from labels, types are re-inferred.
         """
-        key = Flavors.DEFAULT_FLAVOR if flavor is None else flavor
-        manager = self.global_managers.get(key)
+        manager = self.global_managers.get(flavor)
         if manager is None:
             manager = VariableManagerInternal(self)
-            manager.flavor = key
-            self.global_managers[key] = manager
+            manager.flavor = flavor
+            self.global_managers[flavor] = manager
         return manager
 
-    def set_global_manager(self, flavor: Flavors | None, manager: VariableManagerInternal) -> None:
-        key = Flavors.DEFAULT_FLAVOR if flavor is None else flavor
-        manager.flavor = key
-        self.global_managers[key] = manager
+    def set_global_manager(self, flavor: Flavors, manager: VariableManagerInternal) -> None:
+        manager.flavor = flavor
+        self.global_managers[flavor] = manager
 
     def __contains__(self, key) -> bool:
         if key == "global":

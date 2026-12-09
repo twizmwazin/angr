@@ -17,7 +17,7 @@ from collections.abc import Callable
 from typing import Any
 
 from angr.analyses.decompiler.variable_map import VariableMap
-from angr.enums import Flavors, cache_flavor
+from angr.enums import Flavors
 from angr.errors import AngrMissingTypeError
 from angr.go.sim_type import GoSimTypeInterface
 from angr.protos import codegen_pb2  # pyright: ignore[reportAttributeAccessIssue]
@@ -340,7 +340,7 @@ def serialize_codegen(codegen) -> codegen_pb2.Codegen:
     if codegen.text is not None:
         msg.text_z = zlib.compress(codegen.text.encode("utf-8"))
     # DecompilationCache.parse picks the generator by flavor, so it is always written
-    msg.flavor = codegen.flavor if codegen.flavor is not None else Flavors.GO_FLAVOR
+    msg.flavor = codegen.flavor
 
     _serialize_position_mappings(codegen.map_pos_to_node, codegen.map_pos_to_addr, ctx, msg.pos_maps)
     _serialize_instruction_mapping(codegen.map_addr_to_pos, msg.map_addr_to_pos)
@@ -401,7 +401,7 @@ def parse_codegen(msg, *, project=None, kb=None, func=None):
     cg.cfunc = ctx.resolve(msg.root_id) if msg.root_id != 0 else None
 
     cg.text = zlib.decompress(msg.text_z).decode("utf-8") if msg.HasField("text_z") else None
-    cg.flavor = cache_flavor(msg.flavor) if msg.HasField("flavor") else Flavors.GO_FLAVOR
+    cg.flavor = Flavors.from_str(msg.flavor) if msg.HasField("flavor") else Flavors.GO_FLAVOR
     cg.notes = _parse_notes(msg.notes_json)
     cg.expr_comments = dict(msg.expr_comments)
     cg.stmt_comments = dict(msg.stmt_comments)

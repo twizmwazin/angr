@@ -55,7 +55,7 @@ class VariableRecoverySSA(VariableRecoveryBase):
         stack_region_vars: dict[int, tuple[SimStackVariable, int]] | None = None,
         type_translator: TypeTranslator | None = None,
         variable_map=None,
-        flavor: Flavors | None = None,
+        flavor: Flavors = Flavors.DEFAULT_FLAVOR,
         multi_value_returns: bool = False,
     ):
         self._variable_map = variable_map

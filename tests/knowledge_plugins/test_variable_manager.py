@@ -304,7 +304,6 @@ class TestVariableManager(unittest.TestCase):
         assert c_manager.flavor == Flavors.DEFAULT_FLAVOR
         assert c_manager.func_addr is None
         assert dvm["global"] is c_manager
-        assert dvm.get_global_manager(None) is c_manager
         assert dvm.get_global_manager(Flavors.DEFAULT_FLAVOR) is c_manager
 
         # another flavor gets its own, initially empty manager
@@ -341,7 +340,7 @@ class TestVariableManager(unittest.TestCase):
         cmsg.ClearField("flavor")
         old = variable_manager_mod.VariableManagerInternal.parse(cmsg.SerializeToString(), variable_manager=dvm)
         assert old.flavor is None
-        dvm.set_global_manager(old.flavor, old)
+        dvm.set_global_manager(old.flavor or Flavors.DEFAULT_FLAVOR, old)
         assert dvm.global_manager is old
         assert old.flavor == Flavors.DEFAULT_FLAVOR
 

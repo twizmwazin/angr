@@ -57,6 +57,10 @@ class CallsitePrototypesSerializer:
             proto = proto.with_arch(project.arch)
             assert isinstance(proto, SimTypeFunction)
             callsite_prototypes.set_prototype(
-                db_entry.addr, cc, proto, kind=CallsitePrototypeKind(db_entry.kind), flavor=Flavors(db_entry.flavor)
+                db_entry.addr,
+                cc,
+                proto,
+                kind=CallsitePrototypeKind(db_entry.kind),
+                flavor=Flavors.from_str(db_entry.flavor),
             )
         return callsite_prototypes

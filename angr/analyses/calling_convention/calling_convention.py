@@ -143,10 +143,10 @@ class CallingConventionAnalysis(Analysis):
         collect_facts: bool = False,
         collect_facts_arg_uses: bool = False,
         collect_facts_arg_passthru: bool = False,
-        flavor: Flavors | None = None,
+        flavor: Flavors = Flavors.DEFAULT_FLAVOR,
     ):
         """
-        :param flavor:  The decompilation flavor whose callee prototypes are consulted (None: the default flavor).
+        :param flavor:  The decompilation flavor whose callee prototypes are consulted.
         """
         if func is not None and not isinstance(func, Function):
             func = self.kb.functions[func]

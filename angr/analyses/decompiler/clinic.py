@@ -5322,7 +5322,7 @@ class Clinic(Analysis, Serializable):
         node.statements.insert(0, lbl)
 
     @staticmethod
-    def _collect_externs(ail_graph, kb, variable_map: VariableMap, flavor: Flavors | None):
+    def _collect_externs(ail_graph, kb, variable_map: VariableMap, flavor: Flavors):
         global_vars = kb.dec_variables.get_global_manager(flavor).get_variables()
         walker = ailment.AILBlockRewriter()
         variables = set()
@@ -6303,8 +6303,7 @@ class Clinic(Analysis, Serializable):
         # Function and arch hints.
         if self.function is not None and self.function.addr is not None:
             msg.function_addr = self.function.addr
-        if self.flavor is not None:
-            msg.flavor = self.flavor
+        msg.flavor = self.flavor
 
         # AIL-typed slots consumed by the decompiler's cache-reuse path and by post-decompilation consumers. The
         # internal AIL graphs (_ail_graph, _init_ail_graph) and the remaining regenerable/runtime state are not
@@ -6491,7 +6490,7 @@ class Clinic(Analysis, Serializable):
         clinic._cfg = cfg
 
         # Flavor.
-        clinic.flavor = Flavors(msg.flavor) if msg.HasField("flavor") else Flavors.DEFAULT_FLAVOR
+        clinic.flavor = Flavors.from_str(msg.flavor) if msg.HasField("flavor") else Flavors.DEFAULT_FLAVOR
 
         # CLEAN collections.
         clinic.vvar_to_vvar = dict(msg.vvar_to_vvar) if msg.vvar_to_vvar else None

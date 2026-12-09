@@ -168,14 +168,13 @@ class InstructionMapping:
 class BaseStructuredCodeGenerator:
     def __init__(
         self,
-        flavor: Flavors | str | None = None,
+        flavor: Flavors = Flavors.DEFAULT_FLAVOR,
         notes=None,
         expr_comments=None,
         stmt_comments=None,
         const_formats=None,
     ):
-        # the decompilation flavor; a generator that is not a decompilation may carry a key of its own
-        self.flavor: Flavors | str | None = flavor
+        self.flavor: Flavors = flavor
         self.text = None
         self.map_pos_to_node = None
         self.map_pos_to_addr = None

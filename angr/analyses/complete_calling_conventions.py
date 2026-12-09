@@ -80,7 +80,7 @@ class CompleteCallingConventionsAnalysis(Analysis):
         auto_start: bool = True,
         func_graphs: dict[int, networkx.DiGraph] | None = None,
         target_functions: set[int] | None = None,
-        flavor: Flavors | None = None,
+        flavor: Flavors = Flavors.DEFAULT_FLAVOR,
         clear_func_graphs: bool = True,
     ):
         """
@@ -98,8 +98,7 @@ class CompleteCallingConventionsAnalysis(Analysis):
         :param max_function_size:   Do not perform calling convention analysis on functions whose sizes are more than
                                     `max_function_size`. Setting it to None disables this check.
         :param workers:             Number of multiprocessing workers.
-        :param flavor:              The decompilation flavor whose prototypes the analysis reads and writes (None:
-                                    the default flavor).
+        :param flavor:              The decompilation flavor whose prototypes the analysis reads and writes.
         :param clear_func_graphs:   Clear the function graphs after calling convention analysis to reduce memory usage.
         """
         self._flavor = flavor

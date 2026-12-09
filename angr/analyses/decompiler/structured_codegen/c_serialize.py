@@ -24,7 +24,7 @@ from angr.ailment import Expression as AilExpression
 from angr.ailment import Statement as AilStatement
 from angr.ailment.expression import Convert as AilConvert
 from angr.analyses.decompiler.notes import DecompilationNote
-from angr.enums import cache_flavor
+from angr.enums import Flavors
 from angr.knowledge_plugins.cfg.memory_data import MemoryData
 from angr.knowledge_plugins.functions import Function
 from angr.protos import codegen_pb2
@@ -681,7 +681,7 @@ def parse_codegen(msg, *, project=None, kb=None, func=None):
 
     # Base / display state.
     cg.text = zlib.decompress(msg.text_z).decode("utf-8") if msg.HasField("text_z") else None
-    cg.flavor = cache_flavor(msg.flavor) if msg.HasField("flavor") else None
+    cg.flavor = Flavors.from_str(msg.flavor) if msg.HasField("flavor") else Flavors.DEFAULT_FLAVOR
     cg.notes = _parse_notes(msg.notes_json)
     cg.expr_comments = dict(msg.expr_comments)
     cg.stmt_comments = dict(msg.stmt_comments)

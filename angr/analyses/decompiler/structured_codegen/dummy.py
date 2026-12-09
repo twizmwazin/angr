@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from angr.enums import Flavors, cache_flavor
+from angr.enums import Flavors
 from angr.protos import codegen_pb2
 from angr.serializable import Serializable
 
@@ -15,7 +15,7 @@ class DummyStructuredCodeGenerator(BaseStructuredCodeGenerator, Serializable):
 
     def __init__(
         self,
-        flavor: Flavors | str | None,
+        flavor: Flavors,
         expr_comments=None,
         stmt_comments=None,
         configuration=None,
@@ -37,8 +37,7 @@ class DummyStructuredCodeGenerator(BaseStructuredCodeGenerator, Serializable):
 
     def serialize_to_cmessage(self):
         msg = self._get_cmsg()
-        if self.flavor is not None:
-            msg.flavor = self.flavor
+        msg.flavor = self.flavor
         if self.expr_comments:
             for k, v in self.expr_comments.items():
                 msg.expr_comments[k] = v
@@ -52,7 +51,7 @@ class DummyStructuredCodeGenerator(BaseStructuredCodeGenerator, Serializable):
     @classmethod
     def parse_from_cmessage(cls, cmsg, **kwargs):
         codegen = cls(
-            cache_flavor(cmsg.flavor) if cmsg.HasField("flavor") else None,
+            Flavors.from_str(cmsg.flavor) if cmsg.HasField("flavor") else Flavors.DEFAULT_FLAVOR,
             expr_comments=dict(cmsg.expr_comments) or None,
             stmt_comments=dict(cmsg.stmt_comments) or None,
             const_formats=_parse_const_formats(cmsg.const_formats) or None,

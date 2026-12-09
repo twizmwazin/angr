@@ -22,7 +22,8 @@ class ImportedLine:
 
 class ImportSourceCode(BaseStructuredCodeGenerator, Analysis):
     def __init__(self, function, flavor="source", source_root=None, encoding="utf-8"):
-        super().__init__(flavor=flavor)
+        # source code is no decompilation flavor: "source" is only the key it is cached under
+        super().__init__(flavor=flavor)  # pyright: ignore[reportArgumentType]
 
         if isinstance(function, (int, str)):
             function = self.kb.functions[function]

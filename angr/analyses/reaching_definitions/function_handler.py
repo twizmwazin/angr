@@ -295,8 +295,7 @@ class FunctionHandler:
         """
         :param interfunction_level: Maximum depth in to continue local function exploration
         :param extra_impls: FunctionHandler classes to implement beyond what's implemented in function_handler_library
-        :param flavor: The decompilation flavor whose callee prototypes are used (None: the analysis's flavor, or the
-                       default flavor)
+        :param flavor: The decompilation flavor whose callee prototypes are used (None: the analysis's flavor)
         """
 
         self.interfunction_level: int = interfunction_level
@@ -371,7 +370,7 @@ class FunctionHandler:
             data.name = data.symbol.name
         if data.cc is None and data.function is not None:
             data.cc = data.function.calling_convention
-        flavor = self.flavor if self.flavor is not None else getattr(state.analysis, "flavor", None)
+        flavor = self.flavor if self.flavor is not None else getattr(state.analysis, "flavor", Flavors.DEFAULT_FLAVOR)
         if data.prototype is None and data.function is not None:
             data.prototype = data.function.get_prototype(flavor)
         hook_libname = None

@@ -3945,7 +3945,7 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
         show_local_types=True,
         comment_gotos=False,
         cstyle_null_cmp=True,
-        flavor: Flavors | None = None,
+        flavor: Flavors = Flavors.GO_FLAVOR,
         stmt_comments=None,
         expr_comments=None,
         show_externs=True,

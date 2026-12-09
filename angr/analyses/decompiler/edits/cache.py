@@ -55,7 +55,6 @@ def invalidate(
                             names to take effect, but it discards every rename and manual type for
                             the function -- see :func:`snapshot_user_edits`.
     """
-    # every cache entry of the function goes, including ones filed under a key that is not a flavor
     keys = kb.decompilations.available_flavors(func_addr) if flavors is None else flavors
     for flavor in keys:
         kb.decompilations.discard((func_addr, flavor))

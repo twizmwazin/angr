@@ -128,7 +128,7 @@ class SimEngineVRAIL(
         func_ret_var: SimVariable | None = None,
         tv_manager: typevars.TypeVariableManager | None = None,
         variable_map=None,
-        flavor: Flavors | None = None,
+        flavor: Flavors = Flavors.DEFAULT_FLAVOR,
         stack_region_vars=None,
         multi_value_returns: bool = False,
         **kwargs,

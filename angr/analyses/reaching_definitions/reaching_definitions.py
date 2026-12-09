@@ -75,7 +75,7 @@ class ReachingDefinitionsAnalysis(
         element_limit: int = 5,
         merge_into_tops: bool = True,
         variable_map=None,
-        flavor: Flavors | None = None,
+        flavor: Flavors = Flavors.DEFAULT_FLAVOR,
     ):
         """
         :param subject:                         The subject of the analysis: a function, or a single basic block
@@ -114,7 +114,7 @@ class ReachingDefinitionsAnalysis(
                                                 If True: {TOP} V {0xabc} = {TOP}
                                                 If False: {TOP} V {0xabc} = {TOP, 0xabc}
         :param flavor:                          The decompilation flavor whose prototypes of the function and its
-                                                callees are used (None: the default flavor).
+                                                callees are used.
 
 
         """

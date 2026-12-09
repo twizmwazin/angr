@@ -382,11 +382,10 @@ class StackPointerTracker(Analysis, ForwardAnalysis):
         initial_reg_values=None,
         resilient: bool = True,
         cross_insn_opt_callback: Callable[[int, int], bool] | None = None,
-        flavor: Flavors | None = None,
+        flavor: Flavors = Flavors.DEFAULT_FLAVOR,
     ):
         """
-        :param flavor:  The decompilation flavor whose callee and call-site prototypes are consulted (None: the
-                        default flavor).
+        :param flavor:  The decompilation flavor whose callee and call-site prototypes are consulted.
         """
         if func is not None:
             if not func.normalized:

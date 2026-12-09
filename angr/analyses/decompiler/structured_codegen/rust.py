@@ -2913,7 +2913,7 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
         show_local_types=False,
         comment_gotos=False,
         cstyle_null_cmp=True,
-        flavor: Flavors | None = None,
+        flavor: Flavors = Flavors.RUST_FLAVOR,
         stmt_comments=None,
         expr_comments=None,
         show_externs=False,

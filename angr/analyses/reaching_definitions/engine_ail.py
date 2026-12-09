@@ -16,6 +16,7 @@ from angr.calling_conventions import SimRegArg, SimTypeBottom, default_cc_for_pr
 from angr.code_location import CodeLocation, ExternalCodeLocation
 from angr.engines.light import SpOffset, ail_binop_handler, ail_unop_handler
 from angr.engines.light.engine import SimEngineNostmtAIL
+from angr.enums import Flavors
 from angr.errors import SimEngineError, SimMemoryMissingError
 from angr.knowledge_plugins.key_definitions.atoms import Atom, MemoryLocation, Register, Tmp
 from angr.knowledge_plugins.key_definitions.constants import OP_AFTER, OP_BEFORE
@@ -301,7 +302,9 @@ class SimEngineRDAIL(SimEngineNostmtAIL[ReachingDefinitionsState, MultiValues, N
         prototype = None
         if self.state.analysis.subject.type == SubjectType.Function:
             cc = self.state.analysis.subject.content.calling_convention
-            prototype = self.state.analysis.subject.content.get_prototype(getattr(self.state.analysis, "flavor", None))
+            prototype = self.state.analysis.subject.content.get_prototype(
+                getattr(self.state.analysis, "flavor", Flavors.DEFAULT_FLAVOR)
+            )
 
         if cc is None:
             # fall back to the default calling convention

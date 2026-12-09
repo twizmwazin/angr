@@ -12,6 +12,7 @@ from angr.analyses.reaching_definitions.subject import Subject
 from angr.calling_conventions import SimCC, SimFunctionArgument, SimRegArg, SimStackArg, is_x87_stack_arg
 from angr.code_location import ExternalCodeLocation
 from angr.engines.light import SpOffset
+from angr.enums import Flavors
 from angr.knowledge_plugins import Function
 from angr.knowledge_plugins.key_definitions.atoms import MemoryLocation, Register
 from angr.knowledge_plugins.key_definitions.definition import Definition
@@ -72,7 +73,9 @@ class RDAStateInitializer:
 
         # initialize function arguments, based on the calling convention and signature
         if state.analysis is not None and cc is not None:
-            prototype = state.analysis.kb.functions[func_addr].get_prototype(getattr(state.analysis, "flavor", None))
+            prototype = state.analysis.kb.functions[func_addr].get_prototype(
+                getattr(state.analysis, "flavor", Flavors.DEFAULT_FLAVOR)
+            )
         else:
             prototype = None
         self.initialize_all_function_arguments(state, func_addr, ex_loc, cc, prototype)

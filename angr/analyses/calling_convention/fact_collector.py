@@ -141,11 +141,11 @@ def get_fact_collector_config(project: Project) -> FactCollectorConfig:
     return config
 
 
-def _callee_proto(func: Function, flavor: Flavors | None) -> SimTypeFunction | None:
+def _callee_proto(func: Function, flavor: Flavors) -> SimTypeFunction | None:
     return func.get_prototype(flavor)
 
 
-def _callee_proto_deref(func: Function, flavor: Flavors | None) -> SimTypeFunction | None:
+def _callee_proto_deref(func: Function, flavor: Flavors) -> SimTypeFunction | None:
     proto = func.get_prototype(flavor)
     if proto is None or func.prototype_libname is None or not func.uses_default_prototype_for(flavor):
         # a non-default flavor's own prototype is not from a C library
@@ -161,7 +161,7 @@ class FactCollectorCallbacks:
     create a reference cycle and impacts GC performance.
     """
 
-    def __init__(self, project: Project, functions: FunctionManager, flavor: Flavors | None):
+    def __init__(self, project: Project, functions: FunctionManager, flavor: Flavors):
         self._project = project
         self._functions = functions
         self._flavor = flavor
@@ -265,7 +265,7 @@ class FactCollector(Analysis):
         max_depth: int = 100,
         track_arg_uses: bool = False,
         track_arg_passthru: bool = False,
-        flavor: Flavors | None = None,
+        flavor: Flavors = Flavors.DEFAULT_FLAVOR,
     ):
         self.function = func
         # the decompilation flavor whose callee prototypes are consulted

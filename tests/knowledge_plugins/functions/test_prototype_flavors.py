@@ -39,14 +39,12 @@ class TestPrototypeFlavors(unittest.TestCase):
         func = self._func()
         assert func.prototype is None
         assert func.prototypes == {Flavors.DEFAULT_FLAVOR: None}
-        assert func.get_prototype(None) is None
         assert func.get_prototype(Flavors.RUST_FLAVOR) is None
         assert func.get_prototype_source(Flavors.RUST_FLAVOR) == PrototypeSource.NONE
 
         func.prototype = self._c_proto()
         func.prototype_source = PrototypeSource.SIGNATURES
         assert func.prototypes[Flavors.DEFAULT_FLAVOR] is func.prototype
-        assert func.get_prototype(None) is func.prototype
         assert func.get_prototype(Flavors.DEFAULT_FLAVOR) is func.prototype
         # a flavor without an entry falls back to the C prototype and its source
         assert not func.has_prototype_for_flavor(Flavors.RUST_FLAVOR)

@@ -5,7 +5,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from angr.ailment.expression import BinaryOpKind
-from angr.enums import Flavors, cache_flavor
+from angr.enums import Flavors
 from angr.protos import decompilation_cache_pb2
 from angr.serializable import Serializable
 from angr.utils.ail_serialization import (
@@ -131,7 +131,7 @@ def _parse_parameters(msg) -> dict:
     # Collection-typed values come back as empty collections (never None) so they match the Decompiler's normalized
     # _cache_parameters during cache-validity comparison.
     return {
-        "flavor": cache_flavor(msg.flavor) if msg.HasField("flavor") else None,
+        "flavor": Flavors.from_str(msg.flavor) if msg.HasField("flavor") else Flavors.DEFAULT_FLAVOR,
         "sp_tracker_track_memory": msg.sp_tracker_track_memory if msg.HasField("sp_tracker_track_memory") else None,
         "vars_must_struct": set(msg.vars_must_struct),
         "desired_variables": frozenset(msg.desired_variables),

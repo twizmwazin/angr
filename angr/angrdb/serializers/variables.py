@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from angr.enums import Flavors
+
 try:
     import sqlalchemy
 except ImportError:
@@ -90,7 +92,7 @@ class VariableManagerSerializer:
             internal = VariableManagerSerializer.load_internal(db_varcoll, variable_manager)
             if internal.func_addr is None:
                 # databases with a single, unflavored global manager hold the default flavor's
-                variable_manager.set_global_manager(internal.flavor, internal)
+                variable_manager.set_global_manager(internal.flavor or Flavors.DEFAULT_FLAVOR, internal)
             else:
                 function_managers[internal.func_addr] = internal
 

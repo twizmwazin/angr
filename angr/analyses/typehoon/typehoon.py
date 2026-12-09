@@ -93,7 +93,7 @@ class Typehoon(Analysis):
         func_addr: int | str,
         var_to_typevars: dict[SimVariable, set[TypeVariable]],
         stack_offset_tvs: dict[int, TypeVariable] | None = None,
-        flavor: Flavors | None = None,
+        flavor: Flavors = Flavors.DEFAULT_FLAVOR,
     ) -> None:
         """
         :param flavor:  The decompilation flavor whose global manager receives the types when func_addr is "global".
@@ -173,7 +173,7 @@ class Typehoon(Analysis):
                     sizes[tv] = symbol.size
         return sizes
 
-    def _variable_manager_for(self, func_addr: int | str, flavor: Flavors | None) -> VariableManagerInternal:
+    def _variable_manager_for(self, func_addr: int | str, flavor: Flavors) -> VariableManagerInternal:
         if func_addr == "global":
             return self.kb.variables.get_global_manager(flavor)
         return self.kb.variables[func_addr]

@@ -133,13 +133,13 @@ class VariableRecoveryBase(Analysis):
         vvar_to_vvar: dict[int, int] | None = None,
         func_graph: networkx.DiGraph[CodeNode] | networkx.DiGraph[ailment.Block] | None = None,
         entry_node_addr: int | ailment.Address | None = None,
-        flavor: Flavors | None = None,
+        flavor: Flavors = Flavors.DEFAULT_FLAVOR,
     ):
         self.function = func
         self.func_graph = func_graph
         self.entry_node_addr = entry_node_addr
         self.variable_manager = self.kb.variables
-        # decompilation flavor on whose behalf variables are recovered; None (no decompilation) uses the C globals
+        # decompilation flavor on whose behalf variables are recovered; the default flavor (no decompilation) uses the C globals
         self.flavor = flavor
 
         self._max_iterations = max_iterations
