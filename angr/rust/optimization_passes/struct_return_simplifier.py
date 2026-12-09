@@ -12,12 +12,10 @@ from angr.rust.mixins.cfg_transformation_mixin import CFGTransformationMixin
 from angr.rust.mixins.srda_mixin import SRDAMixin
 from angr.rust.sim_type import (
     EnumVariant,
-    RustSimStruct,
     RustSimTypeFunction,
-    RustSimTypeInt,
     RustSimTypeOption,
     RustSimTypeResult,
-    RustSimTypeUnit,
+    build_struct_ty,
 )
 from angr.rust.utils.ail import extract_vvar_and_offset
 
@@ -38,21 +36,6 @@ class StructReturnSimplifier(OptimizationPass, SRDAMixin, CFGTransformationMixin
 
     def _check(self):
         return self.project.is_rust_binary, None
-
-    def _build_struct_ty(self, fields):
-        if not fields:
-            return RustSimTypeUnit().with_arch(self.project.arch)
-        ty_fields = {}
-        for offset in sorted(fields.keys()):
-            expr = fields[offset]
-            arg_ty = RustSimTypeInt(expr.bits, signed=False)
-            cur_size = RustSimStruct(ty_fields).with_arch(self.project.arch).size // self.project.arch.bytes
-            if cur_size < offset:
-                ty_fields[f"padding_{cur_size}"] = RustSimTypeInt(offset - cur_size, signed=False)
-            ty_fields[f"field_{offset}"] = arg_ty
-        struct_ty = RustSimStruct(ty_fields).with_arch(self.project.arch)
-        struct_ty.name = f"struct{struct_ty.size // 8}"
-        return struct_ty.with_arch(self.project.arch)
 
     @staticmethod
     def _is_stack_mem(expr):
@@ -94,7 +77,7 @@ class StructReturnSimplifier(OptimizationPass, SRDAMixin, CFGTransformationMixin
             new_offset = offset - variant.first_field_offset
             if new_offset >= 0:
                 new_fields[new_offset] = v
-        struct_ty = self._build_struct_ty(new_fields)
+        struct_ty = build_struct_ty(new_fields, self.project.arch)
         return Struct(self.manager.next_atom(), struct_ty.name, new_fields, struct_ty.offsets, struct_ty.size)
 
     def try_convert_to_enum(self, struct: Struct):
@@ -132,7 +115,7 @@ class StructReturnSimplifier(OptimizationPass, SRDAMixin, CFGTransformationMixin
         if existing_vvar:
             return existing_vvar, stmts_to_remove
         if 0 in fields:
-            struct_ty = self._build_struct_ty(fields)
+            struct_ty = build_struct_ty(fields, self.project.arch)
             result = Struct(self.manager.next_atom(), struct_ty.name, fields, struct_ty.offsets, struct_ty.size)
             return self.try_convert_to_enum(result), stmts_to_remove
         return None, None

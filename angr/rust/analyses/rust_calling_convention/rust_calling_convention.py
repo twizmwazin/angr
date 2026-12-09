@@ -29,6 +29,8 @@ from angr.rust.sim_type import (
     RustSimTypeStrRef,
     RustSimTypeUnit,
     is_composite_type,
+    is_more_precise_prototype,
+    prototype_return_type,
 )
 from angr.rust.typehoon.translator import RustTypeTranslator
 from angr.rust.utils.ail import CallVisitor
@@ -135,7 +137,7 @@ class RustCallingConventionAnalysis(Analysis):
             return
         self._fact_collector.collect()
         inferred_prototype = self._infer_prototype(prototype)
-        if self._cached_model is not None and not self._is_more_precise_prototype(
+        if self._cached_model is not None and not is_more_precise_prototype(
             inferred_prototype, self._cached_model.inferred_prototype
         ):
             self.model = self._cached_model
@@ -146,29 +148,13 @@ class RustCallingConventionAnalysis(Analysis):
 
     # -- prototype inference -------------------------------------------------
 
-    @staticmethod
-    def _return_type(prototype):
-        if not isinstance(prototype, RustSimTypeFunction):
-            return None
-        return prototype.normalize().returnty
-
     def _should_refine_cached_model(self):
-        returnty = self._return_type(self._cached_model.inferred_prototype)
+        returnty = prototype_return_type(self._cached_model.inferred_prototype)
         return (
             self.callsite_discriminant_hint is not None
             and is_composite_type(returnty)
             and not isinstance(returnty, RustSimEnum)
         )
-
-    @classmethod
-    def _is_more_precise_prototype(cls, candidate, current):
-        if current is None:
-            return candidate is not None
-        if candidate is None:
-            return False
-        candidate_returnty = cls._return_type(candidate)
-        current_returnty = cls._return_type(current)
-        return isinstance(candidate_returnty, RustSimEnum) and not isinstance(current_returnty, RustSimEnum)
 
     def _infer_prototype(self, prototype: SimTypeFunction):
         returnty, is_arg0_ret_buf = self._infer_return_type(prototype)

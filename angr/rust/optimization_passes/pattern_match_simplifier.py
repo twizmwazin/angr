@@ -4,14 +4,14 @@ from collections import OrderedDict
 
 from angr import ailment
 from angr.ailment.expression import BinaryOpKind, Convert, Expression, Load, VirtualVariable
-from angr.ailment.statement import Assignment, Label, Return
+from angr.ailment.statement import Assignment, Return
 from angr.analyses.decompiler.optimization_passes.optimization_pass import (
     OptimizationPassStage,
     SequenceOptimizationPass,
 )
 from angr.analyses.decompiler.sequence_walker import SequenceWalker
 from angr.analyses.decompiler.structurer_nodes import ConditionNode
-from angr.analyses.decompiler.utils import replace_statement
+from angr.analyses.decompiler.utils import first_nonlabel_statement, replace_statement
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.rust.mixins import DFAMixin
 from angr.rust.optimization_passes.pre_pattern_match_simplifier import PrePatternMatchSimplifier
@@ -52,14 +52,6 @@ class PatternMatchWalker(SequenceWalker, DFAMixin):
         finder = BlockFinder()
         finder.walk(node)
         return finder.block
-
-    @staticmethod
-    def _find_first_non_label_stmt(block):
-        for stmt in block.statements or []:
-            if isinstance(stmt, Label):
-                continue
-            return stmt
-        return None
 
     def _collect_move_stmts(self, scrutinee: VirtualVariable, variant: EnumVariant, node):
         """The statements that move the variant's fields out of the scrutinee, hidden in their block."""
@@ -140,7 +132,7 @@ class PatternMatchWalker(SequenceWalker, DFAMixin):
 
     def _is_simple_return(self, node):
         if isinstance(node, ailment.Block):
-            last_stmt = self._find_first_non_label_stmt(node)
+            last_stmt = first_nonlabel_statement(node)
             if isinstance(last_stmt, Return):
                 return True
         return False

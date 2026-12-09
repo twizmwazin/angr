@@ -15,12 +15,11 @@ from angr.rust.optimization_passes.utils import CallRewriter
 from angr.rust.sim_type import (
     RustSimEnum,
     RustSimStruct,
-    RustSimTypeInt,
     RustSimTypeOption,
     RustSimTypeReference,
     RustSimTypeResult,
     RustSimTypeSlice,
-    RustSimTypeUnit,
+    build_struct_ty,
 )
 from angr.rust.utils.ail import unwrap_stack_vvar_reference
 from angr.utils.ssa import VVarUsesCollector
@@ -279,21 +278,6 @@ class StructInstantiationSimplifier(OptimizationPass, SRDAMixin, CFAMixin, DFAMi
                 # Collect type hints
                 self.project.kb.type_hints.add_type_hint(vvar, struct_ty, self._func.addr)
 
-    def _build_struct_ty(self, fields):
-        if not fields:
-            return RustSimTypeUnit().with_arch(self.project.arch)
-        ty_fields = {}
-        for offset in sorted(fields.keys()):
-            expr = fields[offset]
-            arg_ty = RustSimTypeInt(expr.bits, signed=False)
-            cur_size = RustSimStruct(ty_fields).with_arch(self.project.arch).size // self.project.arch.bytes
-            if cur_size < offset:
-                ty_fields[f"padding_{cur_size}"] = RustSimTypeInt(offset - cur_size, signed=False)
-            ty_fields[f"field_{offset}"] = arg_ty
-        struct_ty = RustSimStruct(ty_fields).with_arch(self.project.arch)
-        struct_ty.name = f"struct{struct_ty.size // 8}"
-        return struct_ty.with_arch(self.project.arch)
-
     def _try_build_struct_instantiation(self, sorted_stmts):
         if (
             len(sorted_stmts) >= 2
@@ -309,7 +293,7 @@ class StructInstantiationSimplifier(OptimizationPass, SRDAMixin, CFAMixin, DFAMi
                     fields[field_offset] = stmt.src
                 else:
                     return None, None
-            struct_ty = self._build_struct_ty(fields)
+            struct_ty = build_struct_ty(fields, self.project.arch)
             struct = Struct(self.manager.next_atom(), struct_ty.name, fields, struct_ty.offsets, struct_ty.size)
             return struct_ty, struct
         return None, None

@@ -23,6 +23,38 @@ def is_composite_type(ty):
     return isinstance(ty, (RustSimStruct, RustSimEnum))
 
 
+def prototype_return_type(prototype):
+    if not isinstance(prototype, RustSimTypeFunction):
+        return None
+    return prototype.normalize().returnty
+
+
+def is_more_precise_prototype(candidate, current):
+    if current is None:
+        return candidate is not None
+    if candidate is None:
+        return False
+    candidate_returnty = prototype_return_type(candidate)
+    current_returnty = prototype_return_type(current)
+    return isinstance(candidate_returnty, RustSimEnum) and not isinstance(current_returnty, RustSimEnum)
+
+
+def build_struct_ty(fields, arch):
+    if not fields:
+        return RustSimTypeUnit().with_arch(arch)
+    ty_fields = {}
+    for offset in sorted(fields.keys()):
+        expr = fields[offset]
+        arg_ty = RustSimTypeInt(expr.bits, signed=False)
+        cur_size = RustSimStruct(ty_fields).with_arch(arch).size // arch.bytes
+        if cur_size < offset:
+            ty_fields[f"padding_{cur_size}"] = RustSimTypeInt(offset - cur_size, signed=False)
+        ty_fields[f"field_{offset}"] = arg_ty
+    struct_ty = RustSimStruct(ty_fields).with_arch(arch)
+    struct_ty.name = f"struct{struct_ty.size // 8}"
+    return struct_ty.with_arch(arch)
+
+
 def _decode_json(d, type_collection, memo, decoded) -> SimType:
     return SimType.from_json(d, type_collection=type_collection, memo=memo, decoded=decoded)
 

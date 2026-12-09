@@ -18,7 +18,13 @@ from angr.enums import Flavors
 from angr.knowledge_plugins.functions.function import PrototypeSource
 from angr.rust.analyses.rust_calling_convention import Pathfinder
 from angr.rust.mixins import CFAMixin, SSAVariableMixin
-from angr.rust.sim_type import RustSimEnum, RustSimTypeFunction, is_composite_type
+from angr.rust.sim_type import (
+    RustSimEnum,
+    RustSimTypeFunction,
+    is_composite_type,
+    is_more_precise_prototype,
+    prototype_return_type,
+)
 from angr.sim_type import SimTypeFunction
 
 
@@ -41,30 +47,14 @@ class FunctionPrototypeInference(OptimizationPass, CFAMixin, SSAVariableMixin):
     def _check(self):
         return self.project.is_rust_binary, None
 
-    @staticmethod
-    def _return_type(prototype):
-        if not isinstance(prototype, RustSimTypeFunction):
-            return None
-        return prototype.normalize().returnty
-
     @classmethod
     def _can_refine_call_prototype(cls, prototype):
-        returnty = cls._return_type(prototype)
+        returnty = prototype_return_type(prototype)
         return is_composite_type(returnty) and not isinstance(returnty, RustSimEnum)
 
     @classmethod
     def _should_refine_call_prototype(cls, prototype, callsite_discriminant_hint):
         return callsite_discriminant_hint is not None and cls._can_refine_call_prototype(prototype)
-
-    @classmethod
-    def _is_more_precise_prototype(cls, candidate, current):
-        if current is None:
-            return candidate is not None
-        if candidate is None:
-            return False
-        candidate_returnty = cls._return_type(candidate)
-        current_returnty = cls._return_type(current)
-        return isinstance(candidate_returnty, RustSimEnum) and not isinstance(current_returnty, RustSimEnum)
 
     def _infer_call_prototype(self, call_expr: Call, block):
         """Perform calling convention analysis on the target function when needed."""
@@ -107,9 +97,7 @@ class FunctionPrototypeInference(OptimizationPass, CFAMixin, SSAVariableMixin):
         if inferred_prototype is None:
             vm.set_prototype(call_expr, existing_prototype)
             return
-        if existing_prototype is not None and not self._is_more_precise_prototype(
-            inferred_prototype, existing_prototype
-        ):
+        if existing_prototype is not None and not is_more_precise_prototype(inferred_prototype, existing_prototype):
             inferred_prototype = existing_prototype
 
         vm.set_prototype(call_expr, inferred_prototype)
