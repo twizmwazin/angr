@@ -6,9 +6,10 @@ from angr.ailment import BinaryOp, BinaryOpKind, Block, Const
 from angr.ailment.block_walker import AILBlockRewriter
 from angr.ailment.expression import Call, FunctionLikeMacro, StringLiteral, VirtualVariable
 from angr.ailment.statement import Statement
-from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPassStage
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.rust.mixins import CFAMixin, SRDAMixin
+from angr.rust.optimization_passes.rust_optimization_pass import RustOptimizationPass
 from angr.rust.optimization_passes.utils import CallRewriter
 from angr.rust.sim_type import RustSimStruct
 
@@ -51,11 +52,9 @@ class StrCmpSimplifierWalker(AILBlockRewriter):
         return expr
 
 
-class DerefCoercionSimplifier(OptimizationPass, SRDAMixin, CFAMixin):
+class DerefCoercionSimplifier(RustOptimizationPass, SRDAMixin, CFAMixin):
     """Simplify explicit deref coercion operations on string arguments."""
 
-    ARCHES = None
-    PLATFORMS = None
     STAGE = OptimizationPassStage.BEFORE_VARIABLE_RECOVERY
     NAME = "Simplify explict deref coercion operations"
 
@@ -114,9 +113,6 @@ class DerefCoercionSimplifier(OptimizationPass, SRDAMixin, CFAMixin):
                 new_call.args = new_args
                 return new_call
         return call
-
-    def _check(self):
-        return self.project.is_rust_binary, None
 
     def _analyze(self, cache=None):
         rewriter = CallRewriter(self._simplify_str_arguments)

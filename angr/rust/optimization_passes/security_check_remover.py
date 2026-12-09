@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPassStage
 from angr.rust.mixins.cfa_mixin import CFAMixin
 from angr.rust.mixins.cfg_transformation_mixin import CFGTransformationMixin
+from angr.rust.optimization_passes.rust_optimization_pass import RustOptimizationPass
 
 SECURITY_CHECK_FUNCTIONS = (
     "core::panicking::panic_bounds_check",
@@ -15,11 +16,9 @@ SECURITY_CHECK_FUNCTIONS = (
 )
 
 
-class SecurityCheckRemover(OptimizationPass, CFAMixin, CFGTransformationMixin):
+class SecurityCheckRemover(RustOptimizationPass, CFAMixin, CFGTransformationMixin):
     """Remove Rust bounds-check and overflow-check panic branches."""
 
-    ARCHES = None
-    PLATFORMS = None
     STAGE = OptimizationPassStage.BEFORE_VARIABLE_RECOVERY
     NAME = "Remove security check"
 
@@ -29,9 +28,6 @@ class SecurityCheckRemover(OptimizationPass, CFAMixin, CFGTransformationMixin):
         CFGTransformationMixin.__init__(self, self._graph)
 
         self.analyze()
-
-    def _check(self):
-        return self.project.is_rust_binary, None
 
     def _analyze(self, cache=None):
         for block in list(self._graph.nodes):

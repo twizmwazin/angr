@@ -5,23 +5,19 @@ from archinfo import Endness
 from angr.ailment import AILBlockRewriter, BinaryOp, BinaryOpKind, Const
 from angr.ailment.expression import Convert, Load, StringLiteral
 from angr.ailment.statement import ConditionalJump
-from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPassStage
+from angr.rust.optimization_passes.rust_optimization_pass import RustOptimizationPass
 
 
-class StringCmpOutliner(OptimizationPass):
+class StringCmpOutliner(RustOptimizationPass):
     """Outline string comparison operations into simplified expressions."""
 
-    ARCHES = None
-    PLATFORMS = None
     STAGE = OptimizationPassStage.BEFORE_VARIABLE_RECOVERY
     NAME = "Outline string comparisons"
 
     def __init__(self, func, manager, **kwargs):
         super().__init__(func, manager, **kwargs)
         self.analyze()
-
-    def _check(self):
-        return self.project.is_rust_binary, None
 
     def _try_decode_str(self, value, size):
         try:

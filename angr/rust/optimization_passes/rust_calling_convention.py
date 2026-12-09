@@ -1,24 +1,20 @@
 from __future__ import annotations
 
-from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPassStage
 from angr.enums import Flavors
 from angr.knowledge_plugins.functions.function import PrototypeSource
+from angr.rust.optimization_passes.rust_optimization_pass import RustOptimizationPass
 
 
-class RustCallingConvention(OptimizationPass):
+class RustCallingConvention(RustOptimizationPass):
     """Apply Rust calling convention analysis results to function prototypes."""
 
-    ARCHES = None
-    PLATFORMS = None
     STAGE = OptimizationPassStage.BEFORE_SSA_LEVEL0_TRANSFORMATION
     NAME = "Recover Rust prototypes and calling convention for current function"
 
     def __init__(self, func, manager, **kwargs):
         super().__init__(func, manager, **kwargs)
         self.analyze()
-
-    def _check(self):
-        return self.project.is_rust_binary, None
 
     def _analyze(self, cache=None):
         rcc = self.project.analyses.RustCallingConvention(self._func, ail_manager=self.manager)

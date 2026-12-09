@@ -5,16 +5,15 @@ from collections import OrderedDict
 from angr.ailment import AILBlockRewriter, Block
 from angr.ailment.expression import Const, StringLiteral, Struct
 from angr.ailment.statement import Assignment, Statement
-from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPassStage
 from angr.rust.mixins import DFAMixin, SSAVariableMixin
+from angr.rust.optimization_passes.rust_optimization_pass import RustOptimizationPass
 from angr.rust.optimization_passes.utils import extract_str
 
 
-class StringLiteralOutliner(OptimizationPass, DFAMixin, SSAVariableMixin):
+class StringLiteralOutliner(RustOptimizationPass, DFAMixin, SSAVariableMixin):
     """Replace string literal construction patterns with StringLiteral expressions."""
 
-    ARCHES = None
-    PLATFORMS = None
     STAGE = OptimizationPassStage.BEFORE_VARIABLE_RECOVERY
     NAME = "Outline struct fields to string literals"
 
@@ -23,9 +22,6 @@ class StringLiteralOutliner(OptimizationPass, DFAMixin, SSAVariableMixin):
         DFAMixin.__init__(self, self._graph)
         SSAVariableMixin.__init__(self, self)
         self.analyze()
-
-    def _check(self):
-        return self.project.is_rust_binary, None
 
     def _analyze(self, cache=None):
         def callback(expr: Struct):

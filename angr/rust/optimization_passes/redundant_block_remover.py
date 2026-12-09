@@ -5,18 +5,17 @@ import networkx
 from angr.ailment import Block
 from angr.ailment.expression import Const, Phi, VirtualVariable
 from angr.ailment.statement import Assignment, ConditionalJump, Jump, Label
-from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPassStage
 from angr.rust.mixins import CFAMixin, CFGTransformationMixin
+from angr.rust.optimization_passes.rust_optimization_pass import RustOptimizationPass
 from angr.rust.utils.ail import has_call
 from angr.utils.ail import is_phi_assignment
 from angr.utils.ssa import VVarUsesCollector
 
 
-class RedundantBlockRemover(OptimizationPass, CFAMixin, CFGTransformationMixin):
+class RedundantBlockRemover(RustOptimizationPass, CFAMixin, CFGTransformationMixin):
     """Remove redundant blocks that have no effect on functionality."""
 
-    ARCHES = None
-    PLATFORMS = None
     STAGE = OptimizationPassStage.BEFORE_REGION_IDENTIFICATION
     NAME = "Remove redundant blocks that have no effect on functionality"
 
@@ -27,9 +26,6 @@ class RedundantBlockRemover(OptimizationPass, CFAMixin, CFGTransformationMixin):
         CFGTransformationMixin.__init__(self, self._graph)
 
         self.analyze()
-
-    def _check(self):
-        return self.project.is_rust_binary, None
 
     def _phi_feeds_successor_phis_only(self, block: Block, stmt: Assignment, uses) -> bool:
         """

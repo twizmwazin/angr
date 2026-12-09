@@ -17,10 +17,11 @@ from angr.ailment.expression import (
 from angr.ailment.statement import Assignment, Store
 from angr.analyses.analysis import AnalysesHub, Analysis
 from angr.analyses.decompiler.mixins.dfa_mixin import StackDefinition
-from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPassStage
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.knowledge_plugins import KnowledgeBasePlugin
 from angr.rust.mixins import CFAMixin, DFAMixin, SRDAMixin, SSAVariableMixin
+from angr.rust.optimization_passes.rust_optimization_pass import RustOptimizationPass
 from angr.rust.optimization_passes.utils import CallRewriter, extract_str_from_addr
 from angr.rust.sim_type import RustSimStruct, RustSimType, RustSimTypeSize
 from angr.rust.utils.ail import extract_vvar_and_offset, unwrap_stack_vvar_reference
@@ -113,11 +114,9 @@ class FormatWrappers(KnowledgeBasePlugin):
 KnowledgeBasePlugin.register_default("format_wrappers", FormatWrappers)
 
 
-class FormatMacroSimplifier(OptimizationPass, CFAMixin, DFAMixin, SRDAMixin, SSAVariableMixin):
+class FormatMacroSimplifier(RustOptimizationPass, CFAMixin, DFAMixin, SRDAMixin, SSAVariableMixin):
     """Recover print-like macros from format argument construction patterns."""
 
-    ARCHES = None
-    PLATFORMS = None
     STAGE = OptimizationPassStage.BEFORE_VARIABLE_RECOVERY
     NAME = "Recover print-like macros"
 
@@ -130,9 +129,6 @@ class FormatMacroSimplifier(OptimizationPass, CFAMixin, DFAMixin, SRDAMixin, SSA
 
         self._stmts_to_remove = defaultdict(list)
         self.analyze()
-
-    def _check(self):
-        return self.project.is_rust_binary, None
 
     def _select_macro(self, func_name, fmt_str) -> tuple[str, str, RustSimType | None] | tuple[None, None, None]:
         match func_name.split("::")[-1]:

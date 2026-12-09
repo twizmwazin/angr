@@ -4,9 +4,10 @@ from collections import defaultdict
 
 from angr.ailment.expression import BinaryOp, BinaryOpKind, Call, Const, Load, StringLiteral, VirtualVariable
 from angr.ailment.statement import Assignment, ConditionalJump, SideEffectStatement
-from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPassStage
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.rust.mixins import CFAMixin, CFGTransformationMixin, DFAMixin, SRDAMixin, SSAVariableMixin
+from angr.rust.optimization_passes.rust_optimization_pass import RustOptimizationPass
 from angr.rust.sim_type import RustSimTypeFunction, RustSimTypeInt, RustSimTypeOption, RustSimTypeResult
 from angr.rust.utils.ail import unwrap_stack_vvar_reference
 
@@ -65,11 +66,9 @@ class UnwrapSimplifierState:
         return None
 
 
-class UnwrapOutliner(OptimizationPass, CFAMixin, SRDAMixin, DFAMixin, CFGTransformationMixin, SSAVariableMixin):
+class UnwrapOutliner(RustOptimizationPass, CFAMixin, SRDAMixin, DFAMixin, CFGTransformationMixin, SSAVariableMixin):
     """Replace unwrap/expect patterns with simplified function call expressions."""
 
-    ARCHES = None
-    PLATFORMS = None
     STAGE = OptimizationPassStage.BEFORE_VARIABLE_RECOVERY
     NAME = "Outline unwrap function calls"
 
@@ -82,9 +81,6 @@ class UnwrapOutliner(OptimizationPass, CFAMixin, SRDAMixin, DFAMixin, CFGTransfo
         SSAVariableMixin.__init__(self, self)
         self.librust = self.project.kb.librust
         self.analyze()
-
-    def _check(self):
-        return self.project.is_rust_binary, None
 
     @staticmethod
     def _extract_vvar_from_cond(cond: BinaryOp):

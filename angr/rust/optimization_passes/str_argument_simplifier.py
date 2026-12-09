@@ -2,22 +2,21 @@ from __future__ import annotations
 
 from angr.ailment import Block, Const
 from angr.ailment.expression import Call, Load, StringLiteral, VirtualVariable
-from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPassStage
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.rust.mixins import SRDAMixin
+from angr.rust.optimization_passes.rust_optimization_pass import RustOptimizationPass
 from angr.rust.optimization_passes.utils import CallRewriter, extract_str
 from angr.rust.sim_type import RustSimStruct
 from angr.rust.utils.ail import deref_vvar_and_offset
 from angr.sim_type import TypeRef
 
 
-class StrArgumentSimplifier(OptimizationPass, SRDAMixin):
+class StrArgumentSimplifier(RustOptimizationPass, SRDAMixin):
     """
     Simplify string literals used as function call arguments in Rust binaries.
     """
 
-    ARCHES = None
-    PLATFORMS = None
     STAGE = OptimizationPassStage.AFTER_VARIABLE_RECOVERY
     NAME = "Simplify string literals used as function call arguments"
 
@@ -31,9 +30,6 @@ class StrArgumentSimplifier(OptimizationPass, SRDAMixin):
             self._var_manager = None
 
         self.analyze()
-
-    def _check(self):
-        return self.project.is_rust_binary, None
 
     def try_str_literal(self, arg0, arg1):
         if (

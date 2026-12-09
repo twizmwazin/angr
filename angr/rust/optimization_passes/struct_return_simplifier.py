@@ -4,12 +4,13 @@ from collections import defaultdict
 
 from angr.ailment.expression import Const, Load, RustEnum, StackBaseOffset, Struct, VirtualVariable
 from angr.ailment.statement import Return, Store
-from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPassStage
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.enums import Flavors
 from angr.rust.analyses.rust_calling_convention import Pathfinder
 from angr.rust.mixins.cfg_transformation_mixin import CFGTransformationMixin
 from angr.rust.mixins.srda_mixin import SRDAMixin
+from angr.rust.optimization_passes.rust_optimization_pass import RustOptimizationPass
 from angr.rust.sim_type import (
     EnumVariant,
     RustSimStruct,
@@ -22,11 +23,9 @@ from angr.rust.sim_type import (
 from angr.rust.utils.ail import extract_vvar_and_offset
 
 
-class StructReturnSimplifier(OptimizationPass, SRDAMixin, CFGTransformationMixin):
+class StructReturnSimplifier(RustOptimizationPass, SRDAMixin, CFGTransformationMixin):
     """Simplify struct return patterns by wrapping return values in enum constructors."""
 
-    ARCHES = None
-    PLATFORMS = None
     STAGE = OptimizationPassStage.BEFORE_VARIABLE_RECOVERY
     NAME = "Simplify function return sites"
 
@@ -35,9 +34,6 @@ class StructReturnSimplifier(OptimizationPass, SRDAMixin, CFGTransformationMixin
         SRDAMixin.__init__(self, func, self._graph, self.project, variable_map_of(manager))
         CFGTransformationMixin.__init__(self, self._graph)
         self.analyze()
-
-    def _check(self):
-        return self.project.is_rust_binary, None
 
     def _build_struct_ty(self, fields):
         if not fields:

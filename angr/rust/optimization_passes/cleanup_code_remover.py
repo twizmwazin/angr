@@ -5,10 +5,11 @@ from typing import TYPE_CHECKING
 
 from angr.ailment.expression import Call, VirtualVariable
 from angr.ailment.statement import Label, Return, SideEffectStatement
-from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPassStage
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.enums import Flavors
 from angr.rust.mixins import CFAMixin, CFGTransformationMixin, SRDAMixin
+from angr.rust.optimization_passes.rust_optimization_pass import RustOptimizationPass
 from angr.rust.utils.ail import find_call, get_terminal_call
 from angr.rust.utils.demangler import demangle
 
@@ -31,11 +32,9 @@ CLEANUP_FUNCTIONS = (
 l = logging.getLogger(__name__)
 
 
-class CleanupCodeRemover(OptimizationPass, CFGTransformationMixin, CFAMixin, SRDAMixin):
+class CleanupCodeRemover(RustOptimizationPass, CFGTransformationMixin, CFAMixin, SRDAMixin):
     """Remove cleanup code such as deallocation and drop calls."""
 
-    ARCHES = None
-    PLATFORMS = None
     STAGE = OptimizationPassStage.BEFORE_VARIABLE_RECOVERY
     NAME = "Remove cleanup code"
 
@@ -47,9 +46,6 @@ class CleanupCodeRemover(OptimizationPass, CFGTransformationMixin, CFAMixin, SRD
         SRDAMixin.__init__(self, self._func, self._graph, self.project, variable_map_of(manager))
 
         self.analyze()
-
-    def _check(self):
-        return self.project.is_rust_binary, None
 
     @staticmethod
     def _is_simple_block(block):

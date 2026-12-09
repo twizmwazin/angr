@@ -3,25 +3,21 @@ from __future__ import annotations
 from angr.ailment import AILBlockRewriter, Block
 from angr.ailment.expression import Call, Const, StringLiteral, Struct
 from angr.ailment.statement import Assignment
-from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPassStage
 from angr.analyses.decompiler.variable_map import variable_map_of
+from angr.rust.optimization_passes.rust_optimization_pass import RustOptimizationPass
 from angr.rust.sim_type import RustSimTypeFunction, RustSimTypeReference
 
 
-class VecOutliner(OptimizationPass):
+class VecOutliner(RustOptimizationPass):
     """Replace Vec construction patterns with vec! macro expressions."""
 
-    ARCHES = None
-    PLATFORMS = None
     STAGE = OptimizationPassStage.BEFORE_VARIABLE_RECOVERY
     NAME = "Outline Vec structs to `Vec::new`"
 
     def __init__(self, func, manager, **kwargs):
         super().__init__(func, manager, **kwargs)
         self.analyze()
-
-    def _check(self):
-        return self.project.is_rust_binary, None
 
     def _analyze(self, cache=None):
         def callback(stmt_idx, stmt: Assignment, block):

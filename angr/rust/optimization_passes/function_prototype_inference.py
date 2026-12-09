@@ -11,22 +11,21 @@ from angr.ailment.statement import (
     SideEffectStatement,
     Statement,
 )
-from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPassStage
 from angr.analyses.decompiler.utils import copy_expr_with_tags
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.enums import Flavors
 from angr.knowledge_plugins.functions.function import PrototypeSource
 from angr.rust.analyses.rust_calling_convention import Pathfinder
 from angr.rust.mixins import CFAMixin, SSAVariableMixin
+from angr.rust.optimization_passes.rust_optimization_pass import RustOptimizationPass
 from angr.rust.sim_type import RustSimEnum, RustSimTypeFunction, is_composite_type
 from angr.sim_type import SimTypeFunction
 
 
-class FunctionPrototypeInference(OptimizationPass, CFAMixin, SSAVariableMixin):
+class FunctionPrototypeInference(RustOptimizationPass, CFAMixin, SSAVariableMixin):
     """Infer potential struct/enum argument types and return types for function calls."""
 
-    ARCHES = None
-    PLATFORMS = None
     STAGE = OptimizationPassStage.BEFORE_VARIABLE_RECOVERY
     NAME = "Infer potential struct/enum argument types and return types"
 
@@ -37,9 +36,6 @@ class FunctionPrototypeInference(OptimizationPass, CFAMixin, SSAVariableMixin):
 
         self.librust = self.project.kb.librust
         self.analyze()
-
-    def _check(self):
-        return self.project.is_rust_binary, None
 
     @staticmethod
     def _return_type(prototype):

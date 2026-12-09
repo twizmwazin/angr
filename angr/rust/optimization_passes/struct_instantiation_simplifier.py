@@ -8,9 +8,10 @@ from angr import claripy
 from angr.ailment import UnaryOp, UnaryOpKind
 from angr.ailment.expression import Array, BinaryOp, BinaryOpKind, Call, Const, Load, Struct, VirtualVariable
 from angr.ailment.statement import Assignment
-from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPassStage
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.rust.mixins import CFAMixin, DFAMixin, SRDAMixin, SSAVariableMixin
+from angr.rust.optimization_passes.rust_optimization_pass import RustOptimizationPass
 from angr.rust.optimization_passes.utils import CallRewriter
 from angr.rust.sim_type import (
     RustSimEnum,
@@ -160,11 +161,9 @@ class StructBuilder:
         return Struct(0, struct_ty.name, fields, struct_ty.offsets, struct_ty.size)
 
 
-class StructInstantiationSimplifier(OptimizationPass, SRDAMixin, CFAMixin, DFAMixin, SSAVariableMixin):
+class StructInstantiationSimplifier(RustOptimizationPass, SRDAMixin, CFAMixin, DFAMixin, SSAVariableMixin):
     """Simplify struct instantiation from sequential stack writes into Struct expressions."""
 
-    ARCHES = None
-    PLATFORMS = None
     STAGE = OptimizationPassStage.BEFORE_VARIABLE_RECOVERY
     NAME = "Make callsite based on known/recovered prototypes"
 
@@ -184,9 +183,6 @@ class StructInstantiationSimplifier(OptimizationPass, SRDAMixin, CFAMixin, DFAMi
         self._vvar_uses = collector.vvar_and_uselocs
 
         self.analyze()
-
-    def _check(self):
-        return self.project.is_rust_binary, None
 
     def _expand_fields(self, struct: Struct):
         expanded_fields = []

@@ -5,9 +5,10 @@ from collections import defaultdict
 from angr.ailment import AILBlockRewriter, Block
 from angr.ailment.expression import Call, VirtualVariable
 from angr.ailment.statement import Assignment, Statement
-from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPassStage
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.rust.mixins import CFAMixin, SRDAMixin
+from angr.rust.optimization_passes.rust_optimization_pass import RustOptimizationPass
 
 DEREF_COERCION_FUNCTIONS = [
     "core::ops::deref::Deref::deref",
@@ -15,7 +16,7 @@ DEREF_COERCION_FUNCTIONS = [
 ]
 
 
-class DerefCoercionSimplifierUninlined(OptimizationPass, SRDAMixin, CFAMixin, AILBlockRewriter):
+class DerefCoercionSimplifierUninlined(RustOptimizationPass, SRDAMixin, CFAMixin, AILBlockRewriter):
     """
     Simplify explicit deref coercion operations that have not been inlined.
     1. Identify assignments where a VirtualVariable is assigned the result of a deref coercion function call.
@@ -25,8 +26,6 @@ class DerefCoercionSimplifierUninlined(OptimizationPass, SRDAMixin, CFAMixin, AI
     5. Update the AIL graph to reflect these changes.
     """
 
-    ARCHES = None
-    PLATFORMS = None
     STAGE = OptimizationPassStage.AFTER_VARIABLE_RECOVERY
     NAME = "Simplify explicit deref coercion operations (uninlined)"
 
@@ -40,9 +39,6 @@ class DerefCoercionSimplifierUninlined(OptimizationPass, SRDAMixin, CFAMixin, AI
         self._stmts_to_remove = defaultdict(list)
 
         self.analyze()
-
-    def _check(self):
-        return self.project.is_rust_binary, None
 
     def _handle_Assignment(self, stmt_idx: int, stmt: Assignment, block: Block | None) -> Statement:
         if isinstance(stmt.dst, VirtualVariable) and stmt.dst.varid in self._vvar_replacements:
