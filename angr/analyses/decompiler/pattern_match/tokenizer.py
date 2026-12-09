@@ -40,9 +40,54 @@ _l = logging.getLogger(__name__)
 
 Address = tuple[int, int]
 
+# A signed operation is spelled as a token of its own, so that signed and unsigned operations do not look alike.
+SIGNED_OP_TOKENS: dict[ex.BinaryOpKind, str] = {
+    ex.BinaryOpKind.Mull: "MullS",
+    ex.BinaryOpKind.Div: "DivS",
+    ex.BinaryOpKind.Mod: "ModS",
+    ex.BinaryOpKind.DivMod: "DivModS",
+    ex.BinaryOpKind.CmpLT: "CmpLTS",
+    ex.BinaryOpKind.CmpLE: "CmpLES",
+    ex.BinaryOpKind.CmpGT: "CmpGTS",
+    ex.BinaryOpKind.CmpGE: "CmpGES",
+    ex.BinaryOpKind.CmpORD: "CmpORDS",
+    ex.BinaryOpKind.MullV: "MullSV",
+    ex.BinaryOpKind.MulHiV: "MulHiSV",
+    ex.BinaryOpKind.DivV: "DivSV",
+    ex.BinaryOpKind.MaxV: "MaxSV",
+    ex.BinaryOpKind.MinV: "MinSV",
+    ex.BinaryOpKind.QAddV: "QAddSV",
+    ex.BinaryOpKind.QSubV: "QSubSV",
+    ex.BinaryOpKind.HAddV: "HAddSV",
+    ex.BinaryOpKind.HSubV: "HSubSV",
+    ex.BinaryOpKind.CmpLTV: "CmpLTSV",
+    ex.BinaryOpKind.CmpLEV: "CmpLESV",
+    ex.BinaryOpKind.CmpGTV: "CmpGTSV",
+    ex.BinaryOpKind.CmpGEV: "CmpGESV",
+    ex.BinaryOpKind.QNarrowBinV: "QNarrowBinSV",
+}
+
 _OP_CLASSES: dict[str, str] = {}
 for _cls, _ops in {
-    "ARITH": ("Add", "Sub", "Mul", "Mull", "Div", "DivMod", "Mod", "Neg", "AddF", "SubF", "MulF", "DivF", "NegF"),
+    "ARITH": (
+        "Add",
+        "Sub",
+        "Mul",
+        "Mull",
+        "MullS",
+        "Div",
+        "DivS",
+        "DivMod",
+        "DivModS",
+        "Mod",
+        "ModS",
+        "Neg",
+        "AddF",
+        "SubF",
+        "MulF",
+        "DivF",
+        "NegF",
+    ),
     "LOGIC": ("Xor", "And", "Or", "Not", "BitwiseNeg", "LogicalAnd", "LogicalOr", "LogicalNot"),
     "SHIFT": ("Shl", "Shr", "Sar", "Rol", "Ror"),
     "CMP": (
@@ -52,10 +97,10 @@ for _cls, _ops in {
         "CmpLE",
         "CmpGT",
         "CmpGE",
-        "CmpLTs",
-        "CmpLEs",
-        "CmpGTs",
-        "CmpGEs",
+        "CmpLTS",
+        "CmpLES",
+        "CmpGTS",
+        "CmpGES",
         "CmpEQF",
         "CmpNEF",
         "CmpLTF",
@@ -257,7 +302,10 @@ class AILCanonicalizer:
             return f"Cv{o.from_bits}_{o.to_bits}({self._expr(o.operand, d)})"
         if isinstance(o, ex.Reinterpret):
             return f"Ri{o.from_bits}_{o.to_bits}({self._expr(o.operand, d)})"
-        if isinstance(o, (ex.BinaryOp, ex.UnaryOp)):
+        if isinstance(o, ex.BinaryOp):
+            op = SIGNED_OP_TOKENS.get(o.op, o.op) if o.signed else o.op
+            return f"{op}({','.join(self._expr(x, d) for x in o.operands)})"
+        if isinstance(o, ex.UnaryOp):
             return f"{o.op}({','.join(self._expr(x, d) for x in o.operands)})"
         if isinstance(o, ex.Call):
             nargs = len(o.args) if o.args else 0
@@ -320,7 +368,7 @@ class AILCanonicalizer:
             out["V"] += 1
             return
         if isinstance(o, (ex.BinaryOp, ex.UnaryOp)):
-            out[o.op] += 1
+            out[SIGNED_OP_TOKENS.get(o.op, o.op) if isinstance(o, ex.BinaryOp) and o.signed else o.op] += 1
             for x in o.operands:
                 self._bag(x, d, max_depth, out)
             return

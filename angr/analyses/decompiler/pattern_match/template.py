@@ -23,7 +23,7 @@ from enum import IntEnum
 from angr.ailment.expression import BinaryOpKind, UnaryOpKind
 from angr.analyses.decompiler.known_patterns import dsl
 
-from .tokenizer import _OP_CLASSES
+from .tokenizer import _OP_CLASSES, SIGNED_OP_TOKENS
 
 #: tokenizer settings a template is rendered under; a stream to search must use them
 TEMPLATE_TOKENIZER: dict = {
@@ -137,7 +137,10 @@ def _expr_shape(node: dsl.PatternExpr, depth: int) -> str | None:
     if isinstance(node, dsl.PConst):
         return "C"
     if isinstance(node, dsl.PBinOp):
-        return None if isinstance(node.op, frozenset) else _join(node.op.name, node.operands, d)
+        if isinstance(node.op, frozenset) or node.op in SIGNED_OP_TOKENS:
+            # several operators, or one that matches the signed operation and the unsigned one alike
+            return None
+        return _join(node.op.name, node.operands, d)
     if isinstance(node, dsl.PUnaryOp):
         return None if isinstance(node.op, frozenset) else _join(node.op.name, (node.operand,), d)
     if isinstance(node, dsl.PLoad):
@@ -208,6 +211,8 @@ def _fit_children(head_ok: bool, operands: tuple[dsl.PatternExpr, ...], children
 def _op_fit(op: UnaryOpKind | BinaryOpKind | frozenset[UnaryOpKind] | frozenset[BinaryOpKind], head: str) -> Fit:
     # the token stream spells an operator by its name
     ops = {o.name for o in (op if isinstance(op, frozenset) else (op,))}
+    # a pattern operator matches the signed operation and the unsigned one alike
+    ops |= {SIGNED_OP_TOKENS[o] for o in (op if isinstance(op, frozenset) else (op,)) if o in SIGNED_OP_TOKENS}
     if head in ops:
         return Fit.EXACT
     head_class = _OP_CLASSES.get(head)
