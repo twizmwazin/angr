@@ -3,10 +3,8 @@ from __future__ import annotations
 import binascii
 import copy
 import ctypes
-import importlib.resources
 import itertools
 import logging
-import sys
 import threading
 import time
 
@@ -472,22 +470,17 @@ def _check_vex_archinfo_layout(handle):
 
 
 def _load_native():
-    if sys.platform == "darwin":
-        libfile = "unicornlib.dylib"
-    elif sys.platform in {"win32", "cygwin"}:
-        libfile = "unicornlib.dll"
-    else:
-        libfile = "unicornlib.so"
+    libfile = "angr.unicornlib"
 
     try:
-        angr_path = str(importlib.resources.files("angr") / libfile)
-        h = ctypes.CDLL(angr_path)
+        # unicornlib is a nanobind extension module. The functions that have not been ported to it yet
+        # are plain C exports of the same shared object, so it is opened a second time with ctypes.
+        from angr import unicornlib  # pylint: disable=import-outside-toplevel
+
+        h = ctypes.CDLL(unicornlib.__file__)
 
         VexArch = ctypes.c_int
-        uc_err = ctypes.c_int
         state_t = ctypes.c_void_p
-        stop_t = ctypes.c_int
-        uc_engine_t = ctypes.c_void_p
 
         def _setup_prototype(handle, func, restype, *argtypes):
             realname = "simunicorn_" + func
@@ -500,28 +493,9 @@ def _load_native():
 
         # _setup_prototype_explicit(h, 'logSetLogLevel', None, ctypes.c_uint64)
         _setup_prototype(h, "setup_imports", ctypes.c_bool, ctypes.c_char_p)
-        _setup_prototype(
-            h,
-            "alloc",
-            state_t,
-            uc_engine_t,
-            ctypes.c_uint64,
-            ctypes.c_uint64,
-            ctypes.c_bool,
-            ctypes.c_bool,
-            ctypes.c_bool,
-        )
-        _setup_prototype(h, "dealloc", None, state_t)
-        _setup_prototype(h, "hook", None, state_t)
-        _setup_prototype(h, "unhook", None, state_t)
-        _setup_prototype(h, "start", uc_err, state_t, ctypes.c_uint64, ctypes.c_uint64)
-        _setup_prototype(h, "stop", None, state_t, stop_t)
         _setup_prototype(h, "sync", ctypes.POINTER(MEM_PATCH), state_t)
         _setup_prototype(h, "bbl_addrs", ctypes.POINTER(ctypes.c_uint64), state_t)
         _setup_prototype(h, "stack_pointers", ctypes.POINTER(ctypes.c_uint64), state_t)
-        _setup_prototype(h, "bbl_addr_count", ctypes.c_uint64, state_t)
-        _setup_prototype(h, "syscall_count", ctypes.c_uint64, state_t)
-        _setup_prototype(h, "step", ctypes.c_uint64, state_t)
         _setup_prototype(h, "activate_page", None, state_t, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_void_p)
         _setup_prototype(h, "set_last_block_details", None, state_t, ctypes.c_uint64, ctypes.c_int64, ctypes.c_int64)
         _setup_prototype(h, "set_stops", None, state_t, ctypes.c_uint64, ctypes.POINTER(ctypes.c_uint64))
@@ -535,7 +509,6 @@ def _load_native():
         _setup_prototype(h, "disable_symbolic_reg_tracking", None, state_t)
         _setup_prototype(h, "symbolic_register_data", None, state_t, ctypes.c_uint64, ctypes.POINTER(ctypes.c_uint64))
         _setup_prototype(h, "get_symbolic_registers", ctypes.c_uint64, state_t, ctypes.POINTER(ctypes.c_uint64))
-        _setup_prototype(h, "is_interrupt_handled", ctypes.c_bool, state_t)
         _setup_prototype(
             h,
             "set_cgc_syscall_details",
@@ -550,9 +523,7 @@ def _load_native():
             ctypes.c_uint64,
         )
         _setup_prototype(h, "process_transmit", ctypes.POINTER(TRANSMIT_RECORD), state_t, ctypes.c_uint32)
-        _setup_prototype(h, "set_tracking", None, state_t, ctypes.c_bool, ctypes.c_bool)
         _setup_prototype(h, "executed_pages", ctypes.c_uint64, state_t)
-        _setup_prototype(h, "in_cache", ctypes.c_bool, state_t, ctypes.c_uint64)
         if unicorn is not None:
             _setup_prototype(h, "set_map_callback", None, state_t, HOOK_MEM_INVALID_CFUNC)
         _setup_prototype(
@@ -631,19 +602,6 @@ def _load_native():
         )
         _setup_prototype(
             h,
-            "get_heap_base",
-            ctypes.c_uint64,
-            state_t,
-        )
-        _setup_prototype(
-            h,
-            "set_heap_base",
-            None,
-            state_t,
-            ctypes.c_uint64,
-        )
-        _setup_prototype(
-            h,
             "set_ucproc",
             ctypes.c_bool,
             state_t,
@@ -658,16 +616,17 @@ def _load_native():
 
         l.info("native plugin is enabled")
 
-        return h
+        return h, unicornlib.State
     except (OSError, AttributeError) as e:
         l.error('failed loading "%s", unicorn support disabled (%s)', libfile, e)
         raise ImportError("Unable to import native SimUnicorn support") from e
 
 
 try:
-    _UC_NATIVE = _load_native()
+    _UC_NATIVE, _NativeState = _load_native()
 except ImportError:
     _UC_NATIVE = None
+    _NativeState = None
     unicorn = None
 
 
@@ -969,11 +928,11 @@ class Unicorn(SimStatePlugin, SupportsMerge):
         )
 
     def set_tracking(self, track_bbls, track_stack):
-        _UC_NATIVE.set_tracking(self._uc_state, track_bbls, track_stack)
+        self._uc_state.set_tracking(track_bbls, track_stack)
 
     def hook(self):
         # l.debug('adding native hooks')
-        _UC_NATIVE.hook(self._uc_state)  # prefer to use native hooks
+        self._uc_state.hook()  # prefer to use native hooks
 
         self.uc.hook_add(unicorn.UC_HOOK_MEM_UNMAPPED, self._hook_mem_unmapped, None, 1)
 
@@ -1013,10 +972,10 @@ class Unicorn(SimStatePlugin, SupportsMerge):
             self._handle_syscall(uc, user_data)
         else:
             l.warning("unhandled interrupt %d", intno)
-            _UC_NATIVE.stop(self._uc_state, STOP.STOP_ERROR)
+            self._uc_state.stop(STOP.STOP_ERROR)
 
     def _hook_intr_x86(self, uc, intno, user_data):
-        if _UC_NATIVE.is_interrupt_handled(self._uc_state):
+        if self._uc_state.is_interrupt_handled():
             return
 
         if self.state.arch.bits == 32:
@@ -1027,7 +986,7 @@ class Unicorn(SimStatePlugin, SupportsMerge):
         # https://wiki.osdev.org/Exceptions
         if intno == 0:
             # divide by zero
-            _UC_NATIVE.stop(self._uc_state, STOP.STOP_ZERO_DIV)
+            self._uc_state.stop(STOP.STOP_ZERO_DIV)
         elif intno == 0x80:
             if self.state.arch.bits == 32:
                 self._hook_syscall_i386(uc, user_data)
@@ -1035,10 +994,10 @@ class Unicorn(SimStatePlugin, SupportsMerge):
                 self._hook_syscall_x86_64(uc, user_data)
         elif intno == 1:
             # Interrupt 1 is the debug exception of a single step. We stop and let the caller handle the exception.
-            _UC_NATIVE.stop(self._uc_state, STOP.STOP_ERROR)
+            self._uc_state.stop(STOP.STOP_ERROR)
         else:
             l.warning("unhandled interrupt %d", intno)
-            _UC_NATIVE.stop(self._uc_state, STOP.STOP_ERROR)
+            self._uc_state.stop(STOP.STOP_ERROR)
 
     def _hook_syscall_x86_64(self, uc, user_data):
         sysno = uc.reg_read(self._uc_regs["rax"])
@@ -1060,7 +1019,7 @@ class Unicorn(SimStatePlugin, SupportsMerge):
         l.debug("hit sysenter at %#x", pc)
         self._syscall_pc = pc + 2  # skip the sysenter instruction
         self.jumpkind = "Ijk_Sys_sysenter"
-        _UC_NATIVE.stop(self._uc_state, STOP.STOP_SYSCALL)
+        self._uc_state.stop(STOP.STOP_SYSCALL)
 
     def _hook_cpuid_x86(self, uc, user_data) -> int:  # pylint:disable=unused-argument
         """
@@ -1092,7 +1051,7 @@ class Unicorn(SimStatePlugin, SupportsMerge):
         # and send back to SimProcedure. (ignore is always False)
         l.info("stop emulation")
         self.jumpkind = "Ijk_Sys_syscall"
-        _UC_NATIVE.stop(self._uc_state, STOP.STOP_SYSCALL)
+        self._uc_state.stop(STOP.STOP_SYSCALL)
 
     def _concretize(self, d):
         cd = self.state.solver.eval_to_ast(d, 1)[0]
@@ -1180,7 +1139,7 @@ class Unicorn(SimStatePlugin, SupportsMerge):
                 self.error = f"accessing zero page ({access:#x})"
                 l.warning(self.error)
 
-                _UC_NATIVE.stop(self._uc_state, STOP.STOP_ZEROPAGE)
+                self._uc_state.stop(STOP.STOP_ZEROPAGE)
                 return False
 
             l.info("mmap [%#x, %#x] because %d", page_addr, page_addr + 0xFFF, access)
@@ -1188,22 +1147,22 @@ class Unicorn(SimStatePlugin, SupportsMerge):
                 self._map_one_page(uc, page_addr)
             except SegfaultError:
                 # this is the unicorn segfault error. idk why this would show up
-                _UC_NATIVE.stop(self._uc_state, STOP.STOP_SEGFAULT)
+                self._uc_state.stop(STOP.STOP_SEGFAULT)
                 return False
             except SimSegfaultError:
-                _UC_NATIVE.stop(self._uc_state, STOP.STOP_SEGFAULT)
+                self._uc_state.stop(STOP.STOP_SEGFAULT)
                 return False
             except unicorn.UcError as e:
                 if e.errno != 11:
                     self.error = str(e)
-                    _UC_NATIVE.stop(self._uc_state, STOP.STOP_ERROR)
+                    self._uc_state.stop(STOP.STOP_ERROR)
                     return False
                 # The second page of an access that crosses a page boundary may still be unmapped
                 l.info("...already mapped :)")
                 continue
             except SimMemoryError as e:
                 self.error = str(e)
-                _UC_NATIVE.stop(self._uc_state, STOP.STOP_ERROR)
+                self._uc_state.stop(STOP.STOP_ERROR)
                 return False
 
         return True
@@ -1337,12 +1296,12 @@ class Unicorn(SimStatePlugin, SupportsMerge):
         else:
             simos_val = SimOSEnum.SIMOS_OTHER
 
-        # tricky: using unicorn handle from unicorn.Uc object
+        # the binding pulls the unicorn handle out of the unicorn.Uc object and keeps the object alive
         handle_symb_addrs = options.UNICORN_HANDLE_SYMBOLIC_ADDRESSES in self.state.options
         handle_symb_conds = options.UNICORN_HANDLE_SYMBOLIC_CONDITIONS in self.state.options
         handle_symbolic_syscalls = options.UNICORN_HANDLE_SYMBOLIC_SYSCALLS in self.state.options
-        self._uc_state = _UC_NATIVE.alloc(
-            self.uc._uch, self.cache_key, simos_val, handle_symb_addrs, handle_symb_conds, handle_symbolic_syscalls
+        self._uc_state = _NativeState(
+            self.uc, self.cache_key, simos_val, handle_symb_addrs, handle_symb_conds, handle_symbolic_syscalls
         )
 
         if (
@@ -1410,7 +1369,7 @@ class Unicorn(SimStatePlugin, SupportsMerge):
                 cgc_random_addr,
             )
 
-        _UC_NATIVE.set_heap_base(self._uc_state, self.state.heap.heap_base)
+        self._uc_state.set_heap_base(self.state.heap.heap_base)
 
         implemented_procedures = {
             angr.SIM_PROCEDURES["libc"]["malloc"],
@@ -1522,11 +1481,11 @@ class Unicorn(SimStatePlugin, SupportsMerge):
         addr = self.state.solver.eval(self.state.ip)
         l.info("started emulation at %#x (%d steps)", addr, self.max_steps if step is None else step)
         self.time = time.time()
-        self.errno = _UC_NATIVE.start(self._uc_state, addr, self.max_steps if step is None else step)
+        self.errno = self._uc_state.start(addr, self.max_steps if step is None else step)
         self.time = time.time() - self.time
 
     def get_recent_bbl_addrs(self):
-        steps = _UC_NATIVE.step(self._uc_state)
+        steps = self._uc_state.step()
         bbl_addrs = _UC_NATIVE.bbl_addrs(self._uc_state)
         return bbl_addrs[:steps]
 
@@ -1548,7 +1507,7 @@ class Unicorn(SimStatePlugin, SupportsMerge):
             unicorn_obj = self
             state = self.state
 
-        unicorn_obj.steps = _UC_NATIVE.step(self._uc_state)
+        unicorn_obj.steps = self._uc_state.step()
         unicorn_obj.stop_details = _UC_NATIVE.get_stop_details(self._uc_state)
         unicorn_obj.stop_reason = unicorn_obj.stop_details.stop_reason
         unicorn_obj.stop_message = STOP.get_stop_msg(unicorn_obj.stop_reason)
@@ -1578,7 +1537,7 @@ class Unicorn(SimStatePlugin, SupportsMerge):
         # should this be in destroy?
         _UC_NATIVE.disable_symbolic_reg_tracking(self._uc_state)
 
-        state.heap.heap_base = _UC_NATIVE.get_heap_base(self._uc_state)
+        state.heap.heap_base = self._uc_state.get_heap_base()
 
         # synchronize memory contents - head is a linked list of memory updates
         head = _UC_NATIVE.sync(self._uc_state)
@@ -1664,7 +1623,7 @@ class Unicorn(SimStatePlugin, SupportsMerge):
         # get the address list out of the state
         if options.UNICORN_TRACK_BBL_ADDRS in state.options:
             bbl_addrs = _UC_NATIVE.bbl_addrs(self._uc_state)
-            # bbl_addr_count = _UC_NATIVE.bbl_addr_count(self._uc_state)
+            # bbl_addr_count = self._uc_state.bbl_addr_count()
             # why is bbl_addr_count unused?
             if unicorn_obj.steps:
                 state.history.recent_bbl_addrs = bbl_addrs[: unicorn_obj.steps]
@@ -1673,7 +1632,7 @@ class Unicorn(SimStatePlugin, SupportsMerge):
             stack_pointers = _UC_NATIVE.stack_pointers(self._uc_state)
             state.scratch.stack_pointer_list = stack_pointers[: unicorn_obj.steps]
         # syscall counts
-        state.history.recent_syscall_count = _UC_NATIVE.syscall_count(self._uc_state)
+        state.history.recent_syscall_count = self._uc_state.syscall_count()
         # executed page set
         state.scratch.executed_pages_set = set()
         while True:
@@ -1684,11 +1643,10 @@ class Unicorn(SimStatePlugin, SupportsMerge):
 
     def destroy(self, succ_state):
         # l.debug("Unhooking.")
-        _UC_NATIVE.unhook(self._uc_state)
+        self._uc_state.unhook()
         self.uc.hook_reset()
 
-        # l.debug('deallocting native state %#x', self._uc_state)
-        _UC_NATIVE.dealloc(self._uc_state)
+        # the native state is owned by this object; dropping the reference deallocates it
         self._uc_state = None
 
         # there's something we're not properly resetting for syscalls, so

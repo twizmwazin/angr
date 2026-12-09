@@ -17,51 +17,62 @@ from setuptools.command.build import build as st_build
 from setuptools.command.develop import develop as st_develop
 from setuptools.errors import LibError
 
-if sys.platform == "darwin":
-    library_file = "unicornlib.dylib"
-elif sys.platform in ("win32", "cygwin"):
-    library_file = "unicornlib.dll"
-else:
-    library_file = "unicornlib.so"
-
 
 def build_unicornlib():
+    """Build the angr.unicornlib extension module (nanobind) with CMake and place it in the angr package."""
     try:
-        importlib.import_module("pyvex")
+        pyvex_file = importlib.import_module("pyvex").__file__
     except ImportError as e:
         raise LibError("You must install pyvex before building angr") from e
-
-    env = os.environ.copy()
-    env_data = (
-        ("PYVEX_INCLUDE_PATH", "pyvex", "include"),
-        ("PYVEX_LIB_PATH", "pyvex", "lib"),
-        ("PYVEX_LIB_FILE", "pyvex", "lib\\pyvex.lib"),
-    )
-    for var, pkg, fnm in env_data:
-        # importlib.resources.files() returns a MultiplexedPath for editable
-        # installs, whose str() is not a filesystem path; resolve via the
-        # imported package's location instead.
-        pkg_file = importlib.import_module(pkg).__file__
-        if pkg_file is None:
-            raise LibError(f"Cannot locate {pkg} on disk; is it installed as a namespace package?")
-        env[var] = os.path.join(os.path.dirname(pkg_file), *fnm.split("\\"))
-
-    if sys.platform == "win32":
-        cmd = ["nmake", "/f", "Makefile-win"]
-    elif shutil.which("gmake") is not None:
-        cmd = ["gmake"]
-    else:
-        cmd = ["make"]
     try:
-        subprocess.run(cmd, cwd="native/unicornlib", env=env, check=True)
+        import nanobind  # pylint: disable=import-outside-toplevel
+    except ImportError as e:
+        raise LibError("You must install nanobind before building angr") from e
+
+    # importlib.resources.files() returns a MultiplexedPath for editable
+    # installs, whose str() is not a filesystem path; resolve via the
+    # imported package's location instead.
+    if pyvex_file is None:
+        raise LibError("Cannot locate pyvex on disk; is it installed as a namespace package?")
+    pyvex_dir = Path(pyvex_file).resolve().parent
+
+    root = Path(__file__).resolve().parent
+    build_dir = root / "build" / "unicornlib"
+    package_dir = root / "angr"
+    commands = (
+        [
+            "cmake",
+            "-S",
+            str(root / "native" / "unicornlib"),
+            "-B",
+            str(build_dir),
+            "-DCMAKE_BUILD_TYPE=Release",
+            f"-DPython_EXECUTABLE={sys.executable}",
+            f"-Dnanobind_DIR={nanobind.cmake_dir()}",
+            f"-DPYVEX_INCLUDE_PATH={pyvex_dir / 'include'}",
+            f"-DPYVEX_LIB_PATH={pyvex_dir / 'lib'}",
+        ],
+        ["cmake", "--build", str(build_dir), "--config", "Release", "--parallel"],
+    )
+    try:
+        for cmd in commands:
+            subprocess.run(cmd, check=True)
     except FileNotFoundError as err:
-        raise LibError("Couldn't find " + cmd[0] + " in PATH") from err
+        raise LibError("Couldn't find cmake in PATH") from err
     except subprocess.CalledProcessError as err:
         raise LibError("Error while building unicornlib: " + str(err)) from err
 
-    shutil.rmtree("angr/lib", ignore_errors=True)
-    os.mkdir("angr/lib")
-    shutil.copy(os.path.join("native/unicornlib", library_file), "angr")
+    # Drop earlier builds first, including the ctypes-only unicornlib.so/.dylib/.dll of older trees:
+    # a plain unicornlib.so next to the new module is itself importable as angr.unicornlib.
+    for stale in package_dir.glob("unicornlib.*"):
+        if stale.suffix != ".pyi":
+            stale.unlink()
+    try:
+        subprocess.run(
+            ["cmake", "--install", str(build_dir), "--config", "Release", "--prefix", str(package_dir)], check=True
+        )
+    except subprocess.CalledProcessError as err:
+        raise LibError("Error while installing unicornlib: " + str(err)) from err
 
 
 def z3_loader():
@@ -136,13 +147,7 @@ def build_protos():
 
 
 def clean_unicornlib():
-    oglob = glob.glob("native/*.o")
-    oglob += glob.glob("native/*.obj")
-    oglob += glob.glob("native/*.so")
-    oglob += glob.glob("native/*.dll")
-    oglob += glob.glob("native/*.dylib")
-    for fname in oglob:
-        os.unlink(fname)
+    shutil.rmtree("build/unicornlib", ignore_errors=True)
 
 
 class build_rust(setuptools_rust.build_rust):

@@ -9,13 +9,14 @@ import os
 import pickle
 import re
 import unittest
+import weakref
 from unittest import mock
 
 import angr
 from angr import claripy
 from angr import options as so
 from angr.state_plugins import unicorn_engine
-from angr.state_plugins.unicorn_engine import _UC_NATIVE, _check_vex_archinfo_layout
+from angr.state_plugins.unicorn_engine import _UC_NATIVE, _check_vex_archinfo_layout, _NativeState
 from tests.common import bin_location, minimal_project
 
 test_location = os.path.join(bin_location, "tests")
@@ -899,6 +900,57 @@ class TestUnicorn(unittest.TestCase):
             raise unittest.SkipTest("native unicorn support is unavailable")
 
         _check_vex_archinfo_layout(_UC_NATIVE)
+
+    @staticmethod
+    def _native_state():
+        if _NativeState is None:
+            raise unittest.SkipTest("native unicorn support is unavailable")
+        import unicorn  # pylint: disable=import-outside-toplevel
+
+        uc = unicorn.Uc(unicorn.UC_ARCH_X86, unicorn.UC_MODE_64)
+        return uc, _NativeState(uc, 0, unicorn_engine.SimOSEnum.SIMOS_LINUX, False, False, False)
+
+    def test_native_state_keeps_the_unicorn_instance_alive(self):
+        """
+        The native state holds the raw uc_engine pointer of the unicorn.Uc it was built from, so it has to
+        keep that object, which closes the engine when collected, alive for as long as it exists itself.
+        """
+
+        uc, native_state = self._native_state()
+        uc_ref = weakref.ref(uc)
+        del uc
+        gc.collect()
+        assert uc_ref() is not None
+
+        del native_state
+        gc.collect()
+        assert uc_ref() is None
+
+    def test_native_state_is_accepted_by_ctypes(self):
+        """
+        Functions that are not ported to the nanobind module yet are called through ctypes with the state
+        object itself as the State pointer.
+        """
+
+        uc, native_state = self._native_state()
+        native_state.set_heap_base(0x1234000)
+        assert native_state.get_heap_base() == 0x1234000
+        assert native_state.step() == 0
+        # the end marker of the iteration: no page has been executed
+        assert _UC_NATIVE.executed_pages(native_state) == 2**64 - 1
+        del native_state, uc
+
+    def test_native_state_rejects_a_bare_handle(self):
+        """
+        The state is built from the unicorn.Uc object. An integer or a bare ctypes pointer, which ctypes
+        would have passed on as a uc_engine pointer unchecked, is an error.
+        """
+
+        uc, _ = self._native_state()
+        with self.assertRaises((TypeError, AttributeError)):
+            _NativeState(uc._uch.value, 0, 0, False, False, False)
+        with self.assertRaises(TypeError):
+            _NativeState(uc, "0", 0, False, False, False)
 
 
 if __name__ == "__main__":

@@ -6,6 +6,8 @@
 requires = [
     "setuptools>=77.0.0",
     "setuptools-rust",
+    "cmake>=3.18",
+    "nanobind>=2.4",
     "pyvex==10.0.9.dev0",
     "grpcio-tools>=1.80,<1.86",
     "protobuf>=6.31.1,<8",

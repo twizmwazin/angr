@@ -2943,18 +2943,6 @@ static bool hook_mem_prot(uc_engine *uc, uc_mem_type type, uint64_t address, int
  */
 
 extern "C"
-State *simunicorn_alloc(uc_engine *uc, uint64_t cache_key, simos_t simos, bool handle_symbolic_addrs,
-  bool handle_symb_cond, bool handle_symb_syscalls) {
-	State *state = new State(uc, cache_key, simos, handle_symbolic_addrs, handle_symb_cond, handle_symb_syscalls);
-	return state;
-}
-
-extern "C"
-void simunicorn_dealloc(State *state) {
-	delete state;
-}
-
-extern "C"
 uint64_t *simunicorn_bbl_addrs(State *state) {
 	return &(state->bbl_addrs[0]);
 }
@@ -2965,43 +2953,8 @@ uint64_t *simunicorn_stack_pointers(State *state) {
 }
 
 extern "C"
-uint64_t simunicorn_bbl_addr_count(State *state) {
-	return state->bbl_addrs.size();
-}
-
-extern "C"
-uint64_t simunicorn_syscall_count(State *state) {
-	return state->syscall_count;
-}
-
-extern "C"
-void simunicorn_hook(State *state) {
-	state->hook();
-}
-
-extern "C"
-void simunicorn_unhook(State *state) {
-	state->unhook();
-}
-
-extern "C"
-uc_err simunicorn_start(State *state, uint64_t pc, uint64_t step) {
-	return state->start(pc, step);
-}
-
-extern "C"
-void simunicorn_stop(State *state, stop_t reason) {
-	state->stop(reason);
-}
-
-extern "C"
 mem_update_t *simunicorn_sync(State *state) {
 	return state->sync();
-}
-
-extern "C"
-uint64_t simunicorn_step(State *state) {
-	return state->cur_steps;
 }
 
 extern "C"
@@ -3122,11 +3075,6 @@ void simunicorn_disable_symbolic_reg_tracking(State *state) {
 //
 
 extern "C"
-bool simunicorn_is_interrupt_handled(State *state) {
-	return state->interrupt_handled;
-}
-
-extern "C"
 void simunicorn_set_cgc_syscall_details(State *state, uint32_t transmit_num, uint64_t transmit_bbl,
   uint32_t receive_num, uint64_t receive_bbl, uint64_t receive_size, uint32_t random_num, uint64_t random_bbl) {
 	state->cgc_random_sysno = random_num;
@@ -3152,16 +3100,6 @@ bool simunicorn_set_ucproc(State *state, uint64_t hook_addr, char *proc_name) {
 
   state->uc_procedures[hook_addr] = func;
   return true;
-}
-
-extern "C"
-uint64_t simunicorn_get_heap_base(State *state) {
-  return state->heap_base;
-}
-
-extern "C"
-void simunicorn_set_heap_base(State *state, uint64_t base) {
-  state->heap_base = base;
 }
 
 extern "C"
@@ -3216,17 +3154,6 @@ void simunicorn_clear_page_cache(State *state) {
 }
 
 // Tracking settings
-extern "C"
-void simunicorn_set_tracking(State *state, bool track_bbls, bool track_stack) {
-	state->track_bbls = track_bbls;
-	state->track_stack = track_stack;
-}
-
-extern "C"
-bool simunicorn_in_cache(State *state, uint64_t address) {
-	return state->in_cache(address);
-}
-
 extern "C"
 void simunicorn_set_map_callback(State *state, uc_cb_eventmem_t cb) {
     state->py_mem_callback = cb;
