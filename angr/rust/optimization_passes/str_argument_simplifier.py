@@ -87,8 +87,6 @@ class StrArgumentSimplifier(OptimizationPass, SRDAMixin):
                     ty = ty.type
                 if isinstance(ty, RustSimStruct) and ty.name == "&str":
                     return vvar0
-        if isinstance(arg0, VirtualVariable) and isinstance(arg1, VirtualVariable):
-            pass
         return None
 
     def replace_call(self, call: Call, _block: Block, _stmt):

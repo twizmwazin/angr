@@ -80,7 +80,6 @@ class UnwrapOutliner(OptimizationPass, CFAMixin, SRDAMixin, DFAMixin, CFGTransfo
         DFAMixin.__init__(self)
         CFGTransformationMixin.__init__(self, self._graph)
         SSAVariableMixin.__init__(self, self)
-        self.librust = self.project.kb.librust
         self.analyze()
 
     def _check(self):

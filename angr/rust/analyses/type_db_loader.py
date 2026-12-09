@@ -37,7 +37,6 @@ class TypeDBLoader(Analysis):
 
     def __init__(self):
         self._struct_db: dict = {}
-        self._prototype_db: dict = {}
         self._pending_types = set()
 
         self._analyze()

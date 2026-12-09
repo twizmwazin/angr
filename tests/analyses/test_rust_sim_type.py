@@ -50,7 +50,6 @@ def _blank_type_db_loader() -> TypeDBLoader:
     loader.project = project
     loader.kb = project.kb
     loader._struct_db = {}
-    loader._prototype_db = {}
     loader._pending_types = set()
     return loader
 

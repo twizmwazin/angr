@@ -63,8 +63,6 @@ class RustCallingConventionAnalysis(Analysis):
         *,
         ail_manager: Manager,
         callsite_path=None,
-        post_callsite_path=None,
-        is_call_expr=None,
         depth=0,
         max_depth=8,
         callsite_discriminant_hint=None,
@@ -72,8 +70,6 @@ class RustCallingConventionAnalysis(Analysis):
         self.func: Function = func
         self.ail_manager = ail_manager
         self.callsite_path = callsite_path
-        self.post_callsite_path = post_callsite_path
-        self.is_call_expr = is_call_expr
         self.depth = depth
         self.max_depth = max_depth
         self.callsite_discriminant_hint = callsite_discriminant_hint
@@ -196,11 +192,7 @@ class RustCallingConventionAnalysis(Analysis):
 
     def _infer_return_type(self, prototype: SimTypeFunction) -> tuple[RustSimType | None, bool]:
         # The first argument is not used as return buffer
-        if (
-            len(self.model.callsite_memory_writes[0]) != 0
-            or not self.model.has_write_to_arg0
-            or self.is_call_expr is True
-        ):
+        if len(self.model.callsite_memory_writes[0]) != 0 or not self.model.has_write_to_arg0:
             # const_ret_values is a set of (ret_value, overflow_ret_value|None) tuples
             ret_values = {ret_value for ret_value, _ in self.model.const_ret_values}
 

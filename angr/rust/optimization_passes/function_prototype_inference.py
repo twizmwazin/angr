@@ -35,7 +35,6 @@ class FunctionPrototypeInference(OptimizationPass, CFAMixin, SSAVariableMixin):
         CFAMixin.__init__(self, self._graph, self.project)
         SSAVariableMixin.__init__(self, self)
 
-        self.librust = self.project.kb.librust
         self.analyze()
 
     def _check(self):
@@ -99,8 +98,6 @@ class FunctionPrototypeInference(OptimizationPass, CFAMixin, SSAVariableMixin):
             func,
             ail_manager=self.manager,
             callsite_path=pathfinder.find_backward_path(block),
-            post_callsite_path=post_callsite_path,
-            is_call_expr=False,
             callsite_discriminant_hint=callsite_discriminant_hint,
         )
         inferred_prototype = rcc.model.inferred_prototype

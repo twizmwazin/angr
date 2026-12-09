@@ -6,12 +6,11 @@ from archinfo import Endness
 
 from angr import claripy
 from angr.ailment import UnaryOp, UnaryOpKind
-from angr.ailment.expression import Array, BinaryOp, BinaryOpKind, Call, Const, Load, Struct, VirtualVariable
+from angr.ailment.expression import Array, BinaryOp, BinaryOpKind, Const, Load, Struct, VirtualVariable
 from angr.ailment.statement import Assignment
 from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.rust.mixins import CFAMixin, DFAMixin, SRDAMixin, SSAVariableMixin
-from angr.rust.optimization_passes.utils import CallRewriter
 from angr.rust.sim_type import (
     RustSimEnum,
     RustSimStruct,
@@ -357,54 +356,7 @@ class StructInstantiationSimplifier(OptimizationPass, SRDAMixin, CFAMixin, DFAMi
                     for stmt in sorted_stmts[1:]:
                         self._stmts_to_remove[block].append(stmt)
 
-    def _align_prototype_and_args(self):
-        def callback(expr: Call, _block, _stmt):
-            args = list(expr.args or [])
-            prototype = variable_map_of(self.manager).prototype(expr)
-            if prototype and len(args) > len(prototype.args):
-                new_args = []
-                changed = False
-                offset_to_arg_ty = {}
-                cur_offset = 0
-                for arg_ty in prototype.args:
-                    offset_to_arg_ty[cur_offset] = arg_ty
-                    cur_offset += (arg_ty.size or 0) // self.project.arch.bytes
-                cur_offset = 0
-                while args:
-                    arg = args.pop(0)
-                    if cur_offset in offset_to_arg_ty:
-                        expected_arg_ty = offset_to_arg_ty[cur_offset]
-                        if isinstance(expected_arg_ty, RustSimTypeSlice) and len(args) > 0:
-                            next_arg = args.pop(0)
-                            array = StructBuilder(self).build({0: arg, arg.size: next_arg}, expected_arg_ty)
-                            if array is not None:
-                                changed = True
-                                new_args.append(array)
-                                cur_offset += arg.size + next_arg.size
-                            else:
-                                new_args.append(arg)
-                                args.append(next_arg)
-                                cur_offset += arg.size
-                        else:
-                            new_args.append(arg)
-                            cur_offset += arg.size
-                    else:
-                        new_args.append(arg)
-                        cur_offset += arg.size
-                if changed:
-                    expr = expr.copy()
-                    expr.args = new_args
-                    return expr
-            return None
-
-        walker = CallRewriter(callback)
-        for block in self._graph.nodes:
-            walker.walk(block)
-
     def _analyze(self, cache=None):
-        # First, align callsite arguments with known/recovered prototypes
-        # self._align_prototype_and_args()
-
         for block in self._graph.nodes:
             # Recover structs by function calls
             call = self.terminal_call(block)
