@@ -327,6 +327,22 @@ class TestTokenizer(TestCase):
         exact = AILCanonicalizer(const_mode="exact")
         assert exact.statement(a) != exact.statement(b), "const_mode='exact' must keep the values apart"
 
+    def test_signed_operations_are_spelled_apart(self):
+        from angr.ailment.expression import BinaryOp, BinaryOpKind, Const, VirtualVariable, VirtualVariableCategory
+        from angr.ailment.statement import Assignment
+
+        canon = AILCanonicalizer()
+        dst = VirtualVariable(None, 1, 32, VirtualVariableCategory.REGISTER, oident=16)
+        src = VirtualVariable(None, 2, 32, VirtualVariableCategory.REGISTER, oident=24)
+
+        def stmt(op, signed):
+            return Assignment(None, dst, BinaryOp(None, op, [src, Const(None, 3, 32)], signed, bits=32))
+
+        unsigned_div = canon.statement(stmt(BinaryOpKind.Div, False))
+        signed_div = canon.statement(stmt(BinaryOpKind.Div, True))
+        assert "Div(" in unsigned_div and "DivS(" in signed_div
+        assert canon.bag(stmt(BinaryOpKind.Div, False)) != canon.bag(stmt(BinaryOpKind.Div, True))
+
     def test_vvars_are_abstracted(self):
         from angr.ailment.expression import Const, VirtualVariable, VirtualVariableCategory
         from angr.ailment.statement import Assignment
