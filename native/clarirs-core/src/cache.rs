@@ -1,8 +1,5 @@
 use ahash::HashMap;
-use std::{
-    hash::Hash,
-    sync::{Arc, RwLock, Weak},
-};
+use std::{hash::Hash, sync::RwLock};
 
 use crate::prelude::*;
 
@@ -59,7 +56,7 @@ impl<K: Hash + Eq, V: Clone> Cache<K, V> for GenericCache<K, V> {
 
 /// A special cache for when the result type is an AST. Unlike the generic cache,
 /// this cache stores weak references to the AST nodes; the value is a
-/// `Weak<AstNode>`.
+/// [`WeakAstRef`].
 ///
 /// The map is split into `1 << SHARD_BITS` independently locked shards, so
 /// threads building unrelated terms don't serialize on one lock.
@@ -74,7 +71,7 @@ const SHARD_BITS: u32 = 6;
 /// One shard, aligned so neighbouring locks do not share a cache line.
 #[derive(Debug, Default)]
 #[repr(align(128))]
-struct Shard<'c>(RwLock<HashMap<u64, Weak<AstNode<'c>>>>);
+struct Shard<'c>(RwLock<HashMap<u64, WeakAstRef<'c>>>);
 
 impl Default for AstCache<'_> {
     fn default() -> Self {
@@ -86,7 +83,7 @@ impl Default for AstCache<'_> {
 
 impl<'c> AstCache<'c> {
     /// The shard holding `key`, picked by its high bits.
-    fn shard(&self, key: u64) -> &RwLock<HashMap<u64, Weak<AstNode<'c>>>> {
+    fn shard(&self, key: u64) -> &RwLock<HashMap<u64, WeakAstRef<'c>>> {
         &self.shards[(key >> (u64::BITS - SHARD_BITS)) as usize].0
     }
 
@@ -108,13 +105,13 @@ impl<'c> AstCache<'c> {
         {
             let inner = shard.read().unwrap();
             match inner.get(&key) {
-                Some(weak) if weak.strong_count() == 0 => {}
+                Some(weak) if weak.is_expired() => {}
                 _ => return,
             }
         }
         let mut inner = shard.write().unwrap();
         if let Some(weak) = inner.get(&key)
-            && weak.strong_count() == 0
+            && weak.is_expired()
         {
             inner.remove(&key);
         }
@@ -137,12 +134,12 @@ impl<'c> Cache<u64, AstRef<'c>> for AstCache<'c> {
             .read()
             .unwrap()
             .get(key)
-            .and_then(Weak::upgrade)
+            .and_then(WeakAstRef::upgrade)
     }
 
     fn insert(&self, key: u64, value: &AstRef<'c>) {
         let mut inner = self.shard(key).write().unwrap();
-        inner.insert(key, Arc::downgrade(value));
+        inner.insert(key, AstRef::downgrade(value));
     }
 
     // Re-check under the write lock so concurrent builds of one term intern
@@ -159,10 +156,10 @@ impl<'c> Cache<u64, AstRef<'c>> for AstCache<'c> {
         // lock is released: its `Drop` takes the lock.
         let built = value_cv()?;
         let mut inner = self.shard(key).write().unwrap();
-        if let Some(live) = inner.get(&key).and_then(Weak::upgrade) {
+        if let Some(live) = inner.get(&key).and_then(WeakAstRef::upgrade) {
             return Ok(live);
         }
-        inner.insert(key, Arc::downgrade(&built));
+        inner.insert(key, AstRef::downgrade(&built));
         Ok(built)
     }
 }
@@ -257,7 +254,7 @@ mod tests {
         // duplicate, so the entry count is unchanged.
         let b = ctx.bvv(BitVec::from((7, 64)))?;
         assert_eq!(ctx.ast_cache.len(), n);
-        assert!(Arc::ptr_eq(&a, &b));
+        assert!(AstRef::ptr_eq(&a, &b));
         Ok(())
     }
 
@@ -307,7 +304,7 @@ mod tests {
         for i in 0..TERMS as usize {
             for other in &built[1..] {
                 assert!(
-                    Arc::ptr_eq(&built[0][i], &other[i]),
+                    AstRef::ptr_eq(&built[0][i], &other[i]),
                     "term {i} interned twice"
                 );
             }
@@ -322,8 +319,8 @@ mod tests {
         let b = ctx.bvv(BitVec::from((2, 64)))?;
         cache.insert(0, &a);
         cache.insert(u64::MAX, &b);
-        assert!(Arc::ptr_eq(&cache.get(&0).unwrap(), &a));
-        assert!(Arc::ptr_eq(&cache.get(&u64::MAX).unwrap(), &b));
+        assert!(AstRef::ptr_eq(&cache.get(&0).unwrap(), &a));
+        assert!(AstRef::ptr_eq(&cache.get(&u64::MAX).unwrap(), &b));
         assert_eq!(cache.len(), 2);
         Ok(())
     }

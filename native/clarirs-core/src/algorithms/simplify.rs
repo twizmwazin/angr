@@ -17,13 +17,13 @@ use std::sync::{Arc, atomic::Ordering};
 
 use crate::{cache::Cache, prelude::*};
 
-impl<'c> AstNode<'c> {
-    pub fn simplify(self: &Arc<Self>) -> Result<AstRef<'c>, ClarirsError> {
+impl<'c> AstRef<'c> {
+    pub fn simplify(&self) -> Result<AstRef<'c>, ClarirsError> {
         self.simplify_ext(true, false)
     }
 
     pub fn simplify_ext(
-        self: &Arc<Self>,
+        &self,
         respect_annotations: bool,
         error_on_dbz: bool,
     ) -> Result<AstRef<'c>, ClarirsError> {
@@ -167,7 +167,7 @@ fn simplify<'c>(
                     // The result keeps its own non-relocatable annotations and takes over
                     // the relocatable ones of the node it replaces. Only rebuild the node
                     // when that changes its annotation set.
-                    let annotated = if Arc::ptr_eq(&result, &state.expr)
+                    let annotated = if AstRef::ptr_eq(&result, &state.expr)
                         || (result.annotations().is_empty() && state.expr.annotations().is_empty())
                     {
                         result

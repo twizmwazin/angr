@@ -2,7 +2,6 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::iter;
 use std::mem::discriminant;
-use std::sync::Arc;
 
 use crate::{algorithms::walk, cache::GenericCache, prelude::*};
 
@@ -105,7 +104,7 @@ impl<'c> Extend<(AstRef<'c>, AstRef<'c>)> for Replacements<'c> {
     }
 }
 
-impl<'c> AstNode<'c> {
+impl<'c> AstRef<'c> {
     /// Replaces every occurrence of `from` in this AST with `to`.
     ///
     /// When `from` is an associative and commutative op (`And`, `Or`, `Xor`,
@@ -113,7 +112,7 @@ impl<'c> AstNode<'c> {
     /// order, a subset of the operands of a larger node of the same op:
     /// `(a + b + c).replace(a + c, d)` gives `b + d`.
     pub fn replace<T: Clone + Into<AstRef<'c>>>(
-        self: &Arc<Self>,
+        &self,
         from: &T,
         to: &T,
     ) -> Result<AstRef<'c>, ClarirsError> {
@@ -130,7 +129,7 @@ impl<'c> AstNode<'c> {
     /// including bitvector width and float format; a mismatch is a
     /// [`ClarirsError::TypeError`].
     pub fn replace_many(
-        self: &Arc<Self>,
+        &self,
         replacements: &Replacements<'c>,
     ) -> Result<AstRef<'c>, ClarirsError> {
         if replacements.is_empty() {
