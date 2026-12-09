@@ -817,6 +817,22 @@ def go_int(arch, size: int | None = None, signed: bool = True, go_name: str | No
     return GoSimTypeInt(size, signed, go_name).with_arch(arch)
 
 
+def is_go_builtin_struct(ty) -> bool:
+    """string, slices, interfaces and result tuples are struct-shaped but never declared."""
+    return isinstance(ty, (GoSimTypeString, GoSimTypeSlice, GoSimTypeInterface, GoSimTypeTuple))
+
+
+def is_descriptor_named_struct(ty) -> bool:
+    """A struct the binary or a library defines (a qualified Go name from DWARF, the type descriptors or the stdlib
+    database). Readers know these; only type inference's own ``struct_N`` structs are declared."""
+    return (
+        isinstance(ty, GoSimStruct)
+        and ty.go_name is not None
+        and not ty.go_name.startswith("struct_")
+        and not is_go_builtin_struct(ty)
+    )
+
+
 PREDECLARED: dict[str, Any] = {
     "bool": lambda arch: GoSimTypeBool().with_arch(arch),
     "int": lambda arch: go_int(arch, None, True, "int"),

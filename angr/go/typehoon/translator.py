@@ -25,6 +25,8 @@ from angr.go.sim_type import (
     GoSimTypeTuple,
     GoSimTypeUnsafePointer,
     go_int,
+    is_descriptor_named_struct,
+    is_go_builtin_struct,
 )
 
 
@@ -170,13 +172,13 @@ class GoTypeTranslator(TypeTranslator):
 
     def _translate_GoSimStruct(self, ty: GoSimStruct) -> TypeConstant:
         # builtins (string, slices, interfaces, tuples) and named structs must come back unchanged
-        name = ty.go_repr() if (ty.go_name is not None or _is_builtin_struct(ty)) else None
+        name = ty.go_repr() if (ty.go_name is not None or is_go_builtin_struct(ty)) else None
         key = f"go_struct_{name}" if name is not None else f"go_struct_anon_{id(ty)}"
         if key in self.memo:
             return self.memo[key]
         if name is not None:
             self.known_structs.setdefault(name, ty)
-        if _is_descriptor_named_struct(ty):
+        if is_descriptor_named_struct(ty):
             # a named struct from the binary is an opaque atom: the solver never reads the fields of a type
             # constant (the SimType comes back from known_structs by name), while spelling them out drags the whole
             # reachable type graph into every hash, comparison and repr
@@ -211,15 +213,6 @@ class GoTypeTranslator(TypeTranslator):
         if isinstance(simtype, sim_type.SimTypeBottom):
             return simtype
         return self.tc2simtype(self.simtype2tc(simtype))[0]
-
-
-def _is_builtin_struct(ty) -> bool:
-    return isinstance(ty, (GoSimTypeString, GoSimTypeSlice, GoSimTypeInterface, GoSimTypeTuple))
-
-
-def _is_descriptor_named_struct(ty: GoSimStruct) -> bool:
-    """A struct with a qualified Go name from the binary; type inference's own ``struct_N`` does not count."""
-    return ty.go_name is not None and not ty.go_name.startswith("struct_") and not _is_builtin_struct(ty)
 
 
 def _struct_size_bytes(ty: GoSimStruct, arch) -> int | None:

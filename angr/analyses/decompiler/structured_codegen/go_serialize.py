@@ -19,7 +19,7 @@ from typing import Any
 from angr.analyses.decompiler.variable_map import VariableMap
 from angr.enums import Flavors
 from angr.errors import AngrMissingTypeError
-from angr.go.sim_type import GoSimTypeInterface
+from angr.go.sim_type import GoSimTypeInterface, is_descriptor_named_struct
 from angr.protos import codegen_pb2  # pyright: ignore[reportAttributeAccessIssue]
 from angr.rustylib.ailment import Block as AilBlock
 from angr.rustylib.ailment import Expression as AilExpression
@@ -127,7 +127,6 @@ from .go import (
     GoVariableField,
     GoVEXCCallExpression,
     GoWhileLoop,
-    _is_descriptor_named_struct,
     cextern_sort_key,
 )
 
@@ -171,7 +170,7 @@ class GoSerializeContext(SerializeContext):
 
     def _is_library_struct(self, ty) -> bool:
         """A struct the binary or a library defines and the knowledge base can rebuild from its name alone."""
-        if self._kb is None or not _is_descriptor_named_struct(ty):
+        if self._kb is None or not is_descriptor_named_struct(ty):
             return False
         known = self._library_names.get(ty.go_name)
         if known is None:

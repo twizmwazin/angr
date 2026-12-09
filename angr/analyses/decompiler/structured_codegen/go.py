@@ -60,6 +60,8 @@ from angr.go.sim_type import (
     GoSimTypeSlice,
     GoSimTypeString,
     GoSimTypeTuple,
+    is_descriptor_named_struct,
+    is_go_builtin_struct,
 )
 from angr.go.utils.names import split_go_method_name
 from angr.go.utils.types import go_type_name_at, simtype_signed
@@ -343,22 +345,6 @@ def _is_go_value_read_as_int(base_type, data_type) -> bool:
         return False
 
 
-def _is_go_builtin_struct(ty) -> bool:
-    """string, slices, interfaces and result tuples are struct-shaped but never declared."""
-    return isinstance(ty, (GoSimTypeString, GoSimTypeSlice, GoSimTypeInterface, GoSimTypeTuple))
-
-
-def _is_descriptor_named_struct(ty) -> bool:
-    """A struct the binary or a library defines (a qualified Go name from DWARF, the type descriptors or the stdlib
-    database). Readers know these; only type inference's own ``struct_N`` structs are declared."""
-    return (
-        isinstance(ty, GoSimStruct)
-        and ty.go_name is not None
-        and not ty.go_name.startswith("struct_")
-        and not _is_go_builtin_struct(ty)
-    )
-
-
 def _is_anonymous_struct_or_union(ty) -> bool:
     """
     Returns True if ``ty`` is an anonymous struct or union.
@@ -556,7 +542,7 @@ def _recursively_collect_referenced_structs(ty, out: dict[int, SimStruct], _seen
             # known to the reader, not worth a definition in every function
             return
         out[id(ty)] = ty
-        if _is_descriptor_named_struct(ty):
+        if is_descriptor_named_struct(ty):
             # declared by the binary or a library: never emitted, and nothing inferred hides inside it
             return
         for ftype in ty.fields.values():
@@ -832,7 +818,7 @@ class GoFunction(GoConstruct, FunctionNode):  # pylint:disable=abstract-method
                 referenced.add(node.variable)
                 if node.unified_variable is not None:
                     referenced.add(node.unified_variable)
-            for child in _go_expr_children(node):
+            for child in _go_children(node):
                 visit(child)
 
         visit(self.statements)
@@ -1000,7 +986,7 @@ class GoFunction(GoConstruct, FunctionNode):  # pylint:disable=abstract-method
             for ty in local_types:
                 if isinstance(ty, SimStruct):
                     name_to_structtypes[ty.name] = ty
-                    if _is_descriptor_named_struct(ty):
+                    if is_descriptor_named_struct(ty):
                         continue
                     for field in _iter_struct_union_member_types(ty):
                         if isinstance(field, SimTypePointer):
@@ -1037,8 +1023,8 @@ class GoFunction(GoConstruct, FunctionNode):  # pylint:disable=abstract-method
                     not isinstance(ty, SimStruct)
                     or _is_anonymous_struct_or_union(ty)
                     or not ty.fields
-                    or _is_go_builtin_struct(ty)
-                    or _is_descriptor_named_struct(ty)
+                    or is_go_builtin_struct(ty)
+                    or is_descriptor_named_struct(ty)
                     or ty.name not in referenced_struct_names
                 ):
                     continue
@@ -1081,7 +1067,7 @@ class GoFunction(GoConstruct, FunctionNode):  # pylint:disable=abstract-method
             # Discover all nested structs
             # we rely on the behavior that if you extend a list while it is iterating you will see those values
             for ty in extern_types:  # pylint:disable=modified-iterating-list
-                if _is_descriptor_named_struct(ty):
+                if is_descriptor_named_struct(ty):
                     continue
                 for field in ty.fields.values():
                     field = unpack_typeref(field)
@@ -1100,8 +1086,8 @@ class GoFunction(GoConstruct, FunctionNode):  # pylint:disable=abstract-method
                 if (
                     ty.name in defined_struct_names
                     or not ty.fields
-                    or _is_go_builtin_struct(ty)
-                    or _is_descriptor_named_struct(ty)
+                    or is_go_builtin_struct(ty)
+                    or is_descriptor_named_struct(ty)
                 ):
                     continue
                 defined_struct_names.add(ty.name)
@@ -3064,7 +3050,7 @@ class GoBinaryOp(GoExpression, BinaryOpNode):
         yield from self._c_repr_chunks(" & ")
 
     def _c_repr_chunks_xor(self):
-        lhs = _go_unwrap_casts(self.lhs)
+        lhs = _go_strip_casts(self.lhs)
         if (
             isinstance(self.rhs, GoConstant)
             and self.rhs.value == 1
@@ -6280,30 +6266,13 @@ class GoStructuredCodeWalker:
         return obj
 
 
-def _go_expr_children(node):
-    names = [slot for cls in type(node).__mro__ for slot in cls.__dict__.get("__slots__", ())]
-    names += [name for name in getattr(node, "__dict__", {}) if name != "codegen"]
-    for slot in names:
-        child = getattr(node, slot, None)
-        if isinstance(child, GoConstruct):
-            yield child
-        elif isinstance(child, (list, tuple)):
-            for item in child:
-                if isinstance(item, GoConstruct):
-                    yield item
-                elif isinstance(item, tuple):
-                    yield from (x for x in item if isinstance(x, GoConstruct))
-        elif isinstance(child, dict):
-            yield from (x for x in child.values() if isinstance(x, GoConstruct))
-
-
 def _go_mentions_variable(node, var: GoVariable, skip=None) -> bool:
     """Whether ``var`` is referenced anywhere under ``node`` (excluding the ``skip`` node)."""
     if node is None or node is skip:
         return False
     if isinstance(node, GoVariable) and _same_variable(node, var):
         return True
-    return any(_go_mentions_variable(child, var, skip) for child in _go_expr_children(node))
+    return any(_go_mentions_variable(child, var, skip) for child in _go_children(node))
 
 
 def _go_length_of(expr):
@@ -6429,20 +6398,7 @@ class _PointerWalkSubstituter(GoStructuredCodeWalker):
         return super().handle_GoIndexedVariable(obj)
 
     def handle_GoStructLiteral(self, obj):
-        obj = super().handle_GoStructLiteral(obj)
-        # a two-word result split into (call, dangling register): the call already carries the whole value
-        fields = list(obj.fields.values())
-        if (
-            len(fields) == 2
-            and isinstance(fields[0], GoMethodCall)
-            and fields[0].signature is not None
-            and _go_var_named(fields[1])
-            and obj.type is not None
-            and (first_ty := unpack_typeref(fields[0].type)) is not None
-            and first_ty.size == obj.type.size
-        ):
-            return fields[0]
-        return obj
+        return _go_collapse_split_call_result(super().handle_GoStructLiteral(obj))
 
 
 class RangeLoopRecovery(GoStructuredCodeWalker):
@@ -7176,6 +7132,43 @@ def _go_strip_casts(expr):
     return expr
 
 
+def _go_fresh_name(taken: set, base: str) -> str:
+    name, n = base, 1
+    while name in taken:
+        n += 1
+        name = f"{base}{n}"
+    taken.add(name)
+    return name
+
+
+def _go_root_statements(cfunc, codegen) -> GoStatements:
+    root = cfunc.statements
+    # a body that is a single compound statement
+    return root if isinstance(root, GoStatements) else GoStatements([root], codegen=codegen)
+
+
+def _go_drop_unused_extra_decls(cfunc) -> None:
+    counter = _UseCounter()
+    counter.handle(cfunc.statements)
+    cfunc.extra_decls = [(name, ty) for name, ty in cfunc.extra_decls if counter.counts[("f", name)] > 0]
+
+
+def _go_collapse_split_call_result(obj):
+    # a two-word result split into (call, dangling register): the call already carries the whole value
+    fields = list(obj.fields.values())
+    if (
+        len(fields) == 2
+        and isinstance(fields[0], GoMethodCall)
+        and fields[0].signature is not None
+        and _go_var_named(fields[1])
+        and obj.type is not None
+        and (first_ty := unpack_typeref(fields[0].type)) is not None
+        and first_ty.size == obj.type.size
+    ):
+        return fields[0]
+    return obj
+
+
 class InterfaceMethodCalls(GoStructuredCodeWalker):
     """``x.tab.fun[i](x.data, args...)`` becomes ``x.Method(args...)`` using the interface's method set."""
 
@@ -7423,10 +7416,7 @@ class TypeAssertionRecovery(GoStructuredCodeWalker):
         self._taken |= {arg.name for arg in cfunc.arg_list if arg.name}
 
     def run(self):
-        root = self._cfunc.statements
-        if not isinstance(root, GoStatements):
-            # a body that is a single compound statement
-            root = GoStatements([root], codegen=self._codegen)
+        root = _go_root_statements(self._cfunc, self._codegen)
         self._cfunc.statements = self.handle(root)
 
     def handle_GoStatements(self, obj):
@@ -7471,14 +7461,6 @@ class TypeAssertionRecovery(GoStructuredCodeWalker):
             and normalize_go_func_name(call.callee_func.name) in self.PANIC_NAMES
         )
 
-    def _fresh(self, base: str) -> str:
-        name, n = base, 1
-        while name in self._taken:
-            n += 1
-            name = f"{base}{n}"
-        self._taken.add(name)
-        return name
-
     def _try_assertion(self, stmt: GoIfElse, rest=()):
         if len(stmt.condition_and_nodes) != 1:
             return None
@@ -7506,7 +7488,9 @@ class TypeAssertionRecovery(GoStructuredCodeWalker):
 
         # comma-ok form
         ok = GoFakeVariable(
-            self._fresh("ok"), SimTypeBool().with_arch(self._codegen.project.arch), codegen=self._codegen
+            _go_fresh_name(self._taken, "ok"),
+            SimTypeBool().with_arch(self._codegen.project.arch),
+            codegen=self._codegen,
         )
         ty = assertion.type
         # the asserted value only replaces data reads on the success path
@@ -7514,7 +7498,9 @@ class TypeAssertionRecovery(GoStructuredCodeWalker):
         scope = [n for n in scope if n is not None]
         target = None
         if ty is not None:
-            target = GoFakeVariable(self._fresh(_go_assertion_var_name(concrete)), ty, codegen=self._codegen)
+            target = GoFakeVariable(
+                _go_fresh_name(self._taken, _go_assertion_var_name(concrete)), ty, codegen=self._codegen
+            )
             reads = 0
             for n in scope:
                 sub = _DataReadSubstituter(value, target)
@@ -7670,7 +7656,7 @@ class InterfaceAssertionRecovery(TypeAssertionRecovery):
         if not isinstance(iface, GoSimTypeInterface):
             return None
         codegen = self._codegen
-        result = GoFakeVariable(self._fresh(_go_assertion_var_name(iface_name)), iface, codegen=codegen)
+        result = GoFakeVariable(_go_fresh_name(self._taken, _go_assertion_var_name(iface_name)), iface, codegen=codegen)
         self._cfunc.extra_decls.append((result.name, iface))
         tab = GoVariableField(result, GoStructField(iface, 0, "tab", codegen=codegen), codegen=codegen)
         data = GoVariableField(
@@ -7699,7 +7685,9 @@ class InterfaceAssertionRecovery(TypeAssertionRecovery):
             preceding[:] = [remover.handle(st) for st in preceding if all(st is not d for d in doomed)]
         flags = ok = None
         if guarded and can_fail:
-            ok = GoFakeVariable(self._fresh("ok"), SimTypeBool().with_arch(codegen.project.arch), codegen=codegen)
+            ok = GoFakeVariable(
+                _go_fresh_name(self._taken, "ok"), SimTypeBool().with_arch(codegen.project.arch), codegen=codegen
+            )
             flags = _ItabNilChecks(result, ok, skip=stmt)
             self._cfunc.statements = flags.handle(self._cfunc.statements)
             if not flags.count:
@@ -7914,20 +7902,7 @@ class _ItabMethodCalls(GoStructuredCodeWalker):
         )
 
     def handle_GoStructLiteral(self, obj):
-        obj = super().handle_GoStructLiteral(obj)
-        # a two-word result split into (call, dangling register): the call already carries the whole value
-        fields = list(obj.fields.values())
-        if (
-            len(fields) == 2
-            and isinstance(fields[0], GoMethodCall)
-            and fields[0].signature is not None
-            and _go_var_named(fields[1])
-            and obj.type is not None
-            and (first_ty := unpack_typeref(fields[0].type)) is not None
-            and first_ty.size == obj.type.size
-        ):
-            return fields[0]
-        return obj
+        return _go_collapse_split_call_result(super().handle_GoStructLiteral(obj))
 
 
 class _FieldRetyper(GoStructuredCodeWalker):
@@ -8068,10 +8043,7 @@ class ITEHoisting:
         return GoFakeVariable(name, ty, codegen=self._codegen)
 
     def run(self):
-        root = self._cfunc.statements
-        if not isinstance(root, GoStatements):
-            root = GoStatements([root], codegen=self._codegen)
-            self._cfunc.statements = root
+        root = self._cfunc.statements = _go_root_statements(self._cfunc, self._codegen)
         self._cfunc.statements = self._handle_list(root)
 
     def _handle_list(self, stmts: GoStatements) -> GoStatements:
@@ -8277,7 +8249,7 @@ class _StructLiteralCollapser(GoStructuredCodeWalker):
             return None
         holder = None
         for node, name in zip(obj.fields.values(), names):
-            node = _go_unwrap_casts(node)
+            node = _go_strip_casts(node)
             if not _go_is_seq_field(node, name) or not _go_pure(node.variable):
                 return None
             if holder is None:
@@ -8368,12 +8340,12 @@ class StringSwitchRecovery(GoStructuredCodeWalker):
         """``*(*int128)(&x.ptr)``, both header words of ``x`` read at once: ``x`` (``string(x)`` for a slice)."""
         if not (isinstance(expr, GoUnaryOp) and expr.op == "Dereference"):
             return None
-        ref = _go_unwrap_casts(expr.operand)
+        ref = _go_strip_casts(expr.operand)
         if not (isinstance(ref, GoUnaryOp) and ref.op == "Reference"):
             return None
         if _go_size_bytes(expr.type) != 2 * self._codegen.project.arch.bytes:
             return None
-        field = _go_unwrap_casts(ref.operand)
+        field = _go_strip_casts(ref.operand)
         if not _go_is_seq_field(field, "ptr") or field.field.offset != 0:
             # some other two words: read them as the string they are compared as
             string_ptr = SimTypePointer(GoSimTypeString()).with_arch(self._codegen.project.arch)
@@ -8403,12 +8375,6 @@ class StringSwitchRecovery(GoStructuredCodeWalker):
         if not stmts or not isinstance(stmts[-1], (GoBreak, GoReturn, GoGoto, GoContinue)):
             stmts = [*stmts, GoBreak(codegen=self._codegen)]
         return GoStatements(stmts, codegen=self._codegen)
-
-
-def _go_unwrap_casts(expr):
-    while isinstance(expr, GoTypeCast):
-        expr = expr.expr
-    return expr
 
 
 class _NamedFieldFixer(GoStructuredCodeWalker):
@@ -8521,20 +8487,13 @@ class TypeSwitchRecovery(GoStructuredCodeWalker):
         self._scan = None
 
     def run(self):
-        root = self._cfunc.statements
-        if not isinstance(root, GoStatements):
-            root = GoStatements([root], codegen=self._codegen)
-            self._cfunc.statements = root
+        root = self._cfunc.statements = _go_root_statements(self._cfunc, self._codegen)
         self._scan = _Scan(self._cfunc)
         self._cfunc.statements = self.handle(root)
         if self._dead_copies:
             self._cfunc.statements = _DeadCopyRemover(self._dead_copies, self._cfunc).handle(self._cfunc.statements)
             # declarations introduced for the dispatch results are dead with them
-            counter = _UseCounter()
-            counter.handle(self._cfunc.statements)
-            self._cfunc.extra_decls = [
-                (name, ty) for name, ty in self._cfunc.extra_decls if counter.counts[("f", name)] > 0
-            ]
+            _go_drop_unused_extra_decls(self._cfunc)
 
     def handle_GoStatements(self, obj):
         out = []
@@ -8732,14 +8691,6 @@ class TypeSwitchRecovery(GoStructuredCodeWalker):
                     changed = True
         return out
 
-    def _fresh(self, base: str) -> str:
-        name, n = base, 1
-        while name in self._taken:
-            n += 1
-            name = f"{base}{n}"
-        self._taken.add(name)
-        return name
-
     def _dispatch(self, stmts: list):
         """
         ([(checks, body)], default, tail used?) for a statement list that starts with a chain of type checks; bodies
@@ -8835,7 +8786,7 @@ class TypeSwitchRecovery(GoStructuredCodeWalker):
                 holder_type = self._codegen.kb.go_signatures.type(iface_name).with_arch(self._codegen.project.arch)
             if not isinstance(holder_type, GoSimTypeInterface):
                 return None
-        bound = self._fresh("x")
+        bound = _go_fresh_name(self._taken, "x")
         cases = []
         reads = 0
         for terms, node in entries:
@@ -9053,19 +9004,14 @@ class _PointerReadSubstituter(GoStructuredCodeWalker):
         self.count = 0
         self.partial = 0
 
-    def _strip(self, expr):
-        while isinstance(expr, GoTypeCast):
-            expr = expr.expr
-        return expr
-
     def handle_GoUnaryOp(self, obj):
-        if obj.op == "Dereference" and self._is_pointer(self._strip(obj.operand)):
+        if obj.op == "Dereference" and self._is_pointer(_go_strip_casts(obj.operand)):
             self.count += 1
             return obj if self._replacement is None else self._replacement
         return super().handle_GoUnaryOp(obj)
 
     def handle_GoIndexedVariable(self, obj):
-        if self._is_pointer(self._strip(obj.variable)) and isinstance(obj.index, GoConstant):
+        if self._is_pointer(_go_strip_casts(obj.variable)) and isinstance(obj.index, GoConstant):
             if obj.index.value == 0:
                 self.count += 1
                 return obj if self._replacement is None else self._replacement
@@ -9087,18 +9033,8 @@ class MapRangeRecovery(GoStructuredCodeWalker):
         self._taken |= {arg.name for arg in cfunc.arg_list if arg.name}
 
     def run(self):
-        root = self._cfunc.statements
-        if not isinstance(root, GoStatements):
-            root = GoStatements([root], codegen=self._codegen)
+        root = _go_root_statements(self._cfunc, self._codegen)
         self._cfunc.statements = self.handle(root)
-
-    def _fresh(self, base: str) -> str:
-        name, n = base, 1
-        while name in self._taken:
-            n += 1
-            name = f"{base}{n}"
-        self._taken.add(name)
-        return name
 
     def handle_GoStatements(self, obj):
         # nested blocks carry no scope of their own: flatten them so the loop follows its initializer
@@ -9220,7 +9156,9 @@ class MapRangeRecovery(GoStructuredCodeWalker):
             probe.handle(body)
             if probe.count and not probe.partial:
                 key_var = GoFakeVariable(
-                    self._fresh("k"), key_type.with_arch(self._codegen.project.arch), codegen=self._codegen
+                    _go_fresh_name(self._taken, "k"),
+                    key_type.with_arch(self._codegen.project.arch),
+                    codegen=self._codegen,
                 )
                 body = _PointerReadSubstituter(key_ptr, key_var).handle(body)
         if key_var is None and aliases:
@@ -9230,7 +9168,9 @@ class MapRangeRecovery(GoStructuredCodeWalker):
             probe.handle(body)
             if probe.count and not probe.partial:
                 value_var = GoFakeVariable(
-                    self._fresh("v"), elem_type.with_arch(self._codegen.project.arch), codegen=self._codegen
+                    _go_fresh_name(self._taken, "v"),
+                    elem_type.with_arch(self._codegen.project.arch),
+                    codegen=self._codegen,
                 )
                 body = _PointerReadSubstituter(elem_ptr, value_var).handle(body)
         # zeroing of the iterator before the loop is part of the idiom: a duffzero call, or zero stores that cover
@@ -9287,16 +9227,10 @@ class ChannelRangeRecovery(GoStructuredCodeWalker):
         self._dropped: set = set()
 
     def run(self):
-        root = self._cfunc.statements
-        if not isinstance(root, GoStatements):
-            root = GoStatements([root], codegen=self._codegen)
+        root = _go_root_statements(self._cfunc, self._codegen)
         self._cfunc.statements = self.handle(root)
         if self._dropped:
-            counter = _UseCounter()
-            counter.handle(self._cfunc.statements)
-            self._cfunc.extra_decls = [
-                (name, ty) for name, ty in self._cfunc.extra_decls if counter.counts[("f", name)] > 0
-            ]
+            _go_drop_unused_extra_decls(self._cfunc)
 
     def handle_GoStatements(self, obj):
         out = []
@@ -10006,10 +9940,7 @@ class CopyCleanup:
         self._cfunc = cfunc
 
     def run(self):
-        root = self._cfunc.statements
-        if not isinstance(root, GoStatements):
-            root = GoStatements([root], codegen=self._codegen)
-            self._cfunc.statements = root
+        self._cfunc.statements = _go_root_statements(self._cfunc, self._codegen)
         for _ in range(self.MAX_ROUNDS):
             scan = _Scan(self._cfunc)
             if not (self._reload_pairs(scan) or self._mirrors(scan) or self._propagate(scan) or self._dead(scan)):
@@ -10545,10 +10476,7 @@ class ShortDeclarations:
 
     # -- collection
     def run(self):
-        root = self._cfunc.statements
-        if not isinstance(root, GoStatements):
-            root = GoStatements([root], codegen=self._codegen)
-            self._cfunc.statements = root
+        root = self._cfunc.statements = _go_root_statements(self._cfunc, self._codegen)
         self._visit_scope(root, ())
         self._decide()
 
@@ -10741,17 +10669,11 @@ class StringLiteralLengths:
                 for off, field in node.fields.items():
                     if isinstance(off, int) and off + self._word in node.fields:
                         self._clip(field, node.fields[off + self._word])
-            todo.extend(_go_expr_children(node))
-
-    @staticmethod
-    def _uncast(expr):
-        while isinstance(expr, GoTypeCast):
-            expr = expr.expr
-        return expr
+            todo.extend(_go_children(node))
 
     def _string_pointer(self, expr):
         """(constant, MemoryData) when ``expr`` is a constant rendered as a string from the string pool."""
-        expr = self._uncast(expr)
+        expr = _go_strip_casts(expr)
         if not isinstance(expr, GoConstant) or expr.string_data is not None or not expr.reference_values:
             return None
         if not isinstance(expr.value, int) or isinstance(expr.value, bool):
@@ -10768,7 +10690,7 @@ class StringLiteralLengths:
         return None
 
     def _length(self, expr) -> int | None:
-        expr = self._uncast(expr)
+        expr = _go_strip_casts(expr)
         if not isinstance(expr, GoConstant) or not isinstance(expr.value, int) or isinstance(expr.value, bool):
             return None
         if _go_text(expr).startswith('"'):
@@ -10808,7 +10730,7 @@ class StringLiteralLengths:
                 return ("global", None), var.addr
             return None
         if isinstance(lhs, GoUnaryOp) and lhs.op == "Dereference":
-            ref = self._uncast(lhs.operand)
+            ref = _go_strip_casts(lhs.operand)
             if not (isinstance(ref, GoUnaryOp) and ref.op == "Reference"):
                 # *p = x: the word p points to, p[k] the ones after it
                 return ("value", "*" + _go_text(ref)), 0
@@ -10887,24 +10809,10 @@ class SelectRecovery(GoStructuredCodeWalker):
         self._dropped: set = set()
 
     def run(self):
-        root = self._cfunc.statements
-        if not isinstance(root, GoStatements):
-            root = GoStatements([root], codegen=self._codegen)
+        root = _go_root_statements(self._cfunc, self._codegen)
         self._cfunc.statements = self.handle(root)
         if self._dropped:
-            counter = _UseCounter()
-            counter.handle(self._cfunc.statements)
-            self._cfunc.extra_decls = [
-                (name, ty) for name, ty in self._cfunc.extra_decls if counter.counts[("f", name)] > 0
-            ]
-
-    def _fresh(self, base: str) -> str:
-        name, n = base, 1
-        while name in self._taken:
-            n += 1
-            name = f"{base}{n}"
-        self._taken.add(name)
-        return name
+            _go_drop_unused_extra_decls(self._cfunc)
 
     def handle_GoStatements(self, obj):
         stmts = _go_stmt_list(GoStatements([self.handle(st) for st in obj.statements], codegen=self._codegen))
@@ -11082,12 +10990,12 @@ class SelectRecovery(GoStructuredCodeWalker):
                 if elem is None:
                     elem = unpack_typeref(slot.type)
                 value = GoFakeVariable(
-                    self._fresh("v"), elem.with_arch(self._codegen.project.arch), codegen=self._codegen
+                    _go_fresh_name(self._taken, "v"), elem.with_arch(self._codegen.project.arch), codegen=self._codegen
                 )
                 body = _VarSubstituter(_UseCounter.key(slot), value).handle(body)
                 self._dropped.add(_UseCounter.key(slot))
             if _go_reads_in(body, ok_key):
-                ok_var = GoFakeVariable(self._fresh("ok"), ok.type, codegen=self._codegen)
+                ok_var = GoFakeVariable(_go_fresh_name(self._taken, "ok"), ok.type, codegen=self._codegen)
                 body = _VarSubstituter(ok_key, ok_var).handle(body)
             cases.append((GoSelectCase("recv", chan, value, ok_var), body))
             introduced |= self._taken - taken0
