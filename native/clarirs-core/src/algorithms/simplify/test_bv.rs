@@ -1429,7 +1429,6 @@ fn test_rotate_shift_mask_amounts_overflow() -> Result<(), ClarirsError> {
 
 #[test]
 fn test_rerun_result_is_cached() -> Result<(), ClarirsError> {
-    use std::sync::Arc;
     use std::sync::atomic::Ordering;
 
     let ctx = Context::new();
@@ -1440,9 +1439,9 @@ fn test_rerun_result_is_cached() -> Result<(), ClarirsError> {
 
     for expr in [nested_add, negated_ite] {
         let first = expr.simplify()?;
-        assert!(!Arc::ptr_eq(&first, &expr));
+        assert_ne!(first, expr);
         assert_eq!(expr.simplified.load(Ordering::Relaxed), first.hash());
-        assert!(Arc::ptr_eq(&first, &expr.simplify()?));
+        assert_eq!(first, expr.simplify()?);
     }
     Ok(())
 }

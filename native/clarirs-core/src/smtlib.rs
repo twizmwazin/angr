@@ -1,5 +1,4 @@
 use std::fmt;
-use std::sync::Arc;
 
 use crate::{algorithms::walk, prelude::*};
 
@@ -320,9 +319,9 @@ fn to_smtlib_limited(ast: &AstRef<'_>, remaining_depth: usize) -> String {
     to_smtlib_op(ast, &children)
 }
 
-impl<'c> AstNode<'c> {
+impl<'c> AstRef<'c> {
     /// Converts the AST to an SMT-LIB 2.6 string representation.
-    pub fn to_smtlib(self: &Arc<Self>) -> String {
+    pub fn to_smtlib(&self) -> String {
         walk(
             self.clone(),
             |_| Ok(None),
@@ -334,7 +333,7 @@ impl<'c> AstNode<'c> {
 
     /// Returns a depth-limited SMT-LIB representation. Children beyond
     /// `max_depth` levels are replaced with `...`.
-    pub fn to_smtlib_shallow(self: &Arc<Self>, max_depth: usize) -> String {
+    pub fn to_smtlib_shallow(&self, max_depth: usize) -> String {
         to_smtlib_limited(self, max_depth)
     }
 }

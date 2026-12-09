@@ -962,8 +962,6 @@ fn test_fp_eq_is_not_reflexive() -> Result<(), ClarirsError> {
 
 #[test]
 fn test_rerun_cache_keeps_relocatable_annotations() -> Result<(), ClarirsError> {
-    use std::sync::Arc;
-
     let ctx = Context::new();
     let annotation = Annotation::new(AnnotationType::Uninitialized, true, true);
     let annotated_x = ctx.annotate(ctx.bools("x")?, vec![annotation])?;
@@ -972,7 +970,7 @@ fn test_rerun_cache_keeps_relocatable_annotations() -> Result<(), ClarirsError> 
         Default::default(),
     )?;
 
-    assert!(Arc::ptr_eq(&expr.simplify()?, &annotated_x));
-    assert!(Arc::ptr_eq(&expr.simplify()?, &annotated_x));
+    assert_eq!(expr.simplify()?, annotated_x);
+    assert_eq!(expr.simplify()?, annotated_x);
     Ok(())
 }

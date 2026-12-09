@@ -2,7 +2,8 @@ use std::{
     collections::BTreeSet,
     fmt::Debug,
     hash::{Hash, Hasher},
-    sync::{Arc, atomic::AtomicU64},
+    ops::Deref,
+    sync::{Arc, Weak, atomic::AtomicU64},
 };
 
 use crate::{
@@ -109,37 +110,6 @@ impl<'c> AstNode<'c> {
         &self.annotations
     }
 
-    pub fn annotate(
-        self: Arc<Self>,
-        annotations: impl IntoIterator<Item = Arc<Annotation>>,
-    ) -> Result<Arc<Self>, ClarirsError> {
-        let combined: BTreeSet<_> = self
-            .annotations()
-            .iter()
-            .cloned()
-            .chain(annotations)
-            .collect();
-        let blocking_here = combined.iter().any(|a| a.blocks_simplification());
-        let simplifiable = self.simplifiable() && !blocking_here;
-        let has_blocking_annotations = self.has_blocking_annotations || blocking_here;
-
-        let hash = structural_hash(self.ast_type, &self.op, &combined);
-        // Fast path: skip variable collection/allocation in new
-        self.context().intern_ast(hash, || Self {
-            op: self.op.clone(),
-            ctx: self.ctx,
-            hash,
-            ast_type: self.ast_type,
-            variables: self.variables.clone(),
-            depth: self.depth,
-            annotations: combined,
-            symbolic: self.symbolic,
-            simplifiable,
-            has_blocking_annotations,
-            simplified: AtomicU64::new(0),
-        })
-    }
-
     pub fn hash(&self) -> u64 {
         self.hash
     }
@@ -176,25 +146,6 @@ impl<'c> AstNode<'c> {
         }
     }
 
-    /// Chop a bitvector into `bits`-sized pieces, returned in little-endian order.
-    pub fn chop(self: &Arc<Self>, bits: u32) -> Result<Vec<AstRef<'c>>, ClarirsError> {
-        if !self.size().is_multiple_of(bits) {
-            return Err(ClarirsError::InvalidChopSize {
-                size: self.size(),
-                bits,
-            });
-        }
-        let mut res = vec![];
-        for i in 0..self.size() / bits {
-            res.push(
-                self.context()
-                    .extract(self, ((i + 1) * bits) - 1, i * bits)?,
-            );
-        }
-        res.reverse();
-        Ok(res)
-    }
-
     pub fn depth(&self) -> u32 {
         self.depth
     }
@@ -223,25 +174,6 @@ impl<'c> AstNode<'c> {
     pub fn check_same_sort(&self, other: &Self) -> bool {
         self.ast_type == other.ast_type
     }
-
-    // Runtime-checked accessors: each returns the node back only if its cached
-    // type tag matches, for validating ASTs that cross an API boundary.
-
-    pub fn into_bool(self: Arc<Self>) -> Option<Arc<Self>> {
-        self.ast_type.is_bool().then_some(self)
-    }
-
-    pub fn into_bitvec(self: Arc<Self>) -> Option<Arc<Self>> {
-        self.ast_type.is_bitvec().then_some(self)
-    }
-
-    pub fn into_float(self: Arc<Self>) -> Option<Arc<Self>> {
-        self.ast_type.is_float().then_some(self)
-    }
-
-    pub fn into_string(self: Arc<Self>) -> Option<Arc<Self>> {
-        self.ast_type.is_string().then_some(self)
-    }
 }
 
 impl Drop for AstNode<'_> {
@@ -256,10 +188,124 @@ impl Drop for AstNode<'_> {
     }
 }
 
-/// A reference-counted handle to an [`AstNode`]. This is the single, universal
-/// AST type for every sort; the node's cached [`AstType`] distinguishes sorts
-/// at runtime.
-pub type AstRef<'c> = Arc<AstNode<'c>>;
+/// A reference-counted handle to an [`AstNode`], which it dereferences to.
+/// One type serves every sort; the node's [`AstType`] tells them apart.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct AstRef<'c>(Arc<AstNode<'c>>);
+
+impl Debug for AstRef<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        Debug::fmt(&*self.0, f)
+    }
+}
+
+impl<'c> Deref for AstRef<'c> {
+    type Target = AstNode<'c>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl<'c> AsRef<AstNode<'c>> for AstRef<'c> {
+    fn as_ref(&self) -> &AstNode<'c> {
+        &self.0
+    }
+}
+
+impl<'c> HasContext<'c> for AstRef<'c> {
+    fn context(&self) -> &'c Context<'c> {
+        self.0.context()
+    }
+}
+
+impl<'c> AstRef<'c> {
+    pub(crate) fn new(node: AstNode<'c>) -> Self {
+        Self(Arc::new(node))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn as_ptr(this: &Self) -> *const AstNode<'c> {
+        Arc::as_ptr(&this.0)
+    }
+
+    pub(crate) fn downgrade(this: &Self) -> Weak<AstNode<'c>> {
+        Arc::downgrade(&this.0)
+    }
+
+    pub(crate) fn upgrade(weak: &Weak<AstNode<'c>>) -> Option<Self> {
+        weak.upgrade().map(Self)
+    }
+
+    pub fn annotate(
+        self,
+        annotations: impl IntoIterator<Item = Arc<Annotation>>,
+    ) -> Result<Self, ClarirsError> {
+        let combined: BTreeSet<_> = self
+            .annotations()
+            .iter()
+            .cloned()
+            .chain(annotations)
+            .collect();
+        let blocking_here = combined.iter().any(|a| a.blocks_simplification());
+        let simplifiable = self.simplifiable() && !blocking_here;
+        let has_blocking_annotations = self.has_blocking_annotations || blocking_here;
+
+        let hash = structural_hash(self.ast_type, &self.op, &combined);
+        // Fast path: skip variable collection/allocation in new
+        self.context().intern_ast(hash, || AstNode {
+            op: self.op.clone(),
+            ctx: self.ctx,
+            hash,
+            ast_type: self.ast_type,
+            variables: self.variables.clone(),
+            depth: self.depth,
+            annotations: combined,
+            symbolic: self.symbolic,
+            simplifiable,
+            has_blocking_annotations,
+            simplified: AtomicU64::new(0),
+        })
+    }
+
+    /// Chop a bitvector into `bits`-sized pieces, returned in little-endian order.
+    pub fn chop(&self, bits: u32) -> Result<Vec<AstRef<'c>>, ClarirsError> {
+        if !self.size().is_multiple_of(bits) {
+            return Err(ClarirsError::InvalidChopSize {
+                size: self.size(),
+                bits,
+            });
+        }
+        let mut res = vec![];
+        for i in 0..self.size() / bits {
+            res.push(
+                self.context()
+                    .extract(self, ((i + 1) * bits) - 1, i * bits)?,
+            );
+        }
+        res.reverse();
+        Ok(res)
+    }
+
+    // Runtime-checked accessors: each returns the node back only if its cached
+    // type tag matches, for validating ASTs that cross an API boundary.
+
+    pub fn into_bool(self) -> Option<Self> {
+        self.ast_type.is_bool().then_some(self)
+    }
+
+    pub fn into_bitvec(self) -> Option<Self> {
+        self.ast_type.is_bitvec().then_some(self)
+    }
+
+    pub fn into_float(self) -> Option<Self> {
+        self.ast_type.is_float().then_some(self)
+    }
+
+    pub fn into_string(self) -> Option<Self> {
+        self.ast_type.is_string().then_some(self)
+    }
+}
 
 pub trait IntoOwned<T> {
     fn into_owned(self) -> T;
