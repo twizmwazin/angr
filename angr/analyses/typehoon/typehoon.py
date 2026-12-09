@@ -128,6 +128,7 @@ class Typehoon(Analysis):
             # determine the best type - this logic can be made better!
             if not type_candidates:
                 continue
+            type_candidates = [self._candidate_type(t) for t in type_candidates]
             if len(type_candidates) > 1:
                 types_by_size: dict[int, list[SimType]] = defaultdict(list)
                 for t in type_candidates:
@@ -141,18 +142,28 @@ class Typehoon(Analysis):
                     the_type = types_by_size[max_size][0]  # TODO: Sort it
             else:
                 the_type = type_candidates[0]
+            the_type = self._bottom_fallback_type(var, the_type)
 
             if func_addr != "global":
                 the_type = self._flatten_pointer_to_array(the_type, self.project.arch)
 
-            name = the_type.name if isinstance(the_type, SimStruct) else None
-            if func_addr == "global" and isinstance(the_type, SimStruct) and isinstance(var, SimMemoryVariable):
-                # struct names are per-function and may collide in the global variable manager. We name the struct after
-                # the global variable and update the existing definition.
-                name = f"struct_{var.name}" if getattr(var, "name", None) else f"struct_{var.addr:x}"
-                if name in manager.types:
-                    manager.types.get_own(name).type = the_type
-            manager.set_variable_type(var, the_type, name=name)
+            manager.set_variable_type(var, the_type, name=self._struct_name(manager, func_addr, var, the_type))
+
+    def _candidate_type(self, ty: SimType) -> SimType:
+        return ty
+
+    def _bottom_fallback_type(self, var: SimVariable, ty: SimType) -> SimType:  # pylint:disable=unused-argument
+        return ty
+
+    def _struct_name(self, manager: VariableManagerInternal, func_addr: int | str, var: SimVariable, the_type: SimType):
+        name = the_type.name if isinstance(the_type, SimStruct) else None
+        if func_addr == "global" and isinstance(the_type, SimStruct) and isinstance(var, SimMemoryVariable):
+            # struct names are per-function and may collide in the global variable manager. We name the struct after
+            # the global variable and update the existing definition.
+            name = f"struct_{var.name}" if getattr(var, "name", None) else f"struct_{var.addr:x}"
+            if name in manager.types:
+                manager.types.get_own(name).type = the_type
+        return name
 
     def _global_object_sizes(self) -> dict[TypeVariable, int]:
         """

@@ -1,18 +1,12 @@
 from __future__ import annotations
 
-from collections import defaultdict
-from typing import TYPE_CHECKING
-
 from angr.analyses.analysis import AnalysesHub
 from angr.analyses.typehoon.typehoon import Typehoon
 from angr.analyses.typehoon.typevars import TypeVariable, TypeVariableManager
 from angr.rust.sim_type import RustSimTypeInt
 from angr.rust.typehoon.translator import RustTypeTranslator
-from angr.sim_type import SimStruct, SimTypeArray, SimTypeBottom, SimTypePointer
-from angr.sim_variable import SimStackVariable, SimVariable
-
-if TYPE_CHECKING:
-    from angr.sim_type import SimType
+from angr.sim_type import SimStruct, SimTypeBottom
+from angr.sim_variable import SimVariable
 
 
 class RustTypehoon(Typehoon):
@@ -44,67 +38,16 @@ class RustTypehoon(Typehoon):
             tv_manager=tv_manager,
         )
 
-    def update_variable_types(
-        self,
-        func_addr: int | str,
-        var_to_typevars: dict[SimVariable, set[TypeVariable]],
-        stack_offset_tvs: dict[int, TypeVariable] | None = None,
-        flavor: str | None = None,
-    ) -> None:
+    def _candidate_type(self, ty):
+        return ty.with_arch(self.project.arch)
 
-        if not self.simtypes_solution:
-            return
+    def _bottom_fallback_type(self, var, ty):
+        if isinstance(ty, SimTypeBottom) and var.size is not None:
+            ty = RustSimTypeInt(signed=False, size=var.size * self.project.arch.byte_width).with_arch(self.project.arch)
+        return ty
 
-        manager = self._variable_manager_for(func_addr, flavor)
-
-        for var, typevars in var_to_typevars.items():
-            # if the variable is a stack variable, does the stack offset have any corresponding type variable?
-            typevars_list = sorted(typevars, key=lambda tv: tv.idx)
-            if stack_offset_tvs and isinstance(var, SimStackVariable) and var.offset in stack_offset_tvs:
-                typevars_list.append(stack_offset_tvs[var.offset])
-
-            type_candidates: list[SimType] = []
-            for typevar in typevars_list:
-                type_ = self.simtypes_solution.get(typevar, None)
-                # print("{} -> {}: {}".format(var, typevar, type_))
-                # Hack: if a global address is of a pointer type and it is not an array, we unpack the type
-                if (
-                    func_addr == "global"
-                    and isinstance(type_, SimTypePointer)
-                    and not isinstance(type_.pts_to, SimTypeArray)
-                ):
-                    type_ = type_.pts_to
-                # FIXME: Why type_ is None?
-                if type_:
-                    type_candidates.append(type_)
-
-            # determine the best type - this logic can be made better!
-            if not type_candidates:
-                continue
-            type_candidates = [t.with_arch(self.project.arch) for t in type_candidates]
-            if len(type_candidates) > 1:
-                types_by_size: dict[int, list[SimType]] = defaultdict(list)
-                for t in type_candidates:
-                    if t.size is not None:
-                        types_by_size[t.size].append(t)
-                if not types_by_size:
-                    # we only have BOT and TOP? damn
-                    the_type = type_candidates[0]
-                else:
-                    max_size = max(types_by_size.keys())
-                    the_type = types_by_size[max_size][0]  # TODO: Sort it
-            else:
-                the_type = type_candidates[0]
-
-            if isinstance(the_type, SimTypeBottom) and var.size is not None:
-                the_type = RustSimTypeInt(signed=False, size=var.size * self.project.arch.byte_width).with_arch(
-                    self.project.arch
-                )
-
-            if func_addr != "global":
-                the_type = self._flatten_pointer_to_array(the_type, self.project.arch)
-
-            manager.set_variable_type(var, the_type, name=the_type.name if isinstance(the_type, SimStruct) else None)
+    def _struct_name(self, manager, func_addr, var, the_type):
+        return the_type.name if isinstance(the_type, SimStruct) else None
 
     def _translate_to_simtypes(self):
         """

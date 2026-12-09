@@ -1,19 +1,13 @@
 from __future__ import annotations
 
-from collections import defaultdict
-from typing import TYPE_CHECKING
-
 from angr.analyses.analysis import AnalysesHub
 from angr.analyses.typehoon.typehoon import Typehoon
 from angr.analyses.typehoon.typevars import TypeVariable, TypeVariableManager
 from angr.enums import Flavors
 from angr.go.sim_type import GoSimStruct, GoSimTypeInt
 from angr.go.typehoon.translator import GoTypeTranslator
-from angr.sim_type import SimStruct, SimTypeArray, SimTypeBottom, SimTypePointer
-from angr.sim_variable import SimStackVariable, SimVariable
-
-if TYPE_CHECKING:
-    from angr.sim_type import SimType
+from angr.sim_type import SimStruct, SimTypeBottom
+from angr.sim_variable import SimVariable
 
 
 class GoTypehoon(Typehoon):
@@ -52,54 +46,18 @@ class GoTypehoon(Typehoon):
         stack_offset_tvs: dict[int, TypeVariable] | None = None,
         flavor: str | None = Flavors.GO_FLAVOR,
     ) -> None:
-        if not self.simtypes_solution:
-            return
+        super().update_variable_types(func_addr, var_to_typevars, stack_offset_tvs, flavor)
 
-        manager = self._variable_manager_for(func_addr, flavor)
-        manual = manager.variables_with_manual_types
-        for var, typevars in var_to_typevars.items():
-            if var in manual:
-                # a pinned type (DWARF globals, prototype parameters, a seeded stack header) is the truth; the
-                # solution and the pointer-unpacking hack below must not touch it
-                continue
-            typevars_list = sorted(typevars, key=lambda tv: tv.idx)
-            if stack_offset_tvs and isinstance(var, SimStackVariable) and var.offset in stack_offset_tvs:
-                typevars_list.append(stack_offset_tvs[var.offset])
+    def _candidate_type(self, ty):
+        return ty.with_arch(self.project.arch)
 
-            type_candidates: list[SimType] = []
-            for typevar in typevars_list:
-                type_ = self.simtypes_solution.get(typevar, None)
-                if (
-                    func_addr == "global"
-                    and isinstance(type_, SimTypePointer)
-                    and not isinstance(type_.pts_to, SimTypeArray)
-                ):
-                    type_ = type_.pts_to
-                if type_ is not None:
-                    type_candidates.append(type_)
-            if not type_candidates:
-                continue
+    def _bottom_fallback_type(self, var, ty):
+        if isinstance(ty, SimTypeBottom) and var.size:
+            ty = GoSimTypeInt(var.size * self.project.arch.byte_width, signed=False).with_arch(self.project.arch)
+        return ty
 
-            type_candidates = [t.with_arch(self.project.arch) for t in type_candidates]
-            if len(type_candidates) > 1:
-                types_by_size: dict[int, list[SimType]] = defaultdict(list)
-                for t in type_candidates:
-                    if t.size is not None:
-                        types_by_size[t.size].append(t)
-                the_type = type_candidates[0] if not types_by_size else types_by_size[max(types_by_size)][0]
-            else:
-                the_type = type_candidates[0]
-
-            if isinstance(the_type, SimTypeBottom) and var.size:
-                the_type = GoSimTypeInt(var.size * self.project.arch.byte_width, signed=False).with_arch(
-                    self.project.arch
-                )
-
-            if func_addr != "global":
-                the_type = self._flatten_pointer_to_array(the_type, self.project.arch)
-
-            name = the_type.name if isinstance(the_type, SimStruct) and not isinstance(the_type, GoSimStruct) else None
-            manager.set_variable_type(var, the_type, name=name)
+    def _struct_name(self, manager, func_addr, var, the_type):
+        return the_type.name if isinstance(the_type, SimStruct) and not isinstance(the_type, GoSimStruct) else None
 
 
 AnalysesHub.register_default("GoTypehoon", GoTypehoon)
