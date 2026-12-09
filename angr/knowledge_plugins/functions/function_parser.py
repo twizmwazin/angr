@@ -216,7 +216,7 @@ class FunctionParser:
             obj.returning = returning
         for flavored in cmsg.flavored_prototypes:
             obj.set_prototype(
-                flavored.flavor,
+                Flavors(flavored.flavor),
                 FunctionParser._parse_prototype(flavored.prototype, project),
                 source=_prototype_source(flavored.prototype_source),
             )

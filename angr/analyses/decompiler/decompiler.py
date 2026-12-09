@@ -182,7 +182,7 @@ class Decompiler(Analysis):
         sp_tracker_track_memory=True,
         peephole_optimizations: _PEEPHOLE_OPTIMIZATIONS_TYPE = None,
         vars_must_struct: set[str] | None = None,
-        flavor: str = Flavors.DEFAULT_FLAVOR,
+        flavor: Flavors = Flavors.DEFAULT_FLAVOR,
         expr_comments=None,
         stmt_comments=None,
         ite_exprs=None,

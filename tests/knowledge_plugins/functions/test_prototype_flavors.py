@@ -38,62 +38,65 @@ class TestPrototypeFlavors(unittest.TestCase):
         assert Flavors.DEFAULT_FLAVOR == "pseudocode"
         func = self._func()
         assert func.prototype is None
-        assert func.prototypes == {"pseudocode": None}
+        assert func.prototypes == {Flavors.DEFAULT_FLAVOR: None}
         assert func.get_prototype(None) is None
-        assert func.get_prototype("rust") is None
-        assert func.get_prototype_source("rust") == PrototypeSource.NONE
+        assert func.get_prototype(Flavors.RUST_FLAVOR) is None
+        assert func.get_prototype_source(Flavors.RUST_FLAVOR) == PrototypeSource.NONE
 
         func.prototype = self._c_proto()
         func.prototype_source = PrototypeSource.SIGNATURES
-        assert func.prototypes["pseudocode"] is func.prototype
+        assert func.prototypes[Flavors.DEFAULT_FLAVOR] is func.prototype
         assert func.get_prototype(None) is func.prototype
-        assert func.get_prototype("pseudocode") is func.prototype
+        assert func.get_prototype(Flavors.DEFAULT_FLAVOR) is func.prototype
         # a flavor without an entry falls back to the C prototype and its source
-        assert not func.has_prototype_for_flavor("rust")
-        assert func.get_prototype("rust") is func.prototype
-        assert func.get_prototype_source("rust") == PrototypeSource.SIGNATURES
-        assert func.is_prototype_groundtruth_for("rust")
+        assert not func.has_prototype_for_flavor(Flavors.RUST_FLAVOR)
+        assert func.get_prototype(Flavors.RUST_FLAVOR) is func.prototype
+        assert func.get_prototype_source(Flavors.RUST_FLAVOR) == PrototypeSource.SIGNATURES
+        assert func.is_prototype_groundtruth_for(Flavors.RUST_FLAVOR)
 
     def test_set_prototype_isolates_flavors(self):
         func = self._func()
         func.prototype = self._c_proto()
         func.prototype_source = PrototypeSource.CCA_LOW
-        func.set_prototype("rust", self._rust_proto(), source=PrototypeSource.SIGNATURES)
+        func.set_prototype(Flavors.RUST_FLAVOR, self._rust_proto(), source=PrototypeSource.SIGNATURES)
 
-        assert func.has_prototype_for_flavor("rust")
-        rust_proto = func.get_prototype("rust")
+        assert func.has_prototype_for_flavor(Flavors.RUST_FLAVOR)
+        rust_proto = func.get_prototype(Flavors.RUST_FLAVOR)
         assert rust_proto is not None and rust_proto.returnty is None
-        assert func.get_prototype_source("rust") == PrototypeSource.SIGNATURES
-        assert func.is_prototype_groundtruth_for("rust")
+        assert func.get_prototype_source(Flavors.RUST_FLAVOR) == PrototypeSource.SIGNATURES
+        assert func.is_prototype_groundtruth_for(Flavors.RUST_FLAVOR)
         # the default entry is untouched: "pseudocode" never falls back to another flavor
         assert func.prototype is not None and isinstance(func.prototype.returnty, SimTypeInt)
         assert func.prototype_source == PrototypeSource.CCA_LOW
         assert not func.is_prototype_groundtruth
-        assert set(func.prototypes) == {"pseudocode", "rust"}
-        assert func.prototype_sources == {"pseudocode": PrototypeSource.CCA_LOW, "rust": PrototypeSource.SIGNATURES}
+        assert set(func.prototypes) == {Flavors.DEFAULT_FLAVOR, Flavors.RUST_FLAVOR}
+        assert func.prototype_sources == {
+            Flavors.DEFAULT_FLAVOR: PrototypeSource.CCA_LOW,
+            Flavors.RUST_FLAVOR: PrototypeSource.SIGNATURES,
+        }
         # argument names are filled in per flavor
         assert rust_proto.arg_names == ("a0", "a1")
 
         # a flavor's first entry inherits the source it used to fall back to
-        func.set_prototype("go", self._rust_proto())
-        assert func.get_prototype_source("go") == PrototypeSource.CCA_LOW
-        func.set_prototype_source("go", PrototypeSource.USER)
-        assert func.get_prototype_source("go") == PrototypeSource.USER
+        func.set_prototype(Flavors.GO_FLAVOR, self._rust_proto())
+        assert func.get_prototype_source(Flavors.GO_FLAVOR) == PrototypeSource.CCA_LOW
+        func.set_prototype_source(Flavors.GO_FLAVOR, PrototypeSource.USER)
+        assert func.get_prototype_source(Flavors.GO_FLAVOR) == PrototypeSource.USER
         assert func.prototype_source == PrototypeSource.CCA_LOW
 
         # clearing a flavor restores the fallback; clearing C sets it to None
-        func.clear_prototype("rust")
-        assert not func.has_prototype_for_flavor("rust")
-        assert func.get_prototype("rust") is func.prototype
-        func.clear_prototype("pseudocode")
+        func.clear_prototype(Flavors.RUST_FLAVOR)
+        assert not func.has_prototype_for_flavor(Flavors.RUST_FLAVOR)
+        assert func.get_prototype(Flavors.RUST_FLAVOR) is func.prototype
+        func.clear_prototype(Flavors.DEFAULT_FLAVOR)
         assert func.prototype is None and func.prototype_source == PrototypeSource.NONE
-        assert func.get_prototype("rust") is None
+        assert func.get_prototype(Flavors.RUST_FLAVOR) is None
 
     def test_copy_pickle_and_cmessage_round_trip(self):
         func = self._func()
         func.prototype = self._c_proto()
         func.prototype_source = PrototypeSource.SIGNATURES
-        func.set_prototype("rust", self._rust_proto(), source=PrototypeSource.CCA_DECOMPILER)
+        func.set_prototype(Flavors.RUST_FLAVOR, self._rust_proto(), source=PrototypeSource.CCA_DECOMPILER)
 
         for other in (
             func.copy(),
@@ -102,34 +105,34 @@ class TestPrototypeFlavors(unittest.TestCase):
                 func.serialize_to_cmessage(), function_manager=self.proj.kb.functions, project=self.proj
             ),
         ):
-            assert set(other.prototypes) == {"pseudocode", "rust"}
+            assert set(other.prototypes) == {Flavors.DEFAULT_FLAVOR, Flavors.RUST_FLAVOR}
             assert other.prototype_sources == func.prototype_sources
             assert str(other.prototype) == str(func.prototype)
-            assert str(other.get_prototype("rust")) == str(func.get_prototype("rust"))
+            assert str(other.get_prototype(Flavors.RUST_FLAVOR)) == str(func.get_prototype(Flavors.RUST_FLAVOR))
 
     def test_old_cmessage_loads_as_default_flavor_prototype(self):
         func = self._func()
         func.prototype = self._c_proto()
         func.prototype_source = PrototypeSource.USER
-        func.set_prototype("rust", self._rust_proto(), source=PrototypeSource.CCA_DECOMPILER)
+        func.set_prototype(Flavors.RUST_FLAVOR, self._rust_proto(), source=PrototypeSource.CCA_DECOMPILER)
         cmsg = func.serialize_to_cmessage()
         assert len(cmsg.flavored_prototypes) == 1
         # data written before prototypes became per flavor carries only the single prototype
         cmsg.ClearField("flavored_prototypes")
         loaded = Function.parse_from_cmessage(cmsg, function_manager=self.proj.kb.functions, project=self.proj)
-        assert loaded.prototypes.keys() == {"pseudocode"}
+        assert loaded.prototypes.keys() == {Flavors.DEFAULT_FLAVOR}
         assert str(loaded.prototype) == str(func.prototype)
         assert loaded.prototype_source == PrototypeSource.USER
-        assert loaded.get_prototype("rust") is loaded.prototype
+        assert loaded.get_prototype(Flavors.RUST_FLAVOR) is loaded.prototype
 
     def test_lazy_typeref_resolution_per_flavor(self):
         func = self._func()
         unresolved = SimTypeFunction([SimTypePointer(SimTypeRef("no_such_struct", SimStruct))], SimTypeInt()).with_arch(
             self.proj.arch
         )
-        func.set_prototype("rust", unresolved, source=PrototypeSource.SIGNATURES)
+        func.set_prototype(Flavors.RUST_FLAVOR, unresolved, source=PrototypeSource.SIGNATURES)
         # unresolvable references are kept, and every read re-resolves without touching the C entry
-        rust_proto = func.get_prototype("rust")
+        rust_proto = func.get_prototype(Flavors.RUST_FLAVOR)
         assert rust_proto is not None
         assert isinstance(rust_proto.args[0], SimTypePointer)
         assert isinstance(rust_proto.args[0].pts_to, SimTypeRef)

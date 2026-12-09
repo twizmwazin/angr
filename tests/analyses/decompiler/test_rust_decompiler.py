@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+from angr.enums import Flavors
+
 __package__ = __package__ or "tests.analyses.decompiler"  # pylint:disable=redefined-builtin
 
 import os
@@ -156,7 +158,7 @@ class RustDecompilationTarget(unittest.TestCase):
                 if func_addr is None:
                     continue
                 func = proj.kb.functions[func_addr]
-                dec = proj.analyses.Decompiler(func=func, flavor="rust")
+                dec = proj.analyses.Decompiler(func=func, flavor=Flavors.RUST_FLAVOR)
                 assert dec.codegen is not None, f"Decompiler produced no codegen for {self.BINARY}::{label} [{config}]"
                 assert dec.codegen.text is not None, (
                     f"Decompiler produced no codegen text for {self.BINARY}::{label} [{config}]"
@@ -293,23 +295,23 @@ class TestFlavorSwitch(unittest.TestCase):
         proj = self._project()
         func = proj.kb.functions[func_addr]
         c_prototype_before = str(func.prototype)
-        assert not func.has_prototype_for_flavor("rust")
+        assert not func.has_prototype_for_flavor(Flavors.RUST_FLAVOR)
 
-        dec = proj.analyses.Decompiler(func, flavor="rust", fail_fast=True)
+        dec = proj.analyses.Decompiler(func, flavor=Flavors.RUST_FLAVOR, fail_fast=True)
         assert dec.codegen is not None and dec.codegen.text is not None
         # the Rust flavor keeps its prototype apart from the C one
-        assert func.has_prototype_for_flavor("rust")
+        assert func.has_prototype_for_flavor(Flavors.RUST_FLAVOR)
         assert str(func.prototype) == c_prototype_before
         varman = proj.kb.dec_variables[func_addr]
-        assert varman.flavor == "rust"
+        assert varman.flavor == Flavors.RUST_FLAVOR
         assert any(isinstance(ty, RustSimEnum) for ty in varman.variable_to_types.values())
         rust_varman = varman
         rust_var_ids = {id(v) for v in rust_varman.variable_to_types}
         # globals are kept per flavor too: the Rust run never touches the C global manager
         global_managers = proj.kb.dec_variables.global_managers
-        assert "rust" in global_managers
-        assert global_managers["rust"].flavor == "rust"
-        assert global_managers["rust"].get_variables()
+        assert Flavors.RUST_FLAVOR in global_managers
+        assert global_managers[Flavors.RUST_FLAVOR].flavor == Flavors.RUST_FLAVOR
+        assert global_managers[Flavors.RUST_FLAVOR].get_variables()
         assert not any(
             isinstance(ty, RustSimType) for ty in proj.kb.dec_variables.global_manager.variable_to_types.values()
         )
@@ -317,7 +319,7 @@ class TestFlavorSwitch(unittest.TestCase):
         dec = proj.analyses.Decompiler(func, fail_fast=True)
         assert dec.codegen is not None and dec.codegen.text is not None
         varman = proj.kb.dec_variables[func_addr]
-        assert varman.flavor == "pseudocode"
+        assert varman.flavor == Flavors.DEFAULT_FLAVOR
         # a fresh manager: no variables (or their types) left over from the Rust-flavor run
         assert varman is not rust_varman
         assert rust_var_ids.isdisjoint(id(v) for v in varman.variable_to_types)
@@ -332,8 +334,8 @@ class TestFlavorSwitch(unittest.TestCase):
         assert dec.codegen.text == c_only.codegen.text
 
         # user renames of the Rust flavor survive switching back to it
-        rename_variable(proj, func, "v1", "user_named", flavor="rust")
-        dec = proj.analyses.Decompiler(func, flavor="rust", fail_fast=True)
+        rename_variable(proj, func, "v1", "user_named", flavor=Flavors.RUST_FLAVOR)
+        dec = proj.analyses.Decompiler(func, flavor=Flavors.RUST_FLAVOR, fail_fast=True)
         assert dec.codegen is not None and dec.codegen.text is not None
         assert "user_named" in dec.codegen.text
 
@@ -375,7 +377,7 @@ class TestPastel(unittest.TestCase):
         proj.rustc_version = "1.92.0"
         proj.analyses.RustSymbolRecovery()
         proj.analyses.TypeDBLoader()
-        dec = proj.analyses.Decompiler(proj.kb.functions[func_addr], flavor="rust", fail_fast=True)
+        dec = proj.analyses.Decompiler(proj.kb.functions[func_addr], flavor=Flavors.RUST_FLAVOR, fail_fast=True)
         assert dec.codegen is not None and dec.codegen.text is not None
         return dec.codegen.text
 
@@ -424,7 +426,7 @@ class TestRustFormatMacrosTemplateLayout(unittest.TestCase):
         proj.analyses.TypeDBLoader()
         out = {}
         for addr in func_addrs:
-            dec = proj.analyses.Decompiler(proj.kb.functions[addr], flavor="rust", fail_fast=True)
+            dec = proj.analyses.Decompiler(proj.kb.functions[addr], flavor=Flavors.RUST_FLAVOR, fail_fast=True)
             assert dec.codegen is not None and dec.codegen.text is not None
             out[addr] = dec.codegen.text
         return out
@@ -465,7 +467,7 @@ class TestXsv(unittest.TestCase):
         proj.rustc_version = "1.92.0"
         proj.analyses.RustSymbolRecovery()
         proj.analyses.TypeDBLoader()
-        dec = proj.analyses.Decompiler(proj.kb.functions[func_addr], flavor="rust", fail_fast=True)
+        dec = proj.analyses.Decompiler(proj.kb.functions[func_addr], flavor=Flavors.RUST_FLAVOR, fail_fast=True)
         assert dec.codegen is not None and dec.codegen.text is not None
         return dec.codegen.text
 
@@ -519,14 +521,14 @@ class TestJqlNicheDecodedSwitches(unittest.TestCase):
     def test_unresolved_jump_tables_keep_function_body(self):
         # blocks ending in an unresolved indirect jump have unknown successors and must not be removed as redundant
         proj, cfg = self._project_and_cfg(resolve_indirect_jumps=False)
-        dec = proj.analyses.Decompiler(self.FUNC_ADDR, cfg=cfg.model, flavor="rust", fail_fast=True)
+        dec = proj.analyses.Decompiler(self.FUNC_ADDR, cfg=cfg.model, flavor=Flavors.RUST_FLAVOR, fail_fast=True)
         assert dec.codegen is not None and dec.codegen.text is not None
         assert "9223372036854775812" in dec.codegen.text
         assert dec.codegen.text.count("goto ") == 2
 
     def test_niche_decoded_switches(self):
         proj, cfg = self._project_and_cfg()
-        for flavor, keyword in (("pseudocode", "switch ("), ("rust", "match (")):
+        for flavor, keyword in ((Flavors.DEFAULT_FLAVOR, "switch ("), (Flavors.RUST_FLAVOR, "match (")):
             with self.subTest(flavor=flavor):
                 dec = proj.analyses.Decompiler(self.FUNC_ADDR, cfg=cfg.model, flavor=flavor, fail_fast=True)
                 assert dec.codegen is not None and dec.codegen.text is not None
@@ -536,7 +538,7 @@ class TestJqlNicheDecodedSwitches(unittest.TestCase):
                 assert "incomplete" not in text
                 assert text.count("<alloc::string::String as core::clone::Clone>::clone(") == 2
                 assert text.count("<indexmap::inner::Core<K,V> as core::clone::Clone>::clone(") == 2
-                if flavor == "rust":
+                if flavor == Flavors.RUST_FLAVOR:
                     assert re.search(self.ENTRY_CHECK, text)
                     assert "5 => {" in text
 
@@ -555,7 +557,7 @@ class TestGrexMain(unittest.TestCase):
         proj.rustc_version = "1.92.0"
         proj.analyses.RustSymbolRecovery()
         proj.analyses.TypeDBLoader()
-        dec = proj.analyses.Decompiler(self.FUNC_ADDR, flavor="rust", fail_fast=True)
+        dec = proj.analyses.Decompiler(self.FUNC_ADDR, flavor=Flavors.RUST_FLAVOR, fail_fast=True)
         assert dec.codegen is not None and dec.codegen.text is not None
         text = dec.codegen.text
         assert "fn grex::main() {" in text
@@ -575,7 +577,7 @@ class TestHexylRedecompilation(unittest.TestCase):
         proj = angr.Project(_rust_showcase_binary("hexyl"), auto_load_libs=False)
         recover_call_tree_cfg(proj, [self.FUNC_ADDR], depth=1)
         for _ in range(2):
-            dec = proj.analyses.Decompiler(self.FUNC_ADDR, flavor="rust", use_cache=False)
+            dec = proj.analyses.Decompiler(self.FUNC_ADDR, flavor=Flavors.RUST_FLAVOR, use_cache=False)
             assert dec.codegen is not None and dec.codegen.text is not None
             text = dec.codegen.text
             assert "fn hexyl::Printer<Writer>::print_footer(a0: i64) -> i32 {" in text

@@ -10,7 +10,7 @@ from angr.sim_type import SimTypeFunction
 from .plugin import KnowledgeBasePlugin
 
 
-def _flavor_key(flavor: str | None) -> str:
+def _flavor_key(flavor: Flavors | None) -> Flavors:
     return Flavors.DEFAULT_FLAVOR if flavor is None else flavor
 
 
@@ -35,9 +35,9 @@ class CallsitePrototypes(KnowledgeBasePlugin):
         super().__init__(kb=kb)
 
         # flavor -> call-site block address -> kind -> (cc, prototype)
-        self._prototypes: dict[str, dict[int, dict[CallsitePrototypeKind, tuple[SimCC, SimTypeFunction]]]] = {}
+        self._prototypes: dict[Flavors, dict[int, dict[CallsitePrototypeKind, tuple[SimCC, SimTypeFunction]]]] = {}
 
-    def _kinds(self, callsite_block_addr: int, flavor: str | None) -> dict[CallsitePrototypeKind, tuple]:
+    def _kinds(self, callsite_block_addr: int, flavor: Flavors | None) -> dict[CallsitePrototypeKind, tuple]:
         key = _flavor_key(flavor)
         kinds = self._prototypes.get(Flavors.DEFAULT_FLAVOR, {}).get(callsite_block_addr, {})
         if key != Flavors.DEFAULT_FLAVOR:
@@ -47,7 +47,7 @@ class CallsitePrototypes(KnowledgeBasePlugin):
         return kinds
 
     @property
-    def flavors(self) -> list[str]:
+    def flavors(self) -> list[Flavors]:
         """The flavors that have entries of their own."""
         return [flavor for flavor, protos in self._prototypes.items() if protos]
 
@@ -60,7 +60,7 @@ class CallsitePrototypes(KnowledgeBasePlugin):
         kind: CallsitePrototypeKind = CallsitePrototypeKind.INFERRED,
         manual: bool = False,
         propagated: bool = False,
-        flavor: str | None = None,
+        flavor: Flavors | None = None,
     ) -> None:
         if manual:
             kind = CallsitePrototypeKind.MANUAL
@@ -75,7 +75,7 @@ class CallsitePrototypes(KnowledgeBasePlugin):
         callsite_block_addr: int,
         *,
         kind: CallsitePrototypeKind = CallsitePrototypeKind.INFERRED,
-        flavor: str | None = None,
+        flavor: Flavors | None = None,
     ) -> None:
         """Remove the flavor's own entry of a kind; a non-default flavor then falls back to the default one."""
         protos = self._prototypes.get(_flavor_key(flavor), {})
@@ -90,7 +90,7 @@ class CallsitePrototypes(KnowledgeBasePlugin):
         callsite_block_addr: int,
         *,
         kind: CallsitePrototypeKind = CallsitePrototypeKind.INFERRED,
-        flavor: str | None = None,
+        flavor: Flavors | None = None,
     ) -> SimCC | None:
         entry = self._kinds(callsite_block_addr, flavor).get(kind)
         return entry[0] if entry is not None else None
@@ -100,24 +100,24 @@ class CallsitePrototypes(KnowledgeBasePlugin):
         callsite_block_addr: int,
         *,
         kind: CallsitePrototypeKind = CallsitePrototypeKind.INFERRED,
-        flavor: str | None = None,
+        flavor: Flavors | None = None,
     ) -> SimTypeFunction | None:
         entry = self._kinds(callsite_block_addr, flavor).get(kind)
         return entry[1] if entry is not None else None
 
-    def is_prototype_manual(self, callsite_block_addr: int, *, flavor: str | None = None) -> bool | None:
+    def is_prototype_manual(self, callsite_block_addr: int, *, flavor: Flavors | None = None) -> bool | None:
         kinds = self._kinds(callsite_block_addr, flavor)
         if not kinds:
             return None
         return CallsitePrototypeKind.MANUAL in kinds
 
-    def is_prototype_certain(self, callsite_block_addr: int, *, flavor: str | None = None) -> bool | None:
+    def is_prototype_certain(self, callsite_block_addr: int, *, flavor: Flavors | None = None) -> bool | None:
         kinds = self._kinds(callsite_block_addr, flavor)
         if not kinds:
             return None
         return CallsitePrototypeKind.MANUAL in kinds or CallsitePrototypeKind.PROPAGATED in kinds
 
-    def has_some_prototype(self, callsite_block_addr: int, *, flavor: str | None = None) -> bool:
+    def has_some_prototype(self, callsite_block_addr: int, *, flavor: Flavors | None = None) -> bool:
         return len(self._kinds(callsite_block_addr, flavor)) > 0
 
     def has_prototype(
@@ -125,7 +125,7 @@ class CallsitePrototypes(KnowledgeBasePlugin):
         callsite_block_addr: int,
         *,
         kind: CallsitePrototypeKind = CallsitePrototypeKind.INFERRED,
-        flavor: str | None = None,
+        flavor: Flavors | None = None,
     ) -> bool:
         return kind in self._kinds(callsite_block_addr, flavor)
 
@@ -134,12 +134,14 @@ class CallsitePrototypes(KnowledgeBasePlugin):
         callsite_block_addr: int,
         *,
         kind: CallsitePrototypeKind = CallsitePrototypeKind.INFERRED,
-        flavor: str | None = None,
+        flavor: Flavors | None = None,
     ) -> bool:
         """Whether the flavor has its own entry of the kind (as opposed to falling back to the default flavor's)."""
         return kind in self._prototypes.get(_flavor_key(flavor), {}).get(callsite_block_addr, {})
 
-    def items(self, flavor: str | None = None) -> Iterator[tuple[int, CallsitePrototypeKind, SimCC, SimTypeFunction]]:
+    def items(
+        self, flavor: Flavors | None = None
+    ) -> Iterator[tuple[int, CallsitePrototypeKind, SimCC, SimTypeFunction]]:
         """The flavor's own entries (no fallback)."""
         for callsite_addr, kinds in self._prototypes.get(_flavor_key(flavor), {}).items():
             for kind, (cc, prototype) in kinds.items():

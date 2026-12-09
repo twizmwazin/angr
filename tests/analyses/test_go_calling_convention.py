@@ -423,7 +423,7 @@ class TestGoCallingConventionByVersion(unittest.TestCase):
         assert isinstance(func.calling_convention, SimCCGoAArch64ABI0)
         # the register ABI read 16 integer registers and d0 as arguments
         assert func.prototype is not None and len(func.prototype.args) == 1
-        dec = proj.analyses.Decompiler(func, cfg=cfg.model, flavor="go", fail_fast=True)
+        dec = proj.analyses.Decompiler(func, cfg=cfg.model, flavor=Flavors.GO_FLAVOR, fail_fast=True)
         assert dec.codegen is not None and dec.codegen.text
         proto = func.get_prototype(Flavors.GO_FLAVOR)
         assert proto is not None and len(proto.args) == 1
@@ -435,7 +435,7 @@ class TestGoCallingConventionByVersion(unittest.TestCase):
         addr = cle.Loader(path, auto_load_libs=False).find_symbol("main.add").rebased_addr
         proj, cfg = load_project_with_scoped_cfg(path, addr, call_tree_depth=1, window=0x100)
         func = proj.kb.functions[addr]
-        dec = proj.analyses.Decompiler(func, cfg=cfg.model, flavor="go", fail_fast=True)
+        dec = proj.analyses.Decompiler(func, cfg=cfg.model, flavor=Flavors.GO_FLAVOR, fail_fast=True)
         assert dec.codegen is not None
         assert isinstance(func.calling_convention, SimCCGoAMD64ABI0)
         # func add(a, b int) int: a at 8(SP), b at 16(SP), the result at 24(SP)

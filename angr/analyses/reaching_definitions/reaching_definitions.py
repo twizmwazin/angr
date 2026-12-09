@@ -16,6 +16,7 @@ from angr.block import Block
 from angr.code_location import CodeLocation, ExternalCodeLocation
 from angr.codenode import CodeNode, FuncNode, HookNode
 from angr.engines.light import SimEngineLight
+from angr.enums import Flavors
 from angr.knowledge_plugins.cfg.cfg_node import CFGNode
 from angr.knowledge_plugins.functions import Function
 from angr.knowledge_plugins.key_definitions import LiveDefinitions, ReachingDefinitionsModel
@@ -74,7 +75,7 @@ class ReachingDefinitionsAnalysis(
         element_limit: int = 5,
         merge_into_tops: bool = True,
         variable_map=None,
-        flavor: str | None = None,
+        flavor: Flavors | None = None,
     ):
         """
         :param subject:                         The subject of the analysis: a function, or a single basic block

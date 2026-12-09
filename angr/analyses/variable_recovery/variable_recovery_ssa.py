@@ -39,7 +39,7 @@ class VariableRecoverySSA(VariableRecoveryBase):
 
     :param func:            The function to recover variables for.
     :param func_graph:      The AIL graph of the function. The graph must be in SSA form.
-    :param flavor:          The decompilation flavor. Only `"rust"` lifts types through the Rust type translator.
+    :param flavor:          The decompilation flavor. Only `Flavors.RUST_FLAVOR` lifts types through the Rust type translator.
     """
 
     def __init__(
@@ -55,7 +55,7 @@ class VariableRecoverySSA(VariableRecoveryBase):
         stack_region_vars: dict[int, tuple[SimStackVariable, int]] | None = None,
         type_translator: TypeTranslator | None = None,
         variable_map=None,
-        flavor: str | None = None,
+        flavor: Flavors | None = None,
         multi_value_returns: bool = False,
     ):
         self._variable_map = variable_map

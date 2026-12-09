@@ -19,6 +19,7 @@ from angr.block import BlockNode
 from angr.calling_conventions import SimCC, SimReferenceArgument, SimStackArg, is_stack_probe
 from angr.codenode import FuncNode
 from angr.engines import pcode
+from angr.enums import Flavors
 from angr.errors import SimTranslationError
 from angr.knowledge_plugins import Function
 from angr.knowledge_plugins.callsite_prototypes import CallsitePrototypeKind
@@ -381,7 +382,7 @@ class StackPointerTracker(Analysis, ForwardAnalysis):
         initial_reg_values=None,
         resilient: bool = True,
         cross_insn_opt_callback: Callable[[int, int], bool] | None = None,
-        flavor: str | None = None,
+        flavor: Flavors | None = None,
     ):
         """
         :param flavor:  The decompilation flavor whose callee and call-site prototypes are consulted (None: the

@@ -99,7 +99,7 @@ class SimEngineSSATraversal(SimEngineLightAIL[TraversalState, Value, None, None]
         functions: Callable[[int | str], Function | None] | None = None,
         variable_map=None,
         ail_manager=None,
-        flavor: str = Flavors.DEFAULT_FLAVOR,
+        flavor: Flavors = Flavors.DEFAULT_FLAVOR,
     ):
         super().__init__(project)
         self.simos = simos

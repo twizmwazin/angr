@@ -2,6 +2,8 @@
 # pylint: disable=missing-class-docstring,no-self-use,line-too-long,no-member,protected-access
 from __future__ import annotations
 
+from angr.enums import Flavors
+
 __package__ = __package__ or "tests.serialization"  # pylint:disable=redefined-builtin
 
 import inspect
@@ -408,7 +410,7 @@ class TestDecompilationCacheEndToEnd(unittest.TestCase):
         )
 
         # Replace the live cache with the parsed one.
-        flavor = parsed_cache.parameters.get("flavor", "pseudocode")
+        flavor = parsed_cache.parameters.get("flavor", Flavors.DEFAULT_FLAVOR)
         self.proj.kb.decompilations[(self.func.addr, flavor)] = parsed_cache
 
         # Second decompile run with the same inputs should consume the deserialized cache.
@@ -422,7 +424,7 @@ class TestDecompilationCacheEndToEnd(unittest.TestCase):
         cfg = proj.analyses.CFGFast(normalize=True)
         func = proj.kb.functions.function(name="authenticate")
         d1 = proj.analyses.Decompiler(func, cfg=cfg.model)
-        cache = proj.kb.decompilations[(func.addr, "pseudocode")]
+        cache = proj.kb.decompilations[(func.addr, Flavors.DEFAULT_FLAVOR)]
 
         d2 = proj.analyses.Decompiler(func, cfg=cfg.model)
         assert d2.codegen is d1.codegen
@@ -458,8 +460,8 @@ class TestSpillingDecompilationDict(unittest.TestCase):
 
     def test_eviction_and_reload(self):
         d = SpillingDecompilationDict(self.proj.kb, cache_limit=1)
-        auth_key = (self.auth_func.addr, "pseudocode")
-        main_key = (self.main_func.addr, "pseudocode")
+        auth_key = (self.auth_func.addr, Flavors.DEFAULT_FLAVOR)
+        main_key = (self.main_func.addr, Flavors.DEFAULT_FLAVOR)
         d[auth_key] = self.auth_dec.cache
         d[main_key] = self.main_dec.cache
 
@@ -481,8 +483,8 @@ class TestSpillingDecompilationDict(unittest.TestCase):
 
     def test_mutations_survive_respill(self):
         d = SpillingDecompilationDict(self.proj.kb, cache_limit=1)
-        auth_key = (self.auth_func.addr, "pseudocode")
-        main_key = (self.main_func.addr, "pseudocode")
+        auth_key = (self.auth_func.addr, Flavors.DEFAULT_FLAVOR)
+        main_key = (self.main_func.addr, Flavors.DEFAULT_FLAVOR)
         d[auth_key] = self.auth_dec.cache
         d[main_key] = self.main_dec.cache
 
@@ -498,13 +500,13 @@ class TestSpillingDecompilationDict(unittest.TestCase):
                 raise TypeError("not serializable")
 
         d = SpillingDecompilationDict(self.proj.kb, cache_limit=1)
-        bad_key = (0xDEAD, "pseudocode")
+        bad_key = (0xDEAD, Flavors.DEFAULT_FLAVOR)
         bad_cache = DecompilationCache(0xDEAD)
-        bad_cache.codegen = _UnserializableCodegen("pseudocode")
+        bad_cache.codegen = _UnserializableCodegen(Flavors.DEFAULT_FLAVOR)
         d[bad_key] = bad_cache
 
         # inserting another entry evicts the cache, which cannot be serialized and must be parked in memory
-        main_key = (self.main_func.addr, "pseudocode")
+        main_key = (self.main_func.addr, Flavors.DEFAULT_FLAVOR)
         d[main_key] = self.main_dec.cache
         assert bad_key in d._unspillable
         assert d[bad_key] is bad_cache
@@ -518,9 +520,9 @@ class TestSpillingDecompilationDict(unittest.TestCase):
                 raise TypeError("not serializable")
 
         d = SpillingDecompilationDict(self.proj.kb, cache_limit=10)
-        bad_key = (0xDEAD, "pseudocode")
+        bad_key = (0xDEAD, Flavors.DEFAULT_FLAVOR)
         bad_cache = DecompilationCache(0xDEAD)
-        bad_cache.codegen = _UnserializableCodegen("pseudocode")
+        bad_cache.codegen = _UnserializableCodegen(Flavors.DEFAULT_FLAVOR)
         d[bad_key] = bad_cache
 
         with self.assertLogs("angr.knowledge_plugins.structured_code", level="WARNING") as logs:
@@ -534,10 +536,10 @@ class TestSpillingDecompilationDict(unittest.TestCase):
         # a DummyStructuredCodeGenerator (user comments/formats only, e.g. loaded from a legacy angrdb) must spill to
         # LMDB and come back as a dummy with its user data intact instead of being parked in memory
         d = SpillingDecompilationDict(self.proj.kb, cache_limit=1)
-        dummy_key = (0xDEAD, "pseudocode")
+        dummy_key = (0xDEAD, Flavors.DEFAULT_FLAVOR)
         dummy_cache = DecompilationCache(0xDEAD)
         dummy_cache.codegen = DummyStructuredCodeGenerator(
-            "pseudocode",
+            Flavors.DEFAULT_FLAVOR,
             expr_comments={0x1004: "expr"},
             stmt_comments={0x1000: "stmt"},
             const_formats={(0x1000, 0, "5"): {"hex": True}},
@@ -545,7 +547,7 @@ class TestSpillingDecompilationDict(unittest.TestCase):
         dummy_cache.errors = ["boom"]
         d[dummy_key] = dummy_cache
 
-        main_key = (self.main_func.addr, "pseudocode")
+        main_key = (self.main_func.addr, Flavors.DEFAULT_FLAVOR)
         d[main_key] = self.main_dec.cache
         assert dummy_key in d._spilled
         assert dummy_key not in d._unspillable
@@ -553,7 +555,7 @@ class TestSpillingDecompilationDict(unittest.TestCase):
         back = d[dummy_key]
         assert back is not dummy_cache
         assert isinstance(back.codegen, DummyStructuredCodeGenerator)
-        assert back.codegen.flavor == "pseudocode"
+        assert back.codegen.flavor == Flavors.DEFAULT_FLAVOR
         assert back.codegen.expr_comments == {0x1004: "expr"}
         assert back.codegen.stmt_comments == {0x1000: "stmt"}
         assert back.codegen.const_formats == {(0x1000, 0, "5"): {"hex": True}}
@@ -561,8 +563,8 @@ class TestSpillingDecompilationDict(unittest.TestCase):
 
     def test_delete_and_discard(self):
         d = SpillingDecompilationDict(self.proj.kb, cache_limit=1)
-        auth_key = (self.auth_func.addr, "pseudocode")
-        main_key = (self.main_func.addr, "pseudocode")
+        auth_key = (self.auth_func.addr, Flavors.DEFAULT_FLAVOR)
+        main_key = (self.main_func.addr, Flavors.DEFAULT_FLAVOR)
         d[auth_key] = self.auth_dec.cache
         d[main_key] = self.main_dec.cache
 
@@ -575,8 +577,8 @@ class TestSpillingDecompilationDict(unittest.TestCase):
 
     def test_export_and_bulk_import_serialized(self):
         d = SpillingDecompilationDict(self.proj.kb, cache_limit=1)
-        auth_key = (self.auth_func.addr, "pseudocode")
-        main_key = (self.main_func.addr, "pseudocode")
+        auth_key = (self.auth_func.addr, Flavors.DEFAULT_FLAVOR)
+        main_key = (self.main_func.addr, Flavors.DEFAULT_FLAVOR)
         d[auth_key] = self.auth_dec.cache
         d[main_key] = self.main_dec.cache
 
@@ -592,8 +594,8 @@ class TestSpillingDecompilationDict(unittest.TestCase):
 
     def test_pickle_roundtrip(self):
         d = SpillingDecompilationDict(self.proj.kb, cache_limit=1)
-        auth_key = (self.auth_func.addr, "pseudocode")
-        main_key = (self.main_func.addr, "pseudocode")
+        auth_key = (self.auth_func.addr, Flavors.DEFAULT_FLAVOR)
+        main_key = (self.main_func.addr, Flavors.DEFAULT_FLAVOR)
         d[auth_key] = self.auth_dec.cache
         d[main_key] = self.main_dec.cache
         assert auth_key in d._spilled
@@ -610,9 +612,9 @@ class TestSpillingDecompilationDict(unittest.TestCase):
         try:
             d = SpillingDecompilationDict(self.proj.kb, cache_limit=1)
             manager.cached = d
-            manager[(self.auth_func.addr, "pseudocode")] = self.auth_dec.cache
-            manager[(self.main_func.addr, "pseudocode")] = self.main_dec.cache
-            assert (self.auth_func.addr, "pseudocode") in d._spilled
+            manager[(self.auth_func.addr, Flavors.DEFAULT_FLAVOR)] = self.auth_dec.cache
+            manager[(self.main_func.addr, Flavors.DEFAULT_FLAVOR)] = self.main_dec.cache
+            assert (self.auth_func.addr, Flavors.DEFAULT_FLAVOR) in d._spilled
 
             d2 = self.proj.analyses.Decompiler(self.auth_func, cfg=self.cfg.model)
             assert d2.codegen.text == self.auth_dec.codegen.text
@@ -656,7 +658,7 @@ class TestClinicSerializationAboveFourGigabytes(unittest.TestCase):
 
     def test_eviction_spills_instead_of_parking_in_memory(self):
         d = SpillingDecompilationDict(self.proj.kb, cache_limit=0)
-        key = (self.func.addr, "pseudocode")
+        key = (self.func.addr, Flavors.DEFAULT_FLAVOR)
         d[key] = self.cache
 
         assert key in d._spilled
@@ -804,7 +806,7 @@ class TestVectorConvertSerialization(unittest.TestCase):
     def test_cache_spills_instead_of_parking_in_memory(self):
         cache = self.decompiler.cache
         d = SpillingDecompilationDict(self.proj.kb, cache_limit=0)
-        key = (self.func.addr, "pseudocode")
+        key = (self.func.addr, Flavors.DEFAULT_FLAVOR)
         d[key] = cache
 
         assert key in d._spilled

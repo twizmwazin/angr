@@ -9,6 +9,7 @@ from cle import SymbolType
 from angr import ailment
 from angr.ailment import Assignment
 from angr.analyses.typehoon import typevars
+from angr.enums import Flavors
 from angr.errors import AngrTypeError
 from angr.sim_type import (
     SimStruct,
@@ -94,7 +95,7 @@ class CrossFunctionTypeInference:
     An instance works on one function. The evidence is in `CrossFunctionInferenceState`, which is stored in `kb.types`.
     """
 
-    def __init__(self, project: Project, kb: KnowledgeBase, function: Function, flavor: str):
+    def __init__(self, project: Project, kb: KnowledgeBase, function: Function, flavor: Flavors):
         self.project = project
         self.kb = kb
         self.function = function

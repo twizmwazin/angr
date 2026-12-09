@@ -10,6 +10,7 @@ from angr.analyses.decompiler.decompilation_options import (
     DEFAULT_MAX_FUNCTION_BLOCKS,
     PARAM_TO_OPTION,
 )
+from angr.enums import Flavors
 from angr.errors import AngrDecompilationComplexityError
 
 FUNC_ADDR = 0x400000
@@ -59,7 +60,7 @@ class TestDecompilerComplexityGuard(unittest.TestCase):
         assert "201" in str(err)
 
         # the failure is also where callers of a cached decompilation look for it
-        cached_errors = proj.kb.decompilations[(FUNC_ADDR, "pseudocode")].errors
+        cached_errors = proj.kb.decompilations[(FUNC_ADDR, Flavors.DEFAULT_FLAVOR)].errors
         assert any("max_function_blocks" in e for e in cached_errors)
 
     def test_block_limit_raises_under_fail_fast(self):

@@ -120,7 +120,7 @@ class BinaryDecompiler(Analysis):
         cfg: CFGFast | CFGModel | None = None,
         functions: Iterable[int | str | Function] | None = None,
         second_pass: SecondPassOrder | str = SecondPassOrder.ROOT_TO_LEAF,
-        flavor: str = Flavors.DEFAULT_FLAVOR,
+        flavor: Flavors = Flavors.DEFAULT_FLAVOR,
         preset: str | DecompilationPreset | None = None,
         timeout: float | None = None,
         complete_calling_conventions: bool = True,

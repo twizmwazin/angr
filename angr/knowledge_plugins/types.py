@@ -11,6 +11,7 @@ from .plugin import KnowledgeBasePlugin
 
 if TYPE_CHECKING:
     from angr.analyses.decompiler.cross_function_type_inference import CrossFunctionInferenceState
+    from angr.enums import Flavors
     from angr.knowledge_base import KnowledgeBase
 
 FRUITS = [
@@ -42,7 +43,7 @@ class TypesStore(KnowledgeBasePlugin, UserDict[str, TypeRef]):
 
     def __init__(self, kb):
         super().__init__(kb=kb)
-        self._cross_function_inference: dict[str, CrossFunctionInferenceState] = {}
+        self._cross_function_inference: dict[Flavors, CrossFunctionInferenceState] = {}
 
     def copy(self, kb: KnowledgeBase | None = None) -> TypesStore:
         """

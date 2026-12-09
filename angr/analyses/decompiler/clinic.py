@@ -481,7 +481,7 @@ class Clinic(Analysis, Serializable):
         constrain_callee_prototypes: bool = False,
         upgrade_hidden_ptrarg_to_retval: bool = False,
         semvar_naming: bool = True,
-        flavor: str = Flavors.DEFAULT_FLAVOR,
+        flavor: Flavors = Flavors.DEFAULT_FLAVOR,
         variable_map: VariableMap | None = None,
         save_unoptimized_graph: bool = False,
         known_patterns: str | tuple[str, ...] | None = None,
@@ -5322,7 +5322,7 @@ class Clinic(Analysis, Serializable):
         node.statements.insert(0, lbl)
 
     @staticmethod
-    def _collect_externs(ail_graph, kb, variable_map: VariableMap, flavor: str | None):
+    def _collect_externs(ail_graph, kb, variable_map: VariableMap, flavor: Flavors | None):
         global_vars = kb.dec_variables.get_global_manager(flavor).get_variables()
         walker = ailment.AILBlockRewriter()
         variables = set()
@@ -6491,7 +6491,7 @@ class Clinic(Analysis, Serializable):
         clinic._cfg = cfg
 
         # Flavor.
-        clinic.flavor = msg.flavor if msg.HasField("flavor") else Flavors.DEFAULT_FLAVOR
+        clinic.flavor = Flavors(msg.flavor) if msg.HasField("flavor") else Flavors.DEFAULT_FLAVOR
 
         # CLEAN collections.
         clinic.vvar_to_vvar = dict(msg.vvar_to_vvar) if msg.vvar_to_vvar else None

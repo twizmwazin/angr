@@ -2,6 +2,8 @@
 # pylint: disable=missing-class-docstring,no-self-use,no-member,protected-access
 from __future__ import annotations
 
+from angr.enums import Flavors
+
 __package__ = __package__ or "tests.analyses.decompiler"  # pylint:disable=redefined-builtin
 
 import os
@@ -239,7 +241,7 @@ class TestPhoenixLastResortIsolation(unittest.TestCase):
         proj.analyses.RustSymbolRecovery()
         proj.analyses.TypeDBLoader()
 
-        dec = proj.analyses.Decompiler(0x410920, cfg=cfg.model, flavor="rust", fail_fast=True)
+        dec = proj.analyses.Decompiler(0x410920, cfg=cfg.model, flavor=Flavors.RUST_FLAVOR, fail_fast=True)
         assert dec.codegen is not None and dec.codegen.text is not None
         print_decompilation_result(dec)
 

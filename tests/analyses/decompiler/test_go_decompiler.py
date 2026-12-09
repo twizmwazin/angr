@@ -116,7 +116,12 @@ class GoDecompilationTarget(unittest.TestCase):
         for _ in range(cls.WARMUP_PASSES):
             for name in cls.FUNCS:
                 cls.proj.analyses.Decompiler(
-                    cls.addrs[name], cfg=cls.cfg.model, flavor="go", fail_fast=True, use_cache=False, regen_clinic=True
+                    cls.addrs[name],
+                    cfg=cls.cfg.model,
+                    flavor=Flavors.GO_FLAVOR,
+                    fail_fast=True,
+                    use_cache=False,
+                    regen_clinic=True,
                 )
         cls.codegens = {}
         cls.texts = {name: cls.decompile(name) for name in cls.FUNCS}
@@ -125,7 +130,7 @@ class GoDecompilationTarget(unittest.TestCase):
     def decompile(cls, name: str) -> str:
         func = cls.proj.kb.functions[cls.addrs[name]]
         fresh = {"use_cache": False, "regen_clinic": True} if cls.WARMUP_PASSES else {}
-        dec = cls.proj.analyses.Decompiler(func, cfg=cls.cfg.model, flavor="go", fail_fast=True, **fresh)
+        dec = cls.proj.analyses.Decompiler(func, cfg=cls.cfg.model, flavor=Flavors.GO_FLAVOR, fail_fast=True, **fresh)
         assert dec.codegen is not None, f"no codegen for {name}"
         assert isinstance(dec.codegen, GoStructuredCodeGenerator)
         assert dec.codegen.text
@@ -171,8 +176,8 @@ class TestBasicsGo122(GoDecompilationTarget):
 
     def check_prototypes_and_declarations(self):
         assert self.proj.is_go_binary
-        assert (self.addrs["main.fib"], "go") in self.proj.kb.decompilations
-        assert "go" in self.proj.kb.decompilations.all_flavors(self.addrs["main.fib"])
+        assert (self.addrs["main.fib"], Flavors.GO_FLAVOR) in self.proj.kb.decompilations
+        assert Flavors.GO_FLAVOR in self.proj.kb.decompilations.all_flavors(self.addrs["main.fib"])
         assert self.header(self.texts["main.parse"]) == "func main.parse(s string) (int, error) {"
         assert self.header(self.texts["main.divmod"]) == "func main.divmod(a int, b int) (int, int) {"
         assert self.header(self.texts["main.fib"]) == "func main.fib(n int) int {"
@@ -645,11 +650,13 @@ class TestHeaderWordPinsGo127Stripped(unittest.TestCase):
         passes += get_go_optimization_passes()
         passes.insert(passes.index(GoHeaderWordTypes) + 1, Recorder)
         # first pass: the ([]int) result is inferred from the return; second pass: rendered with it
-        proj.analyses.Decompiler(addr, cfg=cfg.model, flavor="go", fail_fast=True, use_cache=False, regen_clinic=True)
+        proj.analyses.Decompiler(
+            addr, cfg=cfg.model, flavor=Flavors.GO_FLAVOR, fail_fast=True, use_cache=False, regen_clinic=True
+        )
         dec = proj.analyses.Decompiler(
             addr,
             cfg=cfg.model,
-            flavor="go",
+            flavor=Flavors.GO_FLAVOR,
             fail_fast=True,
             use_cache=False,
             regen_clinic=True,
@@ -816,7 +823,7 @@ class TestPrototypeSpillingGo127Stripped(unittest.TestCase):
         binary = go_binary("go1.27.1", "iface_stripped")
         addr = go_func_addrs(binary, "main.init")["main.init"]
         proj, cfg = load_project_with_scoped_cfg(binary, addr, call_tree_depth=1)
-        proj.analyses.Decompiler(addr, cfg=cfg.model, flavor="go", fail_fast=True)
+        proj.analyses.Decompiler(addr, cfg=cfg.model, flavor=Flavors.GO_FLAVOR, fail_fast=True)
 
         protos = {
             f: f.get_prototype(Flavors.GO_FLAVOR)
@@ -848,7 +855,7 @@ class TestHeapClosureRecordOnStackGo127N(unittest.TestCase):
         binary = go_binary("go1.27.1", "closures_N")
         addr = go_func_addrs(binary, "main.counter")["main.counter"]
         proj, cfg = load_project_with_scoped_cfg(binary, addr, call_tree_depth=0)
-        dec = proj.analyses.Decompiler(addr, cfg=cfg.model, flavor="go", fail_fast=True)
+        dec = proj.analyses.Decompiler(addr, cfg=cfg.model, flavor=Flavors.GO_FLAVOR, fail_fast=True)
         assert dec.codegen is not None and dec.codegen.text.count("func(") >= 2  # both closures folded
 
         manager = proj.kb.dec_variables[addr]

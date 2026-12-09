@@ -28,7 +28,7 @@ class ReturnMaker(AILGraphWalker):
     """
 
     def __init__(
-        self, ail_manager, arch, function, ail_graph, flavor: str = Flavors.DEFAULT_FLAVOR, cc: SimCC | None = None
+        self, ail_manager, arch, function, ail_graph, flavor: Flavors = Flavors.DEFAULT_FLAVOR, cc: SimCC | None = None
     ):
         super().__init__(ail_graph, self._handler, replace_nodes=True)
         self.ail_manager = ail_manager

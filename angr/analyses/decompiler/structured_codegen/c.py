@@ -40,6 +40,7 @@ from angr.analyses.decompiler.structurer_nodes import (
 )
 from angr.analyses.decompiler.utils import structured_node_is_simple_return
 from angr.analyses.decompiler.variable_map import VariableMap
+from angr.enums import Flavors
 from angr.errors import UnsupportedNodeTypeError
 from angr.knowledge_plugins.cfg.memory_data import MemoryData, MemoryDataSort
 from angr.knowledge_plugins.functions import Function
@@ -3627,7 +3628,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
         show_local_types=True,
         comment_gotos=False,
         cstyle_null_cmp=True,
-        flavor=None,
+        flavor: Flavors | None = None,
         stmt_comments=None,
         expr_comments=None,
         show_externs=True,

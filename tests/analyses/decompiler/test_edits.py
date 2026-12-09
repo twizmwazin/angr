@@ -1,6 +1,8 @@
 # pylint: disable=missing-class-docstring,no-self-use,protected-access
 from __future__ import annotations
 
+from angr.enums import Flavors
+
 __package__ = __package__ or "tests.analyses.decompiler"  # pylint:disable=redefined-builtin
 
 import os
@@ -249,7 +251,7 @@ class TestTypes(unittest.TestCase):
         proj, func = load()
         set_function_prototype(proj, func, "int authenticate(char *user, char *pw)")
 
-        assert (func.addr, "pseudocode") not in proj.kb.decompilations
+        assert (func.addr, Flavors.DEFAULT_FLAVOR) not in proj.kb.decompilations
         assert not proj.kb.dec_variables.has_function_manager(func.addr)
 
     def test_set_function_prototype_applies_new_argument_names(self):

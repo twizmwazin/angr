@@ -2,6 +2,8 @@
 # pylint: disable=missing-class-docstring,no-self-use,no-member
 from __future__ import annotations
 
+from angr.enums import Flavors
+
 __package__ = __package__ or "tests.analyses.decompiler"  # pylint:disable=redefined-builtin
 
 import os
@@ -92,7 +94,9 @@ class TestGoCodegenHandlers(unittest.TestCase):
         # any binary will do: we only need a constructed Go code generator to drive handlers with
         proj = angr.Project(os.path.join(test_location, "x86_64", "fauxware"), auto_load_libs=False)
         cfg = proj.analyses.CFGFast(normalize=True, show_progressbar=False)
-        dec = proj.analyses.Decompiler(proj.kb.functions["main"], cfg=cfg.model, flavor="go", fail_fast=True)
+        dec = proj.analyses.Decompiler(
+            proj.kb.functions["main"], cfg=cfg.model, flavor=Flavors.GO_FLAVOR, fail_fast=True
+        )
         assert dec.codegen is not None
         assert isinstance(dec.codegen, GoStructuredCodeGenerator)
         cls.proj = proj
@@ -116,7 +120,9 @@ class TestGoCodegenHandlers(unittest.TestCase):
     def test_statement_handlers(self):
         proj = self.proj
         cfg = proj.kb.cfgs.get_most_accurate()
-        c_dec = proj.analyses.Decompiler(proj.kb.functions["main"], cfg=cfg, flavor="pseudocode", fail_fast=True)
+        c_dec = proj.analyses.Decompiler(
+            proj.kb.functions["main"], cfg=cfg, flavor=Flavors.DEFAULT_FLAVOR, fail_fast=True
+        )
         assert isinstance(c_dec.codegen, CStructuredCodeGenerator)
 
         missing = set(c_dec.codegen._handlers) - set(self.codegen._handlers)

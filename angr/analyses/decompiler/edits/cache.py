@@ -23,12 +23,12 @@ if TYPE_CHECKING:
     from angr.sim_type import SimType
 
 
-def get_cache(kb: KnowledgeBase, func_addr: int, flavor: str = Flavors.DEFAULT_FLAVOR) -> DecompilationCache | None:
+def get_cache(kb: KnowledgeBase, func_addr: int, flavor: Flavors = Flavors.DEFAULT_FLAVOR) -> DecompilationCache | None:
     """Return the cached decompilation for a function, or None if there is none."""
     return kb.decompilations.get((func_addr, flavor), None)
 
 
-def require_cache(kb: KnowledgeBase, func_addr: int, flavor: str = Flavors.DEFAULT_FLAVOR) -> DecompilationCache:
+def require_cache(kb: KnowledgeBase, func_addr: int, flavor: Flavors = Flavors.DEFAULT_FLAVOR) -> DecompilationCache:
     """Return the cached decompilation, raising NotDecompiledError if it is missing or empty."""
     cache = get_cache(kb, func_addr, flavor)
     if cache is None or cache.codegen is None:
@@ -42,7 +42,7 @@ def invalidate(
     kb: KnowledgeBase,
     func_addr: int,
     *,
-    flavors: Iterable[str] | None = None,
+    flavors: Iterable[Flavors] | None = None,
     drop_variables: bool = False,
 ) -> None:
     """
@@ -55,9 +55,9 @@ def invalidate(
                             names to take effect, but it discards every rename and manual type for
                             the function -- see :func:`snapshot_user_edits`.
     """
-    if flavors is None:
-        flavors = list(kb.decompilations.available_flavors(func_addr))
-    for flavor in flavors:
+    # every cache entry of the function goes, including ones filed under a key that is not a flavor
+    keys = kb.decompilations.available_flavors(func_addr) if flavors is None else flavors
+    for flavor in keys:
         kb.decompilations.discard((func_addr, flavor))
 
     if drop_variables and kb.dec_variables.has_function_manager(func_addr):

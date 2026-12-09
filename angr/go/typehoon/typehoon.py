@@ -50,7 +50,7 @@ class GoTypehoon(Typehoon):
         func_addr: int | str,
         var_to_typevars: dict[SimVariable, set[TypeVariable]],
         stack_offset_tvs: dict[int, TypeVariable] | None = None,
-        flavor: str | None = Flavors.GO_FLAVOR,
+        flavor: Flavors | None = Flavors.GO_FLAVOR,
     ) -> None:
         if not self.simtypes_solution:
             return

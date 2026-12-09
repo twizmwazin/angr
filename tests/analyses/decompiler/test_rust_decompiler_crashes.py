@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from angr.enums import Flavors
+
 __package__ = __package__ or "tests.analyses.decompiler"  # pylint:disable=redefined-builtin
 
 import os
@@ -24,7 +26,7 @@ def _decompile_rust(binary: str, func_addr: int, depth: int, rustc_version: str 
     proj.rustc_version = rustc_version
     proj.analyses.RustSymbolRecovery()
     proj.analyses.TypeDBLoader()
-    dec = proj.analyses.Decompiler(proj.kb.functions[func_addr], flavor="rust", fail_fast=True)
+    dec = proj.analyses.Decompiler(proj.kb.functions[func_addr], flavor=Flavors.RUST_FLAVOR, fail_fast=True)
     assert dec.codegen is not None and dec.codegen.text is not None
     return dec.codegen.text
 

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from sortedcontainers import SortedDict
 
 from angr.ailment.expression import Convert
+from angr.enums import Flavors
 from angr.sim_variable import (
     SimMemoryVariable,
     SimRegisterVariable,
@@ -165,8 +166,16 @@ class InstructionMapping:
 
 
 class BaseStructuredCodeGenerator:
-    def __init__(self, flavor=None, notes=None, expr_comments=None, stmt_comments=None, const_formats=None):
-        self.flavor = flavor
+    def __init__(
+        self,
+        flavor: Flavors | str | None = None,
+        notes=None,
+        expr_comments=None,
+        stmt_comments=None,
+        const_formats=None,
+    ):
+        # the decompilation flavor; a generator that is not a decompilation may carry a key of its own
+        self.flavor: Flavors | str | None = flavor
         self.text = None
         self.map_pos_to_node = None
         self.map_pos_to_addr = None

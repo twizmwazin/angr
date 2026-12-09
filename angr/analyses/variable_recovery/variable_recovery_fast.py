@@ -262,8 +262,8 @@ class VariableRecoveryFast(ForwardAnalysis, VariableRecoveryBase):  # pylint:dis
 
     Running this analysis on AIL graphs is deprecated. Use VariableRecoverySSA instead.
 
-    :param flavor:  The decompilation flavor on whose behalf variables are recovered. Only ``"rust"`` lifts types
-                    through the Rust type translator; ``None`` (the default) recovers C types.
+    :param flavor:  The decompilation flavor on whose behalf variables are recovered. Only ``Flavors.RUST_FLAVOR``
+                    lifts types through the Rust type translator; ``None`` (the default) recovers C types.
     """
 
     def __init__(
@@ -284,7 +284,7 @@ class VariableRecoveryFast(ForwardAnalysis, VariableRecoveryBase):  # pylint:dis
         stack_region_vars: dict[int, tuple[SimStackVariable, int]] | None = None,
         type_translator=None,
         variable_map=None,
-        flavor: str | None = None,
+        flavor: Flavors | None = None,
         multi_value_returns: bool = False,
     ):
         self._variable_map = variable_map

@@ -33,6 +33,7 @@ from angr.calling_conventions import (
 )
 from angr.code_location import ExternalCodeLocation
 from angr.codenode import BlockNode
+from angr.enums import Flavors
 from angr.errors import SimTranslationError
 from angr.knowledge_plugins.functions import Function
 from angr.knowledge_plugins.key_definitions.atoms import MemoryLocation, Register, SpOffset
@@ -142,7 +143,7 @@ class CallingConventionAnalysis(Analysis):
         collect_facts: bool = False,
         collect_facts_arg_uses: bool = False,
         collect_facts_arg_passthru: bool = False,
-        flavor: str | None = None,
+        flavor: Flavors | None = None,
     ):
         """
         :param flavor:  The decompilation flavor whose callee prototypes are consulted (None: the default flavor).

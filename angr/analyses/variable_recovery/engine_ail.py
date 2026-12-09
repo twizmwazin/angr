@@ -21,6 +21,7 @@ from angr.ailment.utils import is_lsb_extract, is_lsb_overwrite
 from angr.analyses.typehoon import typeconsts, typevars
 from angr.analyses.typehoon.translator import TypeTranslator
 from angr.engines.light.engine import SimEngineNostmtAIL, ail_binop_handler, ail_unop_handler
+from angr.enums import Flavors
 from angr.errors import SimMemoryMissingError
 from angr.procedures.stubs.format_parser import FormatParser, FormatSpecifier, ScanfFormatParser
 from angr.sim_type import SimTypeBottom, SimTypeFunction, SimTypePointer
@@ -127,7 +128,7 @@ class SimEngineVRAIL(
         func_ret_var: SimVariable | None = None,
         tv_manager: typevars.TypeVariableManager | None = None,
         variable_map=None,
-        flavor: str | None = None,
+        flavor: Flavors | None = None,
         stack_region_vars=None,
         multi_value_returns: bool = False,
         **kwargs,

@@ -2,6 +2,8 @@
 # pylint: disable=missing-class-docstring,no-self-use,line-too-long,protected-access
 from __future__ import annotations
 
+from angr.enums import Flavors
+
 __package__ = __package__ or "tests.knowledge_plugins"  # pylint:disable=redefined-builtin
 
 import os
@@ -264,19 +266,19 @@ class TestVariableManager(unittest.TestCase):
         vmi = dvm.get_function_manager(0x400000)
         assert vmi.flavor is None
         # unknown flavor is compatible with every flavor
-        assert dvm.has_function_manager_for_flavor(0x400000, "rust")
+        assert dvm.has_function_manager_for_flavor(0x400000, Flavors.RUST_FLAVOR)
         vmi.add_variable("stack", -8, SimStackVariable(-8, 8, ident="is_0"))
-        vmi.flavor = "rust"
-        assert dvm.has_function_manager_for_flavor(0x400000, "rust")
-        assert not dvm.has_function_manager_for_flavor(0x400000, "pseudocode")
-        assert not dvm.has_function_manager_for_flavor(0x400010, "rust")
+        vmi.flavor = Flavors.RUST_FLAVOR
+        assert dvm.has_function_manager_for_flavor(0x400000, Flavors.RUST_FLAVOR)
+        assert not dvm.has_function_manager_for_flavor(0x400000, Flavors.DEFAULT_FLAVOR)
+        assert not dvm.has_function_manager_for_flavor(0x400010, Flavors.RUST_FLAVOR)
 
         parsed = variable_manager_mod.VariableManagerInternal.parse(
             vmi.serialize(), variable_manager=dvm, func_addr=0x400000
         )
-        assert parsed.flavor == "rust"
-        assert dvm.copy().function_managers[0x400000].flavor == "rust"
-        assert pickle.loads(pickle.dumps(vmi)).flavor == "rust"
+        assert parsed.flavor == Flavors.RUST_FLAVOR
+        assert dvm.copy().function_managers[0x400000].flavor == Flavors.RUST_FLAVOR
+        assert pickle.loads(pickle.dumps(vmi)).flavor == Flavors.RUST_FLAVOR
 
         # data serialized before the flavor field existed loads as unknown flavor
         cmsg = vmi.serialize_to_cmessage()
@@ -298,41 +300,41 @@ class TestVariableManager(unittest.TestCase):
 
         # the unflavored global manager is the default flavor's, created lazily
         c_manager = dvm.global_manager
-        assert dvm.global_managers == {"pseudocode": c_manager}
-        assert c_manager.flavor == "pseudocode"
+        assert dvm.global_managers == {Flavors.DEFAULT_FLAVOR: c_manager}
+        assert c_manager.flavor == Flavors.DEFAULT_FLAVOR
         assert c_manager.func_addr is None
         assert dvm["global"] is c_manager
         assert dvm.get_global_manager(None) is c_manager
-        assert dvm.get_global_manager("pseudocode") is c_manager
+        assert dvm.get_global_manager(Flavors.DEFAULT_FLAVOR) is c_manager
 
         # another flavor gets its own, initially empty manager
         gvar = SimMemoryVariable(0x600000, 8, ident="gv_0")
         c_manager.add_variable("global", gvar.addr, gvar)
         c_manager.set_variable_type(gvar, SimTypeInt().with_arch(p.arch))
-        rust_manager = dvm.get_global_manager("rust")
+        rust_manager = dvm.get_global_manager(Flavors.RUST_FLAVOR)
         assert rust_manager is not c_manager
-        assert rust_manager.flavor == "rust"
+        assert rust_manager.flavor == Flavors.RUST_FLAVOR
         assert not rust_manager.get_variables()
-        assert dvm.get_global_manager("rust") is rust_manager
-        assert set(dvm.global_managers) == {"pseudocode", "rust"}
+        assert dvm.get_global_manager(Flavors.RUST_FLAVOR) is rust_manager
+        assert set(dvm.global_managers) == {Flavors.DEFAULT_FLAVOR, Flavors.RUST_FLAVOR}
         assert dvm.get_variable_accesses(gvar) == []
 
         # assignment replaces the default-flavor manager
         replacement = variable_manager_mod.VariableManagerInternal(dvm)
         dvm.global_manager = replacement
-        assert dvm.global_managers["pseudocode"] is replacement
-        assert replacement.flavor == "pseudocode"
-        dvm.global_managers["pseudocode"] = c_manager
+        assert dvm.global_managers[Flavors.DEFAULT_FLAVOR] is replacement
+        assert replacement.flavor == Flavors.DEFAULT_FLAVOR
+        dvm.global_managers[Flavors.DEFAULT_FLAVOR] = c_manager
 
         # copy and pickle keep every flavor
         copied = dvm.copy()
-        assert set(copied.global_managers) == {"pseudocode", "rust"}
-        assert copied.global_managers["pseudocode"].flavor == "pseudocode"
-        assert [v.ident for v in copied.global_managers["pseudocode"].get_variables()] == ["gv_0"]
-        assert copied.global_managers["rust"].flavor == "rust"
+        assert set(copied.global_managers) == {Flavors.DEFAULT_FLAVOR, Flavors.RUST_FLAVOR}
+        assert copied.global_managers[Flavors.DEFAULT_FLAVOR].flavor == Flavors.DEFAULT_FLAVOR
+        assert [v.ident for v in copied.global_managers[Flavors.DEFAULT_FLAVOR].get_variables()] == ["gv_0"]
+        assert copied.global_managers[Flavors.RUST_FLAVOR].flavor == Flavors.RUST_FLAVOR
         unpickled = pickle.loads(pickle.dumps(dvm))
-        assert set(unpickled.global_managers) == {"pseudocode", "rust"}
-        assert [v.ident for v in unpickled.global_managers["pseudocode"].get_variables()] == ["gv_0"]
+        assert set(unpickled.global_managers) == {Flavors.DEFAULT_FLAVOR, Flavors.RUST_FLAVOR}
+        assert [v.ident for v in unpickled.global_managers[Flavors.DEFAULT_FLAVOR].get_variables()] == ["gv_0"]
 
         # a protobuf global manager without a flavor (old data) is the default flavor's
         cmsg = c_manager.serialize_to_cmessage()
@@ -341,18 +343,18 @@ class TestVariableManager(unittest.TestCase):
         assert old.flavor is None
         dvm.set_global_manager(old.flavor, old)
         assert dvm.global_manager is old
-        assert old.flavor == "pseudocode"
+        assert old.flavor == Flavors.DEFAULT_FLAVOR
 
         # a pickle from before per-flavor global managers holds a single global_manager: the default flavor's
         state = dict(dvm.__dict__)
-        state["global_manager"] = state.pop("global_managers")["rust"]
+        state["global_manager"] = state.pop("global_managers")[Flavors.RUST_FLAVOR]
         legacy = variable_manager_mod.DecompilationVariableManager.__new__(
             variable_manager_mod.DecompilationVariableManager
         )
         legacy.__setstate__(state)
-        assert set(legacy.global_managers) == {"pseudocode"}
+        assert set(legacy.global_managers) == {Flavors.DEFAULT_FLAVOR}
         assert legacy.global_manager is rust_manager
-        assert rust_manager.flavor == "pseudocode"
+        assert rust_manager.flavor == Flavors.DEFAULT_FLAVOR
 
 
 if __name__ == "__main__":

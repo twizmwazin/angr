@@ -52,7 +52,7 @@ class Ssailification(Analysis):  # pylint:disable=abstract-method
         func_args: set[VirtualVariable] | None = None,
         rewrite_vvars: set[int] | None = None,
         vvar_id_start: int = 0,
-        flavor: str = Flavors.DEFAULT_FLAVOR,
+        flavor: Flavors = Flavors.DEFAULT_FLAVOR,
     ):
         """
         :param func:                            The subject of the analysis: a function, or a single basic block

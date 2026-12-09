@@ -297,7 +297,7 @@ def resolve_variable(
     display_name: str,
     *,
     codegen=None,
-    flavor: str = Flavors.DEFAULT_FLAVOR,
+    flavor: Flavors = Flavors.DEFAULT_FLAVOR,
 ) -> ResolvedVariable:
     """
     Resolve a name as it appears in the pseudocode to the underlying variable.

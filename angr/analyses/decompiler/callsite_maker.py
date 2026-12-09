@@ -64,7 +64,7 @@ class CallSiteMaker:
         reaching_definitions: SRDAModel | None = None,
         stack_pointer_tracker=None,
         x87_call_ftop: dict[int, int] | None = None,
-        flavor: str = Flavors.DEFAULT_FLAVOR,
+        flavor: Flavors = Flavors.DEFAULT_FLAVOR,
     ):
         self.project = project
         self.kb = project.kb

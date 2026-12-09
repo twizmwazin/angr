@@ -12,6 +12,7 @@ from cle.backends import ELF
 from angr import claripy
 from angr.calling_conventions import SimCC, SimReferenceArgument
 from angr.code_location import CodeLocation, ExternalCodeLocation
+from angr.enums import Flavors
 from angr.knowledge_plugins.functions import Function
 from angr.knowledge_plugins.key_definitions.atoms import Atom, MemoryLocation, Register, SpOffset
 from angr.knowledge_plugins.key_definitions.constants import ObservationPointType
@@ -283,13 +284,13 @@ class FunctionHandler:
     """
 
     # a class attribute too, for subclasses that do not call __init__()
-    flavor: str | None = None
+    flavor: Flavors | None = None
 
     def __init__(
         self,
         interfunction_level: int = 0,
         extra_impls: Iterable[type[FunctionHandler]] | None = None,
-        flavor: str | None = None,
+        flavor: Flavors | None = None,
     ):
         """
         :param interfunction_level: Maximum depth in to continue local function exploration
@@ -299,7 +300,7 @@ class FunctionHandler:
         """
 
         self.interfunction_level: int = interfunction_level
-        self.flavor: str | None = flavor
+        self.flavor: Flavors | None = flavor
 
         if extra_impls is None:
             return

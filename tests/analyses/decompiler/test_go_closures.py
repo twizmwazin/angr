@@ -2,6 +2,8 @@
 # pylint: disable=missing-class-docstring,no-self-use
 from __future__ import annotations
 
+from angr.enums import Flavors
+
 __package__ = __package__ or "tests.analyses.decompiler"  # pylint:disable=redefined-builtin
 
 import re
@@ -153,7 +155,7 @@ class TestStackClosureSelfReference(unittest.TestCase):
             mock.patch.object(GoRuntimeRewriter, "_context_offsets", offsets),
             mock.patch.object(GoRuntimeRewriter, "_stack_slot_assignment", staticmethod(slot_assignment)),
         ):
-            dec = proj.analyses.Decompiler(addr, cfg=cfg.model, flavor="go", fail_fast=True)
+            dec = proj.analyses.Decompiler(addr, cfg=cfg.model, flavor=Flavors.GO_FLAVOR, fail_fast=True)
         assert "end" in state
         text = dec.codegen.text
         assert "sort.Slice(items, main.sortItems.func1{cap_0: items})" in text, text

@@ -41,7 +41,7 @@ class TraversalAnalysis:
         variable_map=None,
         ail_manager=None,
         start_state_blocks: set[tuple[int, int]] | None = None,
-        flavor: str = Flavors.DEFAULT_FLAVOR,
+        flavor: Flavors = Flavors.DEFAULT_FLAVOR,
     ):
         self.project = project
         self._stackvars = stackvars

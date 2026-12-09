@@ -2,6 +2,8 @@
 # pylint: disable=missing-class-docstring,no-self-use,no-member
 from __future__ import annotations
 
+from angr.enums import Flavors
+
 __package__ = __package__ or "tests.analyses.decompiler"  # pylint:disable=redefined-builtin
 
 import os
@@ -58,7 +60,9 @@ class TestRustCodegenHandlers(unittest.TestCase):
         # any binary will do: we only need a constructed Rust code generator to drive handlers with
         proj = angr.Project(os.path.join(test_location, "x86_64", "fauxware"), auto_load_libs=False)
         cfg = proj.analyses.CFGFast(normalize=True, show_progressbar=False)
-        dec = proj.analyses[Decompiler].prep(fail_fast=True)(proj.kb.functions["main"], cfg=cfg.model, flavor="rust")
+        dec = proj.analyses[Decompiler].prep(fail_fast=True)(
+            proj.kb.functions["main"], cfg=cfg.model, flavor=Flavors.RUST_FLAVOR
+        )
         assert dec.codegen is not None
         cls.proj = proj
         cls.codegen = dec.codegen
@@ -74,7 +78,9 @@ class TestRustCodegenHandlers(unittest.TestCase):
         """A missing handler degrades silently, so guard the whole class rather than one node type at a time."""
         proj = self.proj
         cfg = proj.kb.cfgs.get_most_accurate()
-        c_dec = proj.analyses[Decompiler].prep(fail_fast=True)(proj.kb.functions["main"], cfg=cfg, flavor="pseudocode")
+        c_dec = proj.analyses[Decompiler].prep(fail_fast=True)(
+            proj.kb.functions["main"], cfg=cfg, flavor=Flavors.DEFAULT_FLAVOR
+        )
         assert c_dec.codegen is not None
 
         missing = set(c_dec.codegen._handlers) - set(self.codegen._handlers)
@@ -93,7 +99,7 @@ class TestRustCodegenHandlers(unittest.TestCase):
                 cfg = proj.analyses.CFGFast(normalize=True, data_references=True, show_progressbar=False)
                 proj.analyses.CompleteCallingConventions(recover_variables=True)
                 dec = proj.analyses[Decompiler].prep(fail_fast=True)(
-                    proj.kb.functions[function_addr], cfg=cfg.model, flavor="rust"
+                    proj.kb.functions[function_addr], cfg=cfg.model, flavor=Flavors.RUST_FLAVOR
                 )
                 assert dec.codegen is not None
                 text = dec.codegen.text
@@ -209,7 +215,7 @@ class TestRustCodegenHandlers(unittest.TestCase):
         proj, cfg = load_project_with_scoped_cfg(bin_path, 0x410920, expand_call_tree=False, run_ccc=False)
         proj.analyses.RustSymbolRecovery()
         proj.analyses.TypeDBLoader()
-        dec = proj.analyses[Decompiler].prep(fail_fast=True)(0x410920, cfg=cfg.model, flavor="rust")
+        dec = proj.analyses[Decompiler].prep(fail_fast=True)(0x410920, cfg=cfg.model, flavor=Flavors.RUST_FLAVOR)
         assert dec.codegen is not None and dec.codegen.text is not None
         print_decompilation_result(dec)
 
@@ -245,7 +251,7 @@ class TestRustCodegenHandlers(unittest.TestCase):
         bin_path = os.path.join(test_location, "x86_64", "langdetect_rust")
         proj, cfg = load_project_with_scoped_cfg(bin_path, 0x4C5FA0, expand_call_tree=False, run_ccc=False)
         proj.analyses.RustSymbolRecovery()
-        dec = proj.analyses[Decompiler].prep(fail_fast=True)(0x4C5FA0, cfg=cfg.model, flavor="rust")
+        dec = proj.analyses[Decompiler].prep(fail_fast=True)(0x4C5FA0, cfg=cfg.model, flavor=Flavors.RUST_FLAVOR)
         assert dec.codegen is not None and dec.codegen.text is not None
         print_decompilation_result(dec)
 
@@ -264,7 +270,9 @@ class TestRustStoreWidth(unittest.TestCase):
         # any binary will do: we only need a constructed Rust code generator to drive the handler with
         proj = angr.Project(os.path.join(test_location, "x86_64", "fauxware"), auto_load_libs=False)
         cfg = proj.analyses.CFGFast(normalize=True, show_progressbar=False)
-        dec = proj.analyses[Decompiler].prep(fail_fast=True)(proj.kb.functions["main"], cfg=cfg.model, flavor="rust")
+        dec = proj.analyses[Decompiler].prep(fail_fast=True)(
+            proj.kb.functions["main"], cfg=cfg.model, flavor=Flavors.RUST_FLAVOR
+        )
         assert isinstance(dec.codegen, RustStructuredCodeGenerator)
         cls.codegen = dec.codegen
 

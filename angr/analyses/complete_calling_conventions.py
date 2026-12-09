@@ -17,6 +17,7 @@ from angr.analyses.analysis import Analysis, register_analysis
 from angr.analyses.calling_convention import CallingConventionAnalysis
 from angr.analyses.cfg import CFGFast
 from angr.analyses.variable_recovery import VariableRecoveryFast
+from angr.enums import Flavors
 from angr.errors import AngrRuntimeError
 from angr.knowledge_plugins.cfg import CFGModel
 from angr.knowledge_plugins.functions.function import PrototypeSource
@@ -79,7 +80,7 @@ class CompleteCallingConventionsAnalysis(Analysis):
         auto_start: bool = True,
         func_graphs: dict[int, networkx.DiGraph] | None = None,
         target_functions: set[int] | None = None,
-        flavor: str | None = None,
+        flavor: Flavors | None = None,
         clear_func_graphs: bool = True,
     ):
         """

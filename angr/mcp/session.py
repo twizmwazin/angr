@@ -26,13 +26,13 @@ if TYPE_CHECKING:
 
 l = logging.getLogger(__name__)
 
-AVAILABLE_FLAVORS: tuple[str, ...] = tuple(str(f) for f in Flavors)
+AVAILABLE_FLAVORS: tuple[Flavors, ...] = tuple(Flavors)
 
 
-def parse_flavor(flavor: str) -> str:
+def parse_flavor(flavor: str) -> Flavors:
     """Validate a decompilation flavor name, naming the valid ones on failure."""
     try:
-        return str(Flavors(flavor))
+        return Flavors(flavor)
     except ValueError as e:
         raise InvalidArgumentError(
             f"Unknown decompilation flavor {flavor!r}. Valid flavors: {', '.join(AVAILABLE_FLAVORS)}."
@@ -130,10 +130,10 @@ class ProjectSession:
     # SHA-256 of the loaded file, so a client on another filesystem view can verify identity
     sha256: str = ""
     # project-wide decompilation flavor; decompile_function may override it per call
-    flavor: str = Flavors.DEFAULT_FLAVOR
+    flavor: Flavors = Flavors.DEFAULT_FLAVOR
     lock: threading.RLock = field(default_factory=threading.RLock, repr=False, compare=False)
 
-    def set_flavor(self, flavor: str) -> str:
+    def set_flavor(self, flavor: str) -> Flavors:
         """Set the project-wide decompilation flavor and return the previous one."""
         previous = self.flavor
         self.flavor = parse_flavor(flavor)

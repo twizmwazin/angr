@@ -5,6 +5,7 @@ import os
 from unittest import TestCase, main
 
 import angr
+from angr.enums import Flavors
 
 binaries_base = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "..", "binaries", "tests")
 
@@ -21,7 +22,7 @@ class TestVectorConversions(TestCase):
         proj.analyses.CompleteCallingConventions()
 
         for name, intrinsic in expected.items():
-            for flavor in ("pseudocode", "rust"):
+            for flavor in (Flavors.DEFAULT_FLAVOR, Flavors.RUST_FLAVOR):
                 dec = proj.analyses.Decompiler(proj.kb.functions[name], cfg=cfg.model, flavor=flavor)
                 assert dec.codegen is not None, f"{name} ({flavor}) failed to decompile"
                 text = dec.codegen.text

@@ -54,7 +54,7 @@ class TestFlavorSetting:
         result = set_decompilation_flavor(project_id, "rust")
         assert result == {"project_id": project_id, "previous_flavor": "pseudocode", "flavor": "rust"}
         assert get_decompilation_flavor(project_id)["flavor"] == "rust"
-        assert get_session_manager().get_session(project_id).flavor == "rust"
+        assert get_session_manager().get_session(project_id).flavor is Flavors.RUST_FLAVOR
 
     def test_unknown_flavor_names_the_valid_ones(self, project_id):
         with pytest.raises(InvalidArgumentError, match="pseudocode, rust, go"):
@@ -77,8 +77,8 @@ class TestDecompileFlavor:
         assert get_decompilation_flavor(project_id)["flavor"] == "pseudocode"
         kb = get_session_manager().get_session(project_id).project.kb
         addr = int(result["function_address"], 16)
-        assert get_cache(kb, addr, "rust") is not None
-        assert get_cache(kb, addr, "pseudocode") is None
+        assert get_cache(kb, addr, Flavors.RUST_FLAVOR) is not None
+        assert get_cache(kb, addr, Flavors.DEFAULT_FLAVOR) is None
 
     def test_edits_follow_the_session_flavor(self, project_id):
         set_decompilation_flavor(project_id, "go")
@@ -95,8 +95,8 @@ class TestDecompileFlavor:
         assert "check_credentials" in after["code"]
         kb = get_session_manager().get_session(project_id).project.kb
         addr = int(after["function_address"], 16)
-        assert get_cache(kb, addr, "go") is not None
-        assert get_cache(kb, addr, "pseudocode") is None
+        assert get_cache(kb, addr, Flavors.GO_FLAVOR) is not None
+        assert get_cache(kb, addr, Flavors.DEFAULT_FLAVOR) is None
 
 
 class TestLanguageDetection:

@@ -10,6 +10,7 @@ from angr.analyses.decompiler.decompilation_cache import DecompilationCache
 from angr.analyses.decompiler.structured_codegen import DummyStructuredCodeGenerator
 from angr.analyses.decompiler.structured_codegen.base import CConstantType
 from angr.angrdb.models import DbDecompilationCache, DbStructuredCode
+from angr.enums import cache_flavor
 from angr.knowledge_plugins import StructuredCodeManager
 from angr.knowledge_plugins.structured_code import CacheKey, SpillingDecompilationDict
 
@@ -184,7 +185,7 @@ class StructuredCodeManagerSerializer:
             # move the serialized bytes directly into the LMDB backing store and register every cache as spilled,
             # instead of deserializing every cache and thrashing the LRU cache
             manager.cached.bulk_import_serialized(
-                [((db_cache.func_addr, db_cache.flavor), db_cache.blob) for db_cache in db_caches]
+                [((db_cache.func_addr, cache_flavor(db_cache.flavor)), db_cache.blob) for db_cache in db_caches]
             )
         else:
             for db_cache in db_caches:
@@ -194,7 +195,7 @@ class StructuredCodeManagerSerializer:
                     kb=kb,
                     function=kb.functions.get(db_cache.func_addr),
                 )
-                manager.cached[(db_cache.func_addr, db_cache.flavor)] = cache
+                manager.cached[(db_cache.func_addr, cache_flavor(db_cache.flavor))] = cache
 
         db_code_collection = session.query(DbStructuredCode).filter_by(kb=db_kb)
 
@@ -221,7 +222,7 @@ class StructuredCodeManagerSerializer:
 
             configuration = None
             dummy_codegen = DummyStructuredCodeGenerator(
-                db_code.flavor,
+                cache_flavor(db_code.flavor),
                 expr_comments=expr_comments,
                 stmt_comments=stmt_comments,
                 configuration=configuration,
@@ -231,6 +232,6 @@ class StructuredCodeManagerSerializer:
             cache.codegen = dummy_codegen
             cache.ite_exprs = set()
             cache.errors = db_code.errors.split("\n\n\n")
-            manager.cached[(db_code.func_addr, db_code.flavor)] = cache
+            manager.cached[(db_code.func_addr, cache_flavor(db_code.flavor))] = cache
 
         return manager

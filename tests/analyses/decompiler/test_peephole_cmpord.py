@@ -12,6 +12,7 @@ from angr.ailment.manager import Manager
 from angr.ailment.statement import ConditionalJump
 from angr.analyses.decompiler.condition_processor import ConditionProcessor
 from angr.analyses.decompiler.peephole_optimizations import CmpORDRewriter
+from angr.enums import Flavors
 from angr.rustylib.ailment import VEXIRSBConverter
 
 
@@ -132,7 +133,7 @@ class TestCmpORDRewriter(unittest.TestCase):
         data = bytes.fromhex("2c03000a4081000c386000014e800020386000004e800020")
         project = angr.load_shellcode(data, "ppc", load_address=0x1000)
         cfg = project.analyses.CFGFast(normalize=True)
-        for flavor in ("pseudocode", "rust"):
+        for flavor in (Flavors.DEFAULT_FLAVOR, Flavors.RUST_FLAVOR):
             with self.subTest(flavor=flavor):
                 dec = project.analyses.Decompiler(cfg.kb.functions[0x1000], cfg=cfg.model, flavor=flavor)
                 assert dec.codegen is not None and dec.codegen.text is not None

@@ -7,6 +7,7 @@ import unittest
 import angr
 from angr.analyses.decompiler.peephole_optimizations import PeepholeOptimizationStmtBase
 from angr.angrdb import AngrDB
+from angr.enums import Flavors
 from tests.common import bin_location
 
 test_location = os.path.join(bin_location, "tests")
@@ -63,7 +64,7 @@ class TestDecompilerErrors(unittest.TestCase):
         db.dump(db_file)
 
         p2 = AngrDB().load(db_file)
-        cached = p2.kb.decompilations[(main, "pseudocode")]
+        cached = p2.kb.decompilations[(main, Flavors.DEFAULT_FLAVOR)]
         assert cached.errors
 
         try:

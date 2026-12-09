@@ -4,6 +4,7 @@ import json
 import logging
 
 from angr.angrdb.models import DbCallsitePrototype
+from angr.enums import Flavors
 from angr.knowledge_plugins.callsite_prototypes import CallsitePrototypeKind, CallsitePrototypes
 from angr.knowledge_plugins.functions.function_parser import CallingConventionSerializer
 from angr.sim_type import SimType, SimTypeFunction
@@ -56,6 +57,6 @@ class CallsitePrototypesSerializer:
             proto = proto.with_arch(project.arch)
             assert isinstance(proto, SimTypeFunction)
             callsite_prototypes.set_prototype(
-                db_entry.addr, cc, proto, kind=CallsitePrototypeKind(db_entry.kind), flavor=db_entry.flavor
+                db_entry.addr, cc, proto, kind=CallsitePrototypeKind(db_entry.kind), flavor=Flavors(db_entry.flavor)
             )
         return callsite_prototypes

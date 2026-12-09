@@ -90,8 +90,10 @@ class TestFactCollector(unittest.TestCase):
         caller, callee = cfg.kb.functions[base_addr], cfg.kb.functions[base_addr + 0x10]
         callee.calling_convention = SimCCSystemVAMD64(project.arch)
         # a Go signature spells "no results" as None; the call clobbers rax, so the load before it is no return value
-        callee.set_prototype("go", SimTypeFunction([], None).with_arch(project.arch), source=PrototypeSource.SIGNATURES)
-        facts = project.analyses.FunctionFactCollector(caller, flavor="go")
+        callee.set_prototype(
+            Flavors.GO_FLAVOR, SimTypeFunction([], None).with_arch(project.arch), source=PrototypeSource.SIGNATURES
+        )
+        facts = project.analyses.FunctionFactCollector(caller, flavor=Flavors.GO_FLAVOR)
         assert facts.retval_size is None
         assert facts.retval_incidental
 

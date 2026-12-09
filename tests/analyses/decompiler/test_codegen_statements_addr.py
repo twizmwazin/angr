@@ -2,6 +2,8 @@
 # pylint: disable=missing-class-docstring,no-self-use
 from __future__ import annotations
 
+from angr.enums import Flavors
+
 __package__ = __package__ or "tests.analyses.decompiler"  # pylint:disable=redefined-builtin
 
 import os
@@ -46,13 +48,13 @@ class TestCodegenStatementsAddr(unittest.TestCase):
 
     def test_c_multi_statement_expression_has_addr(self):
         # sub_404230 renders a multi-statement expression, whose statement list used to have no address
-        codegen = self._decompile(os.path.join(test_location, "x86_64", "true"), 0x404230, "pseudocode")
+        codegen = self._decompile(os.path.join(test_location, "x86_64", "true"), 0x404230, Flavors.DEFAULT_FLAVOR)
         assert not _addressless_statement_lists(codegen.cfunc)
 
     def test_go_rewritten_statements_have_addr(self):
         # Name.IsBlank wraps a single-statement body into a list and hoists a ternary into an if-else
         path = os.path.join(test_location, "x86_64", "go", "go1.22.5", "basics")
-        codegen = self._decompile(path, 0x401840, "go")
+        codegen = self._decompile(path, 0x401840, Flavors.GO_FLAVOR)
         assert not _addressless_statement_lists(codegen.cfunc)
 
 

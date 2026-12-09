@@ -11,6 +11,7 @@ import unittest
 
 import angr
 from angr.analyses.decompiler.decompilation_cache import DecompilationCache
+from angr.enums import Flavors
 from tests.common import load_project_with_scoped_cfg
 
 from .test_go_decompiler import go_binary, go_func_addrs
@@ -76,7 +77,7 @@ class TestClinicRerun(unittest.TestCase):
     def test_single_run_sets_the_flag(self):
         proj, cfg = self._project()
         dec = proj.analyses.Decompiler(
-            self.addrs["main.report"], cfg=cfg.model, flavor="go", fail_fast=True, go_sigs_rerun=False
+            self.addrs["main.report"], cfg=cfg.model, flavor=Flavors.GO_FLAVOR, fail_fast=True, go_sigs_rerun=False
         )
         clinic = dec.clinic
         assert clinic is not None
@@ -89,12 +90,14 @@ class TestClinicRerun(unittest.TestCase):
         assert text is not None
         assert re.search(r"string\(\w+\.field_0\.field_20\(\w+\.field_8\)\)", text), text
         # a single run's output is stale by its own writes
-        assert proj.kb.go_signatures.stale_decompilations() == [(self.addrs["main.report"], "go")]
+        assert proj.kb.go_signatures.stale_decompilations() == [(self.addrs["main.report"], Flavors.GO_FLAVOR)]
 
     def test_rerun_reflects_what_the_first_run_learned(self):
         proj, cfg = self._project()
         sigs = proj.kb.go_signatures
-        dec = proj.analyses.Decompiler(self.addrs["main.report"], cfg=cfg.model, flavor="go", fail_fast=True)
+        dec = proj.analyses.Decompiler(
+            self.addrs["main.report"], cfg=cfg.model, flavor=Flavors.GO_FLAVOR, fail_fast=True
+        )
         assert dec.go_sigs_updated
         # the second run started from the records the first one wrote and changed nothing more
         assert dec.clinic is not None
@@ -107,7 +110,7 @@ class TestClinicRerun(unittest.TestCase):
         assert not re.search(r"^    var \w+ [^/]*// (rbx|rcx|rdi|rsi|r8|r9|r10|r11)$", text, re.MULTILINE), text
 
         # the cache remembers the state the output reflects
-        cache = proj.kb.decompilations[(self.addrs["main.report"], "go")]
+        cache = proj.kb.decompilations[(self.addrs["main.report"], Flavors.GO_FLAVOR)]
         assert cache.go_sigs_version == sigs.version and cache.go_sigs_deps == dec.clinic.go_sigs_deps
         assert sigs.is_current(cache) and sigs.stale_decompilations() == []
 
@@ -128,7 +131,7 @@ class TestClinicRerun(unittest.TestCase):
         assert cache.go_sigs_deps is not None
         consulted = next(k for k in cache.go_sigs_deps if k.startswith("callsite:"))
         sigs.set_callsite_inferred(int(consulted[9:], 16), caller_results={0: ("[]byte", 3)})
-        assert sigs.stale_decompilations() == [(self.addrs["main.report"], "go")]
+        assert sigs.stale_decompilations() == [(self.addrs["main.report"], Flavors.GO_FLAVOR)]
 
 
 if __name__ == "__main__":

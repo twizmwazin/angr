@@ -2,6 +2,8 @@
 # pylint:disable=missing-class-docstring,no-self-use
 from __future__ import annotations
 
+from angr.enums import Flavors
+
 __package__ = __package__ or "tests.analyses.decompiler"  # pylint:disable=redefined-builtin
 
 import os
@@ -71,7 +73,7 @@ class TestWalkerDescendsIntoVectorConverts(unittest.TestCase):
             assert any(node is convert.operand for node in visited)
 
     def test_rust_walker_visits_operand(self):
-        dec = self.proj.analyses.Decompiler(self.func, cfg=self.cfg.model, flavor="rust")
+        dec = self.proj.analyses.Decompiler(self.func, cfg=self.cfg.model, flavor=Flavors.RUST_FLAVOR)
         _RustCollector.visited = []
         _RustCollector.handle(dec.codegen.rust_func)
         visited = _RustCollector.visited

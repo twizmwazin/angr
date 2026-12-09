@@ -488,7 +488,7 @@ class TestDb(unittest.TestCase):
         # every flavor's global manager is stored (func_addr -1) and restored under its flavor key
         proj = angr.Project(os.path.join(test_location, "x86_64", "fauxware"), auto_load_libs=False)
         dvm = proj.kb.dec_variables
-        for flavor, ident in (("pseudocode", "gv_c"), ("rust", "gv_rust")):
+        for flavor, ident in ((Flavors.DEFAULT_FLAVOR, "gv_c"), (Flavors.RUST_FLAVOR, "gv_rust")):
             manager = dvm.get_global_manager(flavor)
             manager.add_variable("global", 0x601000, SimMemoryVariable(0x601000, 8, ident=ident))
 
@@ -501,8 +501,8 @@ class TestDb(unittest.TestCase):
         assert len(global_rows) == 2
 
         new_dvm = AngrDB(nullpool=True).load(db_file).kb.dec_variables
-        assert set(new_dvm.global_managers) == {"pseudocode", "rust"}
-        for flavor, ident in (("pseudocode", "gv_c"), ("rust", "gv_rust")):
+        assert set(new_dvm.global_managers) == {Flavors.DEFAULT_FLAVOR, Flavors.RUST_FLAVOR}
+        for flavor, ident in ((Flavors.DEFAULT_FLAVOR, "gv_c"), (Flavors.RUST_FLAVOR, "gv_rust")):
             manager = new_dvm.global_managers[flavor]
             assert manager.flavor == flavor
             assert [v.ident for v in manager.get_variables()] == [ident]
@@ -818,24 +818,24 @@ class TestDb(unittest.TestCase):
             dec = proj.analyses.Decompiler(func)
             assert dec.codegen is not None and dec.codegen.text is not None
 
-            cache = proj.kb.decompilations[(func.addr, "pseudocode")]
+            cache = proj.kb.decompilations[(func.addr, Flavors.DEFAULT_FLAVOR)]
             assert cache.version == angr.__version__
             assert cache.timestamp > 0
 
             # add an unserializable cache; it must round-trip through the legacy structured_code table
             dummy_cache = DecompilationCache(0xDEAD)
-            dummy_cache.codegen = DummyStructuredCodeGenerator("pseudocode", stmt_comments={0x1000: "hi"})
-            proj.kb.decompilations[(0xDEAD, "pseudocode")] = dummy_cache
+            dummy_cache.codegen = DummyStructuredCodeGenerator(Flavors.DEFAULT_FLAVOR, stmt_comments={0x1000: "hi"})
+            proj.kb.decompilations[(0xDEAD, Flavors.DEFAULT_FLAVOR)] = dummy_cache
 
             new_proj = self._roundtrip_angrdb(proj, db_file)
 
-            new_cache = new_proj.kb.decompilations[(func.addr, "pseudocode")]
+            new_cache = new_proj.kb.decompilations[(func.addr, Flavors.DEFAULT_FLAVOR)]
             assert not isinstance(new_cache.codegen, DummyStructuredCodeGenerator)
             assert new_cache.codegen.text == dec.codegen.text
             assert new_cache.version == cache.version
             assert new_cache.timestamp == cache.timestamp
 
-            new_dummy = new_proj.kb.decompilations[(0xDEAD, "pseudocode")]
+            new_dummy = new_proj.kb.decompilations[(0xDEAD, Flavors.DEFAULT_FLAVOR)]
             assert isinstance(new_dummy.codegen, DummyStructuredCodeGenerator)
             assert new_dummy.codegen.stmt_comments == {0x1000: "hi"}
 
@@ -896,11 +896,14 @@ class TestDb(unittest.TestCase):
                 backing = new_proj.kb.decompilations.cached
                 assert isinstance(backing, SpillingDecompilationDict)
                 # both caches were imported as bytes and registered as spilled, not deserialized
-                assert backing._spilled == {(auth_func.addr, "pseudocode"), (main_func.addr, "pseudocode")}
+                assert backing._spilled == {
+                    (auth_func.addr, Flavors.DEFAULT_FLAVOR),
+                    (main_func.addr, Flavors.DEFAULT_FLAVOR),
+                }
                 assert len(backing._cache) == 0
 
                 # accessing a spilled cache deserializes it lazily
-                new_cache = new_proj.kb.decompilations[(auth_func.addr, "pseudocode")]
+                new_cache = new_proj.kb.decompilations[(auth_func.addr, Flavors.DEFAULT_FLAVOR)]
                 assert new_cache.codegen.text == auth_dec.codegen.text
 
     def test_angrdb_decompilation_load_variables(self):
@@ -954,7 +957,7 @@ class TestDb(unittest.TestCase):
             assert reloaded.kb.dec_variables[func2.addr].variable_to_types
 
             # the cached codegen re-renders identically (what angr-management does on display/edit)
-            cached = reloaded.kb.decompilations[(func2.addr, "pseudocode")]
+            cached = reloaded.kb.decompilations[(func2.addr, Flavors.DEFAULT_FLAVOR)]
             assert cached.codegen is not None
             assert cached.codegen.text == original_text  # stored text
             cached.codegen.regenerate_text()
@@ -1121,7 +1124,7 @@ class TestDb(unittest.TestCase):
         assert arg0.pts_to.name == "IO_REMOVE_LOCK"
 
         # the cached decompilation and a fresh decompilation on the reloaded project both match the original
-        cached = new_proj.kb.decompilations[(func_addr, "pseudocode")]
+        cached = new_proj.kb.decompilations[(func_addr, Flavors.DEFAULT_FLAVOR)]
         assert cached.codegen is not None
         assert cached.codegen.text == text
 
@@ -1209,8 +1212,8 @@ class TestDb(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             new_cp = self._roundtrip_angrdb(proj, os.path.join(td, "fauxware.adb")).kb.callsite_prototypes
             assert len(new_cp) == 3
-            assert sorted(new_cp.flavors) == sorted(["pseudocode", Flavors.RUST_FLAVOR])
-            for flavor in ("pseudocode", Flavors.RUST_FLAVOR):
+            assert sorted(new_cp.flavors) == sorted([Flavors.DEFAULT_FLAVOR, Flavors.RUST_FLAVOR])
+            for flavor in (Flavors.DEFAULT_FLAVOR, Flavors.RUST_FLAVOR):
                 old = sorted((a, k.value, str(p)) for a, k, _, p in cp.items(flavor))
                 new = sorted((a, k.value, str(p)) for a, k, _, p in new_cp.items(flavor))
                 assert new == old

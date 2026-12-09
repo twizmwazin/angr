@@ -39,6 +39,7 @@ from angr.analyses.typehoon.typevars import (
 )
 from angr.claripy.annotation import Annotation
 from angr.codenode import CodeNode
+from angr.enums import Flavors
 from angr.errors import AngrMissingTypeError, AngrRuntimeError
 from angr.go.typehoon.hints import collect_call_result_hints, collect_closure_context_hints
 from angr.knowledge_plugins.functions.function import Function
@@ -132,7 +133,7 @@ class VariableRecoveryBase(Analysis):
         vvar_to_vvar: dict[int, int] | None = None,
         func_graph: networkx.DiGraph[CodeNode] | networkx.DiGraph[ailment.Block] | None = None,
         entry_node_addr: int | ailment.Address | None = None,
-        flavor: str | None = None,
+        flavor: Flavors | None = None,
     ):
         self.function = func
         self.func_graph = func_graph

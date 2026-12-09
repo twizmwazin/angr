@@ -376,12 +376,12 @@ class GoSignatures(KnowledgeBasePlugin):
         """Whether the decompilation in ``cache`` (a DecompilationCache) reflects the current inference records."""
         return self.deps_current(cache.go_sigs_deps, cache.go_sigs_version)
 
-    def stale_decompilations(self, kb=None) -> list[tuple[int, str]]:
+    def stale_decompilations(self, kb=None) -> list[tuple[int, Flavors]]:
         """The ``(addr, flavor)`` keys of the Go decompilations in ``kb.decompilations`` that are out of date."""
         kb = kb if kb is not None else self._kb
         stale = []
         for key in list(kb.decompilations.cached):
-            if key[1] != "go":
+            if key[1] != Flavors.GO_FLAVOR:
                 continue
             cache = kb.decompilations.get(key)
             if cache is not None and not self.is_current(cache):

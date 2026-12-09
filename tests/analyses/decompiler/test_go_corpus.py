@@ -6,6 +6,8 @@ A scoped CFG of these binaries costs several seconds, so each class builds one a
 
 from __future__ import annotations
 
+from angr.enums import Flavors
+
 __package__ = __package__ or "tests.analyses.decompiler"  # pylint:disable=redefined-builtin
 
 import os
@@ -78,7 +80,7 @@ class TestGoCorpusLinuxAmd64(CorpusChecks, GoDecompilationTarget):
         dec = self.proj.analyses.Decompiler(
             self.addrs["main.convert"],
             cfg=self.cfg.model,
-            flavor="go",
+            flavor=Flavors.GO_FLAVOR,
             fail_fast=True,
             use_cache=False,
             regen_clinic=True,

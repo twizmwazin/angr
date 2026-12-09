@@ -13,6 +13,7 @@ from angr.analyses.analysis import AnalysesHub, Analysis
 from angr.calling_conventions import SimCC, SimRegArg, SimStackArg, default_cc_for_project, is_x87_stack_arg
 from angr.codenode import BlockNode
 from angr.engines.vex.lifter import VEXLifter
+from angr.enums import Flavors
 from angr.knowledge_plugins.functions import Function, FunctionManager
 from angr.knowledge_plugins.functions.function import PrototypeSource
 from angr.project import Project
@@ -140,11 +141,11 @@ def get_fact_collector_config(project: Project) -> FactCollectorConfig:
     return config
 
 
-def _callee_proto(func: Function, flavor: str | None) -> SimTypeFunction | None:
+def _callee_proto(func: Function, flavor: Flavors | None) -> SimTypeFunction | None:
     return func.get_prototype(flavor)
 
 
-def _callee_proto_deref(func: Function, flavor: str | None) -> SimTypeFunction | None:
+def _callee_proto_deref(func: Function, flavor: Flavors | None) -> SimTypeFunction | None:
     proto = func.get_prototype(flavor)
     if proto is None or func.prototype_libname is None or not func.uses_default_prototype_for(flavor):
         # a non-default flavor's own prototype is not from a C library
@@ -160,7 +161,7 @@ class FactCollectorCallbacks:
     create a reference cycle and impacts GC performance.
     """
 
-    def __init__(self, project: Project, functions: FunctionManager, flavor: str | None):
+    def __init__(self, project: Project, functions: FunctionManager, flavor: Flavors | None):
         self._project = project
         self._functions = functions
         self._flavor = flavor
@@ -264,7 +265,7 @@ class FactCollector(Analysis):
         max_depth: int = 100,
         track_arg_uses: bool = False,
         track_arg_passthru: bool = False,
-        flavor: str | None = None,
+        flavor: Flavors | None = None,
     ):
         self.function = func
         # the decompilation flavor whose callee prototypes are consulted

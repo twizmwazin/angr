@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from angr.analyses.analysis import AnalysesHub
 from angr.analyses.typehoon.typehoon import Typehoon
 from angr.analyses.typehoon.typevars import TypeVariable, TypeVariableManager
+from angr.enums import Flavors
 from angr.rust.sim_type import RustSimTypeInt
 from angr.rust.typehoon.translator import RustTypeTranslator
 from angr.sim_type import SimStruct, SimTypeArray, SimTypeBottom, SimTypePointer
@@ -49,7 +50,7 @@ class RustTypehoon(Typehoon):
         func_addr: int | str,
         var_to_typevars: dict[SimVariable, set[TypeVariable]],
         stack_offset_tvs: dict[int, TypeVariable] | None = None,
-        flavor: str | None = None,
+        flavor: Flavors | None = None,
     ) -> None:
 
         if not self.simtypes_solution:

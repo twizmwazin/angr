@@ -29,6 +29,7 @@ from angr.analyses.decompiler.edits import (
     set_variable_type,
 )
 from angr.analyses.decompiler.edits.ops import _parse_type
+from angr.enums import Flavors
 
 from .errors import InvalidArgumentError
 from .server import _as_tool_error, _get_session, _require_cfg, _serialized, mcp
@@ -479,7 +480,7 @@ def set_type(
     return _run(project_id, items, TYPE_KINDS, apply_item, dry_run=dry_run, stop_on_error=stop_on_error, post=post)
 
 
-def _set_return_type(proj, func: Function, type_text: str, flavor: str):
+def _set_return_type(proj, func: Function, type_text: str, flavor: Flavors):
     """Replace only the return type, keeping the argument list."""
     proto = func.get_prototype(flavor)
     if proto is None:

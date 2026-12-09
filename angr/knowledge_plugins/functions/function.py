@@ -57,7 +57,7 @@ if TYPE_CHECKING:
 l = logging.getLogger(name=__name__)
 
 
-def _flavor_key(flavor: str | None) -> str:
+def _flavor_key(flavor: Flavors | None) -> Flavors:
     return Flavors.DEFAULT_FLAVOR if flavor is None else flavor
 
 
@@ -227,8 +227,8 @@ class Function(Serializable):
         "tags",
     )
 
-    _prototypes: dict[str, SimTypeFunction | None]
-    _prototype_sources: dict[str, PrototypeSource]
+    _prototypes: dict[Flavors, SimTypeFunction | None]
+    _prototype_sources: dict[Flavors, PrototypeSource]
 
     def __init__(
         self,
@@ -397,8 +397,8 @@ class Function(Serializable):
         # (e.g., when loaded from a library definition or an angrdb); they are dereferenced lazily on the first read.
         self._prototypes = {Flavors.DEFAULT_FLAVOR: prototype}
         self._prototype_sources = {Flavors.DEFAULT_FLAVOR: prototype_source}
-        self._prototypes_resolved: set[str] = set()
-        self._prototype_ref_warned: set[str] = set()
+        self._prototypes_resolved: set[Flavors] = set()
+        self._prototype_ref_warned: set[Flavors] = set()
         self._prototype_libname = prototype_libname
         # Whether this function returns or not. `None` means it's not determined yet
         self._returning = None
@@ -489,7 +489,7 @@ class Function(Serializable):
     #
 
     @property
-    def prototypes(self) -> dict[str, SimTypeFunction | None]:
+    def prototypes(self) -> dict[Flavors, SimTypeFunction | None]:
         """
         A snapshot of every flavor's prototype, keyed by decompilation flavor. Write through set_prototype(); the
         default-flavor entry is also exposed as .prototype.
@@ -497,7 +497,7 @@ class Function(Serializable):
         return {flavor: self._resolved_prototype(flavor) for flavor in self._prototypes}
 
     @property
-    def prototype_sources(self) -> dict[str, PrototypeSource]:
+    def prototype_sources(self) -> dict[Flavors, PrototypeSource]:
         """A snapshot of every flavor's prototype source; the default-flavor entry is also exposed as .prototype_source."""
         return dict(self._prototype_sources)
 
@@ -509,7 +509,7 @@ class Function(Serializable):
     def prototype(self, proto: SimTypeFunction | None):
         self.set_prototype(Flavors.DEFAULT_FLAVOR, proto)
 
-    def get_prototype(self, flavor: str | None) -> SimTypeFunction | None:
+    def get_prototype(self, flavor: Flavors | None) -> SimTypeFunction | None:
         """
         The prototype a decompilation of the given flavor should use: the flavor's own entry, or the C prototype when
         the flavor has none. The C flavor never falls back to another flavor.
@@ -519,16 +519,16 @@ class Function(Serializable):
             key = Flavors.DEFAULT_FLAVOR
         return self._resolved_prototype(key)
 
-    def has_prototype_for_flavor(self, flavor: str | None) -> bool:
+    def has_prototype_for_flavor(self, flavor: Flavors | None) -> bool:
         """Whether the flavor has its own entry (as opposed to falling back to the C prototype)."""
         return _flavor_key(flavor) in self._prototypes
 
-    def uses_default_prototype_for(self, flavor: str | None) -> bool:
+    def uses_default_prototype_for(self, flavor: Flavors | None) -> bool:
         """Whether get_prototype(flavor) is the default flavor's (C) prototype, e.g., to dereference it by library."""
         key = _flavor_key(flavor)
         return key == Flavors.DEFAULT_FLAVOR or key not in self._prototypes
 
-    def get_prototype_source(self, flavor: str | None) -> PrototypeSource:
+    def get_prototype_source(self, flavor: Flavors | None) -> PrototypeSource:
         """The source of the prototype get_prototype(flavor) returns."""
         key = _flavor_key(flavor)
         if key not in self._prototypes:
@@ -537,7 +537,7 @@ class Function(Serializable):
 
     @dirty_func
     def set_prototype(
-        self, flavor: str | None, proto: SimTypeFunction | None, source: PrototypeSource | None = None
+        self, flavor: Flavors | None, proto: SimTypeFunction | None, source: PrototypeSource | None = None
     ) -> None:
         """
         Set the prototype of a flavor. A flavor's first entry starts with the source of the prototype it used to fall
@@ -574,7 +574,7 @@ class Function(Serializable):
         if source is not None:
             self._prototype_sources[key] = source
 
-    def set_prototype_source(self, flavor: str | None, source: PrototypeSource) -> None:
+    def set_prototype_source(self, flavor: Flavors | None, source: PrototypeSource) -> None:
         """Set the source of a flavor's prototype; a flavor without an entry gets one that falls back to C's."""
         key = _flavor_key(flavor)
         if key not in self._prototypes:
@@ -586,7 +586,7 @@ class Function(Serializable):
         self.mark_dirty()
 
     @dirty_func
-    def clear_prototype(self, flavor: str | None) -> None:
+    def clear_prototype(self, flavor: Flavors | None) -> None:
         """Drop a flavor's own entry so that it falls back to the C prototype; clearing C sets it to None."""
         key = _flavor_key(flavor)
         if key == Flavors.DEFAULT_FLAVOR:
@@ -598,14 +598,14 @@ class Function(Serializable):
         self._prototypes_resolved.discard(key)
         self._prototype_ref_warned.discard(key)
 
-    def _resolved_prototype(self, key: str) -> SimTypeFunction | None:
+    def _resolved_prototype(self, key: Flavors) -> SimTypeFunction | None:
         proto = self._prototypes[key]
         if proto is None or key in self._prototypes_resolved:
             return proto
         self._resolve_prototype(key)
         return self._prototypes[key]
 
-    def _resolve_prototype(self, key: str) -> None:
+    def _resolve_prototype(self, key: Flavors) -> None:
         """
         Dereference SimTypeRefs in the prototype using the loaded type collections. Unresolvable references are kept
         and retried on the next read.
@@ -646,7 +646,7 @@ class Function(Serializable):
     def is_prototype_guessed(self) -> bool:
         return self.is_prototype_guessed_for(Flavors.DEFAULT_FLAVOR)
 
-    def is_prototype_guessed_for(self, flavor: str | None) -> bool:
+    def is_prototype_guessed_for(self, flavor: Flavors | None) -> bool:
         return self.get_prototype_source(flavor) in {
             PrototypeSource.NONE,
             PrototypeSource.GUESSED,
@@ -662,14 +662,14 @@ class Function(Serializable):
         """
         return self.is_prototype_groundtruth_for(Flavors.DEFAULT_FLAVOR)
 
-    def is_prototype_groundtruth_for(self, flavor: str | None) -> bool:
+    def is_prototype_groundtruth_for(self, flavor: Flavors | None) -> bool:
         """is_prototype_groundtruth for the prototype get_prototype(flavor) returns."""
         return (
             self.get_prototype(flavor) is not None
             and self.get_prototype_source(flavor) > PrototypeSource.CCA_DECOMPILER
         )
 
-    def is_prototype_refinable_for(self, flavor: str | None) -> bool:
+    def is_prototype_refinable_for(self, flavor: Flavors | None) -> bool:
         """
         Check if the decompiler may refine the prototype of this function with the type evidence from its call sites.
 

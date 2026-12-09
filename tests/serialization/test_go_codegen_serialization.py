@@ -2,6 +2,8 @@
 # pylint: disable=missing-class-docstring,no-self-use,protected-access,no-member
 from __future__ import annotations
 
+from angr.enums import Flavors
+
 __package__ = __package__ or "tests.serialization"  # pylint:disable=redefined-builtin
 
 import copy
@@ -96,7 +98,7 @@ class _GoProgramSerialization:
         proj, cfg = load_project_with_scoped_cfg(path, addrs[0], extra_func_addrs=addrs[1:], call_tree_depth=0)
         cls.decompiled = []
         for addr in addrs:
-            dec = proj.analyses.Decompiler(addr, cfg=cfg.model, flavor="go")
+            dec = proj.analyses.Decompiler(addr, cfg=cfg.model, flavor=Flavors.GO_FLAVOR)
             assert isinstance(dec.codegen, GoStructuredCodeGenerator)
             cls.decompiled.append((proj, proj.kb.functions[addr], dec))
 
@@ -111,7 +113,7 @@ class _GoProgramSerialization:
         for proj, func, dec in self.decompiled:
             with self.subTest(func=func.name):
                 back = _assert_round_trips(dec.codegen, proj, func)
-                assert back.flavor == "go"
+                assert back.flavor == Flavors.GO_FLAVOR
                 assert back.cfunc is not None and dec.codegen.cfunc is not None
                 assert back.cfunc.idx == dec.codegen.cfunc.idx
 
@@ -185,8 +187,8 @@ class _GoProgramSerialization:
                     dec.cache.serialize(), project=proj, kb=proj.kb, function=func, cfg=dec.cache.cfg
                 )
                 assert back.parameters["optimization_passes"] == dec.cache.parameters["optimization_passes"]
-                proj.kb.decompilations[(func.addr, "go")] = back
-                again = proj.analyses.Decompiler(func, cfg=dec.cache.cfg, flavor="go")
+                proj.kb.decompilations[(func.addr, Flavors.GO_FLAVOR)] = back
+                again = proj.analyses.Decompiler(func, cfg=dec.cache.cfg, flavor=Flavors.GO_FLAVOR)
                 assert again.codegen is back.codegen
                 assert again.codegen.text == dec.codegen.text
 
@@ -195,7 +197,7 @@ class _GoProgramSerialization:
         d = SpillingDecompilationDict(proj.kb, cache_limit=0)
         for _, func, dec in self.decompiled:
             with self.subTest(func=func.name):
-                key = (func.addr, "go")
+                key = (func.addr, Flavors.GO_FLAVOR)
                 d[key] = dec.cache
                 assert key in d._spilled
                 assert not d._unspillable
@@ -284,7 +286,9 @@ class TestGoNodesNoFixtureProduces(unittest.TestCase):
         cls.func = cls.proj.kb.functions["main"]
 
     def _codegen(self) -> GoStructuredCodeGenerator:
-        cg = self.proj.analyses.Decompiler(self.func, cfg=self.cfg.model, flavor="go", use_cache=False).codegen
+        cg = self.proj.analyses.Decompiler(
+            self.func, cfg=self.cfg.model, flavor=Flavors.GO_FLAVOR, use_cache=False
+        ).codegen
         assert isinstance(cg, GoStructuredCodeGenerator)
         return cg
 

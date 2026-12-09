@@ -103,10 +103,10 @@ class VariableManagerInternal(Serializable):
         self.manager: VariableManager = manager
 
         self.func_addr = func_addr
-        # decompiler flavor (e.g., "pseudocode" or "rust") that populated this manager. None means unknown (created
+        # decompiler flavor (e.g., Flavors.RUST_FLAVOR) that populated this manager. None means unknown (created
         # outside decompilation or loaded from older data); the first decompilation that uses it adopts its flavor.
         # Global managers always know their flavor: it is the key they are stored under.
-        self.flavor: str | None = None
+        self.flavor: Flavors | None = None
 
         self._variables: OrderedSet[SimVariable] = OrderedSet()  # all variables that are added to any region
         self._global_region = KeyedRegion()
@@ -425,7 +425,7 @@ class VariableManagerInternal(Serializable):
     @classmethod
     def parse_from_cmessage(cls, cmsg, variable_manager=None, func_addr=None, **kwargs) -> VariableManagerInternal:  # pylint:disable=arguments-differ
         model = VariableManagerInternal(variable_manager, func_addr=func_addr)
-        model.flavor = cmsg.flavor if cmsg.HasField("flavor") else None
+        model.flavor = Flavors(cmsg.flavor) if cmsg.HasField("flavor") else None
 
         variable_by_ident = {}
 
@@ -1655,9 +1655,9 @@ class VariableManager(KnowledgeBasePlugin):
     """
 
     function_managers: dict[int, VariableManagerInternal] | SpillingVariableInternalDict
-    # global variables per decompilation flavor ("pseudocode", "rust", ...): names of globals come from
+    # global variables per decompilation flavor (default, Rust, ...): names of globals come from
     # labels and are flavor-independent, but their types are not. Created lazily by get_global_manager().
-    global_managers: dict[str, VariableManagerInternal]
+    global_managers: dict[Flavors, VariableManagerInternal]
 
     def __init__(self, kb):
         super().__init__(kb=kb)
@@ -1686,7 +1686,7 @@ class VariableManager(KnowledgeBasePlugin):
     def global_manager(self, manager: VariableManagerInternal) -> None:
         self.set_global_manager(None, manager)
 
-    def get_global_manager(self, flavor: str | None) -> VariableManagerInternal:
+    def get_global_manager(self, flavor: Flavors | None) -> VariableManagerInternal:
         """
         The global manager that a decompilation of the given flavor (None means the default flavor) reads and
         writes. A new flavor starts empty: global names are re-derived from labels, types are re-inferred.
@@ -1699,7 +1699,7 @@ class VariableManager(KnowledgeBasePlugin):
             self.global_managers[key] = manager
         return manager
 
-    def set_global_manager(self, flavor: str | None, manager: VariableManagerInternal) -> None:
+    def set_global_manager(self, flavor: Flavors | None, manager: VariableManagerInternal) -> None:
         key = Flavors.DEFAULT_FLAVOR if flavor is None else flavor
         manager.flavor = key
         self.global_managers[key] = manager
@@ -1741,7 +1741,7 @@ class VariableManager(KnowledgeBasePlugin):
     def has_function_manager(self, key: int) -> bool:
         return key in self.function_managers
 
-    def has_function_manager_for_flavor(self, key: int, flavor: str) -> bool:
+    def has_function_manager_for_flavor(self, key: int, flavor: Flavors) -> bool:
         """
         Whether a function manager exists and can be reused by a decompilation of the given flavor. A manager of
         unknown flavor (None) is compatible with any flavor.
