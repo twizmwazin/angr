@@ -46,7 +46,7 @@ from angr.utils.ssa import get_reg_offset_base_and_size
 from angr.utils.ssa.vvar_uses_collector import VVarUsesCollector
 
 from .result_widener import RET_FLOOR_TAG
-from .runtime_rewriter import classify_runtime_call
+from .runtime_rewriter import _CallFinder, classify_runtime_call
 from .value_fuser import _leaf_count, _load_base_and_offset
 
 if TYPE_CHECKING:
@@ -1105,7 +1105,7 @@ class _Values:
                     note(arg_vvar)
                     if i < len(args):
                         self.param_types[arg_vvar.varid] = args[i]
-        collector = _CallCollector()
+        collector = _CallFinder()
         for block in pass_._graph.nodes:
             collector.walk(block)
             for stmt in block.statements:
@@ -1133,23 +1133,13 @@ class _Values:
         return expr
 
 
-class _CallCollector(AILBlockViewer):
-    def __init__(self):
-        super().__init__()
-        self.calls: list[Call] = []
-
-    def _handle_Call(self, expr_idx, expr: Call, stmt_idx, stmt, block):
-        self.calls.append(expr)
-        super()._handle_Call(expr_idx, expr, stmt_idx, stmt, block)
-
-
 def _calls_a_function(expr: Expression) -> bool:
     """A call of a function, not one of the builtins or values (a closure, a boxed value) the Go passes spell as calls."""
     return isinstance(expr, Call) and not isinstance(expr.target, str) and "go_render" not in expr.tags
 
 
 def _function_calls(expr: Expression) -> list[Call]:
-    collector = _CallCollector()
+    collector = _CallFinder()
     collector.walk_expression(expr)
     return [call for call in collector.calls if _calls_a_function(call)]
 

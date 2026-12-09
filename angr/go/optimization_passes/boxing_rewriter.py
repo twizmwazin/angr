@@ -5,8 +5,6 @@ import struct
 from collections import Counter, OrderedDict
 from typing import cast
 
-import networkx
-
 from angr.ailment import AILBlockRewriter, Block, Statement
 from angr.ailment.expression import (
     ITE,
@@ -27,7 +25,7 @@ from angr.ailment.expression import (
     VirtualVariable,
 )
 from angr.ailment.expression import VirtualVariableCategory as VVC
-from angr.ailment.statement import Assignment, ConditionalJump, Jump, Label, Return, SideEffectStatement, Store
+from angr.ailment.statement import Assignment, ConditionalJump, Jump, Return, SideEffectStatement, Store
 from angr.analyses.decompiler.mixins.cfg_transformation_mixin import CFGTransformationMixin
 from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
 from angr.analyses.decompiler.variable_map import variable_map_of
@@ -46,11 +44,11 @@ from angr.go.sim_type import (
     GoSimTypeString,
     GoSimTypeUnsafePointer,
 )
-from angr.go.utils.graph import conditional_pred
-from angr.go.utils.names import call_target_name, normalize_go_func_name
+from angr.go.utils.graph import conditional_pred, dominates, only_spills, prune_dead_end
+from angr.go.utils.names import call_target_name
 from angr.go.utils.types import go_type_name_at
 from angr.utils.ail import get_terminal_call
-from angr.utils.go_runtime import GO_ASSERT_PANIC_NAMES
+from angr.utils.go_runtime import GO_ASSERT_PANIC_NAMES, normalize_go_func_name
 
 l = logging.getLogger(__name__)
 
@@ -213,7 +211,7 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
             if call is None:
                 continue
             name = self._callee(cast(Call, call))
-            if name not in GO_ASSERT_PANIC_NAMES or not _only_spills(block):
+            if name not in GO_ASSERT_PANIC_NAMES or not only_spills(block):
                 continue
             cond_block = conditional_pred(self._graph, block)
             if cond_block is None:
@@ -224,23 +222,12 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
             if not self.remove_block(block):
                 continue
             for pred in preds:
-                self._prune_dead_end(pred)
+                prune_dead_end(self, pred)
             changed = True
             if check is not None:
                 self._substitute_assertion(cond_block, *check)
             l.debug("Removed assertion sink at %#x of %s", block.addr, self._func.name)
         return changed
-
-    def _prune_dead_end(self, block: Block) -> None:
-        while (
-            block in self._graph
-            and self._graph.out_degree(block) == 0
-            and all(isinstance(stmt, Label) for stmt in block.statements)
-        ):
-            preds = list(self._graph.predecessors(block))
-            if not self.remove_block(block) or len(preds) != 1:
-                return
-            block = preds[0]
 
     def _match_assertion(self, cond, args: list):
         """(holder, its data word, concrete type, interface type) for ``x.tab == T`` guarding a panicdottype* sink."""
@@ -305,7 +292,7 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
         subst = _AssertionSubstituter(self, cond_block, data, val, pointer_shaped, size)
         for block in list(self._graph.nodes):
             # reads are guarded when their block is; a phi's entry when the block it comes from is
-            subst.guarded = block is not cond_block and self._dominates(cond_block, block)
+            subst.guarded = block is not cond_block and dominates(self, cond_block, block)
             subst.walk(block)
         if not subst.count:
             return
@@ -330,22 +317,6 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
         varid = self.vvar_id_start
         self.vvar_id_start += 1
         return varid
-
-    def _dominates(self, a: Block, b: Block) -> bool:
-        idoms = self._idoms
-        if idoms is None:
-            entry = next((n for n in self._graph.nodes if (n.addr, n.idx) == self.entry_node_addr), None)
-            if entry is None:
-                entry = next(iter(self._graph.nodes))
-            idoms = self._idoms = networkx.immediate_dominators(self._graph, entry)
-        node = b
-        while True:
-            if node is a:
-                return True
-            parent = idoms.get(node)
-            if parent is None or parent is node:
-                return False
-            node = parent
 
     def _same_data_addr(self, addr: Expression, data: Load) -> bool:
         """``addr`` is the data word's address ``base + ws`` of a memory holder."""
@@ -915,17 +886,6 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
         variable_map_of(self.manager).set_prototype(call, proto)
 
 
-def _only_spills(block: Block) -> bool:
-    """Register moves and non-global stores only before the terminal call."""
-    for stmt in block.statements[:-1]:
-        if isinstance(stmt, (Label, Assignment, Jump)):
-            continue
-        if isinstance(stmt, Store) and not isinstance(stmt.addr, Const):
-            continue
-        return False
-    return True
-
-
 class _AssertionSubstituter(AILBlockRewriter):
     """Reads of an interface value's data word after the check become the asserted value."""
 
@@ -984,7 +944,7 @@ class _AssertionSubstituter(AILBlockRewriter):
         for src, vvar in expr.src_and_vvars:
             if src is not None and vvar is not None and vvar.varid in self._data_ids and self._pointer:
                 src_block = self._pass._block_by_addr_and_idx.get(src)
-                if src_block is not None and self._pass._dominates(self._cond_block, src_block):
+                if src_block is not None and dominates(self._pass, self._cond_block, src_block):
                     entries.append((src, self._val))
                     changed = True
                     self.count += 1

@@ -8,7 +8,7 @@ from angr.ailment.expression import Call, Const, VirtualVariable
 from angr.ailment.statement import Assignment, ConditionalJump, Jump, Label, SideEffectStatement, Store
 from angr.analyses.decompiler.mixins.cfg_transformation_mixin import CFGTransformationMixin
 from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
-from angr.go.utils.graph import conditional_pred, is_jump_only, leads_to, skip_jumps
+from angr.go.utils.graph import conditional_pred, is_jump_only, leads_to, only_spills, prune_dead_end, skip_jumps
 from angr.go.utils.names import call_target_name
 from angr.utils.ail import CallFinder, get_terminal_call
 from angr.utils.go_runtime import GO_CHECK_PANIC_NAMES, normalize_go_func_name
@@ -80,24 +80,13 @@ class GoCheckRemover(OptimizationPass, CFGTransformationMixin):
                 calls.append(finder.call)
         return calls
 
-    @staticmethod
-    def _only_spills(block: Block) -> bool:
-        # register/temporary moves and stores that do not target a global
-        for stmt in block.statements[:-1]:
-            if isinstance(stmt, (Label, Assignment, Jump)):
-                continue
-            if isinstance(stmt, Store) and not isinstance(stmt.addr, Const):
-                continue
-            return False
-        return True
-
     def _is_panic_block(self, block: Block) -> bool:
         if self._graph.out_degree(block) != 0:
             return False
         call = get_terminal_call(block)
         if call is None or not is_go_check_panic_name(call_target_name(self.project, cast(Call, call))):
             return False
-        return len(self._calls(block)) == 1 and self._only_spills(block)
+        return len(self._calls(block)) == 1 and only_spills(block)
 
     @staticmethod
     def _fills_buffer_only(block: Block) -> bool:
@@ -186,7 +175,7 @@ class GoCheckRemover(OptimizationPass, CFGTransformationMixin):
             if not self.remove_block(block):
                 return False
         for pred in preds:
-            self._prune_dead_end(pred)
+            prune_dead_end(self, pred)
             self._collapse_same_target(pred)
         return True
 
@@ -220,15 +209,3 @@ class GoCheckRemover(OptimizationPass, CFGTransformationMixin):
                 if direct in self._graph and self._graph.in_degree(direct) == 0 and is_jump_only(direct):
                     self.remove_block(direct)
                 return
-
-    def _prune_dead_end(self, block: Block) -> None:
-        # a trampoline whose jump was just removed has nothing left; take its predecessors' branch away too
-        while (
-            block in self._graph
-            and self._graph.out_degree(block) == 0
-            and all(isinstance(stmt, Label) for stmt in block.statements)
-        ):
-            preds = list(self._graph.predecessors(block))
-            if not self.remove_block(block) or len(preds) != 1:
-                return
-            block = preds[0]

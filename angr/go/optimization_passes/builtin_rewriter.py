@@ -60,7 +60,7 @@ from angr.utils.ail import find_call
 from angr.utils.go_runtime import normalize_go_func_name
 
 from .errors_folder import ErrorsFolder
-from .string_compares import LengthFacts, StringCompareFolder, StringSwitchFlattener
+from .string_compares import LengthFacts, StringCompareFolder, StringSwitchFlattener, _addr_and_offset
 
 l = logging.getLogger(__name__)
 
@@ -75,19 +75,6 @@ _COMPARISONS = frozenset(
     }
 )
 _PTR = 0
-
-
-def _addr_and_offset(addr: Expression) -> tuple[Expression | None, int]:
-    """``base + k`` -> (base, k); ``Const c`` -> (None, c)."""
-    if isinstance(addr, Const):
-        return None, addr.value_int
-    if isinstance(addr, BinaryOp) and addr.op == BinaryOpKind.Add:
-        lhs, rhs = addr.operands
-        if isinstance(rhs, Const):
-            return lhs, rhs.value_int
-        if isinstance(lhs, Const):
-            return rhs, lhs.value_int
-    return addr, 0
 
 
 def _strip_converts(expr: Expression) -> Expression:

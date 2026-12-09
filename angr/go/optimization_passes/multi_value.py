@@ -7,18 +7,16 @@ from angr.ailment import AILBlockViewer, Block
 from angr.ailment.expression import Call, ComboRegister, Const, Expression, Register, Tmp
 from angr.ailment.statement import Assignment, Return, SideEffectStatement
 from angr.analyses.decompiler.optimization_passes.combo_register_rewriter import ComboRegisterRewriter
-from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPassStage
 from angr.analyses.decompiler.optimization_passes.ret_expr_rewriter import RetExprRewriter
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.calling_conventions import SimRegArg, default_cc_for_project
 from angr.enums import Flavors
 from angr.go.knowledge_plugins.go_signatures import _result_registers
 from angr.go.sim_type import GoSimTypeTuple
-from angr.utils.go_runtime import normalize_go_func_name
-from angr.utils.ssa import get_reg_offset_base_and_size
 
 from .prototypes import GoPrototypeApplier
-from .result_widener import _flatten_locs
+from .result_widener import _flatten_locs, _ResultRegisterPass
 
 l = logging.getLogger(__name__)
 
@@ -102,7 +100,7 @@ class _TmpWidths(AILBlockViewer):
         self.widths[tmp] = max(self.widths.get(tmp, 0), size)
 
 
-class GoCallResultBinder(OptimizationPass):
+class GoCallResultBinder(_ResultRegisterPass):
     """
     Bind every result register a caller reads after a call to the call's result when the callee's results are only
     guessed (or the callee is unknown: interface methods, closures). ABIInternal clobbers all result registers at a
@@ -179,10 +177,6 @@ class GoCallResultBinder(OptimizationPass):
         for succ in self._graph.successors(block):
             out = _union(out, live_in.get(succ, {}))
         return out
-
-    def _word_of(self, reg_offset: int) -> int | None:
-        base, _ = get_reg_offset_base_and_size(reg_offset, self.project.arch)
-        return self._index.get(base)
 
     def _reads(self, expr) -> _Live:
         v = _RegReads(self._word_of)
@@ -261,17 +255,6 @@ class GoCallResultBinder(OptimizationPass):
                 elif isinstance(leaf, SimRegArg) and leaf.reg_name in self._fp_names:
                     out[-1 - self._fp_names.index(leaf.reg_name)] = frozenset({leaf.size})
         return out
-
-    def _preserves_registers(self, call: Call) -> bool:
-        """Write barriers and the duff helpers keep the caller's registers."""
-        target = call.target.value_int if isinstance(call.target, Const) else None
-        if not isinstance(target, int):
-            return False
-        sym = self.project.loader.find_symbol(target, fuzzy=True)
-        if sym is None:
-            return False
-        name = normalize_go_func_name(sym.name)
-        return name.startswith("runtime.gcWriteBarrier") or name in ("runtime.duffzero", "runtime.duffcopy")
 
     def _bind(self, stmt: SideEffectStatement, live: _Live, applier: GoPrototypeApplier):
         if isinstance(stmt.ret_expr, ComboRegister):

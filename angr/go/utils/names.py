@@ -3,13 +3,7 @@ from __future__ import annotations
 import re
 
 from angr.ailment.expression import Call, Const
-from angr.utils.go_runtime import GO_STACK_GROWTH_NAMES, normalize_go_func_name
-
-MORESTACK_FUNCTIONS = GO_STACK_GROWTH_NAMES
-
-
-def is_go_morestack_name(name: str | None) -> bool:
-    return name is not None and normalize_go_func_name(name) in MORESTACK_FUNCTIONS
+from angr.utils.go_runtime import is_go_stack_growth_name
 
 
 def is_go_morestack_call(project, call: Call) -> bool:
@@ -17,7 +11,8 @@ def is_go_morestack_call(project, call: Call) -> bool:
     Whether ``call`` targets a goroutine stack-growth stub, identified by name or (in binaries without names) by
     the shape-based identification CFGFast records.
     """
-    if is_go_morestack_name(call_target_name(project, call)):
+    name = call_target_name(project, call)
+    if name is not None and is_go_stack_growth_name(name):
         return True
     if isinstance(call.target, Const):
         return call.target.value_int in project.kb.functions.get_key_func_addrs("go_stack_growth")

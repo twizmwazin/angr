@@ -10,8 +10,6 @@ import logging
 from collections import Counter, OrderedDict, defaultdict
 from typing import cast
 
-import networkx
-
 from angr.ailment import AILBlockRewriter, AILBlockViewer, BinaryOpKind, Block, UnaryOpKind
 from angr.ailment.expression import (
     BinaryOp,
@@ -54,6 +52,7 @@ from angr.go.sim_type import (
     GoSimTypeTuple,
 )
 from angr.go.utils.copies import copy_roots
+from angr.go.utils.graph import dominates
 from angr.go.utils.names import call_target_name
 from angr.go.utils.types import go_type_at, go_type_name_at
 from angr.sim_type import SimType
@@ -337,22 +336,6 @@ class GoRuntimeRewriter(OptimizationPass):
         section = self.project.loader.find_section_containing(addr)
         return section is not None and section.is_readable and not section.is_writable
 
-    def _dominates(self, a: Block, b: Block) -> bool:
-        idoms = self._idoms
-        if idoms is None:
-            entry = next((n for n in self._graph.nodes if (n.addr, n.idx) == self.entry_node_addr), None)
-            if entry is None:
-                entry = next(iter(self._graph.nodes))
-            idoms = self._idoms = networkx.immediate_dominators(self._graph, entry)
-        node = b
-        while True:
-            if node is a:
-                return True
-            parent = idoms.get(node)
-            if parent is None or parent is node:
-                return False
-            node = parent
-
     def _uses_dominated_by(self, varid: int, block: Block, stmt_idx: int) -> bool:
         """Every use of the vvar is reached only after the statement at (block, stmt_idx)."""
         assert self._index is not None
@@ -360,7 +343,7 @@ class GoRuntimeRewriter(OptimizationPass):
             if use_block is block:
                 if use_idx <= stmt_idx:
                     return False
-            elif not self._dominates(block, use_block):
+            elif not dominates(self, block, use_block):
                 return False
         return True
 
@@ -1230,7 +1213,7 @@ class GoRuntimeRewriter(OptimizationPass):
         self.kb.go_signatures.set_closure_context(code, type_name)
         # the fold sits at the store every other store dominates; every remaining use must come after it
         store_blocks = {block for block, _, _ in stores.values()}
-        last_block = next((b for b in store_blocks if all(self._dominates(o, b) for o in store_blocks)), None)
+        last_block = next((b for b in store_blocks if all(dominates(self, o, b) for o in store_blocks)), None)
         if last_block is None:
             return False
         last_idx = max(i for block, i, _ in stores.values() if block is last_block)
@@ -1260,7 +1243,7 @@ class GoRuntimeRewriter(OptimizationPass):
             if block is last_block:
                 if i <= last_idx:
                     return False
-            elif not self._dominates(last_block, block):
+            elif not dominates(self, last_block, block):
                 return False
         names = [name for name, off in sorted(record.offsets.items(), key=lambda kv: kv[1]) if off != 0]
         captures = [values[name] for name in names]

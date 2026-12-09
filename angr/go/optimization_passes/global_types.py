@@ -1,20 +1,12 @@
 from __future__ import annotations
 
-from angr.ailment import AILBlockRewriter, AILBlockViewer
+from angr.ailment import AILBlockRewriter
 from angr.ailment.expression import Const, Convert, Load
 from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
 from angr.enums import Flavors
 from angr.sim_variable import SimMemoryVariable
 
-
-class _ConstCollector(AILBlockViewer):
-    def __init__(self):
-        super().__init__()
-        self.values: set[int] = set()
-
-    def _handle_Const(self, expr_idx, expr: Const, stmt_idx, stmt, block):
-        if isinstance(expr.value, int):
-            self.values.add(expr.value)
+from .descriptor_namer import _ConstCollector
 
 
 class _FlagLoadNarrower(AILBlockRewriter):

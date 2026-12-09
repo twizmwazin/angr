@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-from collections import Counter
 from typing import cast
 
 from angr.ailment import AILBlockViewer, BinaryOpKind, Block
@@ -19,8 +18,12 @@ from angr.ailment.expression import (
 from angr.ailment.statement import Assignment, ConditionalJump, Jump, Label, Return, SideEffectStatement, Store
 from angr.analyses.decompiler.mixins import CFGTransformationMixin
 from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
-from angr.go.utils.names import call_target_name, normalize_go_func_name
+from angr.go.utils.graph import drop_phi_sources
+from angr.go.utils.names import call_target_name
 from angr.utils.ail import find_call
+from angr.utils.go_runtime import normalize_go_func_name
+
+from .builtin_rewriter import _VVarCounter
 
 l = logging.getLogger(__name__)
 
@@ -539,7 +542,7 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
             block.statements = [*block.statements[:-1], Jump(jump.idx, keep, keep_idx, **jump.tags)]
             if self._graph.has_edge(block, drop_block):
                 self._graph.remove_edge(block, drop_block)
-            self._drop_phi_source(drop_block, (block.addr, block.idx))
+            drop_phi_sources(drop_block, block)
             changed = True
         if changed:
             self._drop_unreachable()
@@ -584,25 +587,13 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
     def _block_at_target(self, target, idx) -> Block | None:
         return self._block_by_addr_and_idx.get((target.value, idx)) if isinstance(target, Const) else None
 
-    @staticmethod
-    def _drop_phi_source(block: Block, src: tuple) -> None:
-        stmts = list(block.statements)
-        for i, stmt in enumerate(stmts):
-            if isinstance(stmt, Assignment) and isinstance(stmt.src, Phi):
-                entries = [(s, v) for s, v in stmt.src.src_and_vvars if s != src]
-                if len(entries) != len(stmt.src.src_and_vvars):
-                    stmts[i] = Assignment(
-                        stmt.idx, stmt.dst, Phi(stmt.src.idx, stmt.src.bits, entries, **stmt.src.tags), **stmt.tags
-                    )
-        block.statements = stmts
-
     #
     # Cleanup
     #
 
     def _drop_dead_defs(self) -> None:
         while True:
-            counter = _VVarUseCounter()
+            counter = _VVarCounter()
             for block in self._graph.nodes:
                 counter.walk(block)
             dropped = False
@@ -643,17 +634,3 @@ class _ConstLoadFinder(AILBlockViewer):
         finder = cls(addr)
         finder.walk(block)
         return finder.found
-
-
-class _VVarUseCounter(AILBlockViewer):
-    def __init__(self):
-        super().__init__()
-        self.counts: Counter = Counter()
-
-    def _handle_VirtualVariable(self, expr_idx, expr: VirtualVariable, stmt_idx, stmt, block):
-        self.counts[expr.varid] += 1
-
-    def _handle_Phi(self, expr_idx, expr: Phi, stmt_idx, stmt, block):
-        for _, vvar in expr.src_and_vvars:
-            if vvar is not None:
-                self.counts[vvar.varid] += 1

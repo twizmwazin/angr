@@ -22,12 +22,13 @@ from angr.ailment.expression import (
 from angr.ailment.expression import VirtualVariableCategory as VVC
 from angr.ailment.statement import Assignment, Return
 from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
-from angr.calling_conventions import SimArrayArg, SimComboArg, SimStructArg
 from angr.enums import Flavors
 from angr.go.sim_type import GoSimStruct, GoSimType, GoSimTypeFunction, GoSimTypeString, go_type_repr
 from angr.go.utils.multiword import extract_piece, multiword_vvars, vvar_use_counts
 from angr.go.utils.names import call_target_name
 from angr.sim_type import SimType
+
+from .result_widener import _flatten_locs
 
 l = logging.getLogger(__name__)
 
@@ -36,16 +37,6 @@ def _leaf_count(ty: SimType) -> int:
     if isinstance(ty, GoSimStruct):
         return sum(_leaf_count(f) for f in ty.fields.values()) or 1
     return 1
-
-
-def _flatten_locs(loc) -> list:
-    if isinstance(loc, SimStructArg):
-        return [x for sub in loc.locs.values() for x in _flatten_locs(sub)]
-    if isinstance(loc, SimArrayArg):
-        return [x for sub in loc.locs for x in _flatten_locs(sub)]
-    if isinstance(loc, SimComboArg):
-        return [x for sub in loc.locations for x in _flatten_locs(sub)]
-    return [loc]
 
 
 def _load_base_and_offset(expr) -> tuple | None:

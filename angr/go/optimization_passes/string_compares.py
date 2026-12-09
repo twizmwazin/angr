@@ -23,6 +23,7 @@ from angr.ailment.expression import (
     VirtualVariable,
 )
 from angr.ailment.statement import Assignment, ConditionalJump, Jump, Label
+from angr.go.utils.graph import drop_phi_sources
 from angr.utils.ail import find_call
 
 if TYPE_CHECKING:
@@ -386,7 +387,7 @@ class StringCompareFolder:
         self._touched += [top, *(wc.block for wc in jumped)]
         for wc in jumped:
             self._r.remove_jump_target(wc.block, wc.mismatch.addr, wc.mismatch.idx)
-            self._drop_phi_sources(wc.mismatch, wc.block)
+            drop_phi_sources(wc.mismatch, wc.block)
             self._remove_dead(wc.mismatch)
         self._settle_constant_branches(top_mismatch, target)
         return True
@@ -406,7 +407,7 @@ class StringCompareFolder:
                 )
                 if other is not None:
                     self._r.remove_jump_target(block, other.addr, other.idx)
-                    self._drop_phi_sources(other, block)
+                    drop_phi_sources(other, block)
                     self._remove_dead(other)
             block = nxt
 
@@ -466,7 +467,7 @@ class StringCompareFolder:
             self._g.remove_node(b)
             self._r._block_by_addr_and_idx.pop((b.addr, b.idx), None)
             for succ in succs:
-                self._drop_phi_sources(succ, b)
+                drop_phi_sources(succ, b)
                 work.append(succ)
 
     @staticmethod
@@ -495,22 +496,6 @@ class StringCompareFolder:
                 if (a is None) != (b is None) or (a is not None and b is not None and a.varid != b.varid):
                     return False
         return True
-
-    @staticmethod
-    def _drop_phi_sources(block: Block, gone: Block) -> None:
-        key = (gone.addr, gone.idx)
-        stmts = []
-        changed = False
-        for stmt in block.statements:
-            if isinstance(stmt, Assignment) and isinstance(stmt.src, Phi):
-                entries = [(k, v) for k, v in stmt.src.src_and_vvars if k != key]
-                if len(entries) != len(stmt.src.src_and_vvars):
-                    phi = Phi(stmt.src.idx, stmt.src.bits, entries, **stmt.src.tags)
-                    stmt = Assignment(stmt.idx, stmt.dst, phi, **stmt.tags)
-                    changed = True
-            stmts.append(stmt)
-        if changed:
-            block.statements = stmts
 
 
 class _LitTest:
@@ -851,6 +836,7 @@ def _eval_cmp(op: BinaryOpKind, a: int, b: int) -> bool:
 
 
 def _addr_and_offset(addr: Expression) -> tuple[Expression | None, int]:
+    """``base + k`` -> (base, k); ``Const c`` -> (None, c)."""
     if isinstance(addr, Const):
         return None, addr.value_int
     if isinstance(addr, BinaryOp) and addr.op == BinaryOpKind.Add:

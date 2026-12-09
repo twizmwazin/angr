@@ -24,6 +24,8 @@ from angr.go.sim_type import GoSimStruct, GoSimType, GoSimTypeFunction, GoSimTyp
 from angr.go.utils.multiword import extract_piece, multiword_vvars
 from angr.sim_type import SimType
 
+from .runtime_rewriter import _CallFinder
+
 l = logging.getLogger(__name__)
 
 # the scratch key Clinic reads after variable recovery: vvar id -> SimType to hold as ground truth
@@ -35,16 +37,6 @@ STACK_REGIONS_KEY = "stack_regions"
 
 _ORDERED = frozenset({BinaryOpKind.CmpLT, BinaryOpKind.CmpLE, BinaryOpKind.CmpGT, BinaryOpKind.CmpGE})
 _HEADER_WORDS = frozenset({"len", "cap"})
-
-
-class _CallCollector(AILBlockViewer):
-    def __init__(self):
-        super().__init__()
-        self.calls: list[Call] = []
-
-    def _handle_Call(self, expr_idx, expr: Call, stmt_idx, stmt, block):
-        self.calls.append(expr)
-        super()._handle_Call(expr_idx, expr, stmt_idx, stmt, block)
 
 
 class GoHeaderWordTypes(OptimizationPass):
@@ -84,7 +76,7 @@ class GoHeaderWordTypes(OptimizationPass):
         if int_ty is None:
             return
         proto = self._func.get_prototype(Flavors.GO_FLAVOR)
-        calls = _CallCollector()
+        calls = _CallFinder()
         for block in self._graph.nodes:
             calls.walk(block)
         for call in calls.calls:

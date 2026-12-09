@@ -30,7 +30,26 @@ def _flatten_locs(loc) -> list:
     return [loc]
 
 
-class GoResultWidener(OptimizationPass):
+class _ResultRegisterPass(OptimizationPass):
+    _index: dict[int, int]
+
+    def _preserves_registers(self, call: Call) -> bool:
+        """Write barriers and the duff helpers keep the caller's registers (the compiler emits them mid-epilogue)."""
+        target = call.target.value_int if isinstance(call.target, Const) else None
+        if not isinstance(target, int):
+            return False
+        sym = self.project.loader.find_symbol(target, fuzzy=True)
+        if sym is None:
+            return False
+        name = normalize_go_func_name(sym.name)
+        return name.startswith("runtime.gcWriteBarrier") or name in ("runtime.duffzero", "runtime.duffcopy")
+
+    def _word_of(self, reg_offset: int) -> int | None:
+        base, _ = get_reg_offset_base_and_size(reg_offset, self.project.arch)
+        return self._index.get(base)
+
+
+class GoResultWidener(_ResultRegisterPass):
     """
     Let the return statements of a function whose results are only guessed name every ABIInternal result register
     that holds a value at the return: registers written on all paths since the last call, or carried by that call's
@@ -285,21 +304,6 @@ class GoResultWidener(OptimizationPass):
                     if src is not None:
                         tmp_words[stmt.dst.tmp_idx] = src
         return state, unknown, moved
-
-    def _preserves_registers(self, call: Call) -> bool:
-        """Write barriers and the duff helpers keep the caller's registers (the compiler emits them mid-epilogue)."""
-        target = call.target.value_int if isinstance(call.target, Const) else None
-        if not isinstance(target, int):
-            return False
-        sym = self.project.loader.find_symbol(target, fuzzy=True)
-        if sym is None:
-            return False
-        name = normalize_go_func_name(sym.name)
-        return name.startswith("runtime.gcWriteBarrier") or name in ("runtime.duffzero", "runtime.duffcopy")
-
-    def _word_of(self, reg_offset: int) -> int | None:
-        base, _ = get_reg_offset_base_and_size(reg_offset, self.project.arch)
-        return self._index.get(base)
 
     def _call_words(self, call: Call, ret_expr, state: frozenset[int]) -> tuple[frozenset[int], bool]:
         """
