@@ -11,7 +11,6 @@
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use crate::{algorithms::walk, prelude::*};
 
@@ -353,7 +352,7 @@ fn expr_to_ast<'c>(
     }
 }
 
-impl<'c> AstNode<'c> {
+impl<'c> AstRef<'c> {
     /// Minimizes the boolean structure of this expression.
     ///
     /// Every subexpression that is not an `And`, `Or` or `Not` is a predicate.
@@ -371,10 +370,7 @@ impl<'c> AstNode<'c> {
     /// their predicates first appear in this expression, so the result does
     /// not depend on the hashes of the predicates. Every node of the result is
     /// built through the context and simplified.
-    pub fn minimize_boolean(
-        self: &Arc<Self>,
-        max_predicates: usize,
-    ) -> Result<AstRef<'c>, ClarirsError> {
+    pub fn minimize_boolean(&self, max_predicates: usize) -> Result<AstRef<'c>, ClarirsError> {
         if !self.ast_type().is_bool() {
             return Err(ClarirsError::TypeError(
                 "minimize_boolean expects a boolean expression".to_string(),

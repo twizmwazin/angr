@@ -161,19 +161,10 @@ impl<'c> AstFactory<'c> for Context<'c> {
         build: impl FnOnce() -> AstNode<'c>,
     ) -> Result<AstRef<'c>, ClarirsError> {
         self.ast_cache
-            .get_or_insert::<ClarirsError>(hash, || Ok(Arc::new(build())))
+            .get_or_insert::<ClarirsError>(hash, || Ok(AstRef::new(build())))
     }
 }
 
 pub trait HasContext<'c> {
     fn context(&self) -> &'c Context<'c>;
-}
-
-impl<'c, T> HasContext<'c> for Arc<T>
-where
-    T: HasContext<'c>,
-{
-    fn context(&self) -> &'c Context<'c> {
-        self.as_ref().context()
-    }
 }

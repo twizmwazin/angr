@@ -1,15 +1,13 @@
-use std::sync::Arc;
-
 use crate::{algorithms::walk, ast::op::AstOp, cache::GenericCache, prelude::*};
 
-impl<'c> AstNode<'c> {
+impl<'c> AstRef<'c> {
     /// Excavates if-then-else expressions to the top level of the AST.
     ///
     /// Returns a semantically equivalent AST where nested ITE expressions have
     /// been "excavated" (moved up) to the top level where possible. For
     /// example, `a + (if cond then b else c)` becomes
     /// `if cond then (a + b) else (a + c)`.
-    pub fn excavate_ite(self: &Arc<Self>) -> Result<AstRef<'c>, ClarirsError> {
+    pub fn excavate_ite(&self) -> Result<AstRef<'c>, ClarirsError> {
         walk(
             self.clone(),
             |_| Ok(None),
