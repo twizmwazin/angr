@@ -29,8 +29,11 @@ from angr.utils.ssa import VVarUsesCollector
 class StructBuilder:
     """Build Struct expressions from sequential memory write patterns."""
 
-    def __init__(self, context: StructInstantiationSimplifier):
+    def __init__(self, context: OptimizationPass, strict=False, max_array_len=None, enum_as_struct=True):
         self.context = context
+        self.strict = strict
+        self.max_array_len = max_array_len
+        self.enum_as_struct = enum_as_struct
         self.pending_potential_structs = []
         self._arch = context.project.arch
 
@@ -111,6 +114,9 @@ class StructBuilder:
         ele_ty = struct_ty.element_type
         len_expr = field_exprs[len_offset]
         if isinstance(len_expr, Const):
+            if self.max_array_len is not None and len_expr.value_int > self.max_array_len:
+                # That's insane
+                return None
             if isinstance(ptr_expr, Const):
                 for i in range(len_expr.value_int):
                     ele_expr = ptr_expr.copy()
@@ -119,7 +125,7 @@ class StructBuilder:
                     elements.append(ele_expr)
             elif vvar := unwrap_stack_vvar_reference(ptr_expr):
                 for i in range(len_expr.value_int):
-                    ele_expr = self.context.new_stack_vvar(
+                    ele_expr = self.context.new_stack_vvar(  # type:ignore
                         vvar.stack_offset + i * (ele_ty.size // 8), ele_ty.size, vvar.tags, record=False
                     )
                     # Looking for nested structs or struct references
@@ -142,11 +148,17 @@ class StructBuilder:
             array = self._build_array(field_exprs, struct_ty)
             if array:
                 return array
+            if self.strict:
+                return None
         fields = {}
         for field_name, field_ty in struct_ty.fields.items():
             field_offset = struct_ty.offsets[field_name]
             # Workaround: treat enum as struct
-            if isinstance(field_ty, RustSimEnum) and not isinstance(field_ty, (RustSimTypeOption, RustSimTypeResult)):
+            if (
+                self.enum_as_struct
+                and isinstance(field_ty, RustSimEnum)
+                and not isinstance(field_ty, (RustSimTypeOption, RustSimTypeResult))
+            ):
                 field_ty = field_ty.as_struct_ty()
             if isinstance(field_ty, RustSimStruct):
                 field_struct = self.build(self._rebase_field_exprs(field_exprs, field_offset), field_ty)
@@ -156,6 +168,8 @@ class StructBuilder:
             else:
                 if field_offset in field_exprs:
                     fields[field_offset] = field_exprs[field_offset]
+                elif self.strict:
+                    return None
         fields = OrderedDict(sorted(fields.items(), key=lambda t: t[0]))
         return Struct(0, struct_ty.name, fields, struct_ty.offsets, struct_ty.size)
 

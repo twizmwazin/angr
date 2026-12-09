@@ -9,6 +9,5 @@ from . import (
     rust_symbol_recovery,
     rust_type_hints,
     rustc_version_identification,
-    struct_builder,
     type_db_loader,
 )

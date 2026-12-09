@@ -21,6 +21,7 @@ from angr.analyses.decompiler.optimization_passes.optimization_pass import Optim
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.knowledge_plugins import KnowledgeBasePlugin
 from angr.rust.mixins import CFAMixin, DFAMixin, SRDAMixin, SSAVariableMixin
+from angr.rust.optimization_passes.struct_instantiation_simplifier import StructBuilder
 from angr.rust.optimization_passes.utils import CallRewriter, extract_str_from_addr
 from angr.rust.sim_type import RustSimStruct, RustSimType, RustSimTypeSize
 from angr.rust.utils.ail import extract_vvar_and_offset, unwrap_stack_vvar_reference
@@ -203,7 +204,7 @@ class FormatMacroSimplifier(OptimizationPass, CFAMixin, DFAMixin, SRDAMixin, SSA
                             and data.varid - 1 < len(arg_value.args)
                         ):
                             fields[offset] = arg_value.args[data.varid - 1]
-                    builder = self.project.analyses.StructBuilder(context=self, strict=True)
+                    builder = StructBuilder(self, strict=True, max_array_len=64, enum_as_struct=False)
                     struct = builder.build(fields, arguments_ty)
                     if struct:
                         return struct, def_block, def_stmt
@@ -267,7 +268,9 @@ class FormatMacroSimplifier(OptimizationPass, CFAMixin, DFAMixin, SRDAMixin, SSA
                         and data.varid - 1 < len(arg_value.args)
                     ):
                         fields[offset] = arg_value.args[data.varid - 1]
-                struct = self.project.analyses.StructBuilder(context=self, strict=True).build(fields, argument_ty)
+                struct = StructBuilder(self, strict=True, max_array_len=64, enum_as_struct=False).build(
+                    fields, argument_ty
+                )
                 if isinstance(struct, Struct):
                     argument_structs.append(struct)
                     stmts_to_remove[arg_def_block].append(arg_def_stmt)
@@ -304,7 +307,9 @@ class FormatMacroSimplifier(OptimizationPass, CFAMixin, DFAMixin, SRDAMixin, SSA
                     argument_ty_value_offset: value_def.data,
                     argument_ty_formatter_offset: formatter_def.data,
                 }
-                struct = self.project.analyses.StructBuilder(context=self, strict=True).build(fields, argument_ty)
+                struct = StructBuilder(self, strict=True, max_array_len=64, enum_as_struct=False).build(
+                    fields, argument_ty
+                )
                 if isinstance(struct, Struct):
                     argument_structs.append(struct)
                     stmts_to_remove[value_def.block].append(value_def.stmt)
