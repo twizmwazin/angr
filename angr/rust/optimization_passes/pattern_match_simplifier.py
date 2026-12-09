@@ -5,6 +5,7 @@ from collections import OrderedDict
 from angr import ailment
 from angr.ailment.expression import BinaryOpKind, Convert, Expression, Load, VirtualVariable
 from angr.ailment.statement import Assignment, Label, Return
+from angr.analyses.decompiler.mixins import DFAMixin
 from angr.analyses.decompiler.optimization_passes.optimization_pass import (
     OptimizationPassStage,
     SequenceOptimizationPass,
@@ -13,11 +14,10 @@ from angr.analyses.decompiler.sequence_walker import SequenceWalker
 from angr.analyses.decompiler.structurer_nodes import ConditionNode
 from angr.analyses.decompiler.utils import replace_statement
 from angr.analyses.decompiler.variable_map import variable_map_of
-from angr.rust.mixins import DFAMixin
 from angr.rust.optimization_passes.pre_pattern_match_simplifier import PrePatternMatchSimplifier
 from angr.rust.sim_type import EnumVariant, RustSimTypeOption, RustSimTypeResult
 from angr.rust.structuring.structurer_nodes import IfLetNode, PatternMatchNode
-from angr.rust.utils.ail import unwrap_stack_vvar_reference
+from angr.utils.ail import unwrap_stack_vvar_reference
 
 
 class PatternMatchWalker(SequenceWalker, DFAMixin):
