@@ -915,6 +915,35 @@ class TestUnicorn(unittest.TestCase):
         assert any("Unicorn" in description for description in simgr.one_deadended.history.descriptions)
         assert b"Welcome to the admin console, trusted user!" in simgr.one_deadended.posix.dumps(1)
 
+    @unittest.skipIf(_UC_NATIVE is None, "native unicorn support is unavailable")
+    def test_tracked_blocks_match_step_count(self):
+        """
+        The native state keeps one tracked block address per step, however a run stops. It used to drop the last
+        one of a run that stopped at a syscall or by rolling a block back, and the plugin recovered it only by
+        reading past the end of the list.
+        """
+
+        p = angr.Project(os.path.join(test_location, "i386", "uc_stop"), auto_load_libs=False)
+        counts = []
+        finish = unicorn_engine.Unicorn.finish
+
+        def record_counts(plugin, succ_state):
+            counts.append((_UC_NATIVE.step(plugin._uc_state), _UC_NATIVE.bbl_addr_count(plugin._uc_state)))
+            return finish(plugin, succ_state)
+
+        with mock.patch.object(unicorn_engine.Unicorn, "finish", record_counts):
+            # this run stops for a symbolic read, which rolls its block back, as well as at stop points
+            s = p.factory.entry_state(
+                args=["a", "a"],
+                add_options=so.unicorn | {so.UNICORN_TRACK_BBL_ADDRS},
+                remove_options={so.UNICORN_SYM_REGS_SUPPORT},
+            )
+            p.factory.simulation_manager(s).run()
+
+        assert counts
+        for steps, tracked in counts:
+            assert tracked == steps
+
     def test_vex_archinfo_ctypes_mirror_matches_native(self):
         """
         The ctypes mirror of VexArchInfo is passed by value into unicornlib, which lifts with it. If it

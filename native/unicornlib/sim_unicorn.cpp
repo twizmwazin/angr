@@ -448,8 +448,13 @@ void State::rollback() {
 	// restore registers
 	uc_context_restore(uc, saved_regs);
 
-	if (track_bbls) bbl_addrs.pop_back();
-	if (track_stack) stack_pointers.pop_back();
+	// Forget the block that was in progress, keeping one entry per committed block. A stop can roll back more than
+	// once, or after it committed the block that it stops in, so count the entries rather than pop one.
+	// cur_steps is -1 until the first block is hooked, and nothing is tracked before then.
+	if (cur_steps != (uint64_t)-1) {
+		if (track_bbls) bbl_addrs.resize(cur_steps);
+		if (track_stack) stack_pointers.resize(cur_steps);
+	}
 }
 
 /*
