@@ -17,12 +17,18 @@ class ExplorationTechnique:
     """
 
     # this is the master list of hook functinos
-    _hook_list = ("step", "filter", "selector", "step_state", "successors")
+    hook_list = ("step", "filter", "selector", "step_state", "successors")
 
-    def _get_hooks(self):
-        return {name: getattr(self, name) for name in self._hook_list if self._is_overridden(name)}
+    def get_hooks(self):
+        """
+        Get the hooks that this technique overrides, as a mapping from hook name to bound method.
+        """
+        return {name: getattr(self, name) for name in self.hook_list if self.is_overridden(name)}
 
-    def _is_overridden(self, name):
+    def is_overridden(self, name):
+        """
+        Whether this technique overrides the method ``name`` of ExplorationTechnique.
+        """
         return getattr(self, name).__code__ is not getattr(ExplorationTechnique, name).__code__
 
     def __init__(self):

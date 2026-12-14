@@ -225,7 +225,7 @@ class SimulationManager:
             errored=self._errored,
             suggestions=False,
         )
-        HookSet.copy_hooks(self, simgr, ExplorationTechnique._hook_list)
+        HookSet.copy_hooks(self, simgr, ExplorationTechnique.hook_list)
         return simgr
 
     #
@@ -250,7 +250,7 @@ class SimulationManager:
         tech.project = self._project
         tech.setup(self)
 
-        HookSet.install_hooks(self, **tech._get_hooks())
+        HookSet.install_hooks(self, **tech.get_hooks())
         self._techniques.append(tech)
         return tech
 
@@ -374,9 +374,9 @@ class SimulationManager:
         """
         if not self._techniques:
             return False
-        if not any(tech._is_overridden("complete") for tech in self._techniques):
+        if not any(tech.is_overridden("complete") for tech in self._techniques):
             return False
-        return self.completion_mode(tech.complete(self) for tech in self._techniques if tech._is_overridden("complete"))
+        return self.completion_mode(tech.complete(self) for tech in self._techniques if tech.is_overridden("complete"))
 
     def step(
         self,
