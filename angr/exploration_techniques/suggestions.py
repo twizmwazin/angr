@@ -70,11 +70,11 @@ class Suggestions(ExplorationTechnique):
 
         if event.objects["type"] is claripy.errors.ClaripySolverInterruptError:
             if event.objects["reason"][0] == "timeout":
-                limit_number = state.solver._solver.timeout
+                limit_number = state.solver.claripy_solver.timeout
                 limit_kind = f"hit a solver timeout of {limit_number} ms."
                 limit_minimum = 60 * 1000
             elif event.objects["reason"][0] == "max. memory exceeded":
-                limit_number = state.solver._solver.max_memory
+                limit_number = state.solver.claripy_solver.max_memory
                 limit_kind = f"hit a solver memory limit of {limit_number} MB."
                 limit_minimum = 1024
             else:

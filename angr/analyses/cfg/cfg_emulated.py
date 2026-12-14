@@ -2600,7 +2600,7 @@ class CFGEmulated(ForwardAnalysis, CFGBase):  # pylint: disable=abstract-method
                 base_state.release_plugin("solver")
 
             # For speed concerns, we are limiting the timeout for z3 solver to 5 seconds
-            base_state.solver._solver.timeout = 5000
+            base_state.solver.claripy_solver.timeout = 5000
 
             sc = self.project.factory.simulation_manager(base_state)
             sc.use_technique(Slicecutor(annotated_cfg))
@@ -2976,9 +2976,9 @@ class CFGEmulated(ForwardAnalysis, CFGBase):  # pylint: disable=abstract-method
                 preserved_constraints = [
                     c for c in new_state.solver.constraints if c.op != "BoolV" or c.args[0] is not False
                 ]
-                new_solver = new_state.solver._solver.blank_copy()
+                new_solver = new_state.solver.claripy_solver.blank_copy()
                 new_solver.add(preserved_constraints)
-                new_state.solver._stored_solver = new_solver
+                new_state.solver.claripy_solver = new_solver
 
                 # Swap them
                 saved_state, job.state = job.state, new_state

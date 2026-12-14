@@ -285,7 +285,7 @@ class AddressConcretizationMixin(MemoryMixin):
             return self._default_value(addr, size, name="symbolic_read_unconstrained", **kwargs)
 
         if (
-            not addr.variables.intersection(self.state.solver._solver.variables)
+            not addr.variables.intersection(self.state.solver.claripy_solver.variables)
             and options.CONSERVATIVE_READ_STRATEGY in self.state.options
         ):
             return self._default_value(addr, size, name="symbolic_read_unconstrained", **kwargs)

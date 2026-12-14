@@ -293,6 +293,17 @@ class SimSolver(SimStatePlugin, SupportsMerge):
                 yield reverse_mapping[var]
 
     @property
+    def claripy_solver(self):
+        """
+        The underlying Claripy solver of this plugin. It is created on first access, based on the state options.
+        """
+        return self._solver
+
+    @claripy_solver.setter
+    def claripy_solver(self, solver):
+        self._stored_solver = solver
+
+    @property
     def _solver(self):
         """
         Creates or gets a Claripy solver, based on the state options.
