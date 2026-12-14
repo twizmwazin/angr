@@ -103,7 +103,7 @@ class SimJavaVM(SimOS):
 
     def state_blank(self, addr=None, **kwargs):  # pylint: disable=arguments-differ
         if not kwargs.get("mode"):
-            kwargs["mode"] = self.project._default_analysis_mode
+            kwargs["mode"] = self.project.default_analysis_mode
         if not kwargs.get("os_name"):
             kwargs["os_name"] = self.name
 

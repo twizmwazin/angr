@@ -227,7 +227,7 @@ class AngrDB:
             # fresh loader, so we must save and restore them explicitly.
             call_target_addrs: list[int] = []
             jump_target_addrs: list[int] = []
-            for addr, proc in self.project._sim_procedures.items():
+            for addr, proc in self.project.sim_procedures.items():
                 name = type(proc).__name__
                 if name == "UnresolvableCallTarget":
                     call_target_addrs.append(addr)

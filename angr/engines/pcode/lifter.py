@@ -1032,7 +1032,7 @@ class PcodeLifterEngineMixin(SimEngine):
 
         if self._use_cache is None:
             if self.project is not None:
-                self._use_cache = self.project._translation_cache
+                self._use_cache = self.project.translation_cache
             else:
                 self._use_cache = False
         if self.selfmodifying_code is None:
@@ -1416,7 +1416,7 @@ class PcodeLifterEngineMixin(SimEngine):
 
     def __is_stop_point(self, addr: int, extra_stop_points: Sequence[int] | None = None) -> bool:
         return bool(
-            (self.project is not None and addr in self.project._sim_procedures)
+            (self.project is not None and self.project.is_hooked(addr))
             or (extra_stop_points is not None and addr in extra_stop_points)
         )
 

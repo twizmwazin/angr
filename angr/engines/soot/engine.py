@@ -207,8 +207,8 @@ class SootMixin(SuccessorsEngine, ProcedureMixin):
 
     def _get_sim_procedure(self, addr):
 
-        if addr in self.project._sim_procedures:
-            return self.project._sim_procedures[addr]
+        if self.project.is_hooked(addr):
+            return self.project.hooked_by(addr)
 
         method = addr.method
         class_name = method.class_name
@@ -221,7 +221,7 @@ class SootMixin(SuccessorsEngine, ProcedureMixin):
 
         # Lazy-initialize it
         proc = procedure_cls(project=self.project)
-        self.project._sim_procedures[addr] = proc
+        self.project.hook(addr, proc)
 
         return proc
 

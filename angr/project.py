@@ -282,7 +282,7 @@ class Project:
         else:
             sim_proc_arch = self.arch
         for obj in self.loader.initial_load_objects:
-            self._register_object(obj, sim_proc_arch)
+            self.register_object(obj, sim_proc_arch)
 
         # Step 7: Run OS-specific configuration
         self.simos.configure_project()
@@ -332,6 +332,36 @@ class Project:
     def analyses(self, v: AnalysesHubWithDefault):
         self._analyses = v
 
+    @property
+    def sim_procedures(self) -> dict:
+        """
+        The mapping from hooked addresses to the SimProcedure instances hooking them. Use :meth:`hook` and
+        :meth:`unhook` to modify it.
+        """
+        return self._sim_procedures
+
+    @property
+    def default_analysis_mode(self) -> str:
+        """
+        The default state mode (e.g., "symbolic") used when creating states for this project.
+        """
+        return self._default_analysis_mode
+
+    @property
+    def translation_cache(self) -> bool:
+        """
+        Whether translated basic blocks are cached.
+        """
+        return self._translation_cache
+
+    @property
+    def eager_ifunc_resolution(self) -> bool | None:
+        """
+        Whether ifuncs are resolved eagerly at state creation time instead of being hooked with a resolver
+        SimProcedure.
+        """
+        return self._eager_ifunc_resolution
+
     def _initialize_analyses_hub(self):
         """
         Initializes self.analyses using a given preset.
@@ -339,7 +369,7 @@ class Project:
         self._analyses = cast("AnalysesHubWithDefault", AnalysesHub(self))
         self._analyses.use_plugin_preset(self._analyses_preset if self._analyses_preset is not None else "default")
 
-    def _register_object(self, obj, sim_proc_arch):
+    def register_object(self, obj, sim_proc_arch):
         """
         This scans through an objects imports and hooks them with simprocedures from our library whenever possible
         """

@@ -499,7 +499,7 @@ class FunctionDiff:
 
         # handle sim procedure blocks
         if self._project_a.is_hooked(block_a) and self._project_b.is_hooked(block_b):
-            if self._project_a._sim_procedures[block_a] == self._project_b._sim_procedures[block_b]:
+            if self._project_a.hooked_by(block_a) == self._project_b.hooked_by(block_b):
                 return 1.0
             return 0.0
 
@@ -554,7 +554,7 @@ class FunctionDiff:
         """
         # handle sim procedure blocks
         if self._project_a.is_hooked(block_a) and self._project_b.is_hooked(block_b):
-            return self._project_a._sim_procedures[block_a] == self._project_b._sim_procedures[block_b]
+            return self._project_a.hooked_by(block_a) == self._project_b.hooked_by(block_b)
 
         try:
             block_a = NormalizedBlock(block_a, self._function_a)
@@ -943,7 +943,7 @@ class BinDiff(Analysis):
         :returns:           Whether or not the functions appear to be identical.
         """
         if self.project.is_hooked(func_a_addr) and self._p2.is_hooked(func_b_addr):
-            return self.project._sim_procedures[func_a_addr] == self._p2._sim_procedures[func_b_addr]
+            return self.project.hooked_by(func_a_addr) == self._p2.hooked_by(func_b_addr)
 
         func_diff = self.get_function_diff(func_a_addr, func_b_addr)
         if check_consts:
@@ -1092,11 +1092,11 @@ class BinDiff(Analysis):
         # in the case of sim procedures the actual sim procedure might be in the interfunction graph, not the plt entry
         func_to_addr_a = {}
         func_to_addr_b = {}
-        for k, hook in self.project._sim_procedures.items():
+        for k, hook in self.project.sim_procedures.items():
             if "resolves" in hook.kwargs:
                 func_to_addr_a[hook.kwargs["resolves"]] = k
 
-        for k, hook in self._p2._sim_procedures.items():
+        for k, hook in self._p2.sim_procedures.items():
             if "resolves" in hook.kwargs:
                 func_to_addr_b[hook.kwargs["resolves"]] = k
 

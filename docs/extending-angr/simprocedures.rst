@@ -52,11 +52,11 @@ that later.
 Implementation Context
 ----------------------
 
-On a ``Project`` class, the dict ``project._sim_procedures`` is a mapping from
+On a ``Project`` class, the dict ``project.sim_procedures`` is a mapping from
 address to ``SimProcedure`` instances. When the :ref:`execution pipeline
 <advanced-topics/pipeline:Understanding the Execution Pipeline>` reaches an address that is present in
 that dict, that is, an address that is hooked, it will execute
-``project._sim_procedures[address].execute(state)``. This will consult the
+``project.sim_procedures[address].execute(state)``. This will consult the
 calling convention to extract the arguments, make a copy of itself in order to
 preserve thread safety, and run the ``run()`` method. It is important to produce
 a new instance of the SimProcedure for each time it is run, since the process of
