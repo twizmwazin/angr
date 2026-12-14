@@ -294,6 +294,13 @@ class SimInspector(SimStatePlugin, SupportsMerge):
 
         self.attrs = InspectAttrs()
 
+    @property
+    def breakpoints(self) -> dict[EventType, list[BP]]:
+        """
+        The registered breakpoints, as a mapping from event type to the list of breakpoints for that event.
+        """
+        return self._breakpoints
+
     def _set_inspect_attrs(self, **kwargs: dict[str, Any]) -> None:
         for k, v in kwargs.items():
             if k not in inspect_attributes:
