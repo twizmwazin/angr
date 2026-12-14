@@ -476,9 +476,8 @@ struct fd_data {
 
 struct mem_write_t {
 	address_t address;
-	std::vector<uint8_t> value;
 	int size;
-	std::vector<taint_t> previous_taint;
+	size_t data_offset;
 };
 
 struct mem_write_taint_t {
@@ -513,6 +512,7 @@ class State {
 	uc_context *saved_regs;
 
 	std::vector<mem_write_t> mem_writes;
+	std::vector<uint8_t> mem_writes_data;
 	// List of all memory writes and their taint status
 	// Memory write instruction address -> is_symbolic
 	// TODO: Need to modify memory write taint handling for architectures that perform multiple
@@ -539,7 +539,12 @@ class State {
 	std::vector<block_details_t> blocks_with_symbolic_stmts;
 
 	std::map<address_t, page_taint_t> active_pages;
-	std::set<uint64_t> stop_points;
+	mutable address_t last_page_addr;
+	mutable page_taint_t last_page;
+	std::vector<address_t> stop_points;
+
+	std::unordered_map<address_t, int32_t> blocks_without_cpuid;
+	address_t last_written_page;
 
 	address_t trace_last_block_addr;
 	int64_t trace_last_block_curr_count;

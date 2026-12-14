@@ -46,6 +46,8 @@ State::State(uc_engine *_uc, simos_t curr_os, bool symb_addrs, bool symb_cond, b
 	cgc_transmit_sysno = -1;
 	vex_guest = VexArch_INVALID;
 	syscall_count = 0;
+	last_page_addr = (address_t)-1;
+	last_written_page = (address_t)-1;
 	uc_context_alloc(uc, &saved_regs);
 	arch = *((uc_arch*)uc); // unicorn hides all its internals...
 	unicorn_mode = *((uc_mode*)((uc_arch*)uc + 1));
@@ -186,13 +188,16 @@ bool State::step(address_t current_address, int32_t size, bool check_stop_points
 	if (track_stack) {
 		stack_pointers.push_back(get_stack_pointer());
 	}
-	executed_pages.insert(current_address & ~0xFFFULL);
+	address_t current_page = current_address & ~0xFFFULL;
+	if (executed_pages.insert(current_page).second && (current_page == last_written_page)) {
+		last_written_page = (address_t)-1;
+	}
 	cur_address = current_address;
 	cur_size = size;
 
 	if (cur_steps >= max_steps) {
 		stop(STOP_NORMAL);
-	} else if (uc_procedures.count(current_address) != 0) {
+	} else if (!uc_procedures.empty() && (uc_procedures.count(current_address) != 0)) {
 		uc_procedures[current_address](this);
 		result = true;
 	} else if (check_stop_points) {
@@ -211,7 +216,7 @@ bool State::step(address_t current_address, int32_t size, bool check_stop_points
 		// for us to stop in the middle of a block.
 		// since we do not support stopping in the middle of a block.
 
-		auto stop_point = stop_points.lower_bound(current_address);
+		auto stop_point = std::lower_bound(stop_points.begin(), stop_points.end(), current_address);
 		if (stop_point != stop_points.end() && *stop_point < current_address + real_size) {
 			stop(STOP_STOPPOINT);
 		}
@@ -227,9 +232,17 @@ bool State::step(address_t current_address, int32_t size, bool check_stop_points
 	return result;
 }
 
+template <typename Container>
+static inline void clear_if_used(Container &container) {
+	if (!container.empty()) {
+		container.clear();
+	}
+}
+
 void State::commit() {
 	// clear memory rollback status
 	mem_writes.clear();
+	mem_writes_data.clear();
 	cur_steps++;
 
 	// Remove instructions whose effects are overwritten by subsequent instructions from the re-execute list
@@ -362,18 +375,18 @@ void State::commit() {
 	uc_context_save(uc, saved_regs);
 
 	// Clear all block level taint status trackers and symbolic instruction list
-	block_symbolic_registers.clear();
-	block_concrete_registers.clear();
-	block_stmt_concrete_regs.clear();
-	block_symbolic_mem_deps.clear();
-	block_symbolic_mem_writes.clear();
-	block_concrete_writes_to_reexecute.clear();
+	clear_if_used(block_symbolic_registers);
+	clear_if_used(block_concrete_registers);
+	clear_if_used(block_stmt_concrete_regs);
+	clear_if_used(block_symbolic_mem_deps);
+	clear_if_used(block_symbolic_mem_writes);
+	clear_if_used(block_concrete_writes_to_reexecute);
 	curr_block_details.reset();
 	block_mem_reads_data.clear();
-	block_mem_reads_map.clear();
-	block_mem_read_addr_details.clear();
+	clear_if_used(block_mem_reads_map);
+	clear_if_used(block_mem_read_addr_details);
 	block_mem_writes_taint_data.clear();
-	symbolic_stmts_to_erase.clear();
+	clear_if_used(symbolic_stmts_to_erase);
 	taint_engine_next_stmt_idx = -1;
 	taint_engine_stop_mem_read_instruction = 0;
 	taint_engine_stop_mem_read_size = 0;
@@ -383,16 +396,18 @@ void State::commit() {
 void State::rollback() {
 	// roll back memory changes
 	for (auto rit = mem_writes.rbegin(); rit != mem_writes.rend(); rit++) {
-		uc_err err = uc_mem_write(uc, rit->address, rit->value.data(), rit->size);
+		int size = rit->size;
+		const uint8_t *value = &mem_writes_data[rit->data_offset];
+		const uint8_t *previous_taint = value + size;
+		uc_err err = uc_mem_write(uc, rit->address, value, size);
 		if (err) {
 			break;
 		}
 		auto page = page_lookup(rit->address);
 
 		uint64_t start = rit->address & 0xFFF;
-		int size = rit->size;
 		for (auto i = 0; i < size; i++) {
-			taint_t previous = rit->previous_taint[i];
+			taint_t previous = (taint_t)previous_taint[i];
 			bitmap_set(page.symbolic, start + i, previous == TAINT_SYMBOLIC);
 			if (page.dirty != NULL) {
 				bitmap_set(page.dirty, start + i, previous == TAINT_DIRTY);
@@ -400,6 +415,7 @@ void State::rollback() {
 		}
 	}
 	mem_writes.clear();
+	mem_writes_data.clear();
 
 	// restore registers
 	uc_context_restore(uc, saved_regs);
@@ -419,11 +435,16 @@ void State::rollback() {
  */
 page_taint_t State::page_lookup(address_t address) const {
 	address &= ~0xFFFULL;
+	if (address == last_page_addr) {
+		return last_page;
+	}
 	auto it = active_pages.find(address);
 	if (it == active_pages.end()) {
 		page_taint_t missing = {NULL, NULL, NULL};
 		return missing;
 	}
+	last_page_addr = address;
+	last_page = it->second;
 	return it->second;
 }
 
@@ -489,10 +510,8 @@ void State::set_last_block_details(address_t block_addr, int64_t curr_count, int
 }
 
 void State::set_stops(uint64_t count, address_t *stops) {
-	stop_points.clear();
-	for (auto i = 0; i < count; i++) {
-		stop_points.insert(stops[i]);
-	}
+	stop_points.assign(stops, stops + count);
+	std::sort(stop_points.begin(), stop_points.end());
 }
 
 // Finds tainted data in the provided range and returns the address.
@@ -548,29 +567,43 @@ void State::handle_write(address_t address, int size, bool is_interrupt = false,
 
 	// From here, we are definitely only dealing with one page
 
-	mem_write_t record;
-	record.address = address;
-	record.size = size;
-	record.value.resize(size);
-	uc_err err = uc_mem_read(uc, address, record.value.data(), size);
-	if (err == UC_ERR_READ_UNMAPPED) {
-		if (py_mem_callback(UC_MEM_WRITE_UNMAPPED, address, size, 0)) {
-			// the callback mapped the page, so we can now read the bytes that a rollback restores
-			err = uc_mem_read(uc, address, record.value.data(), size);
+	int start = address & 0xFFF;
+	int end = (address + size - 1) & 0xFFF;
+	address_t page_address = address - start;
+	if (page_address != last_written_page) {
+		if (executed_pages.count(page_address) != 0) {
+			blocks_without_cpuid.clear();
+		}
+		else {
+			last_written_page = page_address;
 		}
 	}
-	if (err) {
-		stop(STOP_ERROR);
-		return;
-	}
 
+	mem_write_t record = {address, size, mem_writes_data.size()};
+	mem_writes_data.resize(record.data_offset + 2 * (size_t)size);
+	uint8_t *previous_value = &mem_writes_data[record.data_offset];
+	uint8_t *previous_taint = previous_value + size;
 	auto page = page_lookup(address);
+	if (page.data != NULL) {
+		memcpy(previous_value, page.data + start, size);
+	}
+	else {
+		uc_err err = uc_mem_read(uc, address, previous_value, size);
+		if (err == UC_ERR_READ_UNMAPPED) {
+			if (py_mem_callback(UC_MEM_WRITE_UNMAPPED, address, size, 0)) {
+				err = uc_mem_read(uc, address, previous_value, size);
+				page = page_lookup(address);
+			}
+		}
+		if (err) {
+			mem_writes_data.resize(record.data_offset);
+			stop(STOP_ERROR);
+			return;
+		}
+	}
 	uint8_t *bitmap = page.symbolic;
 	uint8_t *dirty = page.dirty;
 	uint8_t *data = page.data;
-	int start = address & 0xFFF;
-	int end = (address + size - 1) & 0xFFF;
-	short clean;
 	address_t curr_instr_addr = 0;
 	bool is_dst_symbolic;
 
@@ -580,7 +613,6 @@ void State::handle_write(address_t address, int size, bool is_interrupt = false,
 		abort();
 	}
 
-	clean = 0;
 	if (is_interrupt) {
 		is_dst_symbolic = interrupt_value_symbolic;
 	}
@@ -712,7 +744,8 @@ void State::handle_write(address_t address, int size, bool is_interrupt = false,
 			}
 		}
 	}
-	if (!is_dst_symbolic) {
+	if (!is_dst_symbolic && (!concrete_writes_to_reexecute.empty() || !syscall_concrete_writes.empty() ||
+	  !symbolic_mem_writes.empty() || !block_symbolic_mem_writes.empty())) {
 		for (auto byte_addr = address; byte_addr < address + size; byte_addr++) {
 			if (concrete_writes_to_reexecute.find(byte_addr) != concrete_writes_to_reexecute.end()) {
 				// We are writing a concrete value to the same address as some concrete write to be reexecuted. Record
@@ -740,7 +773,7 @@ void State::handle_write(address_t address, int size, bool is_interrupt = false,
 			else if (bitmap_get(dirty, i)) {
 				previous = TAINT_DIRTY;
 			}
-			record.previous_taint.push_back(previous);
+			previous_taint[i - start] = previous;
 			// Don't mark a symbolic write as TAINT_DIRTY since we don't want to sync it back to angr
 			// Also, no need to set clean: rollback will set it to TAINT_NONE which
 			// is fine for symbolic bytes and rollback is called when exiting unicorn
@@ -752,12 +785,12 @@ void State::handle_write(address_t address, int size, bool is_interrupt = false,
 	else {
 		for (auto i = start; i <= end; i++) {
 			// the page is direct-mapped, so concrete writes need no syncing and there is no dirty bitmap to update
-			record.previous_taint.push_back(bitmap_get(bitmap, i) ? TAINT_SYMBOLIC : TAINT_NONE);
+			previous_taint[i - start] = bitmap_get(bitmap, i) ? TAINT_SYMBOLIC : TAINT_NONE;
 			bitmap_set(bitmap, i, is_dst_symbolic);
 		}
 	}
 	mem_writes.push_back(record);
-	for (int i = 0; i < size; i++) {
+	for (int i = 0; (i < size) && !block_mem_read_addr_details.empty(); i++) {
 		auto entry = block_mem_read_addr_details.find(address + i);
 		if (entry != block_mem_read_addr_details.end()) {
 			// Some previous VEX statements read values from this address that is being written to. Save current value.
@@ -765,7 +798,7 @@ void State::handle_write(address_t address, int size, bool is_interrupt = false,
 				auto &mem_read_result = block_mem_reads_map.at(vex_stmt_id);
 				for (auto &mem_value: mem_read_result.memory_values) {
 					if (!mem_value.is_value_set && (mem_value.address == address + i)) {
-						mem_value.value = record.value.at(i);
+						mem_value.value = previous_value[i];
 						mem_value.is_value_set = true;
 					}
 				}
@@ -1514,6 +1547,11 @@ bool State::is_cpuid_in_block(address_t block_address, int32_t block_size) {
 		return block_entry->second.has_cpuid_instr;
 	}
 
+	auto searched_entry = blocks_without_cpuid.find(block_address);
+	if ((searched_entry != blocks_without_cpuid.end()) && (searched_entry->second == block_size)) {
+		return false;
+	}
+
 	// Assume block size is MAX_BB_SIZE if block size is report as 0.
 	// See State::step
 	real_size = block_size == 0 ? MAX_BB_SIZE : block_size;
@@ -1531,6 +1569,9 @@ bool State::is_cpuid_in_block(address_t block_address, int32_t block_size) {
 		}
 	}
 	if (!found_cpuid_bytes) {
+		if ((block_size != 0) && ((block_address & 0xFFF) + block_size <= ANGR_PAGE_SIZE)) {
+			blocks_without_cpuid[block_address] = block_size;
+		}
 		return false;
 	}
 	// Test 2: Verify using VEX statements of the block. If we reached here, then block is certainly not already lifted
@@ -1776,6 +1817,20 @@ void State::propagate_taint_of_mem_read_instr_and_continue(address_t read_addres
 		return;
 	}
 
+	if (!is_mem_read_symbolic && !symbolic_read_in_progress && (symbolic_registers.size() == 0) &&
+	    (block_symbolic_registers.size() == 0) && (block_symbolic_temps.size() == 0)) {
+		// The value read from memory is concrete and there are no symbolic registers or VEX temps. No need to propagate
+		// taint. Since we cannot rely on the unicorn engine to find out current instruction correctly, we simply save
+		// the memory read value in a list for now and rebuild the map later if needed using instruction info from VEX
+		// block
+		size_t count = block_mem_reads_data.size();
+		block_mem_reads_data.resize(count + read_size);
+		for (auto i = 0; i < read_size; i++) {
+			block_mem_reads_data[count + i].address = read_address + i;
+		}
+		return;
+	}
+
 	// Save info about the memory read
 	for (auto i = 0; i < read_size; i++) {
 		memory_value_t memory_value;
@@ -1787,16 +1842,6 @@ void State::propagate_taint_of_mem_read_instr_and_continue(address_t read_addres
 			memory_value.is_value_symbolic = (find_tainted(read_address + i, 1) != -1);
 		}
 		memory_read_values.emplace_back(memory_value);
-	}
-
-	if (!is_mem_read_symbolic && !symbolic_read_in_progress && (symbolic_registers.size() == 0) &&
-	    (block_symbolic_registers.size() == 0) && (block_symbolic_temps.size() == 0)) {
-		// The value read from memory is concrete and there are no symbolic registers or VEX temps. No need to propagate
-		// taint. Since we cannot rely on the unicorn engine to find out current instruction correctly, we simply save
-		// the memory read value in a list for now and rebuild the map later if needed using instruction info from VEX
-		// block
-		block_mem_reads_data.insert(block_mem_reads_data.end(), memory_read_values.begin(), memory_read_values.end());
-		return;
 	}
 
 	if (block_taint_cache.find(curr_block_details.block_addr) == block_taint_cache.end()) {
