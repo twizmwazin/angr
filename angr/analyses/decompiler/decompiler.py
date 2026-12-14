@@ -444,11 +444,11 @@ class Decompiler(Analysis):
     def _reuse_cached_decompilation(self, cache, clinic, codegen) -> None:
         """Full-reuse fast path: expose the cached clinic and codegen as this run's results without re-running the
         pipeline. A live codegen's text is re-rendered to pick up in-place display edits; a freshly-deserialized
-        codegen (``_handlers is None``) keeps its stored text. The codegen inherits the cache's version and
+        codegen keeps its stored text. The codegen inherits the cache's version and
         timestamp."""
         codegen.version = cache.version
         codegen.timestamp = cache.timestamp
-        if codegen._handlers is not None:
+        if not codegen.deserialized:
             codegen.regenerate_text()
 
         self.cache = cache

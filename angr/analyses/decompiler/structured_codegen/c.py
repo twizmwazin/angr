@@ -3761,6 +3761,44 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
 
         self._analyze()
 
+    @property
+    def cfg(self):
+        """The CFG model that this code generator looks up memory data in, if there is one."""
+        return self._cfg
+
+    @property
+    def array_length_cexprs(self) -> dict[SimVariable, CExpression]:
+        """The runtime dimensions of variable-length arrays, keyed by the array variables."""
+        return self._array_length_cexprs
+
+    @property
+    def deserialized(self) -> bool:
+        return self._handlers is None
+
+    def init_deserialized_state(
+        self, func: Function | None, next_node_idx: int, array_length_cexprs: dict[SimVariable, CExpression]
+    ) -> None:
+        """
+        Initialize the internal state of a code generator that the deserializer creates without running __init__.
+        `cfunc` must be set. The code generator gets no handlers: re-converting AIL nodes requires a new code
+        generator.
+
+        :param func:                The function that the code is generated for.
+        :param next_node_idx:       The next node idx to allocate; it must be larger than the idx of every existing node.
+        :param array_length_cexprs: The runtime dimensions of variable-length arrays.
+        """
+        self._next_node_idx = next_node_idx
+        self._array_length_cexprs = array_length_cexprs
+        self._func = func  # type: ignore[assignment]
+        self._func_args = None
+        self._cfg = None
+        self._sequence = None
+        # the same {SimVariable: variable node} dict that the function node carries
+        self._variables_in_use = self.cfunc.variables_in_use if self.cfunc is not None else None
+        self._inlined_strings = set()
+        self._function_pointers = set()
+        self._handlers = None  # type: ignore[assignment]
+
     def reapply_options(self, options):
         for option, value in options:
             if option.param == "braces_on_own_lines":

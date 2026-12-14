@@ -237,6 +237,18 @@ class BaseStructuredCodeGenerator:
         self._next_node_idx += 1
         return v
 
+    def peek_next_node_idx(self) -> int:
+        """Return the idx that next_node_idx() will allocate next. Every allocated node idx is smaller than it."""
+        return self._next_node_idx
+
+    @property
+    def deserialized(self) -> bool:
+        """
+        True if this code generator is restored from its serialized form. Such a code generator holds the generated
+        code but can no longer convert AIL nodes.
+        """
+        return False
+
 
 def vector_convert_name(expr: Convert) -> str:
     """

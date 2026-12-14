@@ -16,7 +16,6 @@ from collections import defaultdict
 from collections.abc import Callable
 from typing import Any
 
-from angr.analyses.decompiler.variable_map import VariableMap
 from angr.enums import Flavors
 from angr.errors import AngrMissingTypeError
 from angr.go.sim_type import GoSimTypeInterface
@@ -332,7 +331,7 @@ _DISPLAY_OPTION_DEFAULTS = {
 def serialize_codegen(codegen) -> codegen_pb2.Codegen:
     """Build a Codegen cmessage from a live GoStructuredCodeGenerator instance."""
     msg = codegen_pb2.Codegen()
-    ctx = GoSerializeContext(codegen._next_node_idx, kb=getattr(codegen, "kb", None))
+    ctx = GoSerializeContext(codegen.peek_next_node_idx(), kb=getattr(codegen, "kb", None))
 
     if codegen.cfunc is not None:
         msg.root_id = ctx.serialize(codegen.cfunc)
@@ -354,7 +353,7 @@ def serialize_codegen(codegen) -> codegen_pb2.Codegen:
         for v in sorted(codegen.cexterns, key=cextern_sort_key):
             msg.cexterns_ids.append(ctx.serialize(v))
 
-    for var, dim_expr in (codegen._array_length_cexprs or {}).items():
+    for var, dim_expr in (codegen.array_length_cexprs or {}).items():
         entry = msg.vla_dims.add()
         entry.simvar_ref = ctx.intern_simvar(var)
         entry.node_id = ctx.serialize(dim_expr)
@@ -407,14 +406,10 @@ def parse_codegen(msg, *, project=None, kb=None, func=None):
     cg.stmt_comments = dict(msg.stmt_comments)
     cg.const_formats = _parse_const_formats(msg.const_formats)
     cg.ident_counters = {}
-    cg._next_node_idx = max((n.node_id for n in msg.nodes), default=0) + 1
 
     cg.map_pos_to_node, cg.map_pos_to_addr = _parse_position_mappings(msg.pos_maps, ctx)
     cg.map_addr_to_pos = _parse_instruction_mapping(msg.map_addr_to_pos)
-    # built on first use (see GoStructuredCodeGenerator.map_ast_to_pos), so that parsing loads no callees
-    cg._map_ast_to_pos = None
-    cg._map_ast_to_pos_pending = True
-    cg._resolved_callees = {}
+    # map_ast_to_pos is built on first use (see GoStructuredCodeGenerator.map_ast_to_pos)
 
     cg.map_addr_to_label = {}
     for entry in msg.map_addr_to_label:
@@ -422,11 +417,11 @@ def parse_codegen(msg, *, project=None, kb=None, func=None):
 
     cg.cexterns = {ctx.resolve(i) for i in msg.cexterns_ids} if msg.cexterns_ids else None
 
-    cg._array_length_cexprs = {}
+    array_length_cexprs = {}
     for entry in msg.vla_dims:
         var = ctx.resolve_simvar(entry.simvar_ref)
         if var is not None:
-            cg._array_length_cexprs[var] = ctx.resolve(entry.node_id)
+            array_length_cexprs[var] = ctx.resolve(entry.node_id)
 
     for attr in _DISPLAY_OPTION_ATTRS:
         cg_attr = "_indent" if attr == "indent" else attr
@@ -436,20 +431,14 @@ def parse_codegen(msg, *, project=None, kb=None, func=None):
             setattr(cg, cg_attr, _DISPLAY_OPTION_DEFAULTS[attr])
 
     cg.project = project
-    cg._func = func
-    cg._func_args = None
-    cg._cfg = None
-    cg._sequence = None
     cg.kb = kb
     cg.externs = set()
-    cg._variables_in_use = cg.cfunc.variables_in_use if cg.cfunc is not None else None
-    cg._inlined_strings = set()
-    cg._function_pointers = set()
     cg.ailexpr2cnode = None
     cg.cnode2ailexpr = None
-    cg._handlers = None  # callers that want to re-render should construct a fresh GoStructuredCodeGenerator
+    # the codegen gets no handlers: callers that want to re-run the conversion should construct a fresh
+    # GoStructuredCodeGenerator
+    cg.init_deserialized_state(func, max((n.node_id for n in msg.nodes), default=0) + 1, array_length_cexprs)
     cg.ail_graph = None
-    cg._variable_map = VariableMap()
     cg.indent_delta = INDENT_DELTA
     if cg.cfunc is not None:
         manager = None

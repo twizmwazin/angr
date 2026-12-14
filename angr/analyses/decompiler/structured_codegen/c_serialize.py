@@ -604,7 +604,7 @@ def serialize_codegen(codegen) -> codegen_pb2.Codegen:
             msg.cexterns_ids.append(ctx.serialize(v))
 
     # VLA runtime dimensions (SimVariable -> CExpression), so ``uint8_t <name>[<dim>];`` re-renders after reload.
-    for var, dim_cexpr in (getattr(codegen, "_array_length_cexprs", None) or {}).items():
+    for var, dim_cexpr in (getattr(codegen, "array_length_cexprs", None) or {}).items():
         entry = msg.vla_dims.add()
         entry.simvar_ref = ctx.intern_simvar(var)
         entry.node_id = ctx.serialize(dim_cexpr)
@@ -686,8 +686,6 @@ def parse_codegen(msg, *, project=None, kb=None, func=None):
     cg.stmt_comments = dict(msg.stmt_comments)
     cg.const_formats = _parse_const_formats(msg.const_formats)
     cg.ident_counters = {}
-    # resume idx allocation past every deserialized node so nodes created later stay unique
-    cg._next_node_idx = max((n.node_id for n in msg.nodes), default=0) + 1
 
     cg.map_pos_to_node, cg.map_pos_to_addr = _parse_position_mappings(msg.pos_maps, ctx)
     cg.map_addr_to_pos = _parse_instruction_mapping(msg.map_addr_to_pos)
@@ -702,11 +700,11 @@ def parse_codegen(msg, *, project=None, kb=None, func=None):
     cg.cexterns = {ctx.resolve(i) for i in msg.cexterns_ids} if msg.cexterns_ids else None
 
     # VLA runtime dimensions; keys are value-equal to the unified variables used at render time.
-    cg._array_length_cexprs = {}
+    array_length_cexprs = {}
     for entry in msg.vla_dims:
         var = ctx.resolve_simvar(entry.simvar_ref)
         if var is not None:
-            cg._array_length_cexprs[var] = ctx.resolve(entry.node_id)
+            array_length_cexprs[var] = ctx.resolve(entry.node_id)
 
     # Display options: those present in the cmessage override the constructor defaults; options that were not
     # serialized (a None value, e.g. max_str_len) fall back to the constructor default so the attribute exists.
@@ -719,19 +717,13 @@ def parse_codegen(msg, *, project=None, kb=None, func=None):
 
     # Runtime / back-reference state — caller-provided.
     cg.project = project
-    cg._func = func
-    cg._func_args = None
-    cg._cfg = None
-    cg._sequence = None
     cg.kb = kb
     cg.externs = set()
-    # codegen._variables_in_use is the same {SimVariable: CVariable} dict the CFunction carries (and serializes).
-    cg._variables_in_use = cg.cfunc.variables_in_use if cg.cfunc is not None else None
-    cg._inlined_strings = set()
-    cg._function_pointers = set()
     cg.ailexpr2cnode = None
     cg.cnode2ailexpr = None
-    cg._handlers = None  # callers that want to re-render should construct a fresh CStructuredCodeGenerator
+    # resume idx allocation past every deserialized node so nodes created later stay unique. the codegen gets no
+    # handlers: callers that want to re-run the conversion should construct a fresh CStructuredCodeGenerator
+    cg.init_deserialized_state(func, max((n.node_id for n in msg.nodes), default=0) + 1, array_length_cexprs)
     # indent_delta (from the indent_size option) is not serialized; restore the default so re-rendering works.
     from .c import INDENT_DELTA  # pylint:disable=import-outside-toplevel
 
