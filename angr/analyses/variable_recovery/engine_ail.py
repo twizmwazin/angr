@@ -559,7 +559,7 @@ class SimEngineVRAIL(
                 # we record the SSA ID of the argument value, because variable recovery may map SSA values that hold
                 # different objects to the same variable
                 value_id = _arg_atom.varid if isinstance(_arg_atom, ailment.Expr.VirtualVariable) else None
-                self.state._analysis.arg_struct_observations[arg.typevar].append(
+                self.state.analysis.arg_struct_observations[arg.typevar].append(
                     (callee_addr, arg_idx, arg_type, value_id)
                 )
             elif (
@@ -569,7 +569,7 @@ class SimEngineVRAIL(
                 and not isinstance(arg_type.pts_to, SimTypeBottom)
             ):
                 # the callee has a fixed prototype and the parameter is a typed pointer, such as the `char *` of strcmp
-                self.state._analysis.arg_typed_sink_typevars.add(arg.typevar)
+                self.state.analysis.arg_typed_sink_typevars.add(arg.typevar)
             arg_ty = self.type_lifter.lift(arg_type)
             if arg.typevar is not None and isinstance(
                 arg_ty, (typeconsts.TypeConstant, typevars.TypeVariable, typevars.DerivedTypeVariable)

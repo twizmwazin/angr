@@ -606,6 +606,13 @@ class VariableRecoveryStateBase:
         return self.function.addr
 
     @property
+    def analysis(self):
+        """
+        The variable recovery analysis that this state belongs to.
+        """
+        return self._analysis
+
+    @property
     def dominance_frontiers(self):
         return self._analysis._dominance_frontiers
 
