@@ -91,7 +91,7 @@ class RegionedAddressConcretizationMixin(MemoryMixin):
         # well, we tried
         raise SimMemoryAddressError("Unable to concretize address with the provided strategies.")
 
-    def _concretize_address_descriptor(
+    def concretize_address_descriptor(
         self,
         desc: AbstractAddressDescriptor,
         original_addr: claripy.ast.Bits,
