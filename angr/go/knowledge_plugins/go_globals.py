@@ -47,6 +47,11 @@ class GoGlobals(KnowledgeBasePlugin):
         self.load()
         return self._by_addr
 
+    @property
+    def recorded_variables(self) -> dict[int, GoVariable]:
+        """The variables recorded so far, keyed by address. Unlike ``variables``, this does not run the recovery."""
+        return self._by_addr
+
     def note(self, var: GoVariable, replace: bool = False) -> None:
         """Record a variable; an address already known keeps its first record unless ``replace``."""
         if not replace and var.addr in self._by_addr:

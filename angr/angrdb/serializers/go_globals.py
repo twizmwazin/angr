@@ -18,7 +18,7 @@ class GoGlobalsSerializer:
     def dump(session, db_kb, go_globals: GoGlobals):
         data = {
             "loaded": go_globals.loaded,
-            "variables": [[var.name, var.addr, var.type_str] for var in go_globals._by_addr.values()],
+            "variables": [[var.name, var.addr, var.type_str] for var in go_globals.recorded_variables.values()],
         }
         PluginDataStore.save(session, db_kb, PLUGIN, data)
 
