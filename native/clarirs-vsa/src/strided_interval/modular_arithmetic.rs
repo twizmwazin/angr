@@ -32,17 +32,6 @@ pub(crate) fn modular_mul(a: &BigUint, b: &BigUint, bits: u32) -> BigUint {
     (a * b) & max_int(bits)
 }
 
-/// Compute the greatest common divisor of two BigUint values
-pub(crate) fn gcd(a: &BigUint, b: &BigUint) -> BigUint {
-    if a.is_zero() && b.is_zero() {
-        BigUint::one()
-    } else if b.is_zero() {
-        a.clone()
-    } else {
-        gcd(b, &(a % b))
-    }
-}
-
 /// Warren's min_or algorithm - computes minimum possible value of OR operation
 pub(crate) fn min_or(a: &BigUint, b: &BigUint, c: &BigUint, d: &BigUint, bits: u32) -> BigUint {
     let mut a = a.clone();

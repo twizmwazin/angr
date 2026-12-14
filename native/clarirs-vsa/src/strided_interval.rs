@@ -1,6 +1,7 @@
 mod modular_arithmetic;
 
 use num_bigint::{BigInt, BigUint, ToBigInt, ToBigUint};
+use num_integer::Integer;
 use num_traits::{One, Signed, ToPrimitive, Zero};
 use std::cmp::{max, min};
 use std::ops::{BitAnd, BitOr, BitXor, Not};
@@ -801,7 +802,7 @@ impl StridedInterval {
                             } else if s1.is_zero() {
                                 s0.clone()
                             } else {
-                                gcd(s0, s1)
+                                s0.gcd(s1)
                             }
                         }
                         _ => BigUint::one(),
@@ -821,7 +822,7 @@ impl StridedInterval {
                             } else if s1.is_zero() {
                                 s0.clone()
                             } else {
-                                gcd(s0, s1)
+                                s0.gcd(s1)
                             }
                         }
                         _ => BigUint::one(),
@@ -923,7 +924,7 @@ impl StridedInterval {
                     stride: o_stride, ..
                 },
             ) => {
-                let gcd = gcd(s_stride, o_stride);
+                let gcd = s_stride.gcd(o_stride);
                 (gcd, s_stride, o_stride)
             }
             _ => (BigUint::zero(), &BigUint::zero(), &BigUint::zero()),
@@ -1017,7 +1018,7 @@ impl StridedInterval {
                 } else if o_stride.is_zero() {
                     s_stride.clone()
                 } else {
-                    gcd(s_stride, o_stride)
+                    s_stride.gcd(o_stride)
                 }
             }
             _ => BigUint::one(),
@@ -1078,7 +1079,7 @@ impl StridedInterval {
                         BigUint::one()
                     }
                 } else {
-                    gcd(stride1, stride2)
+                    stride1.gcd(stride2)
                 };
 
                 StridedInterval::new(*bits1, new_stride, new_lower, new_upper)
@@ -1360,7 +1361,7 @@ impl StridedInterval {
                     return StridedInterval::top(new_bits);
                 }
 
-                let new_stride = gcd(s_stride, o_stride);
+                let new_stride = s_stride.gcd(o_stride);
                 let new_lower = modular_add(s_lb, o_lb, new_bits);
                 let new_upper = modular_add(s_ub, o_ub, new_bits);
                 StridedInterval::new(new_bits, new_stride, new_lower, new_upper)
@@ -1394,7 +1395,7 @@ impl StridedInterval {
                     return StridedInterval::top(new_bits);
                 }
 
-                let new_stride = gcd(s_stride, o_stride);
+                let new_stride = s_stride.gcd(o_stride);
                 let new_lower = modular_sub(s_lb, o_ub, new_bits);
                 let new_upper = modular_sub(s_ub, o_lb, new_bits);
                 StridedInterval::new(new_bits, new_stride, new_lower, new_upper)
@@ -1441,7 +1442,7 @@ impl StridedInterval {
                 } else if self.is_integer() {
                     (o_stride * s_lb) & &max_val
                 } else {
-                    gcd(s_stride, o_stride)
+                    s_stride.gcd(o_stride)
                 };
 
                 Self::new(bits, stride, lb, ub)
@@ -1491,7 +1492,7 @@ impl StridedInterval {
                     };
                     (o_stride * &multiplier) & max_int(bits)
                 } else {
-                    gcd(s_stride, o_stride)
+                    s_stride.gcd(o_stride)
                 };
 
                 // Check signs and compute bounds
@@ -2911,7 +2912,7 @@ impl StridedInterval {
                         }
                     } else {
                         // Find GCD to get the best stride we can preserve
-                        let gcd = gcd(stride, &shift_divisor);
+                        let gcd = stride.gcd(&shift_divisor);
                         if gcd > BigUint::one() {
                             let candidate = &gcd / &shift_divisor;
                             if candidate.is_zero() {
@@ -2978,7 +2979,7 @@ impl StridedInterval {
                 } else {
                     // Both have strides - use GCD of their contribution
                     let high_contribution = stride1 << bits2;
-                    gcd(&high_contribution, stride2)
+                    high_contribution.gcd(stride2)
                 };
 
                 // General case - compute all corner combinations
