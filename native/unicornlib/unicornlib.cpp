@@ -382,6 +382,7 @@ NB_MODULE(unicornlib, m) {
 
 		// Symbolic register tracking
 		.def("enable_symbolic_reg_tracking", [](PyState &state, int guest, nb::dict archinfo) {
+			simunicorn_setup_vex_imports();
 			state.vex_archinfo = vex_archinfo_from_dict(archinfo);
 			state.vex_guest = (VexArch)guest;
 		}, "guest"_a, "archinfo"_a,

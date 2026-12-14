@@ -1071,7 +1071,7 @@ void State::process_vex_block(IRSB *vex_block, address_t address) {
 					stmt_taint_entry.sink.value_size = 0;
 				}
 				else {
-					stmt_taint_entry.sink.value_size = sizeofIRType(sink_type);
+					stmt_taint_entry.sink.value_size = libpyvex.sizeofIRType(sink_type);
 				}
 				auto result = process_vex_expr(stmt->Ist.WrTmp.data, vex_block->tyenv, curr_instr_addr, stmt_idx, last_entity_setter, false);
 				if (result.has_unsupported_expr) {
@@ -1564,7 +1564,7 @@ processed_vex_expr_t State::process_vex_expr(IRExpr *expr, IRTypeEnv *vex_block_
 			// Calculate number of bytes read. unicorn sometimes triggers read hook multiple times for the same read
 			result.mem_read_size += temp.mem_read_size;
 			// TODO: Will there be a 1 bit read from memory?
-			auto load_size = sizeofIRType(expr->Iex.Load.ty);
+			auto load_size = libpyvex.sizeofIRType(expr->Iex.Load.ty);
 			result.mem_read_size += load_size;
 			result.value_size = get_vex_expr_result_size(expr, vex_block_tyenv);
 			break;
@@ -1653,11 +1653,11 @@ taint_status_result_t State::get_final_taint_status(const std::vector<taint_enti
 }
 
 int32_t State::get_vex_expr_result_size(IRExpr *expr, IRTypeEnv* tyenv) const {
-	auto expr_type = typeOfIRExpr(tyenv, expr);
+	auto expr_type = libpyvex.typeOfIRExpr(tyenv, expr);
 	if (expr_type == Ity_I1) {
 		return 0;
 	}
-	return sizeofIRType(expr_type);
+	return libpyvex.sizeofIRType(expr_type);
 }
 
 bool State::is_cpuid_in_block(address_t block_address, int32_t block_size) {
@@ -1732,7 +1732,7 @@ VEXLiftResult* State::lift_block(address_t block_address, int32_t block_size) {
 		uc_mem_read(this->uc, block_address & ~1ULL, instructions.get() + pre_slack, block_size);
 		lift_address = block_address | 1;
 		insn_start = instructions.get() + pre_slack + 1;
-		return vex_lift(vex_guest, vex_archinfo, insn_start, lift_address, 99, block_size,
+		return libpyvex.vex_lift(vex_guest, vex_archinfo, insn_start, lift_address, 99, block_size,
 		    1 /* opt_level */,
 		    0 /* traceflags */,
 		    1 /* allow_arch_optimizations */,
@@ -1749,7 +1749,7 @@ VEXLiftResult* State::lift_block(address_t block_address, int32_t block_size) {
 	lift_address = block_address;
 	uc_mem_read(this->uc, block_address, instructions.get(), block_size);
 	insn_start = instructions.get();
-	return vex_lift(vex_guest, vex_archinfo, insn_start, lift_address, 99, block_size,
+	return libpyvex.vex_lift(vex_guest, vex_archinfo, insn_start, lift_address, 99, block_size,
 	    1 /* opt_level */,
 	    0 /* traceflags */,
 	    1 /* allow_arch_optimizations */,

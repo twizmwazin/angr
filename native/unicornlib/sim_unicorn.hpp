@@ -975,6 +975,19 @@ class State {
 		}
 };
 
+// vex_dynamic.cpp
+
+// The functions of libpyvex, which is not linked. Null until simunicorn_setup_vex_imports resolves them, which it
+// does on first use rather than at import, so that importing the module does not need pyvex.
+struct LibPyVEX {
+	decltype(&::vex_lift) vex_lift;
+	decltype(&::typeOfIRExpr) typeOfIRExpr;
+	decltype(&::sizeofIRType) sizeofIRType;
+};
+extern LibPyVEX libpyvex;
+
+void simunicorn_setup_vex_imports();
+
 // procedures.cpp
 
 void ucproc_malloc(State *state);

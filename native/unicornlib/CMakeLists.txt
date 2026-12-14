@@ -11,28 +11,26 @@ execute_process(
 )
 find_package(nanobind CONFIG REQUIRED)
 
-# unicornlib compiles against the headers and links the library of the pyvex installed for the building
-# interpreter. Resolved through the imported package, so that an editable pyvex is found too.
+# unicornlib compiles against the headers of the pyvex installed for the building interpreter. Resolved through the
+# imported package, so that an editable pyvex is found too. libpyvex is not linked, see vex_dynamic.cpp.
 execute_process(
     COMMAND "${Python_EXECUTABLE}" -c "import pathlib, pyvex; print(pathlib.Path(pyvex.__file__).resolve().parent.as_posix())"
     OUTPUT_VARIABLE PYVEX_DIR
     OUTPUT_STRIP_TRAILING_WHITESPACE
     COMMAND_ERROR_IS_FATAL ANY
 )
-find_library(PYVEX_LIBRARY NAMES pyvex PATHS "${PYVEX_DIR}/lib" NO_DEFAULT_PATH REQUIRED)
 
-nanobind_add_module(unicornlib STABLE_ABI unicornlib.cpp sim_unicorn.cpp procedures.cpp unicorn_dynamic.c)
+nanobind_add_module(unicornlib STABLE_ABI unicornlib.cpp sim_unicorn.cpp procedures.cpp unicorn_dynamic.c vex_dynamic.cpp)
 target_include_directories(unicornlib PRIVATE vendor "${PYVEX_DIR}/include")
-target_link_libraries(unicornlib PRIVATE "${PYVEX_LIBRARY}" ${CMAKE_DL_LIBS})
+target_link_libraries(unicornlib PRIVATE ${CMAKE_DL_LIBS})
 # sim_unicorn.cpp relies on assert() for its sanity checks, so keep them in optimized builds.
 target_compile_options(unicornlib PRIVATE -UNDEBUG)
 
-# Generate the type stubs out of the module that was just built. Stub generation imports it, and it links against
-# libpyvex, which only "import pyvex" is sure to have loaded on every platform.
+# Generate the type stubs out of the module that was just built.
 set(UNICORNLIB_STUB "${CMAKE_CURRENT_BINARY_DIR}/unicornlib.pyi")
 add_custom_command(
     TARGET unicornlib POST_BUILD
-    COMMAND "${Python_EXECUTABLE}" -c "import pyvex; from nanobind.stubgen import main; main()"
+    COMMAND "${Python_EXECUTABLE}" -m nanobind.stubgen
             -q -i "$<TARGET_FILE_DIR:unicornlib>" -m unicornlib -o "${UNICORNLIB_STUB}"
     COMMENT "Generating unicornlib.pyi"
     VERBATIM
