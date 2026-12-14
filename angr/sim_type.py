@@ -46,7 +46,7 @@ class SimType:
     _args: tuple[str, ...] = ("label", "qualifier")
     _arch: Arch | None
     _size: int | None = None
-    _can_refine_int: bool = False
+    can_refine_int: bool = False
     _base_name: str
     _ident: str = "simtype"
     base: bool = True
@@ -106,11 +106,18 @@ class SimType:
             out ^= hash(getattr(self, attr))
         return out
 
-    def _refine_dir(self):  # pylint: disable=no-self-use
+    def refine_dir(self):  # pylint: disable=no-self-use
         return []
 
-    def _refine(self, view, k):  # pylint: disable=unused-argument,no-self-use
+    def refine(self, view, k):  # pylint: disable=unused-argument,no-self-use
         raise KeyError(f"{k} is not a valid refinement")
+
+    @property
+    def arch(self) -> Arch | None:
+        """
+        The architecture this type is bound to, or None if it has not been bound to one (see :meth:`with_arch`).
+        """
+        return self._arch
 
     @property
     def size(self) -> int | None:
@@ -147,7 +154,7 @@ class SimType:
         cp._arch = arch
         return cp
 
-    def _init_str(self):
+    def init_str(self):
         return f"NotImplemented({self.__class__.__name__})"
 
     def c_repr(self, name=None, full=0, memo=None, indent: int | None = 0, name_parens: bool = True):  # pylint: disable=unused-argument
@@ -441,7 +448,7 @@ class SimTypeBottom(SimType):
             return "int" if self.label is None else self.label
         return f"{'int' if self.label is None else self.label} {name}"
 
-    def _init_str(self):
+    def init_str(self):
         return "{}({})".format(self.__class__.__name__, (f'label="{self.label}"') if self.label else "")
 
     def copy(self):
@@ -530,6 +537,13 @@ class SimTypeNum(SimType):
         self._size = size
         self.signed = signed
         self.qualifier = qualifier
+
+    @property
+    def has_size(self) -> bool:
+        """
+        Whether this type has a size. Accessing :attr:`size` on a type without one is an error.
+        """
+        return self._size is not None
 
     @property
     def size(self) -> int:
@@ -645,17 +659,17 @@ class SimTypeInt(SimTypeReg):
             n -= 1 << self.size
         return n
 
-    def _init_str(self):
+    def init_str(self):
         return "{}(signed={}{})".format(
             self.__class__.__name__,
             self.signed,
             (f', label="{self.label}"') if self.label is not None else "",
         )
 
-    def _refine_dir(self):
+    def refine_dir(self):
         return ["signed", "unsigned"]
 
-    def _refine(self, view, k):
+    def refine(self, view, k):
         if k == "signed":
             ty = copy.copy(self)
             ty.signed = True
@@ -792,7 +806,7 @@ class SimTypeChar(SimTypeReg):
             return bytes(cast(list[int], [state.solver.eval(out)]))
         return out
 
-    def _init_str(self):
+    def init_str(self):
         return "{}({})".format(
             self.__class__.__name__,
             (f'label="{self.label}"') if self.label is not None else "",
@@ -848,7 +862,7 @@ class SimTypeWideChar(SimTypeReg):
                 return data
         return out
 
-    def _init_str(self):
+    def init_str(self):
         return "{}({})".format(
             self.__class__.__name__,
             (f'label="{self.label}"') if self.label is not None else "",
@@ -891,7 +905,7 @@ class SimTypeBool(SimTypeReg):
             return ver != b"\0"
         return ver != 0
 
-    def _init_str(self):
+    def init_str(self):
         return f"{self.__class__.__name__}()"
 
     def copy(self):
@@ -925,7 +939,7 @@ class SimTypeFd(SimTypeReg):
     def copy(self):
         return SimTypeFd(label=self.label)
 
-    def _init_str(self):
+    def init_str(self):
         return "{}({})".format(
             self.__class__.__name__,
             (f'label="{self.label}"') if self.label is not None else "",
@@ -1045,12 +1059,12 @@ class SimTypePointer(SimTypeReg):
         out._arch = arch
         return out
 
-    def _init_str(self):
+    def init_str(self):
         label_str = f', label="{self.label}"' if self.label is not None else ""
         disposition_str = (
             f", disposition={int(self.disposition)}" if self.disposition != PointerDisposition.UNKNOWN else ""
         )
-        return f"{self.__class__.__name__}({self.pts_to._init_str()}{label_str}{disposition_str}, offset={self.offset})"
+        return f"{self.__class__.__name__}({self.pts_to.init_str()}{label_str}{disposition_str}, offset={self.offset})"
 
     def copy(self):
         return SimTypePointer(self.pts_to, label=self.label, offset=self.offset, disposition=self.disposition)
@@ -1109,10 +1123,10 @@ class SimTypeReference(SimTypeReg):
         out._arch = arch
         return out
 
-    def _init_str(self):
+    def init_str(self):
         return "{}({}{})".format(
             self.__class__.__name__,
-            self.refs._init_str(),
+            self.refs.init_str(),
             (f', label="{self.label}"') if self.label is not None else "",
         )
 
@@ -1188,9 +1202,9 @@ class SimTypeArray(SimType):
     def copy(self):
         return SimTypeArray(self.elem_type, length=self.length, label=self.label)
 
-    _can_refine_int = True
+    can_refine_int = True
 
-    def _refine(self, view, k):
+    def refine(self, view, k):
         return view._deeper(
             addr=view._addr + k * (self.elem_type.size // view.state.arch.byte_width), ty=self.elem_type
         )
@@ -1257,10 +1271,10 @@ class SimTypeArray(SimType):
         for i, val in enumerate(value):
             self.elem_type.store(state, addr + i * (self.elem_type.size // state.arch.byte_width), val)
 
-    def _init_str(self):
+    def init_str(self):
         return "{}({}, {}{})".format(
             self.__class__.__name__,
-            self.elem_type._init_str(),
+            self.elem_type.init_str(),
             self.length,
             f", {self.label}" if self.label is not None else "",
         )
@@ -1353,9 +1367,9 @@ class SimTypeString(NamedTypeMixin, SimType):
             return out if out is not None else claripy.BVV(0, 0)
         return state.solver.eval(out, cast_to=bytes) if out is not None else b""
 
-    _can_refine_int = True
+    can_refine_int = True
 
-    def _refine(self, view, k):
+    def refine(self, view, k):
         return view._deeper(addr=view._addr + k, ty=SimTypeChar())
 
     @property
@@ -1374,10 +1388,10 @@ class SimTypeString(NamedTypeMixin, SimType):
     def copy(self):
         return SimTypeString(length=self.length, label=self.label, name=self.name)
 
-    def _init_str(self):
+    def init_str(self):
         return "{}({}, {}{})".format(
             self.__class__.__name__,
-            self.elem_type._init_str(),
+            self.elem_type.init_str(),
             self.length,
             f", {self.label}" if self.label is not None else "",
         )
@@ -1438,9 +1452,9 @@ class SimTypeWString(NamedTypeMixin, SimType):
     def store(self, state, addr, value):
         raise NotImplementedError
 
-    _can_refine_int = True
+    can_refine_int = True
 
-    def _refine(self, view, k):
+    def refine(self, view, k):
         return view._deeper(addr=view._addr + k * 2, ty=SimTypeNum(16, False))
 
     @property
@@ -1459,10 +1473,10 @@ class SimTypeWString(NamedTypeMixin, SimType):
     def copy(self):
         return SimTypeWString(length=self.length, label=self.label, name=self.name)
 
-    def _init_str(self):
+    def init_str(self):
         return "{}({}, {}{})".format(
             self.__class__.__name__,
-            self.elem_type._init_str(),
+            self.elem_type.init_str(),
             self.length,
             f", {self.label}" if self.label is not None else "",
         )
@@ -1549,11 +1563,11 @@ class SimTypeFunction(SimType):
             argnames.append("...")
         return ", ".join(f'"{arg_name}"' for arg_name in argnames)
 
-    def _init_str(self):
+    def init_str(self):
         return "{}([{}], {}{}{}{})".format(
             self.__class__.__name__,
-            ", ".join([arg._init_str() for arg in self.args]),
-            self.returnty._init_str() if self.returnty else "void",
+            ", ".join([arg.init_str() for arg in self.args]),
+            self.returnty.init_str() if self.returnty else "void",
             (f', label="{self.label}"') if self.label else "",
             (f", arg_names=[{self._arg_names_str(show_variadic=False)}]") if self.arg_names else "",
             ", variadic=True" if self.variadic else "",
@@ -1598,10 +1612,10 @@ class SimTypeCppFunction(SimTypeFunction):
             argstrs.append("...")
         return str(self.label) + "({}) -> {}".format(", ".join(argstrs), self.returnty)
 
-    def _init_str(self):
+    def init_str(self):
         return "{}([{}], {}{}{}{})".format(
             self.__class__.__name__,
-            ", ".join([arg._init_str() for arg in self.args]),
+            ", ".join([arg.init_str() for arg in self.args]),
             self.returnty,
             (f", label={self.label}") if self.label else "",
             (f", arg_names=[{self._arg_names_str(show_variadic=False)}]") if self.arg_names else "",
@@ -1664,7 +1678,7 @@ class SimTypeLength(SimTypeLong):
             raise ValueError("I can't tell my size without an arch!")
         return self._arch.bits
 
-    def _init_str(self):
+    def init_str(self):
         return f"{self.__class__.__name__}(size={self.size})"
 
     def copy(self):
@@ -1706,7 +1720,7 @@ class SimTypeFloat(SimTypeReg):
     def __repr__(self) -> str:
         return "float"
 
-    def _init_str(self):
+    def init_str(self):
         return f"{self.__class__.__name__}(size={self.size})"
 
     def copy(self):
@@ -1740,7 +1754,7 @@ class SimTypeDouble(SimTypeFloat):
     def alignment(self):
         return 8 if self.align_double else 4
 
-    def _init_str(self):
+    def init_str(self):
         return f"{self.__class__.__name__}(align_double={self.align_double})"
 
     def copy(self):
@@ -1775,7 +1789,7 @@ class SimTypeLongDouble(SimTypeFloat):
             return 16
         return 4
 
-    def _init_str(self):
+    def init_str(self):
         return f"{self.__class__.__name__}()"
 
     def copy(self):
@@ -1817,7 +1831,7 @@ class SimTypeM128(SimTypeReg):
             out = f"{' '.join(self.qualifier)} {out}"
         return out if name is None else f"{out} {name}"
 
-    def _init_str(self):
+    def init_str(self):
         return f'{self.__class__.__name__}("{self.lane}")'
 
     def copy(self):
@@ -1856,7 +1870,7 @@ class SimTypeFloat128(SimTypeFloat):
             return "long double"
         return "__float128"
 
-    def _init_str(self):
+    def init_str(self):
         return f"{self.__class__.__name__}()"
 
     def copy(self):
@@ -2093,10 +2107,10 @@ class SimStruct(NamedTypeMixin, SimType):
             self._size_memo = None
         return max_alignment
 
-    def _refine_dir(self):
+    def refine_dir(self):
         return list(self.fields.keys())
 
-    def _refine(self, view, k):
+    def refine(self, view, k):
         offset = self.offsets[k]
         ty = self.fields[k]
         return view._deeper(ty=ty, addr=view._addr + offset)
@@ -2119,9 +2133,9 @@ class SimStruct(NamedTypeMixin, SimType):
 
     @staticmethod
     def _field_str(field_name, field_type):
-        return f'("{field_name}", {field_type._init_str()})'
+        return f'("{field_name}", {field_type.init_str()})'
 
-    def _init_str(self):
+    def init_str(self):
         return '{}(OrderedDict(({},)), name="{}", pack={}, align={})'.format(
             self.__class__.__name__,
             ", ".join([self._field_str(f, ty) for f, ty in self.fields.items()]),
@@ -2307,10 +2321,10 @@ class SimUnion(NamedTypeMixin, SimType):
         self._alignment = r
         return r
 
-    def _refine_dir(self):
+    def refine_dir(self):
         return list(self.members.keys())
 
-    def _refine(self, view, k):
+    def refine(self, view, k):
         ty = self.members[k]
         return view._deeper(ty=ty, addr=view._addr)
 
@@ -2349,7 +2363,7 @@ class SimUnion(NamedTypeMixin, SimType):
             out = f"{' '.join(sorted(self.qualifier))} {out}"
         return out
 
-    def _init_str(self):
+    def init_str(self):
         return '{}({{{}}}, name="{}", label="{}")'.format(
             self.__class__.__name__,
             ", ".join([self._field_str(f, ty) for f, ty in self.members.items()]),
@@ -2359,7 +2373,7 @@ class SimUnion(NamedTypeMixin, SimType):
 
     @staticmethod
     def _field_str(field_name, field_type):
-        return f'"{field_name}": {field_type._init_str()}'
+        return f'"{field_name}": {field_type.init_str()}'
 
     def __str__(self):
         return f"union {self.name}"
@@ -2503,7 +2517,7 @@ class SimTypeEnum(NamedTypeMixin, SimType):
             out = f"{out} {name}"
         return out
 
-    def _init_str(self):
+    def init_str(self):
         members_str = ", ".join(f'"{k}": {v}' for k, v in self.members.items())
         return f'{self.__class__.__name__}({{{members_str}}}, name="{self._name}")'
 
@@ -2667,7 +2681,7 @@ class SimTypeBitfield(NamedTypeMixin, SimType):
             out = f"{out} {name}"
         return out
 
-    def _init_str(self):
+    def init_str(self):
         flags_str = ", ".join(f'"{k}": {hex(v)}' for k, v in self.flags.items())
         return f'{self.__class__.__name__}({{{flags_str}}}, name="{self._name}")'
 
@@ -2955,7 +2969,7 @@ class SimTypeRef(SimType):
             label = f"{' '.join(sorted(self.qualifier))} {label}"
         return f"{prefix}{label} {name}"
 
-    def _init_str(self) -> str:
+    def init_str(self) -> str:
         original_type_name = self.original_type.__name__.split(".")[-1]
         return f'SimTypeRef("{self.name}", {original_type_name})'
 

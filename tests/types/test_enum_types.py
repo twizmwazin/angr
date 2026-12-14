@@ -84,7 +84,7 @@ class TestSimTypeEnum(unittest.TestCase):
         )
         arch = archinfo.ArchAMD64()
         enum_with_arch = enum.with_arch(arch)
-        assert enum_with_arch._arch == arch
+        assert enum_with_arch.arch == arch
         assert enum_with_arch.members == enum.members
         assert enum_with_arch._name == enum._name
         assert enum_with_arch.label == enum.label
@@ -149,12 +149,12 @@ class TestSimTypeEnum(unittest.TestCase):
         assert "C" not in enum.members
 
     def test_enum_init_str(self):
-        """Test enum _init_str for serialization."""
+        """Test enum init_str for serialization."""
         enum = SimTypeEnum(
             members={"A": 0, "B": 1},
             name="test",
         )
-        init_str = enum._init_str()
+        init_str = enum.init_str()
         assert "SimTypeEnum" in init_str
         assert '"A": 0' in init_str
         assert '"B": 1' in init_str
@@ -291,7 +291,7 @@ class TestSimTypeBitfield(unittest.TestCase):
         )
         arch = archinfo.ArchAMD64()
         bf_with_arch = bf.with_arch(arch)
-        assert bf_with_arch._arch == arch
+        assert bf_with_arch.arch == arch
         assert bf_with_arch.flags == bf.flags
         assert bf_with_arch._name == bf._name
 
@@ -338,12 +338,12 @@ class TestSimTypeBitfield(unittest.TestCase):
         assert "C" not in bf.flags
 
     def test_bitfield_init_str(self):
-        """Test bitfield _init_str."""
+        """Test bitfield init_str."""
         bf = SimTypeBitfield(
             flags={"READ": 1, "WRITE": 2},
             name="test",
         )
-        init_str = bf._init_str()
+        init_str = bf.init_str()
         assert "SimTypeBitfield" in init_str
         assert '"READ": 0x1' in init_str
         assert 'name="test"' in init_str

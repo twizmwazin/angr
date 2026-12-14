@@ -198,7 +198,7 @@ def qualifies_for_simple_cast(ty1, ty2):
         return False
     # a SimTypeNum without a size cannot be cast precisely (its size property asserts); the register-sized types
     # take theirs from the architecture
-    if (isinstance(ty1, SimTypeNum) and ty1._size is None) or (isinstance(ty2, SimTypeNum) and ty2._size is None):
+    if (isinstance(ty1, SimTypeNum) and not ty1.has_size) or (isinstance(ty2, SimTypeNum) and not ty2.has_size):
         return False
     return ty1.size == ty2.size
 
@@ -215,7 +215,7 @@ def int_width_and_signedness(ty: SimType | None) -> tuple[int, bool] | None:
         ty = ty.type
     if not isinstance(ty, (SimTypeInt, SimTypeChar, SimTypeNum)):
         return None
-    if isinstance(ty, SimTypeNum) and ty._size is None:
+    if isinstance(ty, SimTypeNum) and not ty.has_size:
         return None
     size = ty.size
     assert size is not None
@@ -276,7 +276,7 @@ def c_return_type(returnty: SimType) -> SimType:
     elem_type = returnty.elem_type
     while isinstance(elem_type, SimTypeArray):
         elem_type = elem_type.elem_type
-    return SimTypePointer(elem_type).with_arch(returnty._arch)
+    return SimTypePointer(elem_type).with_arch(returnty.arch)
 
 
 def extract_terms(expr: CExpression) -> tuple[int, list[tuple[int, CExpression]]]:
@@ -2593,7 +2593,7 @@ class CBinaryOp(CExpression, BinaryOpNode):
 
         if op in ("Add", "Sub"):
             if lhs_ptr and rhs_ptr:
-                return SimTypeLength().with_arch(rhs_ty._arch)
+                return SimTypeLength().with_arch(rhs_ty.arch)
             if lhs_ptr:
                 return lhs_ty
             if rhs_ptr:
@@ -2601,7 +2601,7 @@ class CBinaryOp(CExpression, BinaryOpNode):
 
         if lhs_ptr or rhs_ptr:
             # uh oh!
-            return SimTypeLength().with_arch(rhs_ty._arch)
+            return SimTypeLength().with_arch(rhs_ty.arch)
 
         # a floating-point operand makes the result floating point (the wider one if both are); the integer rules
         # below would treat a float as a signed integer and could return the integer type

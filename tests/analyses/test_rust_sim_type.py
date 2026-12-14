@@ -69,8 +69,8 @@ class TestRustSimType(unittest.TestCase):
         assert ref.with_arch(arch) is ref
 
         prototype = RustSimTypeFunction([ref, u64], None, is_arg0_retbuf=True)
-        assert prototype._arch is None
-        assert prototype.copy().args[0]._arch == arch
+        assert prototype.arch is None
+        assert prototype.copy().args[0].arch == arch
 
         # every type entering the type solver has to carry an arch
         RustTypeTranslator(arch).simtype2tc(prototype.copy().args[0])

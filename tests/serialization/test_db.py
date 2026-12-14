@@ -1206,7 +1206,7 @@ class TestDb(unittest.TestCase):
                 assert new_proto == prototype
                 assert new_proto.arg_names == prototype.arg_names
                 assert new_proto.variadic == prototype.variadic
-                assert new_proto._arch is not None
+                assert new_proto.arch is not None
                 assert type(new_cp.get_cc(addr, kind=kind)) is SimCCSystemVAMD64
             assert new_cp.is_prototype_manual(0x400600) is True
             assert new_cp.is_prototype_manual(0x400700) is False

@@ -93,7 +93,7 @@ def convert_cproto_to_py(c_decl) -> tuple[str, SimTypeFunction, str]:
 
         func_name, func_proto = next(iter(parsed_decl.items()))
 
-        s.append(f'"{func_name}": {func_proto._init_str()},')  # The real Python string
+        s.append(f'"{func_name}": {func_proto.init_str()},')  # The real Python string
 
     except Exception:  # pylint:disable=broad-except
         # Silently catch all parsing errors... supporting all function declarations is impossible
@@ -130,7 +130,7 @@ def convert_cppproto_to_py(
 
         func_name, func_proto = next(iter(parsed_decl.items()))
 
-        s.append(f'"{func_name}": {func_proto._init_str()},')  # The real Python string
+        s.append(f'"{func_name}": {func_proto.init_str()},')  # The real Python string
 
     except Exception:  # pylint:disable=broad-except
         try:
@@ -171,7 +171,7 @@ def parsedcprotos2py(
                     proto_.args = (*proto_.args[:i], SimTypeFd(label=arg.label), *proto_.args[i + 1 :])
 
         line1 = " " * 8 + "#" + ((" " + decl) if decl else "") + "\n"
-        line2 = " " * 8 + repr(func_name) + ": " + (proto_._init_str() if proto_ is not None else "None") + "," + "\n"
+        line2 = " " * 8 + repr(func_name) + ": " + (proto_.init_str() if proto_ is not None else "None") + "," + "\n"
         s += line1 + line2
     return s
 

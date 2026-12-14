@@ -107,7 +107,7 @@ class SimTypeCollection:
         ]
         for name in sorted(self.types):
             t = self.types[name]
-            lines.append(f'    "{name}": {t._init_str()},')
+            lines.append(f'    "{name}": {t.init_str()},')
         lines.append("}")
 
         return "\n".join(lines)

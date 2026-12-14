@@ -74,7 +74,7 @@ def _call_result_type(pass_, vm, call: Call) -> SimType | None:
         proto = pass_.kb.functions.get_by_addr(call.target.value_int, meta_only=True).get_prototype(Flavors.GO_FLAVOR)
     if isinstance(proto, SimTypeFunction) and proto.returnty is not None:
         ty = proto.returnty
-        return ty.with_arch(pass_.project.arch) if ty._arch is None else ty
+        return ty.with_arch(pass_.project.arch) if ty.arch is None else ty
     if isinstance(call.target, str):
         # a builtin (``+``, ``append``, ``[:]``) spelled by the runtime rewriter: typed by its result tag
         name = call.tags.get("go_result_type")

@@ -531,7 +531,7 @@ class SimStructArg(SimFunctionArgument):
         return others
 
     def get_single_footprint(self) -> SimStackArg | SimRegArg | SimComboArg:
-        if self.struct._arch is None:
+        if self.struct.arch is None:
             raise TypeError("Can't tell the size of a struct without an arch")
         stack_min = None
         stack_max = None
@@ -562,7 +562,7 @@ class SimStructArg(SimFunctionArgument):
                 assert False, (
                     "Unknown CC argument passing structure - why are we passing both regs and stack at the same time?"
                 )
-            return SimStackArg(stack_min, self.struct.size // self.struct._arch.byte_width)
+            return SimStackArg(stack_min, self.struct.size // self.struct.arch.byte_width)
         if not regs:
             assert False, "huh??????"
         if len(regs) == 1:
@@ -899,7 +899,7 @@ class SimCC:
         """
         The location the return value is stored, based on its type.
         """
-        if ty._arch is None:
+        if ty.arch is None:
             ty = ty.with_arch(self.arch)
         if opaque_cpp_class(ty):
             assert ty.size is not None
@@ -1029,7 +1029,7 @@ class SimCC:
         return result
 
     def arg_locs(self, prototype) -> list[SimFunctionArgument]:
-        if prototype._arch is None:
+        if prototype.arch is None:
             prototype = prototype.with_arch(self.arch)
         session = self.arg_session(prototype.returnty)
         x87_locs = self.x87_arg_locs(prototype)
@@ -1083,7 +1083,7 @@ class SimCC:
         allocator = AllocHelper(self.arch.bits)
         if type(prototype) is str:
             prototype = parse_signature(prototype, arch=self.arch)
-        elif prototype._arch is None:
+        elif prototype.arch is None:
             prototype = prototype.with_arch(self.arch)
 
         #
@@ -1577,7 +1577,7 @@ class SimCCCdecl(SimCC):
     STRUCT_RETURN_THRESHOLD = 32
 
     def return_val(self, ty, perspective_returned=False):
-        if ty._arch is None:
+        if ty.arch is None:
             ty = ty.with_arch(self.arch)
         if not self._returns_aggregate_by_value(ty):
             return super().return_val(ty, perspective_returned)
@@ -1618,7 +1618,7 @@ class SimCCMicrosoftThiscall(SimCCCdecl):
     STRUCT_RETURN_THRESHOLD = 64
 
     def arg_locs(self, prototype) -> list[SimFunctionArgument]:
-        if prototype._arch is None:
+        if prototype.arch is None:
             prototype = prototype.with_arch(self.arch)
         session = self.arg_session(prototype.returnty)
         if not prototype.args:
@@ -1678,7 +1678,7 @@ class SimCCMicrosoftFastcall(SimCC):
         # call's first argument and __fastcall passes that in ECX -- not in the stack slot that
         # SimCCCdecl.return_val hard-codes for its own convention. That is why this cannot simply
         # inherit or delegate to the cdecl implementation.
-        if ty._arch is None:
+        if ty.arch is None:
             ty = ty.with_arch(self.arch)
         if not isinstance(ty, SimStruct):
             return super().return_val(ty, perspective_returned)
@@ -1793,7 +1793,7 @@ class SimCCMicrosoftAMD64(SimCC):
         return size is not None and size > self.STRUCT_RETURN_THRESHOLD
 
     def return_val(self, ty, perspective_returned=False):
-        if ty._arch is None:
+        if ty.arch is None:
             ty = ty.with_arch(self.arch)
 
         # Unions are allocated according to the layout of the largest member
@@ -1864,7 +1864,7 @@ class SimCCMicrosoftAMD64NoStructReturn(SimCCMicrosoftAMD64):
     def return_val(self, ty, perspective_returned=False):
         if isinstance(ty, TypeRef):
             ty = ty.type
-        if ty._arch is None:
+        if ty.arch is None:
             ty = ty.with_arch(self.arch)
         if (
             isinstance(ty, SimStruct)
@@ -2136,7 +2136,7 @@ class SimCCSystemVAMD64(SimCC):
     def return_val(self, ty: SimType | None, perspective_returned=False):
         if ty is None:
             return None
-        if ty._arch is None:
+        if ty.arch is None:
             ty = ty.with_arch(self.arch)
         # Long double is returned via ST0 (x87), not via memory or SSE.
         if isinstance(ty, SimTypeLongDouble):
@@ -2380,7 +2380,7 @@ class SimCCGoAMD64(SimCC):
             arg_type = arg_type.type
         if isinstance(arg_type, SimTypeArray):
             arg_type = SimTypePointer(arg_type.elem_type).with_arch(self.arch)
-        if arg_type._arch is None:
+        if arg_type.arch is None:
             arg_type = arg_type.with_arch(self.arch)
 
         state = session.getstate()
@@ -2400,7 +2400,7 @@ class SimCCGoAMD64(SimCC):
     def return_val(self, ty: SimType | None, perspective_returned=False):
         if ty is None or isinstance(ty, SimTypeBottom):
             return None
-        if ty._arch is None:
+        if ty.arch is None:
             ty = ty.with_arch(self.arch)
 
         classification = self._go_classify(ty)
@@ -2463,7 +2463,7 @@ class SimCCGoStackABI0(SimCCGoAMD64):
     def return_val(self, ty: SimType | None, perspective_returned=False):
         if ty is None or isinstance(ty, SimTypeBottom):
             return None
-        if ty._arch is None:
+        if ty.arch is None:
             ty = ty.with_arch(self.arch)
         size = self.arch.bytes if ty.size is None else ty.size // self.arch.byte_width
         base = self.STACKARG_SP_DIFF + (self.args_size or 0)

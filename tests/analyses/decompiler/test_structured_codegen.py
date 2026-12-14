@@ -804,7 +804,7 @@ class TestArrayReturnType(unittest.TestCase):
         adjusted = c_return_type(ty)
         assert isinstance(adjusted, SimTypePointer)
         assert adjusted.c_repr(name="") == "unsigned int *"
-        assert adjusted._arch is self.arch
+        assert adjusted.arch is self.arch
 
     def test_an_array_of_a_named_element_keeps_the_element(self):
         ty = SimTypeArray(SimTypeChar(), 16).with_arch(self.arch)

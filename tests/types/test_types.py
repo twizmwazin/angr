@@ -346,7 +346,7 @@ class TestTypes(unittest.TestCase):
         assert "..." in repr(sig)
         assert len(sig.args) == 1
         assert len(sig.arg_names) == 1
-        assert "..." not in sig._init_str()
+        assert "..." not in sig.init_str()
 
     def test_forward_declaration_typedef_struct(self):
         _, extra_types = angr.types.parse_file("typedef struct _A A; struct _A {int a;int b;};")
@@ -638,8 +638,8 @@ class TestTypes(unittest.TestCase):
         assert isinstance(debug, SimTypePointer)
         assert isinstance(debug.pts_to, SimStruct)
         assert cast(SimTypePointer, debug.pts_to.fields["CriticalSection"]).pts_to is cs
-        assert cs._arch is arch
-        assert debug.pts_to._arch is arch
+        assert cs.arch is arch
+        assert debug.pts_to.arch is arch
 
     def test_dereference_simtype_keeps_anonymous_types_distinct(self):
         # every unnamed struct and union is called "<anon>", so the memo must key them by identity: keying by name
