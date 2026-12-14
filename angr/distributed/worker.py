@@ -140,7 +140,7 @@ class Worker:
             while state_oid is None:
                 if self.server.active_workers == 0:
                     break
-                popped = spiller._pickled_states.pop_n(1)
+                popped = db.pop_n(1)
                 if popped:
                     # we are active!
                     self.server.inc_active_workers()
@@ -154,7 +154,7 @@ class Worker:
                 break
 
             _l.info("Worker %d got state %s.", self.worker_id, state_oid)
-            state = spiller._load_state(state_oid)
+            state = vault.load(state_oid)
             # update simgr._project
             simgr._project = state.project
             simgr.stashes["active"] = [state]
