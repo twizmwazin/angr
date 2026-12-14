@@ -226,7 +226,7 @@ class SimProcedure:
                     " You must specify a calling convention."
                 )
         assert self.prototype is not None
-        if self.prototype._arch is None:
+        if self.prototype.arch is None:
             self.prototype = self.prototype.with_arch(self.arch)
 
         inst = copy.copy(self)

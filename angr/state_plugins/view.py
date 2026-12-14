@@ -179,8 +179,8 @@ class SimMemView(SimStatePlugin, SupportsMerge):
             if k.stop is not None:
                 raise ValueError("Slices with stop index are not supported")
             addr = k.start
-        elif self._type is not None and self._type._can_refine_int:
-            return self._type._refine(self, k)
+        elif self._type is not None and self._type.can_refine_int:
+            return self._type.refine(self, k)
         else:
             addr = k
         return self._deeper(addr=addr)
@@ -207,7 +207,7 @@ class SimMemView(SimStatePlugin, SupportsMerge):
         return f"<{type_name} {value} at {addr}>"
 
     def __dir__(self):
-        return self._type._refine_dir() if self._type else [x for x in SimMemView.types if " " not in x] + ["struct"]
+        return self._type.refine_dir() if self._type else [x for x in SimMemView.types if " " not in x] + ["struct"]
 
     struct: StructMode
 
@@ -224,8 +224,8 @@ class SimMemView(SimStatePlugin, SupportsMerge):
             "_type",
         ) or k in dir(SimStatePlugin):
             return object.__getattribute__(self, k)
-        if self._type and k in self._type._refine_dir():
-            return self._type._refine(self, k)
+        if self._type and k in self._type.refine_dir():
+            return self._type.refine(self, k)
         if k == "struct":
             return StructMode(self)
         if k in SimMemView.types:
@@ -296,8 +296,8 @@ class SimMemView(SimStatePlugin, SupportsMerge):
         If self is a struct and member_name is a member of the struct, return
         that member element. Otherwise raise an exception.
         """
-        if self._type and member_name in self._type._refine_dir():
-            return self._type._refine(self, member_name)
+        if self._type and member_name in self._type.refine_dir():
+            return self._type.refine(self, member_name)
         raise ValueError("Trying to find a struct member that cannot be found")
 
     def store(self, value):

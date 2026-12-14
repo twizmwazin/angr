@@ -215,11 +215,11 @@ class RustSimTypeFunction(RustSimType, SimTypeFunction):  # pyright: ignore[repo
             argnames.append("...")
         return ", ".join(f'"{arg_name}"' for arg_name in argnames)
 
-    def _init_str(self):
+    def init_str(self):
         return "{}([{}], {}{}{}{})".format(
             self.__class__.__name__,
-            ", ".join([arg._init_str() for arg in self.args]),  # pyright: ignore[reportAttributeAccessIssue]
-            self.returnty._init_str(),  # pyright: ignore[reportAttributeAccessIssue, reportOptionalMemberAccess]
+            ", ".join([arg.init_str() for arg in self.args]),  # pyright: ignore[reportAttributeAccessIssue]
+            self.returnty.init_str(),  # pyright: ignore[reportAttributeAccessIssue, reportOptionalMemberAccess]
             (f', label="{self.label}"') if self.label else "",
             (f", arg_names=[{self._arg_names_str(show_variadic=False)}]") if self.arg_names else "",
             ", variadic=True" if self.variadic else "",

@@ -2197,7 +2197,7 @@ class RustBinaryOp(RustExpression, BinaryOpNode):
 
         if op in ("Add", "Sub"):
             if lhs_ptr and rhs_ptr:
-                return SimTypeLength().with_arch(rhs_ty._arch)
+                return SimTypeLength().with_arch(rhs_ty.arch)
             if lhs_ptr:
                 return lhs_ty
             if rhs_ptr:
@@ -2205,7 +2205,7 @@ class RustBinaryOp(RustExpression, BinaryOpNode):
 
         if lhs_ptr or rhs_ptr:
             # uh oh!
-            return SimTypeLength().with_arch(rhs_ty._arch)
+            return SimTypeLength().with_arch(rhs_ty.arch)
 
         if lhs_ty == rhs_ty:
             return lhs_ty

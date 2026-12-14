@@ -764,7 +764,7 @@ def _proto_param_sizes(proto) -> list[int]:
     """Extract parameter sizes in bytes from a SimTypeFunction prototype."""
     sizes = []
     for arg in proto.args:
-        a = arg.with_arch(archinfo.ArchX86()) if arg._arch is None else arg
+        a = arg.with_arch(archinfo.ArchX86()) if arg.arch is None else arg
         sz = a.size
         sizes.append(sz // 8 if sz else 0)
     return sizes

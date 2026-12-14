@@ -105,7 +105,7 @@ def dereference_simtype(
     """
     if memo is None:
         memo = {}
-    arch = t._arch if t._arch is not None else arch
+    arch = t.arch if t.arch is not None else arch
 
     if isinstance(t, SimTypeRef):
         real_type = None
@@ -332,6 +332,6 @@ def make_type_reference(
     else:
         return t
 
-    if t._arch is not None:
-        ref_t = ref_t.with_arch(t._arch)
+    if t.arch is not None:
+        ref_t = ref_t.with_arch(t.arch)
     return ref_t
