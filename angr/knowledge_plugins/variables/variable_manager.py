@@ -1355,7 +1355,7 @@ class VariableManagerInternal(Serializable):
             if isinstance(var, (SimStackVariable, SimRegisterVariable, SimComboRegisterVariable)):
                 var.name = f"v{idx}"
             # clear the hash cache
-            var._hash = None
+            var.clear_hash()
 
         # rename arguments but keeping the original order
         arg_ctr = count(0)
@@ -1368,7 +1368,7 @@ class VariableManagerInternal(Serializable):
                 continue
             # a re-decompilation may see more argument variables than the (since narrowed) prototype names
             var.name = arg_names[idx] if arg_names and idx < len(arg_names) else f"a{idx}"
-            var._hash = None
+            var.clear_hash()
 
     def _register_struct_type(self, ty: SimStruct, name: str | None = None) -> TypeRef:
         if not name:
