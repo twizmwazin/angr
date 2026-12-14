@@ -153,14 +153,14 @@ class VariableRecoverySSA(VariableRecoveryBase):
                 raise TypeError(f"Unsupported function argument type {type(arg)}")
 
         manager = self.variable_manager[self.function.addr]
-        counters = manager._variable_counters
+        counters = manager.variable_counters
         records = []
         for i, block in enumerate(blocks):
             for stmt_idx in range(len(block.statements)):
                 key = (block.addr, stmt_idx) if block.idx is None else (block.addr, block.idx, stmt_idx)
-                for var, offset in manager._stmt_to_variable.get(key, ()):
+                for var, offset in manager.stmt_to_variable.get(key, ()):
                     records.append((i, stmt_idx, None, var, offset))
-                for atom_hash, entries in manager._atom_to_variable.get(key, {}).items():
+                for atom_hash, entries in manager.atom_to_variable.get(key, {}).items():
                     for var, offset in entries:
                         records.append((i, stmt_idx, atom_hash, var, offset))
         loader = self.project.loader

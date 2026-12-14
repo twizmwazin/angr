@@ -839,7 +839,7 @@ class Clinic(Analysis, Serializable):
 
         vfm = self.kb.dec_variables.function_managers[self.function.addr]
         for v_name in self._desired_variables:
-            v = next(iter(vv for vv in vfm._unified_variables if vv.name == v_name))
+            v = next(iter(vv for vv in vfm.get_unified_variables() if vv.name == v_name))
             for va in vfm.get_variable_accesses(v):
                 assert va.location.block_addr is not None
                 assert va.location.stmt_idx is not None
@@ -3913,7 +3913,7 @@ class Clinic(Analysis, Serializable):
         # for any left-over variables, assign Bottom type (which will get "corrected" into a default type in
         # VariableManager)
         bottype = SimTypeBottom().with_arch(self.project.arch)
-        for var in var_manager._variables:
+        for var in var_manager.get_variables():
             if var not in var_manager.variable_to_types:
                 var_manager.set_variable_type(var, bottype)
 

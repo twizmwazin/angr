@@ -177,7 +177,7 @@ class VariableRecoverySSANativeSupport:
                 loc = CodeLocation(block_addr, stmt_idx, block_idx=block_idx)
                 manager.remove_variable_by_atom_hash(loc, var, atom_hash)
             else:
-                manager._phi_variables.setdefault(op[1], set()).add(op[2])
+                manager.add_phi_subvariable(op[1], op[2])
 
     def fm_find(
         self, block_addr: int, block_idx: int | None, stmt_idx: int, atom_hash: int | None, memory: bool
@@ -187,7 +187,7 @@ class VariableRecoverySSANativeSupport:
             sort = "memory" if memory else "register"
             return manager.find_variables_by_stmt(block_addr, stmt_idx, sort, block_idx=block_idx)
         key = (block_addr, stmt_idx) if block_idx is None else (block_addr, block_idx, stmt_idx)
-        atoms = manager._atom_to_variable.get(key)
+        atoms = manager.atom_to_variable.get(key)
         return list(atoms.get(atom_hash, ())) if atoms is not None else []
 
     def fm_stack_vars_at(self, offset: int) -> list[SimVariable]:
@@ -224,11 +224,11 @@ class VariableRecoverySSANativeSupport:
         if atom_hash is None:
             found = [
                 (var, offset)
-                for var, offset in manager._stmt_to_variable.get(key, ())
+                for var, offset in manager.stmt_to_variable.get(key, ())
                 if isinstance(var, (SimStackVariable, SimMemoryVariable))
             ]
         else:
-            atoms = manager._atom_to_variable.get(key)
+            atoms = manager.atom_to_variable.get(key)
             found = list(atoms.get(atom_hash, ())) if atoms is not None else []
         result = []
         for var, offset in found:
@@ -431,7 +431,7 @@ class VariableRecoverySSANativeSupport:
         for t in sinks:
             analysis.arg_typed_sink_typevars.add(ty(t))
 
-        manager_counters = self._manager._variable_counters
+        manager_counters = self._manager.variable_counters
         manager_counters["register"], manager_counters["stack"], manager_counters["constant"] = counters
         analysis.tv_manager._counter = tv_counter
 

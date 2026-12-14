@@ -61,7 +61,7 @@ class VariableManagerSerializer:
     def _internal_row(
         db_kb: DbKnowledgeBase, internal_manager: VariableManagerInternal, func_addr: int, ident=None
     ) -> dict | None:
-        if not internal_manager._variables:  # pylint:disable=protected-access
+        if not internal_manager.get_variables():
             # Empty variable managers are not stored.
             return None
         blob = internal_manager.serialize()
