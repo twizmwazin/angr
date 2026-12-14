@@ -252,9 +252,9 @@ class CrossFunctionTypeInference:
         if struct is None:
             inner = ty.ty if isinstance(ty, TypeRef) else ty
             struct = inner if isinstance(inner, SimStruct) else None
-        if struct is None or struct._name is None:  # pylint:disable=protected-access
+        if struct is None:
             return []
-        return list(self._state.union_struct_evidence.get(struct._name, ()))  # pylint:disable=protected-access
+        return list(self._state.union_struct_evidence.get(struct.name, ()))
 
     def _is_minted_union_type(self, ty) -> bool:
         """Check if a type is a union struct or a pointer to a union struct."""
@@ -262,7 +262,7 @@ class CrossFunctionTypeInference:
         if struct is None:
             inner = ty.ty if isinstance(ty, TypeRef) else ty
             struct = inner if isinstance(inner, SimStruct) else None
-        return struct is not None and struct._name in self._minted_union_struct_names()  # pylint:disable=protected-access
+        return struct is not None and struct.name in self._minted_union_struct_names()
 
     def record_own_argument_layouts(self, arg_vvars, var_manager, vr=None) -> None:
         """
@@ -598,7 +598,7 @@ class CrossFunctionTypeInference:
         while f"ustruct_{ctr}" in self.kb.types:
             ctr += 1
         name = f"ustruct_{ctr}"
-        union_struct._name = name  # pylint:disable=protected-access
+        union_struct.name = name
         ref = TypeRef(name, union_struct).with_arch(self.project.arch)
         self.kb.types[name] = ref
         if signature is not None:
@@ -659,7 +659,7 @@ class CrossFunctionTypeInference:
             if struct is None or id(struct) in seen:
                 continue
             seen.add(id(struct))
-            name = struct._name  # pylint:disable=protected-access
+            name = struct.name
             if name in minted_names and name not in var_manager.types and name in self.kb.types:
                 var_manager.types[name] = self.kb.types.get_own(name)
             worklist.extend(struct.fields.values())
@@ -988,7 +988,7 @@ class CrossFunctionTypeInference:
                 self._real_field_count(existing_struct) > self._real_field_count(union_struct)
                 or (
                     self._real_field_count(existing_struct) == self._real_field_count(union_struct)
-                    and existing_struct._name == union_struct._name  # pylint:disable=protected-access
+                    and existing_struct.name == union_struct.name
                 )
             ):
                 continue
