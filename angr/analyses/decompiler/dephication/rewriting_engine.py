@@ -85,6 +85,22 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
             self.out_block = Block(self.block.addr, self.block.original_size, statements=[], idx=self.block.idx)
         self.out_block.statements.append(stmt)
 
+    def rewrite_stmt(self, stmt: Statement):
+        """
+        Rewrite a statement that does not belong to a block, e.g., the initializer of a loop node.
+
+        :return: The new statement, or None if the statement is not changed.
+        """
+        return self._stmt(stmt)
+
+    def rewrite_expr(self, expr: Expression) -> Expression | None:
+        """
+        Rewrite an expression that does not belong to a block, e.g., the condition of a condition node.
+
+        :return: The new expression, or None if the expression is not changed.
+        """
+        return self._expr(expr)
+
     #
     # Handlers
     #

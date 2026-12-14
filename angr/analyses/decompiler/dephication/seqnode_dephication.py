@@ -90,13 +90,13 @@ class SeqNodeRewriter(SequenceWalker):
             self.output = seq_node
 
     def _handle_Assignment(self, stmt: Assignment, **kwargs) -> Assignment:  # pylint:disable=unused-argument
-        return self.engine._handle_stmt_Assignment(stmt)
+        return self.engine.rewrite_stmt(stmt)
 
     def _handle_BinaryOp(self, expr, **kwargs):  # pylint:disable=unused-argument
-        return self.engine._handle_expr_BinaryOp(expr)
+        return self.engine.rewrite_expr(expr)
 
     def _handle_UnaryOp(self, expr, **kwargs):  # pylint:disable=unused-argument
-        return self.engine._handle_expr_UnaryOp(expr)
+        return self.engine.rewrite_expr(expr)
 
     def _handle_Block(self, block: Block, **kwargs) -> Block | None:  # pylint:disable=unused-argument
         self.engine.out_block = None
