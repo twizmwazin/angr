@@ -172,6 +172,13 @@ class ConvenientMappingsMixin(MemoryMixin):
                 self._hash_mapping[h] = set()
             self._hash_mapping[h].add(actual_addr)
 
+    @property
+    def name_mapping(self):
+        """
+        The mapping from variable name to the set of addresses whose contents contain that variable.
+        """
+        return self._name_mapping
+
     def get_symbolic_addrs(self):
         return self._symbolic_addrs
 
