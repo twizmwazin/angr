@@ -215,11 +215,11 @@ class _Values:
                     self.combo_of[reg_vvar.varid] = (vvar, offset)
                     offset += reg_vvar.size
 
-        if pass_._arg_vvars:
-            for arg_vvar, _ in pass_._arg_vvars.values():
+        if pass_.arg_vvars:
+            for arg_vvar, _ in pass_.arg_vvars.values():
                 if isinstance(arg_vvar, VirtualVariable):
                     note(arg_vvar)
-        for block in pass_._graph.nodes:
+        for block in pass_.graph.nodes:
             for stmt in block.statements:
                 if isinstance(stmt, Assignment) and isinstance(stmt.dst, VirtualVariable):
                     note(stmt.dst)

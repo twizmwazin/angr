@@ -1097,16 +1097,16 @@ class _Values:
                     self.combo_of[reg_vvar.varid] = (vvar, offset // bytes_)
                     offset += reg_vvar.size
 
-        proto = pass_._func.get_prototype(Flavors.GO_FLAVOR)
-        if pass_._arg_vvars:
+        proto = pass_.func.get_prototype(Flavors.GO_FLAVOR)
+        if pass_.arg_vvars:
             args = list(proto.args) if isinstance(proto, GoSimTypeFunction) else []
-            for i, (arg_vvar, _) in sorted(pass_._arg_vvars.items(), key=lambda kv: kv[0]):
+            for i, (arg_vvar, _) in sorted(pass_.arg_vvars.items(), key=lambda kv: kv[0]):
                 if isinstance(arg_vvar, VirtualVariable):
                     note(arg_vvar)
                     if i < len(args):
                         self.param_types[arg_vvar.varid] = args[i]
         collector = _CallCollector()
-        for block in pass_._graph.nodes:
+        for block in pass_.graph.nodes:
             collector.walk(block)
             for stmt in block.statements:
                 if isinstance(stmt, Assignment) and isinstance(stmt.dst, VirtualVariable):

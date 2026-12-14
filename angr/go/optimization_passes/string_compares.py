@@ -116,8 +116,8 @@ class LengthFacts:
 
     def __init__(self, rewriter: GoBuiltinRewriter):
         self._r = rewriter
-        g = rewriter._graph
-        entry = next((b for b in g if b.addr == rewriter._func.addr and g.in_degree(b) == 0), None)
+        g = rewriter.graph
+        entry = next((b for b in g if b.addr == rewriter.func.addr and g.in_degree(b) == 0), None)
         if entry is None:
             entry = next((b for b in g if g.in_degree(b) == 0), None)
         idom = networkx.immediate_dominators(g, entry) if entry is not None else {}
@@ -130,8 +130,8 @@ class LengthFacts:
         key = (block.addr, block.idx)
         if key in self._cache:
             return self._cache[key]
-        g = self._r._graph
-        blocks = self._r._block_by_addr_and_idx
+        g = self._r.graph
+        blocks = self._r.block_by_addr_and_idx
         facts: list[tuple[Expression, _Interval]] = []
         cur_key = key
         seen = set()
@@ -182,7 +182,7 @@ class StringCompareFolder:
     def __init__(self, rewriter: GoBuiltinRewriter, facts: LengthFacts):
         self._r = rewriter
         self._facts = facts
-        self._g = rewriter._graph
+        self._g = rewriter.graph
         self._endness: Literal["little", "big"] = (
             "little" if rewriter.project.arch.memory_endness == "Iend_LE" else "big"
         )
@@ -458,13 +458,13 @@ class StringCompareFolder:
         work = [block]
         while work:
             b = work.pop()
-            if b not in self._g or self._g.in_degree(b) != 0 or b.addr == self._r._func.addr:
+            if b not in self._g or self._g.in_degree(b) != 0 or b.addr == self._r.func.addr:
                 continue
             if any(not isinstance(st, (Label, Jump, ConditionalJump)) for st in b.statements):
                 continue
             succs = list(self._g.successors(b))
             self._g.remove_node(b)
-            self._r._block_by_addr_and_idx.pop((b.addr, b.idx), None)
+            self._r.discard_block_index(b)
             for succ in succs:
                 self._drop_phi_sources(succ, b)
                 work.append(succ)
@@ -529,7 +529,7 @@ class StringSwitchFlattener:
 
     def __init__(self, rewriter: GoBuiltinRewriter):
         self._r = rewriter
-        self._g = rewriter._graph
+        self._g = rewriter.graph
         self._endness: Literal["little", "big"] = (
             "little" if rewriter.project.arch.memory_endness == "Iend_LE" else "big"
         )
@@ -817,7 +817,7 @@ class StringSwitchFlattener:
         kept = {entry, *(t.block for t in order)}
         for b in region - kept:
             self._g.remove_node(b)
-            r._block_by_addr_and_idx.pop((b.addr, b.idx), None)
+            r.discard_block_index(b)
         # the default is now entered from the last compare only
         keys = {(b.addr, b.idx) for b in region}
         last_key = (order[-1].block.addr, order[-1].block.idx)

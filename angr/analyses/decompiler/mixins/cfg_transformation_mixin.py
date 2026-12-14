@@ -22,6 +22,15 @@ class CFGTransformationMixin:
 
         self.update_block_indexes()
 
+    @property
+    def block_by_addr_and_idx(self) -> dict[tuple[int, int], Block]:
+        """The blocks in the graph, indexed by (block address, block index)."""
+        return self._block_by_addr_and_idx
+
+    def discard_block_index(self, block: Block) -> None:
+        """Remove a block from the block index. Call it after removing the block from the graph directly."""
+        self._block_by_addr_and_idx.pop((block.addr, block.idx), None)
+
     def update_block_indexes(self):
         self._block_by_addr_and_idx = {}
         for block in self._graph.nodes:

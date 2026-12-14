@@ -51,7 +51,7 @@ class ErrorsFolder:
 
     def __init__(self, pass_: GoBuiltinRewriter):
         self.p = pass_
-        self.graph = pass_._graph
+        self.graph = pass_.graph
         self.ws = pass_.project.arch.bytes
 
     def run(self) -> bool:
@@ -137,8 +137,8 @@ class ErrorsFolder:
             return None
         if not (isinstance(cond_jump.true_target, Const) and isinstance(cond_jump.false_target, Const)):
             return None
-        t = self.p._block_by_addr_and_idx.get((cond_jump.true_target.value_int, cond_jump.true_target_idx))
-        f = self.p._block_by_addr_and_idx.get((cond_jump.false_target.value_int, cond_jump.false_target_idx))
+        t = self.p.block_by_addr_and_idx.get((cond_jump.true_target.value_int, cond_jump.true_target_idx))
+        f = self.p.block_by_addr_and_idx.get((cond_jump.false_target.value_int, cond_jump.false_target_idx))
         if t is None or f is None or t is f:
             return None
         return (t, f) if cond.op == BinaryOpKind.CmpEQ else (f, t)
@@ -240,7 +240,7 @@ class ErrorsFolder:
         last = chain[-1]
         for dead in chain:
             self.graph.remove_node(dead)
-            self.p._block_by_addr_and_idx.pop((dead.addr, dead.idx), None)
+            self.p.discard_block_index(dead)
         gone = (last.addr, last.idx)
         replacements: dict[int, Expression] = {}
         new_stmts = []
