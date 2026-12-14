@@ -73,7 +73,7 @@ class X86ElfPicPltResolver(IndirectJumpResolver):
             # cannot get the base address of GOT
             return False, []
 
-        state = cfg._initial_state.copy() if cfg._initial_state is not None else self.project.factory.blank_state()
+        state = cfg.initial_state.copy() if cfg.initial_state is not None else self.project.factory.blank_state()
         state.regs.ebx = got_addr
 
         successors = self.project.factory.default_engine.process(state, block=block, force_addr=addr)

@@ -2466,7 +2466,7 @@ class Reassembler(Analysis):
         has_sections = len(self.project.loader.main_object.sections) > 0
 
         l.debug("Creating data entries...")
-        for addr, memory_data in cfg._memory_data.items():
+        for addr, memory_data in cfg.memory_data.items():
             if memory_data.sort == "code reference":
                 continue
 

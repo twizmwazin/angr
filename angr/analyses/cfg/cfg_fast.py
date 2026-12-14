@@ -1154,6 +1154,16 @@ class CFGFast(ForwardAnalysis[CFGNode, CFGNode, CFGJob, int, object], CFGBase): 
         return self._model.jump_tables
 
     @property
+    def seg_list(self) -> SegmentList:
+        """The segment list that tracks which memory regions are occupied, and by what sort of content."""
+        return self._seg_list
+
+    @property
+    def initial_state(self):
+        """The state that indirect jump resolvers may start from. None until it is created during the analysis."""
+        return self._initial_state
+
+    @property
     def insn_addr_to_memory_data(self):
         return self._model.insn_addr_to_memory_data
 
