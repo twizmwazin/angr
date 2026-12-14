@@ -50,6 +50,13 @@ class SimMemoryObject:
     def size(self):
         return self.length * self._byte_width
 
+    @property
+    def byte_width(self) -> int:
+        """
+        The number of bits in a byte of this object.
+        """
+        return self._byte_width
+
     def __len__(self):
         return self.size()
 

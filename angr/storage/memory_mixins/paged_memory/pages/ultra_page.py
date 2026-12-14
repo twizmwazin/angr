@@ -615,7 +615,7 @@ class UltraPage(MemoryObjectMixin, PageBase):
             new_content,
             old.base,
             old.endness,
-            byte_width=old._byte_width,  # pylint: disable=protected-access
+            byte_width=old.byte_width,
         )
         for k in list(self.symbolic_data):
             if self.symbolic_data[k] is old:
