@@ -10,7 +10,6 @@
 
 #include "sim_unicorn.hpp"
 
-// this is a shitshow; will need some notion of "calling convention"
 uint64_t arg(State *state, int idx) {
     switch (state->arch) {
         case UC_ARCH_X86:
@@ -21,10 +20,11 @@ uint64_t arg(State *state, int idx) {
                 uc_mem_read(state->uc, esp + (1 + idx) * 4, &res, 4);
                 return res;
             } else {
-                uint64_t rsp;
-                uc_reg_read(state->uc, UC_X86_REG_RSP, &rsp);
+                static const int arg_regs[] = {
+                    UC_X86_REG_RDI, UC_X86_REG_RSI, UC_X86_REG_RDX, UC_X86_REG_RCX, UC_X86_REG_R8, UC_X86_REG_R9,
+                };
                 uint64_t res;
-                uc_mem_read(state->uc, rsp + (1 + idx) * 8, &res, 8);
+                uc_reg_read(state->uc, arg_regs[idx], &res);
                 return res;
             }
     }
@@ -84,7 +84,7 @@ void ucproc_memset(State *state) {
         if (chunksize > 0x1000) {
             chunksize = 0x1000;
         }
-        uc_mem_write(state->uc, dst, bigbuf, chunksize);
+        uc_mem_write(state->uc, dst + i, bigbuf, chunksize);
     }
     free(bigbuf);
     ret(state, dst);
