@@ -113,7 +113,7 @@ class SRDAMixin:
                 return True
             return False
 
-        self.srda_view._get_vvar_by_insn(addr, op_type, _predicate, block_idx=block_idx)
+        self.srda_view.get_vvar_by_insn(addr, op_type, _predicate, block_idx=block_idx)
         return list(vvars.values())
 
     def get_stack_vvar_and_offset_by_insn(
@@ -132,7 +132,7 @@ class SRDAMixin:
                 return True
             return False
 
-        self.srda_view._get_vvar_by_insn(addr, op_type, _predicate, block_idx=block_idx)
+        self.srda_view.get_vvar_by_insn(addr, op_type, _predicate, block_idx=block_idx)
 
         return next(iter(vvars.values())) if len(vvars) == 1 else (None, None)
 

@@ -353,7 +353,7 @@ class VVarLocator:
                 return v
         return vvars[0] if vvars else None
 
-    def _get_vvar_by_insn(self, addr: int, op_type: ObservationPointType, predicate, block_idx: int = 0):
+    def get_vvar_by_insn(self, addr: int, op_type: ObservationPointType, predicate, block_idx: int = 0):
         # find the starting block
         for block in self.func_graph:
             if (
@@ -401,7 +401,7 @@ class VVarLocator:
             default_cc_cls=self.default_cc,
         )
 
-        self._get_vvar_by_insn(addr, op_type, predicater.predicate, block_idx=block_idx)
+        self.get_vvar_by_insn(addr, op_type, predicater.predicate, block_idx=block_idx)
 
         return self._pick_unique_reg_vvar(vvars, reg_offset, addr)
 
@@ -410,7 +410,7 @@ class VVarLocator:
     ) -> VirtualVariable | None:
         vvars = []
         predicater = StackVVarPredicate(stack_offset, size, vvars)
-        self._get_vvar_by_insn(addr, op_type, predicater.predicate, block_idx=block_idx)
+        self.get_vvar_by_insn(addr, op_type, predicater.predicate, block_idx=block_idx)
 
         assert len(vvars) <= 1
         return vvars[0] if vvars else None
