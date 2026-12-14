@@ -365,35 +365,35 @@ class DreamStructurer(StructurerBase):
     def _unpack_sequence(seq):
         def _handle_Code(node, **kwargs):  # pylint:disable=unused-argument
             node = node.node
-            return walker._handle(node)
+            return walker.handle(node)
 
         def _handle_Sequence(node, **kwargs):  # pylint:disable=unused-argument
             for i in range(len(node.nodes)):  # pylint:disable=consider-using-enumerate
-                node.nodes[i] = walker._handle(node.nodes[i])
+                node.nodes[i] = walker.handle(node.nodes[i])
             return node
 
         def _handle_ConditionNode(node, **kwargs):  # pylint:disable=unused-argument
             if node.true_node is not None:
-                node.true_node = walker._handle(node.true_node)
+                node.true_node = walker.handle(node.true_node)
             if node.false_node is not None:
-                node.false_node = walker._handle(node.false_node)
+                node.false_node = walker.handle(node.false_node)
             return node
 
         def _handle_CascadingConditionNode(node: CascadingConditionNode, **kwargs):  # pylint:disable=unused-argument
             new_cond_and_nodes = []
             for cond, child_node in node.condition_and_nodes:
-                new_cond_and_nodes.append((cond, walker._handle(child_node)))
+                new_cond_and_nodes.append((cond, walker.handle(child_node)))
             node.condition_and_nodes = new_cond_and_nodes
 
             if node.else_node is not None:
-                node.else_node = walker._handle(node.else_node)  # type: ignore
+                node.else_node = walker.handle(node.else_node)  # type: ignore
             return node
 
         def _handle_SwitchCaseNode(node, **kwargs):  # pylint:disable=unused-argument
             for i in list(node.cases.keys()):
-                node.cases[i] = walker._handle(node.cases[i])
+                node.cases[i] = walker.handle(node.cases[i])
             if node.default_node is not None:
-                node.default_node = walker._handle(node.default_node)
+                node.default_node = walker.handle(node.default_node)
             return node
 
         def _handle_Default(node, **kwargs):  # pylint:disable=unused-argument

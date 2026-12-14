@@ -88,6 +88,25 @@ class SequenceWalker:
     def walk(self, sequence):
         return self._handle(sequence)
 
+    def handle(self, node, **kwargs):
+        """
+        Dispatch a node to its handler. This is the entry point for handlers that are defined outside of the walker
+        (e.g., the ones passed to the constructor) and need to walk into child nodes.
+        """
+        return self._handle(node, **kwargs)
+
+    def handle_default(self, node, **kwargs):
+        """
+        Handle a node using the default handler of this walker for the node's type, bypassing any custom handler that
+        is passed to the constructor. Custom handlers call this method to continue the default traversal.
+        """
+        handler = _default_handlers(type(self)).get(node.__class__, None)
+        if handler is not None:
+            return handler(self, node, **kwargs)
+        if self._exception_on_unsupported:
+            raise UnsupportedNodeTypeError(f"Node type {type(node)} is not supported yet.")
+        return None
+
     #
     # Handlers
     #

@@ -130,7 +130,7 @@ class TestPhoenixSwitchEndOutSuccessor(unittest.TestCase):
 
         def handle_switch(node, **kwargs):
             switches.append(node)
-            return walker._handle_SwitchCase(node, **kwargs)  # pylint:disable=protected-access
+            return walker.handle_default(node, **kwargs)
 
         def handle_break(node, **kwargs):  # pylint:disable=unused-argument
             breaks.append(node)
@@ -241,7 +241,7 @@ class TestPhoenixSwitchEndOutSuccessor(unittest.TestCase):
 
         def handle_switch(node, **kwargs):
             switches.append(node)
-            return walker._handle_SwitchCase(node, **kwargs)  # pylint:disable=protected-access
+            return walker.handle_default(node, **kwargs)
 
         def handle_break(node, **kwargs):  # pylint:disable=unused-argument
             breaks.append(node)

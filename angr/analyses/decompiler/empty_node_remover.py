@@ -77,7 +77,7 @@ class EmptyNodeRemover:
     def _handle_Sequence(self, node, **kwargs):
         new_nodes = []
         for node_ in node.nodes:
-            new_node = self._walker._handle(node_)
+            new_node = self._walker.handle(node_)
             if new_node is not None:
                 if isinstance(new_node, SequenceNode):
                     new_nodes.extend(new_node.nodes)
@@ -99,7 +99,7 @@ class EmptyNodeRemover:
     def _handle_MultiNode(self, node: MultiNode, **kwargs):
         new_nodes = []
         for node_ in node.nodes:
-            new_node = self._walker._handle(node_)
+            new_node = self._walker.handle(node_)
             if new_node is not None:
                 if isinstance(new_node, MultiNode):
                     new_nodes.extend(new_node.nodes)
@@ -114,7 +114,7 @@ class EmptyNodeRemover:
         return MultiNode(new_nodes)
 
     def _handle_Code(self, node, **kwargs):
-        inner_node = self._walker._handle(node.node)
+        inner_node = self._walker.handle(node.node)
         if inner_node is None:
             return None
         if (
@@ -130,8 +130,8 @@ class EmptyNodeRemover:
         return CodeNode(inner_node, node.reaching_condition)
 
     def _handle_Condition(self, node, **kwargs):
-        true_node = self._walker._handle(node.true_node)
-        false_node = self._walker._handle(node.false_node)
+        true_node = self._walker.handle(node.true_node)
+        false_node = self._walker.handle(node.false_node)
 
         if true_node is None and false_node is None:
             # empty node
@@ -159,11 +159,11 @@ class EmptyNodeRemover:
         return ConditionNode(node.addr, node.reaching_condition, node.condition, true_node, false_node=false_node)
 
     def _handle_CascadingCondition(self, node: CascadingConditionNode, **kwargs):
-        new_else_node = None if node.else_node is None else self._walker._handle(node.else_node)
+        new_else_node = None if node.else_node is None else self._walker.handle(node.else_node)
 
         new_cond_and_nodes = []
         for cond, child_node in node.condition_and_nodes:
-            new_node = self._walker._handle(child_node)
+            new_node = self._walker.handle(child_node)
             if new_node is not None:
                 new_cond_and_nodes.append((cond, new_node))
             else:
@@ -177,7 +177,7 @@ class EmptyNodeRemover:
         return CascadingConditionNode(node.addr, new_cond_and_nodes, else_node=new_else_node)
 
     def _handle_Loop(self, node: LoopNode, **kwargs):
-        new_seq = self._walker._handle(node.sequence_node)
+        new_seq = self._walker.handle(node.sequence_node)
 
         if (
             new_seq is None
@@ -197,11 +197,11 @@ class EmptyNodeRemover:
         new_cases = OrderedDict()
 
         for idx, case in node.cases.items():
-            new_case = self._walker._handle(case)
+            new_case = self._walker.handle(case)
             if new_case is not None:
                 new_cases[idx] = new_case
 
-        new_default_node = self._walker._handle(node.default_node)
+        new_default_node = self._walker.handle(node.default_node)
 
         if not new_cases and new_default_node is None:
             return None

@@ -4488,7 +4488,7 @@ class PhoenixStructurer(StructurerBase):
 
         def _handle_Loop(loop_node: LoopNode, parent=None, **kwargs):  # pylint:disable=unused-argument
             if enter_loops:
-                walker._handle_Loop(loop_node, parent=parent, **kwargs)  # pylint:disable=protected-access
+                walker.handle_default(loop_node, parent=parent, **kwargs)
 
         walker = SequenceWalker(
             handlers={
