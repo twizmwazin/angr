@@ -876,7 +876,7 @@ class Unicorn(SimStatePlugin, SupportsMerge):
             angr.SIM_PROCEDURES["libc"]["malloc"],
             angr.SIM_PROCEDURES["libc"]["memset"],
         }
-        for addr, proc in self.state.project._sim_procedures.items():
+        for addr, proc in self.state.project.sim_procedures.items():
             if type(proc) in implemented_procedures:
                 self._uc_state.set_ucproc(addr, type(proc).__name__.split(".")[-1])
 

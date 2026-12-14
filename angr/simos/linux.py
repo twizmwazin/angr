@@ -175,7 +175,7 @@ class SimLinux(SimUserland):
                     gotvalue = self.project.loader.memory.unpack_word(gotaddr)
                     if self.project.is_hooked(gotvalue):
                         continue
-                    if self.project._eager_ifunc_resolution:
+                    if self.project.eager_ifunc_resolution:
                         # Resolve it!
                         resolver = self.project.factory.callable(gotvalue, "void *x()", concrete_only=True)
                         result = resolver().concrete_value

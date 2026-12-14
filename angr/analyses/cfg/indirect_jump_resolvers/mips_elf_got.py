@@ -142,7 +142,7 @@ class MipsElfGotResolver(IndirectJumpResolver):
     def _cache_and_find_simproc_by_name(self, symbol_name: str) -> int | None:
         if self._simproc_cache is None:
             self._simproc_cache = {}
-            for addr, simproc in self.project._sim_procedures.items():
+            for addr, simproc in self.project.sim_procedures.items():
                 self._simproc_cache[simproc.display_name] = addr
 
         return self._simproc_cache.get(symbol_name)

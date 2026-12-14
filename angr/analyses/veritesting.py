@@ -90,7 +90,7 @@ class CallTracingFilter:
             return REJECT
 
         # If the target is a SimProcedure, is it on our whitelist?
-        if self.project.is_hooked(addr) and type(self.project._sim_procedures[addr][0]) in CallTracingFilter.whitelist:
+        if self.project.is_hooked(addr) and type(self.project.hooked_by(addr)[0]) in CallTracingFilter.whitelist:
             # accept!
             l.debug("Accepting target 0x%x, jumpkind %s", addr, jumpkind)
             return ACCEPT
@@ -153,7 +153,7 @@ class CallTracingFilter:
                 # Just skip it for now
                 continue
 
-            if self.project._sim_procedures[sp_node.addr].procedure not in CallTracingFilter.whitelist:
+            if self.project.hooked_by(sp_node.addr).procedure not in CallTracingFilter.whitelist:
                 self._skipped_targets.add(addr)
                 l.debug("Rejecting target 0x%x - contains SimProcedures outside whitelist", addr)
                 return REJECT

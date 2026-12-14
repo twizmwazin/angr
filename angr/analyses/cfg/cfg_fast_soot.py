@@ -349,7 +349,7 @@ class CFGFastSoot(CFGFast):
             raise ValueError("_to_snippet(): Either cfg_node or addr must be provided.")
 
         if self.project.is_hooked(addr) and jumpkind != "Ijk_NoHook":
-            hooker = self.project._sim_procedures[addr]
+            hooker = self.project.hooked_by(addr)
             size = hooker.kwargs.get("length", 0)
             return HookNode(addr, size, hooker)
 

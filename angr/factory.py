@@ -83,9 +83,9 @@ class AngrObjectFactory:
 
     def snippet(self, addr, jumpkind=None, **block_opts):
         if self.project.is_hooked(addr) and jumpkind != "Ijk_NoHook":
-            hook = self.project._sim_procedures[addr]
+            hook = self.project.hooked_by(addr)
             size = hook.kwargs.get("length", 0)
-            return HookNode(addr, size, self.project.hooked_by(addr))
+            return HookNode(addr, size, hook)
         if self.project.simos.is_syscall_addr(addr):
             syscall = self.project.simos.syscall_from_addr(addr)
             assert syscall is not None

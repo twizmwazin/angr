@@ -36,7 +36,7 @@ class TestProjectResolveSimProc(unittest.TestCase):
         assert sleep_addr == libc_sleep_addr
         assert rand_addr == libc_rand_addr
         assert p.is_hooked(read_addr)
-        assert "read" in str(p._sim_procedures[read_addr])
+        assert "read" in str(p.hooked_by(read_addr))
 
 
 if __name__ == "__main__":

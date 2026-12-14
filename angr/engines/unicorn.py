@@ -394,11 +394,11 @@ class SimEngineUnicorn(SuccessorsEngine):
         last_block_details = kwargs.get("last_block_details")
         step = kwargs.get("step")
         if extra_stop_points is None:
-            extra_stop_points = set(self.project._sim_procedures)
+            extra_stop_points = set(self.project.sim_procedures)
         else:
             # convert extra_stop_points to a set
             extra_stop_points = set(extra_stop_points)
-            extra_stop_points.update(self.project._sim_procedures)
+            extra_stop_points.update(self.project.sim_procedures)
         if successors.addr in extra_stop_points:
             # trying to start unicorn execution on a stop point, fallback to next engine
             return super().process_successors(successors, **kwargs)

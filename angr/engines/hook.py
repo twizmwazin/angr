@@ -57,7 +57,7 @@ class HooksMixin(SuccessorsEngine, ProcedureMixin):
         return None
 
     def _get_proc_at_addr(self, state, addr) -> angr.SimProcedure | None:
-        procedure = self.project._sim_procedures.get(addr, None)
+        procedure = self.project.sim_procedures.get(addr, None)
         if procedure is not None:
             return procedure
         if angr.options.RUN_HOOKS_AT_PLT in state.options:
@@ -67,7 +67,7 @@ class HooksMixin(SuccessorsEngine, ProcedureMixin):
                 real_sym = self.project.loader.find_symbol(proc_name)
                 assert real_sym is not None
 
-                procedure = self.project._sim_procedures.get(real_sym.rebased_addr, None)
+                procedure = self.project.sim_procedures.get(real_sym.rebased_addr, None)
                 if procedure is not None:
                     return procedure
 

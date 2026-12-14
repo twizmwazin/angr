@@ -354,7 +354,7 @@ When no such summary is available for a given function:
 * you may specify specific symbols to exclude from being replaced with
   SimProcedures with the parameters to ``angr.Project``:
   ``exclude_sim_procedures_list`` and ``exclude_sim_procedures_func``.
-* Look at the code for ``angr.Project._register_object`` for the exact
+* Look at the code for ``angr.Project.register_object`` for the exact
   algorithm.
 
 Hooking

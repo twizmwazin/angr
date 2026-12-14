@@ -516,7 +516,7 @@ class IcicleEngine(SuccessorsEngine):
         # authoritative on subsequent calls. add_breakpoint is idempotent.
         proj = state.project
         if proj is not None:
-            for addr in proj._sim_procedures:
+            for addr in proj.sim_procedures:
                 emu.add_breakpoint(addr)
 
         # Set extra stop points (cleaned up after the run).

@@ -1766,7 +1766,7 @@ class CFGEmulated(ForwardAnalysis, CFGBase):  # pylint: disable=abstract-method
         call_target = job.extra_info["call_target"]
         if suc_jumpkind == "Ijk_FakeRet" and call_target is not None and self.project.is_hooked(call_target):
             # if the call points to a SimProcedure that doesn't return, we don't follow the fakeret anymore
-            sim_proc = self.project._sim_procedures[call_target]
+            sim_proc = self.project.hooked_by(call_target)
             if sim_proc.NO_RET:
                 return []
 
@@ -2903,7 +2903,7 @@ class CFGEmulated(ForwardAnalysis, CFGBase):  # pylint: disable=abstract-method
 
             if not self._keep_state:
                 if self.project.is_hooked(addr):
-                    old_proc = self.project._sim_procedures[addr]
+                    old_proc = self.project.hooked_by(addr)
                     is_continuation = old_proc.is_continuation
                 elif self.project.simos.is_syscall_addr(addr):
                     old_proc = self.project.simos.syscall_from_addr(addr)

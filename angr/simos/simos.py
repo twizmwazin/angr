@@ -116,7 +116,7 @@ class SimOS:
         """
         # TODO: move ALL of this into the SimState constructor
         if kwargs.get("mode") is None:
-            kwargs["mode"] = self.project._default_analysis_mode
+            kwargs["mode"] = self.project.default_analysis_mode
         if permissions_backer is not None:
             kwargs["permissions_map"] = permissions_backer[1]
             kwargs["default_permissions"] = 7 if permissions_backer[0] else 3
