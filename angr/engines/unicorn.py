@@ -132,8 +132,8 @@ class SimEngineUnicorn(SuccessorsEngine):
             vex_block = self._block_details_cache[block_details["block_addr"]]
 
         # Save breakpoints for restoring later
-        saved_mem_read_breakpoints = copy.copy(self.state.inspect._breakpoints["mem_read"])
-        saved_mem_write_breakpoints = copy.copy(self.state.inspect._breakpoints["mem_write"])
+        saved_mem_read_breakpoints = copy.copy(self.state.inspect.breakpoints["mem_read"])
+        saved_mem_write_breakpoints = copy.copy(self.state.inspect.breakpoints["mem_write"])
         for reg_name, reg_value in block_details["registers"]:
             self.state.registers.store(reg_name, reg_value, inspect=False, disable_actions=True)
 
@@ -156,8 +156,8 @@ class SimEngineUnicorn(SuccessorsEngine):
                 execute_default_exit = False
 
             # Restore breakpoints
-            self.state.inspect._breakpoints["mem_read"] = copy.copy(saved_mem_read_breakpoints)
-            self.state.inspect._breakpoints["mem_write"] = copy.copy(saved_mem_write_breakpoints)
+            self.state.inspect.breakpoints["mem_read"] = copy.copy(saved_mem_read_breakpoints)
+            self.state.inspect.breakpoints["mem_write"] = copy.copy(saved_mem_write_breakpoints)
             del self._instr_mem_reads
 
         if execute_default_exit and block_details["has_symbolic_exit"]:
@@ -167,8 +167,8 @@ class SimEngineUnicorn(SuccessorsEngine):
 
         # Restore breakpoints
         for succ_state in self.successors.successors:
-            succ_state.inspect._breakpoints["mem_read"] = copy.copy(saved_mem_read_breakpoints)
-            succ_state.inspect._breakpoints["mem_write"] = copy.copy(saved_mem_write_breakpoints)
+            succ_state.inspect.breakpoints["mem_read"] = copy.copy(saved_mem_read_breakpoints)
+            succ_state.inspect.breakpoints["mem_write"] = copy.copy(saved_mem_write_breakpoints)
 
         del self.stmt_idx
 
@@ -328,7 +328,7 @@ class SimEngineUnicorn(SuccessorsEngine):
             )
 
     def _set_correct_mem_read_val(self, state, value, taint_map):  # pylint: disable=no-self-use
-        state.inspect._breakpoints["mem_read"].pop()
+        state.inspect.breakpoints["mem_read"].pop()
         if taint_map.count(0) == state.inspect.attrs.mem_read_length:
             # The value is completely concrete
             if state.arch.memory_endness == archinfo.Endness.LE:
@@ -407,7 +407,7 @@ class SimEngineUnicorn(SuccessorsEngine):
 
         # add all instruction breakpoints as extra_stop_points
         if state.supports_inspect:
-            for bp in state.inspect._breakpoints["instruction"]:
+            for bp in state.inspect.breakpoints["instruction"]:
                 # if there is an instruction breakpoint on every instruction, it does not make sense
                 # to use unicorn.
                 if "instruction" not in bp.kwargs:
@@ -464,7 +464,7 @@ class SimEngineUnicorn(SuccessorsEngine):
 
         # this can be expensive, so check first
         if state.supports_inspect:
-            for bp in state.inspect._breakpoints["irsb"]:
+            for bp in state.inspect.breakpoints["irsb"]:
                 if bp.check(state, BP_AFTER):
                     for bbl_addr in state.history.recent_bbl_addrs:
                         state._inspect("irsb", BP_AFTER, address=bbl_addr)
