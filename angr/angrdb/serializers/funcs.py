@@ -84,7 +84,7 @@ class FunctionManagerSerializer:
         # Looking up each block here would materialize the entire spilled CFG. Only older or incomplete
         # records need the function manager to supply missing addresses.
         fill_cfg_model = cfg_model
-        if cfg_model is not None and cfg_model._node_function_addrs_complete:
+        if cfg_model is not None and cfg_model.node_function_addrs_complete:
             fill_cfg_model = None
 
         function_map = funcs.function_map

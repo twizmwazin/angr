@@ -318,7 +318,7 @@ class CFGBase(Analysis):
 
     @property
     def _nodes(self):
-        return self._model._nodes
+        return self._model.node_dict
 
     @property
     def model(self) -> CFGModel:

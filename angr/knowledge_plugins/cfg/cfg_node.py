@@ -468,7 +468,7 @@ class CFGNode(Serializable):
         project = self._cfg_model.project  # everything in angr is connected with everything...
         if project is None:
             return None
-        return project.factory.block(self.addr, size=self.size, opt_level=self._cfg_model._iropt_level)
+        return project.factory.block(self.addr, size=self.size, opt_level=self._cfg_model.iropt_level)
 
 
 class CFGENode(CFGNode):
