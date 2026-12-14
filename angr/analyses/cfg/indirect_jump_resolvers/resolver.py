@@ -67,7 +67,7 @@ class IndirectJumpResolver:
                 pass
             return False
 
-        if cfg._addr_in_exec_memory_regions(target):
+        if cfg.addr_in_exec_memory_regions(target):
             # the jump target is executable
             return True
 

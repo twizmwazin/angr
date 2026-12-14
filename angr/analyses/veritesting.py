@@ -140,7 +140,7 @@ class CallTracingFilter:
             l.debug("Loading CFG from CFG cache")
             cfg, tracing_filter = self.cfg_cache[cfg_key]
 
-        if cfg._loop_back_edges:
+        if cfg.loop_back_edges:
             # It has loops!
             self._skipped_targets.add(addr)
             l.debug("Rejecting target 0x%x - it has loops", addr)
@@ -221,7 +221,7 @@ class Veritesting(Analysis):
 
         # set up the cfg stuff
         self._cfg, self._loop_graph = self._make_cfg()
-        self._loop_backedges = self._cfg._loop_back_edges
+        self._loop_backedges = self._cfg.loop_back_edges
         self._loop_heads = {dst.addr for _, dst in self._loop_backedges}
 
         l.info("Static symbolic execution starts at %#x", self._input_state.addr)

@@ -307,7 +307,7 @@ class AnnotatedCFG:
     def _detect_loops(self):
         temp_graph = networkx.DiGraph()
         assert self._cfg is not None
-        for source, target_list in self._cfg._edge_map.items():
+        for source, target_list in self._cfg.edge_map.items():
             for target in target_list:
                 temp_graph.add_edge(source, target)
 

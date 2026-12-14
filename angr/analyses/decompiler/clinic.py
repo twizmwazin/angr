@@ -1590,7 +1590,7 @@ class Clinic(Analysis, Serializable):
         """
         assert self._func_graph is not None
         for node in list(self._func_graph.nodes()):
-            if self._func_graph.in_degree(node) == 0 and CFGBase._is_noop_block(
+            if self._func_graph.in_degree(node) == 0 and CFGBase.is_noop_block(
                 self.project.arch, self.project.factory.block(node.addr, node.size)
             ):
                 if (node.addr, 0) == self.entry_node_addr:

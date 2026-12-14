@@ -982,7 +982,7 @@ class JumpTableResolver(IndirectJumpResolver):
             return False, None
 
         func: Function = cfg.kb.functions[func_addr]
-        self._max_targets = cfg._indirect_jump_target_limit
+        self._max_targets = cfg.indirect_jump_target_limit
 
         # this is an indirect call if (1) the instruction is a call, or (2) the instruction is a tail jump (we detect
         # sp moving up to approximate)
@@ -1128,7 +1128,7 @@ class JumpTableResolver(IndirectJumpResolver):
         unbounded_jumptable = (
             func_graph_complete and not is_arm and not potential_call_table and (not pred_endaddrs or niche_index)
         )
-        if unbounded_jumptable and cfg._defer_unbounded_jumptables and not cfg._unbounded_jumptable_final_pass:
+        if unbounded_jumptable and cfg.defer_unbounded_jumptables and not cfg.unbounded_jumptable_final_pass:
             # Sizing an unbounded table depends on the data references collected so far, and resolving it now would
             # bake in a size that is too large when a closer reference shows up later. Let the CFG come back to it
             # once everything else is exhausted.
@@ -1894,7 +1894,7 @@ class JumpTableResolver(IndirectJumpResolver):
                 #  blx r0
                 # It's not a jump table, but we resolve it anyway
                 jump_target_addr = load_stmt.data.addr.con.value
-                jump_target = cfg._fast_memory_load_pointer(jump_target_addr)
+                jump_target = cfg.fast_memory_load_pointer(jump_target_addr)
                 if jump_target is None:
                     l.info(
                         "Constant indirect jump %#x points outside of loaded memory to %#08x", addr, jump_target_addr
@@ -1916,7 +1916,7 @@ class JumpTableResolver(IndirectJumpResolver):
             # Note that this block has two branches: One goes to 45450, the other one goes to whatever the original
             # value of R3 is. Some intensive data-flow analysis is required in this case.
             jump_target_addr = load_stmt.addr.con.value
-            jump_target = cfg._fast_memory_load_pointer(jump_target_addr)
+            jump_target = cfg.fast_memory_load_pointer(jump_target_addr)
             l.info("Resolved constant indirect jump from %#08x to %#08x", addr, jump_target_addr)
             return jump_target
 
@@ -1950,7 +1950,7 @@ class JumpTableResolver(IndirectJumpResolver):
         entries = []
         for i in range(count):
             a = table_base + i * stride
-            target = cfg._fast_memory_load_pointer(a, size=load_size)
+            target = cfg.fast_memory_load_pointer(a, size=load_size)
             if target is None:
                 l.debug("Cannot load pointer from address %#x. Skip.", a)
                 return None
@@ -2015,7 +2015,7 @@ class JumpTableResolver(IndirectJumpResolver):
                 jt_2nd_memloads[a] = size
             else:
                 jt_2nd_memloads[a] = max(jt_2nd_memloads[a], size)
-            return cfg._fast_memory_load_pointer(a, size=size)
+            return cfg.fast_memory_load_pointer(a, size=size)
 
         invert_conversion_ops = []
         for tran in transformation_list:
@@ -2079,7 +2079,7 @@ class JumpTableResolver(IndirectJumpResolver):
 
         count = 0
         for i in range(cap):
-            entry = cfg._fast_memory_load_pointer(table_base + i * stride, size=load_size)
+            entry = cfg.fast_memory_load_pointer(table_base + i * stride, size=load_size)
             if entry is None:
                 break
             try:
@@ -2293,7 +2293,7 @@ class JumpTableResolver(IndirectJumpResolver):
                     # FIXME: Try negative offsets too? (this would be unusual)
                     l.debug("Inspecting table at %#x for plausible targets...", addr)
                     for i in range(self._max_targets):
-                        target = cfg._fast_memory_load_pointer(addr, size=load_size)
+                        target = cfg.fast_memory_load_pointer(addr, size=load_size)
                         if stop_addr is not None and addr >= stop_addr:
                             l.debug("Reached the next referenced data address %#x. Stop scanning.", stop_addr)
                             break
@@ -2417,7 +2417,7 @@ class JumpTableResolver(IndirectJumpResolver):
                         # we found it!
                         jt_2nd_entries = []
                         for i in range(jt_2nd_entrycount):
-                            target = cfg._fast_memory_load_pointer(
+                            target = cfg.fast_memory_load_pointer(
                                 jt_2nd_baseaddr + i * jt_2nd_entrysize,
                                 size=jt_2nd_entrysize,
                             )

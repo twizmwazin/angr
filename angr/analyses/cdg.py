@@ -89,7 +89,7 @@ class CDG(Analysis):
         Form by Ron Cytron, etc.
         """
 
-        if not self._cfg._model.ident.startswith("CFGEmulated"):
+        if not self._cfg.model.ident.startswith("CFGEmulated"):
             raise ValueError("CDG is only supported by CFGEmulated.")
 
         self._acyclic_cfg = self._cfg.copy()

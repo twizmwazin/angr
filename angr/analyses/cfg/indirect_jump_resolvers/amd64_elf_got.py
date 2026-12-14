@@ -46,7 +46,7 @@ class AMD64ElfGotResolver(IndirectJumpResolver):
 
         disp = insn.insn.disp
         slot = disp + insn.address + insn.size
-        target = cfg._fast_memory_load_pointer(slot)
+        target = cfg.fast_memory_load_pointer(slot)
         if target is None:
             l.warning("Address %# is not mapped.", slot)
             return False, []
