@@ -2998,8 +2998,7 @@ class AILSimplifier(Analysis):
             expr_idx: int, expr: VEXCCallExpression, stmt_idx: int, stmt: Statement | None, block: Block | None
         ) -> Expression:
             nonlocal livein_vvar_ids, any_update
-            r_expr = AILBlockRewriter._handle_VEXCCallExpression(  # pylint:disable=protected-access
-                walker,
+            r_expr = walker.handle_expr_default(
                 expr_idx,
                 expr,
                 stmt_idx,
@@ -3076,9 +3075,7 @@ class AILSimplifier(Analysis):
             # rewrite nested dirty expressions (e.g. IN as an operand of OUT) without dispatching the top-level one
             # to _handle_DirtyExpression, which would turn the statement's dirty into an expression
             assert isinstance(stmt.dirty, DirtyExpression)
-            r_expr = AILBlockRewriter._handle_DirtyExpression(  # pylint:disable=protected-access
-                walker, 0, stmt.dirty, stmt_idx, stmt, block
-            )
+            r_expr = walker.handle_expr_default(0, stmt.dirty, stmt_idx, stmt, block)
             assert isinstance(r_expr, DirtyExpression)
             if r_expr is not stmt.dirty:
                 stmt = DirtyStatement(stmt.idx, r_expr, **stmt.tags)
@@ -3093,8 +3090,7 @@ class AILSimplifier(Analysis):
             expr_idx: int, expr: DirtyExpression, stmt_idx: int, stmt: Statement | None, block: Block | None
         ):
             nonlocal any_update
-            r_expr = AILBlockRewriter._handle_DirtyExpression(  # pylint:disable=protected-access
-                walker,
+            r_expr = walker.handle_expr_default(
                 expr_idx,
                 expr,
                 stmt_idx,
@@ -3134,7 +3130,7 @@ class AILSimplifier(Analysis):
             expr_idx: int, expr: Reinterpret, stmt_idx: int, stmt: Statement | None, block: Block | None
         ):
             nonlocal any_update
-            new_expr = AILBlockRewriter._handle_Reinterpret(walker, expr_idx, expr, stmt_idx, stmt, block)
+            new_expr = walker.handle_expr_default(expr_idx, expr, stmt_idx, stmt, block)
             # After dirty rewriting, Reinterpret(I->F, Load) is a VEX artifact:
             # the dirty helper (e.g. loadF80le) returned I64 which VEX wrapped in
             # ReinterpI64asF64, but the Load already contains the float bits.

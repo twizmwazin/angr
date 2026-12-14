@@ -279,8 +279,34 @@ class AILBlockWalker[ExprType, StmtType, BlockType]:
         stmt_idx: int | None = None,
         stmt: Statement | None = None,
         block: Block | None = None,
+        expr_idx: int = 0,
     ) -> ExprType:
-        return self._handle_expr(0, expr, stmt_idx or 0, stmt, block)
+        return self._handle_expr(expr_idx, expr, stmt_idx or 0, stmt, block)
+
+    def handle_stmt_default(self, stmt_idx: int, stmt: Statement, block: Block | None) -> StmtType:
+        """
+        Handle a statement using the handler method of this class, bypassing the handlers in `stmt_handlers`. Custom
+        handlers call this method to continue the default traversal.
+        """
+        func = self._default_stmt_funcs_by_pykind.get(stmt.pykind)
+        if func is None:
+            return self._stmt_top(stmt_idx, stmt, block)
+        return func(self, stmt_idx, stmt, block)
+
+    def handle_expr_default(
+        self, expr_idx: int, expr: Expression, stmt_idx: int, stmt: Statement | None, block: Block | None
+    ) -> ExprType:
+        """
+        Handle an expression using the handler method of this class, bypassing the handlers in `expr_handlers`. Custom
+        handlers call this method to continue the default traversal.
+        """
+        if type(expr) is _RustExpression:
+            func = self._default_expr_funcs_by_pykind.get(expr.pykind)
+        else:
+            func = self._default_expr_funcs.get(_dispatch_key(expr))
+        if func is None:
+            return self._top(expr_idx, expr, stmt_idx, stmt, block)
+        return func(self, expr_idx, expr, stmt_idx, stmt, block)
 
     def _handle_stmt(self, stmt_idx: int, stmt: Statement, block: Block | None) -> StmtType:
         # Inline the stmt-side dispatch (~1M/decompile): skip the ``_dispatch_key`` frame and dispatch on the cached

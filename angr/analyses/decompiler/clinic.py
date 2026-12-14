@@ -5390,32 +5390,34 @@ class Clinic(Analysis, Serializable):
     @staticmethod
     def _collect_externs(ail_graph, kb, variable_map: VariableMap, flavor: str | None):
         global_manager = kb.dec_variables.get_global_manager(flavor)
-        walker = ailment.AILBlockRewriter()
         variables = set()
 
-        def handle_expr(
-            expr_idx: int,
-            expr: ailment.expression.Expression,
-            stmt_idx: int,
-            stmt: ailment.statement.Statement | None,
-            block: ailment.Block | None,
-        ):
-            for v in [
-                variable_map.variable(expr),
-                variable_map.reference_variable(expr),
-            ]:
-                if v and global_manager.has_variable(v):
-                    variables.add(v)
-            return ailment.AILBlockRewriter._handle_expr(walker, expr_idx, expr, stmt_idx, stmt, block)
+        class _ExternCollector(ailment.AILBlockRewriter):
+            """Collect the global variables that expressions and Store statements refer to."""
 
-        def handle_Store(stmt_idx: int, stmt: ailment.statement.Store, block: ailment.Block | None):
-            store_var = variable_map.variable(stmt)
-            if store_var and global_manager.has_variable(store_var):
-                variables.add(store_var)
-            return ailment.AILBlockRewriter._handle_Store(walker, stmt_idx, stmt, block)
+            def _handle_expr(
+                self,
+                expr_idx: int,
+                expr: ailment.expression.Expression,
+                stmt_idx: int,
+                stmt: ailment.statement.Statement | None,
+                block: ailment.Block | None,
+            ):
+                for v in [
+                    variable_map.variable(expr),
+                    variable_map.reference_variable(expr),
+                ]:
+                    if v and global_manager.has_variable(v):
+                        variables.add(v)
+                return super()._handle_expr(expr_idx, expr, stmt_idx, stmt, block)
 
-        walker.stmt_handlers[ailment.statement.Store] = handle_Store
-        walker._handle_expr = handle_expr
+            def _handle_Store(self, stmt_idx: int, stmt: ailment.statement.Store, block: ailment.Block | None):
+                store_var = variable_map.variable(stmt)
+                if store_var and global_manager.has_variable(store_var):
+                    variables.add(store_var)
+                return super()._handle_Store(stmt_idx, stmt, block)
+
+        walker = _ExternCollector()
         AILGraphWalker(ail_graph, walker.walk).walk()
         return variables
 
@@ -5501,7 +5503,7 @@ class Clinic(Analysis, Serializable):
                     )
                 return expr
 
-            return ailment.AILBlockRewriter._handle_Load(walker, expr_idx, expr, stmt_idx, stmt, block)
+            return walker.handle_expr_default(expr_idx, expr, stmt_idx, stmt, block)
 
         def handle_Store(stmt_idx: int, stmt: ailment.statement.Store, block: ailment.Block | None):
             assert block is not None
@@ -5531,7 +5533,7 @@ class Clinic(Analysis, Serializable):
                     )
                 return stmt
 
-            return ailment.AILBlockRewriter._handle_Store(walker, stmt_idx, stmt, block)
+            return walker.handle_stmt_default(stmt_idx, stmt, block)
 
         walker.stmt_handlers[ailment.statement.Store] = handle_Store
         walker.expr_handlers[ailment.expression.Load] = handle_Load
