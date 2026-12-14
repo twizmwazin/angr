@@ -49,7 +49,7 @@ class deallocate(angr.SimProcedure):
             # shorten length
             allowed_pages = 0
             while (
-                allowed_pages * page_size < aligned_length and base_page_num + allowed_pages in self.state.memory._pages
+                allowed_pages * page_size < aligned_length and base_page_num + allowed_pages in self.state.memory.pages
             ):
                 allowed_pages += 1
 

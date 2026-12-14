@@ -50,7 +50,7 @@ def get_all_definitions(region: MultiValuedMemory) -> set[Definition]:
     all_defs: set[Definition] = set()
 
     # MultiValuedMemory only uses ListPage internally
-    for page in region._pages.values():
+    for page in region.pages.values():
         page: MVListPage
 
         for idx in page.stored_offset:

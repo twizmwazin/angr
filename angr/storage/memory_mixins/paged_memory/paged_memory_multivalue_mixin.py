@@ -15,7 +15,7 @@ class PagedMemoryMultiValueMixin(MemoryMixin):
         if not isinstance(addr, int):
             raise TypeError("Need addr to be resolved to an int by this point")
 
-        pageno, pageoff = self._divide_addr(addr)
+        pageno, pageoff = self.divide_addr(addr)
 
         annotations = set()
 
