@@ -20,13 +20,14 @@ use petgraph::visit::{EdgeIndexable, EdgeRef, NodeIndexable};
 use pyo3::exceptions::{PyKeyError, PyRuntimeError, PyValueError};
 use pyo3::intern;
 use pyo3::prelude::*;
+use pyo3::sync::MutexExt;
 use pyo3::types::{PyBytes, PyDict, PyList, PyString, PyType};
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, TryLockError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 const FORMAT_VERSION: u8 = 2;
 
@@ -1712,25 +1713,18 @@ impl CfgGraph {
 
     /// Lock without holding the GIL while waiting, so a thread blocked inside a backend call can finish. The
     /// thread that holds the lock must not re-enter (e.g. from a finalizer run inside a backend call): that would
-    /// spin forever, so it raises instead.
+    /// deadlock, so it raises instead.
     fn lock(&self) -> PyResult<Locked<'_>> {
         let me = thread_token();
-        loop {
-            match self.inner.try_lock() {
-                Ok(g) => return Ok(Locked::new(g, &self.owner, me)),
-                Err(TryLockError::Poisoned(p)) => {
-                    return Ok(Locked::new(p.into_inner(), &self.owner, me));
-                }
-                Err(TryLockError::WouldBlock) => {
-                    if self.owner.load(Ordering::Acquire) == me {
-                        return Err(PyRuntimeError::new_err(
-                            "re-entrant CfgGraph access: the graph is being modified by a call on this thread",
-                        ));
-                    }
-                    Python::attach(|py| py.detach(std::thread::yield_now));
-                }
-            }
+        // `owner` is only ever `me` while this thread holds the lock, so this check cannot race.
+        if self.owner.load(Ordering::Acquire) == me {
+            return Err(PyRuntimeError::new_err(
+                "re-entrant CfgGraph access: the graph is being modified by a call on this thread",
+            ));
         }
+        let guard = Python::attach(|py| self.inner.lock_py_attached(py))
+            .unwrap_or_else(PoisonError::into_inner);
+        Ok(Locked::new(guard, &self.owner, me))
     }
 }
 
