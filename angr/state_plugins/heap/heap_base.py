@@ -30,7 +30,7 @@ class SimHeapBase(SimStatePlugin):
 
     :ivar heap_base: the address of the base of the heap in memory
     :ivar heap_size: the maximum size of the main memory region managed by the heap in memory. Only the part of it
-                     that has actually been handed out is mapped; see ``_ensure_mapped``.
+                     that has actually been handed out is mapped; see ``ensure_mapped``.
     :ivar mmap_base: the address of the region from which large mmap allocations will be made
     """
 
@@ -91,9 +91,9 @@ class SimHeapBase(SimStatePlugin):
         owns the mapping of the region.
         """
         self._mapped_end = self.heap_base
-        self._ensure_mapped(self.heap_base + min(HEAP_INITIAL_MAPPED_SIZE, self.heap_size))
+        self.ensure_mapped(self.heap_base + min(HEAP_INITIAL_MAPPED_SIZE, self.heap_size))
 
-    def _ensure_mapped(self, addr):
+    def ensure_mapped(self, addr):
         """
         Make sure every byte of the heap region below ``addr`` is backed by a mapped page, growing the mapped
         extent geometrically.
@@ -119,7 +119,7 @@ class SimHeapBase(SimStatePlugin):
         self._map_range(mapped_end, new_end)
         self._mapped_end = new_end
 
-    def _conc_alloc_size(self, sim_size):
+    def conc_alloc_size(self, sim_size):
         """
         Concretizes a size argument, if necessary, to something that makes sense when allocating space. Here we just
         maximize its potential size up to the maximum variable size specified in the libc plugin.
@@ -157,6 +157,40 @@ class SimHeapBase(SimStatePlugin):
         else:
             size = self.state.solver.eval(sim_size)
         return size
+
+    def handle_malloc(self, sim_size):
+        """
+        The entry point for SimProcedures that model an allocation function such as libc `malloc`.
+
+        :param sim_size: the amount of memory (in bytes) to be allocated
+        """
+        return self._malloc(sim_size)
+
+    def handle_free(self, ptr):
+        """
+        The entry point for SimProcedures that model a deallocation function such as libc `free`.
+
+        :param ptr: the location in memory to be freed
+        """
+        return self._free(ptr)
+
+    def handle_calloc(self, sim_nmemb, sim_size):
+        """
+        The entry point for SimProcedures that model a zeroing allocation function such as libc `calloc`.
+
+        :param sim_nmemb: the number of elements to allocated
+        :param sim_size: the size of each element (in bytes)
+        """
+        return self._calloc(sim_nmemb, sim_size)
+
+    def handle_realloc(self, ptr, size):
+        """
+        The entry point for SimProcedures that model a reallocation function such as libc `realloc`.
+
+        :param ptr: the location in memory to be reallocated
+        :param size: the new size desired for the allocation
+        """
+        return self._realloc(ptr, size)
 
     def _malloc(self, sim_size):
         """

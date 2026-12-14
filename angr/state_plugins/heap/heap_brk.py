@@ -50,7 +50,7 @@ class SimHeapBrk(SimHeapBase, SupportsMerge):
         :param sim_size: a size specifying how much to increase the break pointer by
         :returns: a pointer to the previous break position, above which there is now allocated space
         """
-        size = self._conc_alloc_size(sim_size)
+        size = self.conc_alloc_size(sim_size)
         while size % 16 != 0:
             size += 1
         assert isinstance(self.state.heap, SimHeapBrk)
@@ -58,7 +58,7 @@ class SimHeapBrk(SimHeapBase, SupportsMerge):
         self.state.heap.heap_location += size
         # the heap region is mapped lazily, so bumping the break may run past the end of what is mapped. Grow the
         # mapping before handing the space out; this is the only place in this heap where the break moves up.
-        self.state.heap._ensure_mapped(self.state.heap.heap_location)  # pylint: disable=protected-access
+        self.state.heap.ensure_mapped(self.state.heap.heap_location)
         l.debug("Allocating %d bytes at address %#08x", size, addr)
         return addr
 
@@ -74,7 +74,7 @@ class SimHeapBrk(SimHeapBase, SupportsMerge):
 
         :param sim_size: a size specifying how much to decrease the break pointer by (may be symbolic or not)
         """
-        requested = self._conc_alloc_size(sim_size)
+        requested = self.conc_alloc_size(sim_size)
         used = self.heap_location - self.heap_base
         released = min(requested, used)
         self.heap_location -= released

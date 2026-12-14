@@ -348,7 +348,7 @@ class SimHeapPTMalloc(SimHeapFreelist, SupportsMerge):
         return size
 
     def malloc(self, sim_size):
-        size = self._conc_alloc_size(sim_size)
+        size = self.conc_alloc_size(sim_size)
         req_size = size
         size = self._make_chunk_size(size)
 
@@ -371,7 +371,7 @@ class SimHeapPTMalloc(SimHeapFreelist, SupportsMerge):
                 # itself, plus the metadata of whatever chunk ends up following it, is backed before anything
                 # writes to it. This is the only place where this heap reaches above the chunks it already
                 # handed out; free()/realloc() only ever touch chunks that malloc() has already mapped.
-                self._ensure_mapped(free_chunk.base + size + 2 * self._chunk_min_size)
+                self.ensure_mapped(free_chunk.base + size + 2 * self._chunk_min_size)
             if free_size < size:
                 # Chunk is too small to be used; move to the next or fail
                 fwd = free_chunk.fwd_chunk()
@@ -502,7 +502,7 @@ class SimHeapPTMalloc(SimHeapFreelist, SupportsMerge):
         )
 
     def calloc(self, sim_nmemb, sim_size):
-        size = self._conc_alloc_size(sim_nmemb * sim_size)
+        size = self.conc_alloc_size(sim_nmemb * sim_size)
         addr = self.malloc(size)
         if addr == 0:
             return 0
@@ -515,7 +515,7 @@ class SimHeapPTMalloc(SimHeapFreelist, SupportsMerge):
         chunk = self.chunk_from_mem(ptr)
         if chunk is None:  # ptr is null
             return self.malloc(size)
-        size = self._conc_alloc_size(size)
+        size = self.conc_alloc_size(size)
         if size == 0:
             # assumes that REALLOC_ZERO_BYTES_FREES is set for ptmalloc
             self.free(ptr)
