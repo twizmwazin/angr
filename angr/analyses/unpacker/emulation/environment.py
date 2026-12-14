@@ -1769,7 +1769,7 @@ class WindowsEmulator:
     def _forget_native_failures(self) -> None:
         engine = self.project.factory.default_engine
         if isinstance(engine, SimEngineUnicorn):
-            engine._stop_block_addrs_cache.clear()
+            engine.clear_stop_block_addrs_cache()
 
     @staticmethod
     def _take_unmapped_fault(state: SimState) -> int | None:

@@ -55,6 +55,12 @@ class SimEngineUnicorn(SuccessorsEngine):
             StopReason.STOP_X86_CPUID,
         }
 
+    def clear_stop_block_addrs_cache(self):
+        """
+        Forget which basic blocks have been recorded as not executable by the native interface.
+        """
+        self._stop_block_addrs_cache.clear()
+
     def __getstate__(self):
         parent_ret = super().__getstate__()
         return (parent_ret, self._block_details_cache, self._stop_block_addrs_cache, self._stop_reasons_to_track)
