@@ -160,7 +160,7 @@ class _StackScan:
 
     def __init__(self, pass_):
         self.p = pass_
-        self.graph = pass_._graph
+        self.graph = pass_.graph
         self.defs: dict[int, tuple[Block, int, Assignment]] = {}
         self.index = _Index()
 
@@ -335,7 +335,7 @@ class _StackScan:
         p = self.p
         p.replace_jump_target(loop.pred, loop.body.addr, loop.body.idx, loop.exit.addr, loop.exit.idx)
         self.graph.remove_node(loop.body)
-        p._block_by_addr_and_idx.pop((loop.body.addr, loop.body.idx), None)
+        p.discard_block_index(loop.body)
         # the loop's pointer and counter set-up are dead now
         dead = {
             v.varid

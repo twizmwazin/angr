@@ -89,6 +89,11 @@ class BaseOptimizationPass:
         self.manager = manager
 
     @property
+    def func(self) -> Function:
+        """The function that this optimization pass works on."""
+        return self._func
+
+    @property
     def project(self) -> Project:
         assert self._func.project is not None
         return self._func.project
@@ -202,6 +207,21 @@ class OptimizationPass(BaseOptimizationPass):
         """
         if self.out_graph is not None:
             self._scratch.pop(self._STRUCTURABILITY_CACHE_KEY, None)
+
+    @property
+    def graph(self) -> networkx.DiGraph:
+        """The AIL graph that this optimization pass works on."""
+        return self._graph
+
+    @graph.setter
+    def graph(self, graph: networkx.DiGraph) -> None:
+        # mixins like DFAMixin assign self.graph in their constructors
+        self._graph = graph
+
+    @property
+    def arg_vvars(self) -> dict[int, tuple[ailment.Expr.VirtualVariable, SimVariable]] | None:
+        """The virtual variables of the function arguments, keyed by argument index."""
+        return self._arg_vvars
 
     @property
     def blocks_by_addr(self) -> dict[int, set[ailment.Block]]:

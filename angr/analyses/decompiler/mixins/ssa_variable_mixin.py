@@ -40,7 +40,7 @@ class SSAVariableMixin:
 
     def _make_srda(self) -> SRDAMixin:
         return SRDAMixin(
-            self.context._func, self.context._graph, self.context.project, variable_map_of(self.context.manager)
+            self.context.func, self.context.graph, self.context.project, variable_map_of(self.context.manager)
         )
 
     def ambiguous_new_stack_vvars(self) -> set[int]:
@@ -51,7 +51,7 @@ class SSAVariableMixin:
         if not self._new_stack_vvars:
             return set()
         finder = _AmbiguousStackVVarFinder(self._make_srda(), self._new_stack_vvars)
-        for block in self.context._graph.nodes:
+        for block in self.context.graph.nodes:
             finder.walk(block)
         return finder.ambiguous
 
@@ -59,7 +59,7 @@ class SSAVariableMixin:
         rewriter = _StackVVarRewriter(
             self._make_srda(), self._new_stack_vvars, self.context.project, self.context.manager
         )
-        for block in self.context._graph.nodes:
+        for block in self.context.graph.nodes:
             rewriter.walk(block)
 
 

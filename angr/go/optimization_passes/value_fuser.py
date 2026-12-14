@@ -434,7 +434,7 @@ class _FusingRewriter(AILBlockRewriter):
         return new_expr
 
     def _handle_Return(self, stmt_idx: int, stmt: Return, block):
-        proto = self._fuser._func.get_prototype(Flavors.GO_FLAVOR)
+        proto = self._fuser.func.get_prototype(Flavors.GO_FLAVOR)
         if isinstance(proto, GoSimTypeFunction) and proto.results and stmt.ret_exprs:
             fused = self._fuser.fuse_results(list(stmt.ret_exprs), proto)
             if fused is not None:

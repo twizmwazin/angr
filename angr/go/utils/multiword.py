@@ -30,9 +30,9 @@ def multiword_vvars(pass_) -> dict[int, SimType]:
     ws = project.arch.bytes
     out: dict[int, SimType] = {}
 
-    proto = pass_._func.get_prototype(Flavors.GO_FLAVOR)
-    if pass_._arg_vvars and isinstance(proto, SimTypeFunction):
-        for vvar, var in pass_._arg_vvars.values():
+    proto = pass_.func.get_prototype(Flavors.GO_FLAVOR)
+    if pass_.arg_vvars and isinstance(proto, SimTypeFunction):
+        for vvar, var in pass_.arg_vvars.values():
             if not isinstance(vvar, VirtualVariable) or vvar.reg_vvars:
                 continue  # combo-register parameters have their own piece vvars
             ident = var.ident or ""
@@ -45,7 +45,7 @@ def multiword_vvars(pass_) -> dict[int, SimType]:
 
     vm = variable_map_of(manager)
     copies: list[tuple[VirtualVariable, VirtualVariable]] = []
-    for block in pass_._graph.nodes:
+    for block in pass_.graph.nodes:
         for stmt in block.statements:
             if not (isinstance(stmt, Assignment) and isinstance(stmt.dst, VirtualVariable) and stmt.dst.size > ws):
                 continue
