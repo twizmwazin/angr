@@ -463,7 +463,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         touched += self._fold_map_slots()
         touched += self._fold_move_slice()
         if touched:
-            self._drop_dead_defs(touched)
+            self.drop_dead_defs(touched)
             self.values = _Values(self)
         self._length_facts = None
         cmps = StringCompareFolder(self, self.length_facts()).fold()
@@ -477,11 +477,16 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         if errors_folded or touched or cmps or rewriter.changed or folded or dropped:
             self.out_graph = self._graph
 
+    @property
+    def string_bits(self) -> int:
+        """The size of a string header in bits."""
+        return self._string_bits
+
     #
     # Cleanups
     #
 
-    def _use_counts(self) -> Counter:
+    def use_counts(self) -> Counter:
         counter = _VVarCounter()
         for block in self._graph.nodes:
             counter.walk(block)
@@ -493,10 +498,10 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         counter.walk(block)
         return counter.counts
 
-    def _drop_dead_defs(self, blocks: list[Block]) -> None:
+    def drop_dead_defs(self, blocks: list[Block]) -> None:
         """Drop side-effect-free assignments in ``blocks`` whose variable is no longer used anywhere."""
         while True:
-            counts = self._use_counts()
+            counts = self.use_counts()
             dropped = False
             for block in blocks:
                 kept = []
@@ -523,7 +528,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
 
     def _drop_unused_call_results(self) -> bool:
         """``v = f(...)`` with ``v`` never read becomes the call statement ``f(...)``."""
-        counts = self._use_counts()
+        counts = self.use_counts()
         changed = False
         for block in self._graph.nodes:
             for i, stmt in enumerate(block.statements):
@@ -575,7 +580,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             exprs = list(ret.ret_exprs or [])
             if len(exprs) != 1 or not (isinstance(exprs[0], VirtualVariable) and exprs[0].varid == last.dst.varid):
                 continue
-            counts = counts if counts is not None else self._use_counts()
+            counts = counts if counts is not None else self.use_counts()
             if counts[last.dst.varid] != 2:
                 continue
             block.statements = [*block.statements[:-1], Return(ret.idx, [src], **ret.tags)]
@@ -615,7 +620,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                     # output's error result must be unused
                     if not isinstance(stmt.dst, VirtualVariable) or stmt.dst.was_stack:
                         continue
-                    counts = counts if counts is not None else self._use_counts()
+                    counts = counts if counts is not None else self.use_counts()
                     uses = counts[stmt.dst.varid] - 1 + sum(counts[rv.varid] for rv in stmt.dst.reg_vvars or ())
                     if uses > 0:
                         continue
@@ -1006,7 +1011,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
     def _rw_memequal(self, call: Call, args: list) -> Expression | None:
         if len(args) != 3:
             return None
-        guarded = self._guarded_memequal(call, args, self._cur_block)
+        guarded = self.guarded_memequal(call, args, self._cur_block)
         if guarded is not None:
             return guarded
         a = self.values.base_of(args[0], _PTR)
@@ -1029,7 +1034,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             return self._memequal_fallback(call, args, a is None, b is None)
         return self.compare(BinaryOpKind.CmpEQ, lhs, rhs, call.bits, call.tags)
 
-    def _guarded_memequal(self, call: Call, args: list, block: Block | None) -> Expression | None:
+    def guarded_memequal(self, call: Call, args: list, block: Block | None) -> Expression | None:
         """
         ``memequal(p, "lit", n)`` under a guard on the length that goes with ``p``: ``s == "lit"`` when the guard
         pins it to n, ``strings.HasPrefix(s, "lit")`` when it only bounds it below by n.
@@ -1980,7 +1985,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                 continue
             if isinstance(stmt, Assignment) and isinstance(stmt.src, Call):
                 # the copy's count result is usually dead
-                if self._use_counts()[cast(VirtualVariable, stmt.dst).varid] <= 1 and self._match_copy(
+                if self.use_counts()[cast(VirtualVariable, stmt.dst).varid] <= 1 and self._match_copy(
                     g, stmt, stmt.src
                 ):
                     return
@@ -2420,7 +2425,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                 if any(v in defined_in_join and v not in subst for v in counter.counts):
                     return None
                 if subst:
-                    value = _VVarSubstituter(subst).walk_expression(value)
+                    value = VVarSubstituter(subst).walk_expression(value)
             if isinstance(value, VirtualVariable) and value.varid in defined_in_join:
                 return None
             elems.append(value)
@@ -2586,7 +2591,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             new_stmts.append(stmt)
         join.statements = new_stmts
         if replacements:
-            subst = _VVarSubstituter(replacements)
+            subst = VVarSubstituter(replacements)
             for blk in self._graph.nodes:
                 subst.walk(blk)
         return [cond for cond, _, _ in g.arms] + [g.join]
@@ -2753,7 +2758,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                 new_stmts.append(stmt)
             join.statements = new_stmts
             if replacements:
-                subst = _VVarSubstituter(replacements)
+                subst = VVarSubstituter(replacements)
                 for blk in self._graph.nodes:
                     subst.walk(blk)
             touched += [cond_block, join]
@@ -2780,7 +2785,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             name = self.callee_name(call) or ""
             if name.startswith(("runtime.mapassign", "runtime.mapaccess")):
                 if counts is None:
-                    counts = self._use_counts()
+                    counts = self.use_counts()
                 if name.startswith("runtime.mapassign"):
                     done = self._fold_mapassign(block, stmt, call, name, counts)
                 elif isinstance(stmt, Assignment) and isinstance(stmt.dst, VirtualVariable):
@@ -3436,7 +3441,9 @@ class _VVarCounter(AILBlockViewer):
                 self.counts[vvar.varid] += 1
 
 
-class _VVarSubstituter(AILBlockRewriter):
+class VVarSubstituter(AILBlockRewriter):
+    """Replace virtual variables with expressions, by variable ID."""
+
     def __init__(self, replacements: dict[int, Expression]):
         super().__init__(replace_phi_stmt=True)
         self._replacements = replacements

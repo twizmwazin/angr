@@ -193,12 +193,12 @@ class StringCompareFolder:
         folded = self._fold_word_compares() + self._fold_memequal_branches()
         if self._touched:
             # the loads of the words compared are dead now
-            self._r._drop_dead_defs([b for b in dict.fromkeys(self._touched) if b in self._g])
+            self._r.drop_dead_defs([b for b in dict.fromkeys(self._touched) if b in self._g])
         return folded
 
     def _fold_memequal_branches(self) -> int:
         """``if memequal(p, "lit", n) != 0`` under a length guard pinning n: ``if s == "lit"``."""
-        counts = self._r._use_counts()
+        counts = self._r.use_counts()
         folded = 0
         for block in list(self._g):
             if not block.statements:
@@ -233,7 +233,7 @@ class StringCompareFolder:
                 continue
             if not (isinstance(hit[1], VirtualVariable) and hit[1].varid == asg.dst.varid):
                 continue
-            cmp = _strip(self._r._guarded_memequal(asg.src, list(asg.src.args or []), block) or asg.src)
+            cmp = _strip(self._r.guarded_memequal(asg.src, list(asg.src.args or []), block) or asg.src)
             if not (isinstance(cmp, BinaryOp) and cmp.op == BinaryOpKind.CmpEQ):
                 continue
             op = BinaryOpKind.CmpEQ if hit[0] == BinaryOpKind.CmpNE else BinaryOpKind.CmpNE
@@ -366,7 +366,7 @@ class StringCompareFolder:
         if plan is None:
             return False
         top, top_mismatch, target, jumped = plan
-        lit = StringLiteral(self._r.manager.next_atom(), text, self._r._string_bits, **head.block.statements[-1].tags)
+        lit = StringLiteral(self._r.manager.next_atom(), text, self._r.string_bits, **head.block.statements[-1].tags)
         cj = cast(ConditionalJump, top.statements[-1])
         op = (
             BinaryOpKind.CmpEQ
@@ -536,7 +536,7 @@ class StringSwitchFlattener:
         self._counts: Counter = Counter()
 
     def flatten(self) -> int:
-        self._counts = self._r._use_counts()
+        self._counts = self._r.use_counts()
         tests = [t for t in (self._lit_test(b) for b in self._g) if t is not None]
         groups: list[list[_LitTest]] = []
         for t in tests:
@@ -796,7 +796,7 @@ class StringSwitchFlattener:
             operands = cond.operands if isinstance(cond, BinaryOp) else ()
             lit = next((o for o in operands if isinstance(o, StringLiteral)), None)
             if lit is None or lit.data != t.text:
-                lit = StringLiteral(r.manager.next_atom(), t.text, r._string_bits, **cj.tags)
+                lit = StringLiteral(r.manager.next_atom(), t.text, r.string_bits, **cj.tags)
             new_cond = r.compare(BinaryOpKind.CmpEQ, t.value, lit, None, cj.condition.tags)
             t.block.statements = [
                 *t.block.statements[:-1],
