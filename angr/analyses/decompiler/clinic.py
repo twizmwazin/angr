@@ -2703,7 +2703,7 @@ class Clinic(Analysis, Serializable):
             remove_dead_assignments=remove_dead_assignments,
         )
         # cache the simplifier's RDA analysis
-        self.reaching_definitions = simp._reaching_definitions
+        self.reaching_definitions = simp.reaching_definitions
 
         # the function graph has been updated at this point
         if not simp.simplified:

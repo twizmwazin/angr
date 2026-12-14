@@ -524,6 +524,11 @@ class AILSimplifier(Analysis):
         self.blocks = {}
         self._should_eliminate_dead_assignments = True
 
+    @property
+    def reaching_definitions(self) -> SRDAModel | None:
+        """The reaching definitions of the function graph, if they are computed and still valid."""
+        return self._reaching_definitions
+
     def _compute_reaching_definitions(self) -> SRDAModel:
         # Computing reaching definitions or return the cached one
         if self._reaching_definitions is not None:
