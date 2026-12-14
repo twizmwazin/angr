@@ -84,7 +84,7 @@ class RedundantLabelRemover:
             else:
                 last_label_addr = None
 
-        return self._walker0._handle_Sequence(node, **kwargs)
+        return self._walker0.handle_default(node, **kwargs)
 
     def _handle_Block(self, block: ailment.Block, **kwargs):
         if block.statements:

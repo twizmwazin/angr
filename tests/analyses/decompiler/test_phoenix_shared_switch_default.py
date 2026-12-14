@@ -143,7 +143,7 @@ class TestPhoenixSharedSwitchDefault(unittest.TestCase):
 
         def handle_switch(node, **kwargs):
             switches.append(node)
-            return walker._handle_SwitchCase(node, **kwargs)  # pylint:disable=protected-access
+            return walker.handle_default(node, **kwargs)
 
         walker = SequenceWalker(handlers={SwitchCaseNode: handle_switch})
         walker.walk(result.result)

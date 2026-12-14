@@ -135,7 +135,7 @@ class StructurerBase(Analysis):
         def _handle_Sequence(node, **kwargs):
             if not follow_seq and node is not seq:
                 return None
-            return walker._handle_Sequence(node, **kwargs)
+            return walker.handle_default(node, **kwargs)
 
         handlers = {
             SequenceNode: _handle_Sequence,
@@ -253,7 +253,7 @@ class StructurerBase(Analysis):
             # of course, this only works if all nodes either end with a return or a goto that goes to the end of the
             # outer switch-case. we detect it first.
             # TODO: Implement the above logic
-            return walker._handle_Loop(node, parent=parent, index=index, label=label)
+            return walker.handle_default(node, parent=parent, index=index, label=label)
 
         def _handle_SwitchCase(node: SwitchCaseNode, parent=None, index=0, label=None):
             # if a node inside this switch-case has a goto that goes to the end of the outer switch-case, we will
@@ -261,7 +261,7 @@ class StructurerBase(Analysis):
             # of course, this only works if all nodes either end with a return or a goto that goes to the end of the
             # outer switch-case. we detect it first.
             # TODO: Implement the above logic
-            return walker._handle_SwitchCase(node, parent=parent, index=index, label=label)
+            return walker.handle_default(node, parent=parent, index=index, label=label)
 
         handlers = {
             ailment.Block: _rewrite_gotos,
@@ -379,7 +379,7 @@ class StructurerBase(Analysis):
                                 **jump_stmt.tags,
                             )
 
-            return walker._handle_Sequence(node, **kwargs)
+            return walker.handle_default(node, **kwargs)
 
         def _handle_MultiNode(node: MultiNode, **kwargs):
             if len(node.nodes) > 1:
@@ -445,7 +445,7 @@ class StructurerBase(Analysis):
                                 **jump_stmt.tags,
                             )
 
-            return walker._handle_MultiNode(node, **kwargs)
+            return walker.handle_default(node, **kwargs)
 
         handlers = {
             SequenceNode: _handle_Sequence,
@@ -622,14 +622,14 @@ class StructurerBase(Analysis):
                 if isinstance(node.nodes[-1], ContinueNode):
                     node.nodes = node.nodes[:-1]
                 else:
-                    walker._handle(node.nodes[-1], parent=node, index=len(node.nodes) - 1)
+                    walker.handle(node.nodes[-1], parent=node, index=len(node.nodes) - 1)
 
         def _handle_MultiNode(node: MultiNode, parent=None, index=None, label=None, **kwargs):
             if node.nodes:
                 if isinstance(node.nodes[-1], ContinueNode):
                     node.nodes = node.nodes[:-1]
                 else:
-                    walker._handle(node.nodes[-1], parent=node, index=len(node.nodes) - 1)
+                    walker.handle(node.nodes[-1], parent=node, index=len(node.nodes) - 1)
 
         def _dummy(node, parent=None, index=None, label=None, **kwargs):
             return
@@ -727,7 +727,7 @@ class StructurerBase(Analysis):
                         new_node = ConditionalBreakNode(node.addr, merged_condition, node.target)
                         _Holder.merged = True
                 else:
-                    walker._handle(node, parent=seq_node, index=i)
+                    walker.handle(node, parent=seq_node, index=i)
 
                 if new_node is not None:
                     new_nodes.append(new_node)
@@ -816,7 +816,7 @@ class StructurerBase(Analysis):
                         i += 1
                         continue
 
-                walker._handle(node, parent=seq_node, index=i)
+                walker.handle(node, parent=seq_node, index=i)
 
                 i += 1
 
