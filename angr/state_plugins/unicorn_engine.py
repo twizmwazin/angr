@@ -17,7 +17,14 @@ from angr import sim_options as options
 from angr.calling_conventions import SimCCCdecl, SimCCSystemVAMD64
 from angr.engines.vex.claripy import ccall
 from angr.engines.vex.claripy.irop import operations as irop_ops
-from angr.errors import SimMemoryError, SimSegfaultError, SimUnicornError, SimUnicornUnsupport, SimValueError
+from angr.errors import (
+    SimMemoryError,
+    SimMemoryMissingError,
+    SimSegfaultError,
+    SimUnicornError,
+    SimUnicornUnsupport,
+    SimValueError,
+)
 from angr.misc.testing import is_testing
 from angr.sim_state import SimState
 from angr.unicornlib import SimOSEnum, StopReason
@@ -170,6 +177,8 @@ class Uniwrapper:
         self._uc.context_restore(context)
         self.wrapped_mapped.clear()
 
+
+_REG_RUNS: dict[str, list] = {}
 
 _unicorn_tls = threading.local()
 _unicorn_tls.uc = None
@@ -1119,6 +1128,64 @@ class Unicorn(SimStatePlugin, SupportsMerge):
         # l.debug("Resetting the unicorn state.")
         self.uc.reset()
 
+    def _reg_runs(self):
+        """
+        The registers that are synchronized with unicorn, grouped into runs of adjacent registers:
+        a list of (offset, size, [(name, unicorn constant, offset, size), ...]).
+        """
+        arch = self.state.arch
+        try:
+            return _REG_RUNS[arch.name]
+        except KeyError:
+            pass
+        regs = sorted(
+            (*arch.registers[name], name, const)
+            for name, const in arch.uc_regs.items()
+            if name not in arch.reg_blacklist
+        )
+        overlapping = any(a[0] + a[1] > b[0] for a, b in itertools.pairwise(regs))
+        runs = []
+        for start, size, name, const in regs:
+            if runs and not overlapping and runs[-1][0] + runs[-1][1] == start:
+                last = runs[-1]
+                runs[-1] = (last[0], last[1] + size, last[2])
+            else:
+                runs.append((start, size, []))
+            runs[-1][2].append((name, const, start, size))
+        _REG_RUNS[arch.name] = runs
+        return runs
+
+    @staticmethod
+    def _reg_sync_is_observable(state):
+        """
+        Whether anything can observe the individual register accesses made while synchronizing registers.
+        """
+        if options.AUTO_REFS in state.options or options.AST_DEPS in state.options:
+            return True
+        if not state.supports_inspect:
+            return False
+        breakpoints = state.inspect._breakpoints
+        return bool(breakpoints["reg_read"] or breakpoints["reg_write"])
+
+    def _load_concrete_regs(self, offset, size):
+        """
+        Load a range of the register file in a single access.
+
+        :returns: the bytes of the range, or None if it must be loaded one register at a time, because part of it
+                  is symbolic, annotated or uninitialized, or because the accesses can be observed
+        """
+        if self._reg_sync_is_observable(self.state):
+            return None
+        try:
+            data = self.state.registers.load(
+                offset, size, endness="Iend_BE", inspect=False, disable_actions=True, fill_missing=False
+            )
+        except SimMemoryMissingError:
+            return None
+        if data.op != "BVV" or data.annotations:
+            return None
+        return data.concrete_value.to_bytes(size, "big")
+
     def set_regs(self):
         """setting unicorn registers"""
         uc = self.uc
@@ -1140,29 +1207,33 @@ class Unicorn(SimStatePlugin, SupportsMerge):
             uc.reg_write(self._uc_const.UC_MIPS_REG_CP0_USERLOCAL, self.state.solver.eval(ulr))
 
         self.setup_flags()
-        for r, c in self._uc_regs.items():
-            if r in self.state.arch.reg_blacklist:
-                continue
-            v = self._process_value(getattr(self.state.regs, r), "reg")
-            if v is None:
-                raise SimValueError("setting a symbolic register")
-            # l.debug('setting $%s = %#x', r, self.state.solver.eval(v))
-            uc.reg_write(c, self.state.solver.eval(v))
+        byteorder = "little" if self.state.arch.register_endness == "Iend_LE" else "big"
+        for run_start, run_size, run_regs in self._reg_runs():
+            concrete = self._load_concrete_regs(run_start, run_size)
+            for r, c, start, size in run_regs:
+                if concrete is not None:
+                    offset = start - run_start
+                    uc.reg_write(c, int.from_bytes(concrete[offset : offset + size], byteorder))
+                    continue
 
-            start, size = self.state.arch.registers[r]
-            if v.symbolic:
-                symbolic_reg_offsets = set(range(start, start + size))
-                # Process subregisters in decreasing order of their size so that smaller subregisters' taint status
-                # isn't clobbered by larger subregisters
-                subregs = sorted(
-                    self.state.arch.get_register_by_name(r).subregisters, key=lambda x: x[-1], reverse=True
-                )
-                for subreg in subregs:
-                    if not getattr(self.state.regs, subreg[0]).symbolic:
-                        for subreg_offset in range(start + subreg[1], start + subreg[1] + subreg[2]):
-                            symbolic_reg_offsets.discard(subreg_offset)
+                v = self._process_value(getattr(self.state.regs, r), "reg")
+                if v is None:
+                    raise SimValueError("setting a symbolic register")
+                uc.reg_write(c, self.state.solver.eval(v))
 
-                self._symbolic_offsets.update(symbolic_reg_offsets)
+                if v.symbolic:
+                    symbolic_reg_offsets = set(range(start, start + size))
+                    # Process subregisters in decreasing order of their size so that smaller subregisters' taint
+                    # status isn't clobbered by larger subregisters
+                    subregs = sorted(
+                        self.state.arch.get_register_by_name(r).subregisters, key=lambda x: x[-1], reverse=True
+                    )
+                    for subreg in subregs:
+                        if not getattr(self.state.regs, subreg[0]).symbolic:
+                            for subreg_offset in range(start + subreg[1], start + subreg[1] + subreg[2]):
+                                symbolic_reg_offsets.discard(subreg_offset)
+
+                    self._symbolic_offsets.update(symbolic_reg_offsets)
 
         # TODO: Support ARM hardfloat synchronization
 
@@ -1185,8 +1256,12 @@ class Unicorn(SimStatePlugin, SupportsMerge):
             vex_offset = self.state.arch.registers["fpu_regs"][0]
             vex_tag_offset = self.state.arch.registers["fpu_tags"][0]
             tag_word = 0
-            for _ in range(8):
-                tag = self.state.solver.eval(self.state.registers.load(vex_tag_offset, size=1))
+            tags = self._load_concrete_regs(vex_tag_offset, 8)
+            for i in range(8):
+                if tags is not None:
+                    tag = tags[i]
+                else:
+                    tag = self.state.solver.eval(self.state.registers.load(vex_tag_offset, size=1))
                 tag_word <<= 2
                 if tag == 0:
                     tag_word |= 3  # unicorn doesn't care about any value other than 3 for setting
@@ -1316,12 +1391,19 @@ class Unicorn(SimStatePlugin, SupportsMerge):
                 saved_registers.append((cur_group, state.registers.load(cur_group, last - cur_group + 1)))
 
         # now we sync registers out of unicorn
-        for r, c in self._uc_regs.items():
-            if r in state.arch.reg_blacklist:
-                continue
-            v = self.uc.reg_read(c)
-            # l.debug('getting $%s = %#x', r, v)
-            setattr(state.regs, r, v)
+        uc = self.uc
+        observable = self._reg_sync_is_observable(state)
+        byteorder = "little" if state.arch.register_endness == "Iend_LE" else "big"
+        for run_start, _, run_regs in self._reg_runs():
+            values = [uc.reg_read(c) for _, c, _, _ in run_regs]
+            if not observable and all(type(v) is int for v in values):
+                data = b"".join(v.to_bytes(size, byteorder) for v, (_, _, _, size) in zip(values, run_regs))
+                state.registers.store(
+                    run_start, claripy.BVV(data), endness="Iend_BE", inspect=False, disable_actions=True
+                )
+            else:
+                for v, (r, _, _, _) in zip(values, run_regs):
+                    setattr(state.regs, r, v)
 
         # some architecture-specific register fixups
         if state.arch.qemu_name == "arm" and self.uc.reg_read(self._uc_const.UC_ARM_REG_CPSR) & 0x20:
