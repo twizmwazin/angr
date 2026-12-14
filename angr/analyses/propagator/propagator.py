@@ -274,9 +274,9 @@ class PropagatorAnalysis(ForwardAnalysis, Analysis):  # pylint:disable=abstract-
         self.model.block_initial_reg_values.update(state.block_initial_reg_values)
 
         if self.model.replacements is None:
-            self.model.replacements = state._replacements
+            self.model.replacements = state.replacements
         else:
-            PropagatorState.merge_replacements(self.model.replacements, state._replacements)
+            PropagatorState.merge_replacements(self.model.replacements, state.replacements)
 
         # TODO: Clear registers according to calling conventions
 

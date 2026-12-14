@@ -137,7 +137,7 @@ class SimEnginePropagatorVEX(
         size = stmt.data.result_size(self.tyenv) // self.arch.byte_width
         data = self._expr(stmt.data)
 
-        if not self._is_top(data) or self.state._store_tops:
+        if not self._is_top(data) or self.state.store_tops:
             self.state.store_register(stmt.offset, size, data)
             self.state.add_replacement(self._codeloc(block_only=False), VEXReg(stmt.offset, size), data)
 
@@ -162,7 +162,7 @@ class SimEnginePropagatorVEX(
         size = stmt.data.result_size(self.tyenv) // self.arch.byte_width
         data = self._expr(stmt.data)
 
-        if not self.state.is_top(data) or self.state._store_tops:
+        if not self.state.is_top(data) or self.state.store_tops:
             self._store_data(addr, data, size, self.arch.memory_endness)
 
     def _handle_stmt_LoadG(self, stmt):

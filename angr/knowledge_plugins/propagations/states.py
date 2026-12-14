@@ -104,6 +104,16 @@ class PropagatorState:
         self.project = project
         self.model = model
 
+    @property
+    def replacements(self) -> defaultdict[CodeLocation, dict]:
+        """The expressions to replace, keyed by code location."""
+        return self._replacements
+
+    @property
+    def store_tops(self) -> bool:
+        """Whether TOP values are stored as well."""
+        return self._store_tops
+
     def __repr__(self) -> str:
         return "<PropagatorState>"
 
