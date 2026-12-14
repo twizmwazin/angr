@@ -321,6 +321,36 @@ class CFGBase(Analysis):
         return self._model._nodes
 
     @property
+    def edge_map(self):
+        """A mapping from each node to its successor nodes. It is only maintained by some CFG recovery analyses."""
+        return self._edge_map
+
+    @property
+    def loop_back_edges(self) -> list:
+        """The back edges of all loops that were found during CFG recovery."""
+        return self._loop_back_edges
+
+    @property
+    def defer_unbounded_jumptables(self) -> bool:
+        """Whether the resolution of unbounded jump tables is postponed until all data references are collected."""
+        return self._defer_unbounded_jumptables
+
+    @property
+    def unbounded_jumptable_final_pass(self) -> bool:
+        """Whether the indirect jumps whose resolution was postponed are being resolved right now."""
+        return self._unbounded_jumptable_final_pass
+
+    @property
+    def indirect_jump_target_limit(self) -> int:
+        """The maximum number of targets that a resolved indirect jump may have."""
+        return self._indirect_jump_target_limit
+
+    @property
+    def unresolvable_call_target_addr(self) -> int:
+        """The address of the UnresolvableCallTarget SimProcedure."""
+        return self._unresolvable_call_target_addr
+
+    @property
     def model(self) -> CFGModel:
         """
         Get the CFGModel instance.
@@ -910,7 +940,7 @@ class CFGBase(Analysis):
 
         return sorted(memory_regions, key=lambda x: x[0])
 
-    def _addr_in_exec_memory_regions(self, addr):
+    def addr_in_exec_memory_regions(self, addr):
         """
         Test if the address belongs to an executable memory region.
 
@@ -1043,7 +1073,7 @@ class CFGBase(Analysis):
         except KeyError:
             return None
 
-    def _fast_memory_load_pointer(self, addr, size=None) -> int | None:
+    def fast_memory_load_pointer(self, addr, size=None) -> int | None:
         """
         Perform a fast memory loading of a pointer.
 
@@ -1691,7 +1721,7 @@ class CFGBase(Analysis):
                 block = next((b for b in function.blocks), None)
                 if block is None:
                     continue
-                if self._is_noop_block(self.project.arch, block) or all(
+                if self.is_noop_block(self.project.arch, block) or all(
                     self._is_noop_insn(insn) for insn in block.capstone.insns
                 ):
                     # all nops. mark this function as a function alignment
@@ -1954,11 +1984,11 @@ class CFGBase(Analysis):
                 # multiple blocks? no idea what this is...
                 return False
             block = next(func.blocks)
-            if self._is_noop_block(arch_, block):
+            if self.is_noop_block(arch_, block):
                 # alignments
                 return False
 
-            # note that the size of block may change after calling _is_noop_block, because _is_noop_block attempts to
+            # note that the size of block may change after calling is_noop_block, because is_noop_block attempts to
             # lift the block at the end of the method!
 
             # TODO: We may want to add support for filtering dummy PLT stubs for other architectures, but I haven't
@@ -2243,7 +2273,7 @@ class CFGBase(Analysis):
                     continue
                 block = func_0.get_block(block_node.addr, block_node.size)
                 # Skip alignment blocks
-                if self._is_noop_block(self.project.arch, block):
+                if self.is_noop_block(self.project.arch, block):
                     continue
                 if block.vex_nostmt.jumpkind not in ("Ijk_Boring", "Ijk_InvalICache"):
                     continue
@@ -2905,7 +2935,7 @@ class CFGBase(Analysis):
         return False
 
     @staticmethod
-    def _is_noop_block(arch: archinfo.Arch, block) -> bool:
+    def is_noop_block(arch: archinfo.Arch, block) -> bool:
         """
         Check if the block is a no-op block by checking VEX statements.
 

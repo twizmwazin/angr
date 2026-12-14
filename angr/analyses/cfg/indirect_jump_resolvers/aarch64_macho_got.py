@@ -62,7 +62,7 @@ class AArch64MachOGotResolver(IndirectJumpResolver):
         except (AttributeError, IndexError):
             return False, []
 
-        target = cfg._fast_memory_load_pointer(slot)
+        target = cfg.fast_memory_load_pointer(slot)
         if target is None:
             l.warning("Address %#x is not mapped.", slot)
             return False, []

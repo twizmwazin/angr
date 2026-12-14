@@ -1473,7 +1473,7 @@ class CFGFast(ForwardAnalysis[CFGNode, CFGNode, CFGJob, int, object], CFGBase): 
             uniform_mul = ((1 << (size * 8)) - 1) // 0xFF
 
             while self._inside_regions(addr):
-                val = self._fast_memory_load_pointer(addr, size=size)
+                val = self.fast_memory_load_pointer(addr, size=size)
                 if val is None:
                     break
                 if val == (val & 0xFF) * uniform_mul:
@@ -1541,7 +1541,7 @@ class CFGFast(ForwardAnalysis[CFGNode, CFGNode, CFGJob, int, object], CFGBase): 
         pointer_size = self.project.arch.bytes
 
         while self._inside_regions(addr):
-            val = self._fast_memory_load_pointer(addr)
+            val = self.fast_memory_load_pointer(addr)
             if val is None:
                 break
             obj = self.project.loader.find_object_containing(val)
@@ -1575,7 +1575,7 @@ class CFGFast(ForwardAnalysis[CFGNode, CFGNode, CFGJob, int, object], CFGBase): 
 
         while self._inside_regions(addr) and ctr < window:
             ctr += 1
-            val = self._fast_memory_load_pointer(addr)
+            val = self.fast_memory_load_pointer(addr)
             if val is None:
                 break
             obj = self.project.loader.find_object_containing(val)
@@ -1596,7 +1596,7 @@ class CFGFast(ForwardAnalysis[CFGNode, CFGNode, CFGJob, int, object], CFGBase): 
         :param start_addr:  The address to start testing at.
         :return:            True if a potential XFG hash is found, False otherwise.
         """
-        ptr = self._fast_memory_load_pointer(start_addr, size=8)
+        ptr = self.fast_memory_load_pointer(start_addr, size=8)
         if ptr is None:
             return False
         return ((ptr & 0x8000_0600_1050_0070) == 0x8000_0600_1050_0070) and (
@@ -3585,7 +3585,7 @@ class CFGFast(ForwardAnalysis[CFGNode, CFGNode, CFGJob, int, object], CFGBase): 
 
         for start_, bytes_ in self._binary.memory.backers():
             # only executable bytes can hold a prologue, and every match is filtered through
-            # _addr_in_exec_memory_regions anyway, so scan the executable slices of this backer instead of all of it.
+            # addr_in_exec_memory_regions anyway, so scan the executable slices of this backer instead of all of it.
             # data-heavy images (a PE whose .data dwarfs its .text) are otherwise regex-scanned in full.
             for lo, hi in self._backer_exec_slices(start_, len(bytes_)):
                 # the slice end is padded so that a match starting inside the executable range but extending past it
@@ -3597,7 +3597,7 @@ class CFGFast(ForwardAnalysis[CFGNode, CFGNode, CFGJob, int, object], CFGBase): 
                 covered_prologues = set()
                 for preamble_start, preamble_end, _ in self._prologue_preambles(bytes_[lo:endpos], start_ + lo):
                     mapped_position = AT.from_rva(preamble_start + lo + start_, self._binary).to_mva()
-                    if self._addr_in_exec_memory_regions(mapped_position):
+                    if self.addr_in_exec_memory_regions(mapped_position):
                         unassured_functions.append(mapped_position)
                         covered_prologues.add(preamble_end + lo + start_)
 
@@ -3611,7 +3611,7 @@ class CFGFast(ForwardAnalysis[CFGNode, CFGNode, CFGJob, int, object], CFGBase): 
                             is_arm and position % 4 == 0
                         ):
                             mapped_position = AT.from_rva(position, self._binary).to_mva()
-                            if self._addr_in_exec_memory_regions(mapped_position):
+                            if self.addr_in_exec_memory_regions(mapped_position):
                                 unassured_functions.append(mapped_position)
                 # HACK part 2: Yes, i really have to do this
                 for regex in thumb_regexes:
@@ -3620,7 +3620,7 @@ class CFGFast(ForwardAnalysis[CFGNode, CFGNode, CFGJob, int, object], CFGBase): 
                         position = mo.start() + start_
                         if position % self.project.arch.instruction_alignment == 0:
                             mapped_position = AT.from_rva(position, self._binary).to_mva()
-                            if self._addr_in_exec_memory_regions(mapped_position):
+                            if self.addr_in_exec_memory_regions(mapped_position):
                                 unassured_functions.append(mapped_position + 1)
 
         l.info("Found %d functions with prologue scanning.", len(unassured_functions))
@@ -3673,7 +3673,7 @@ class CFGFast(ForwardAnalysis[CFGNode, CFGNode, CFGJob, int, object], CFGBase): 
         for start, end, target in find_go_stack_check_preambles(blob, arch_name, blob_mva):
             # a blind byte match may fire on unrelated code: require the stack-growth branch to stay
             # within an executable region
-            if self._addr_in_exec_memory_regions(blob_mva + target):
+            if self.addr_in_exec_memory_regions(blob_mva + target):
                 yield start, end, target
 
     # Basic block scanning
@@ -4044,7 +4044,7 @@ class CFGFast(ForwardAnalysis[CFGNode, CFGNode, CFGJob, int, object], CFGBase): 
         next_tmp = irsb.next.tmp
         for cv in irsb.const_vals:
             if cv.tmp == next_tmp:
-                if self._addr_in_exec_memory_regions(cv.value) or self.project.is_hooked(cv.value):
+                if self.addr_in_exec_memory_regions(cv.value) or self.project.is_hooked(cv.value):
                     return cv.value
                 return None
         return None
@@ -4689,7 +4689,7 @@ class CFGFast(ForwardAnalysis[CFGNode, CFGNode, CFGJob, int, object], CFGBase): 
             if (
                 not self._seg_list.is_occupied(ref.data_addr)
                 and ref.data_size
-                and (not is_store or not self._addr_in_exec_memory_regions(ref.data_addr))
+                and (not is_store or not self.addr_in_exec_memory_regions(ref.data_addr))
             ):
                 self._seg_list.occupy(ref.data_addr, ref.data_size, "unknown")
                 if assumption is not None:
@@ -4703,7 +4703,7 @@ class CFGFast(ForwardAnalysis[CFGNode, CFGNode, CFGJob, int, object], CFGBase): 
         sec = self.project.loader.find_section_containing(ref.data_addr)
         if sec is not None and sec.is_readable and not sec.is_writable:
             # points to a non-writable region. read it out and see if there is another pointer!
-            v = self._fast_memory_load_pointer(ref.data_addr, ref.data_size)
+            v = self.fast_memory_load_pointer(ref.data_addr, ref.data_size)
             if v is None:
                 return
 
@@ -4832,7 +4832,7 @@ class CFGFast(ForwardAnalysis[CFGNode, CFGNode, CFGJob, int, object], CFGBase): 
                     # if the architecture is ARM and it's loading from a constant, perform the actual load
                     if is_arm_arch(self.project.arch) and isinstance(stmt.data.addr, pyvex.IRExpr.Const):
                         read_addr = stmt.data.addr.con.value
-                        v = self._fast_memory_load_pointer(read_addr, size)
+                        v = self.fast_memory_load_pointer(read_addr, size)
                         if v is not None:
                             tmps[stmt.tmp] = v
 
@@ -5285,7 +5285,7 @@ class CFGFast(ForwardAnalysis[CFGNode, CFGNode, CFGJob, int, object], CFGBase): 
 
                     nop_length = None
 
-                    if self._is_noop_block(self.project.arch, block):
+                    if self.is_noop_block(self.project.arch, block):
                         # fast path: in most cases, the entire block is a single byte or multi-byte nop, which VEX
                         # optimizer is able to tell
                         nop_length = block.size
@@ -7270,7 +7270,7 @@ class CFGFast(ForwardAnalysis[CFGNode, CFGNode, CFGJob, int, object], CFGBase): 
         result = {}
         for code, meaning in self.SPECIAL_THUNKS[self.project.arch.name].items():
             for addr in self.project.loader.memory.find(code):
-                if self._addr_in_exec_memory_regions(addr):
+                if self.addr_in_exec_memory_regions(addr):
                     result[addr] = meaning
 
         return result

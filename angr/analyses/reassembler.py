@@ -2339,7 +2339,7 @@ class Reassembler(Analysis):
             callees = [
                 node
                 for node in init_func.transition_graph.nodes()
-                if isinstance(node, FuncNode) and node.addr != self.cfg._unresolvable_call_target_addr
+                if isinstance(node, FuncNode) and node.addr != self.cfg.unresolvable_call_target_addr
             ]
             callee_funcs = [
                 self.cfg.functions.get_by_addr(callee.addr)
