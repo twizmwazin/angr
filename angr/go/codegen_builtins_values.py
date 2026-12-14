@@ -45,14 +45,14 @@ def _slice_chunks(call, shape: str) -> Iterator:
         (low,) = bounds
     else:
         (high,) = bounds
-    yield from go_codegen.GoExpression._try_c_repr_chunks(base)
+    yield from go_codegen.GoExpression.try_c_repr_chunks(base)
     bracket = go_codegen.GoClosingObject("[")
     yield "[", bracket
     if low is not None:
-        yield from go_codegen.GoExpression._try_c_repr_chunks(low)
+        yield from go_codegen.GoExpression.try_c_repr_chunks(low)
     yield ":", None
     if high is not None:
-        yield from go_codegen.GoExpression._try_c_repr_chunks(high)
+        yield from go_codegen.GoExpression.try_c_repr_chunks(high)
     yield "]", bracket
 
 
@@ -67,6 +67,6 @@ def _commented_call_chunks(call, comment: str) -> Iterator:
         if isinstance(item, str):
             yield item, None
         else:
-            yield from go_codegen.GoExpression._try_c_repr_chunks(item)
+            yield from go_codegen.GoExpression.try_c_repr_chunks(item)
     yield f" /* {comment} */", None
     yield ")", paren

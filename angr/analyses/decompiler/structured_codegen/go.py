@@ -1381,11 +1381,16 @@ class GoExpression(GoConstruct, ExpressionNode):
     def type(self) -> SimType | None:
         raise NotImplementedError(f"Class {type(self)} does not implement type().")
 
+    @property
+    def stored_type(self) -> SimType | None:
+        """The type that is stored on this expression. Unlike `type`, reading it never computes a type."""
+        return self._type
+
     def set_type(self, v):
         self._type = v
 
     @staticmethod
-    def _try_c_repr_chunks(expr):
+    def try_c_repr_chunks(expr):
         if isinstance(expr, (GoConstruct, GoSelectCase)):
             yield from expr.c_repr_chunks()
         else:
@@ -1591,12 +1596,12 @@ class GoRangeLoop(GoStatement):
         if self.index is None:
             yield "_", None
         else:
-            yield from GoExpression._try_c_repr_chunks(self.index)
+            yield from GoExpression.try_c_repr_chunks(self.index)
         if self.value is not None:
             yield ", ", None
-            yield from GoExpression._try_c_repr_chunks(self.value)
+            yield from GoExpression.try_c_repr_chunks(self.value)
         yield (" := range " if self.declares else " = range "), self
-        yield from GoExpression._try_c_repr_chunks(self.collection)
+        yield from GoExpression.try_c_repr_chunks(self.collection)
         yield from _go_block_chunks(self.body, indent_str, indent, self.codegen)
 
 
@@ -1867,7 +1872,7 @@ class GoAssignment(GoStatement):
             yield ".", self.lhs
             yield from self.lhs.field.c_repr_chunks()
         else:
-            yield from GoExpression._try_c_repr_chunks(self.lhs)
+            yield from GoExpression.try_c_repr_chunks(self.lhs)
 
         compound_assignment_ops = {
             "Add": "+",
@@ -1915,10 +1920,10 @@ class GoAssignment(GoStatement):
             # a = a + x  =>  a += x
             # a = x + a  =>  a += x
             yield f" {compound_assignment_ops[self.rhs.op]}= ", self
-            yield from GoExpression._try_c_repr_chunks(compound_expr_rhs)
+            yield from GoExpression.try_c_repr_chunks(compound_expr_rhs)
         else:
             yield (" := " if self.declares else " = "), self
-            yield from GoExpression._try_c_repr_chunks(self.rhs)
+            yield from GoExpression.try_c_repr_chunks(self.rhs)
         if not asexpr:
             yield "\n", self
 
@@ -1954,7 +1959,7 @@ class GoMethodCall(GoExpression):
         for i, arg in enumerate(self.args):
             if i:
                 yield ", ", None
-            yield from GoExpression._try_c_repr_chunks(arg)
+            yield from GoExpression.try_c_repr_chunks(arg)
         yield ")", paren
 
 
@@ -1963,10 +1968,10 @@ def _go_selector_base_chunks(expr):
     if isinstance(expr, (GoUnaryOp, GoBinaryOp)):
         paren = GoClosingObject("(")
         yield "(", paren
-        yield from GoExpression._try_c_repr_chunks(expr)
+        yield from GoExpression.try_c_repr_chunks(expr)
         yield ")", paren
     else:
-        yield from GoExpression._try_c_repr_chunks(expr)
+        yield from GoExpression.try_c_repr_chunks(expr)
 
 
 class GoMultiAssignment(GoStatement):
@@ -1985,9 +1990,9 @@ class GoMultiAssignment(GoStatement):
         for i, target in enumerate(self.lhs):
             if i:
                 yield ", ", None
-            yield from GoExpression._try_c_repr_chunks(target)
+            yield from GoExpression.try_c_repr_chunks(target)
         yield (" := " if self.declares else " = "), self
-        yield from GoExpression._try_c_repr_chunks(self.rhs)
+        yield from GoExpression.try_c_repr_chunks(self.rhs)
         if not asexpr:
             yield "\n", self
 
@@ -2008,22 +2013,22 @@ class GoSelectCase:
             yield "default", None
             return
         if self.kind == "send":
-            yield from GoExpression._try_c_repr_chunks(self.channel)
+            yield from GoExpression.try_c_repr_chunks(self.channel)
             yield " <- ", None
-            yield from GoExpression._try_c_repr_chunks(self.value)
+            yield from GoExpression.try_c_repr_chunks(self.value)
             return
         if self.value is not None or self.ok is not None:
-            yield from GoExpression._try_c_repr_chunks(
+            yield from GoExpression.try_c_repr_chunks(
                 self.value
                 if self.value is not None
                 else GoFakeVariable("_", SimTypeBottom(), codegen=cast(GoExpression, self.channel).codegen)
             )
             if self.ok is not None:
                 yield ", ", None
-                yield from GoExpression._try_c_repr_chunks(self.ok)
+                yield from GoExpression.try_c_repr_chunks(self.ok)
             yield " := ", None
         yield "<-", None
-        yield from GoExpression._try_c_repr_chunks(self.channel)
+        yield from GoExpression.try_c_repr_chunks(self.channel)
 
 
 class GoSelect(GoStatement):
@@ -2075,7 +2080,7 @@ class GoTypeSwitch(GoStatement):
         if self.bound_name is not None:
             yield self.bound_name, self
             yield " := ", None
-        yield from GoExpression._try_c_repr_chunks(self.value)
+        yield from GoExpression.try_c_repr_chunks(self.value)
         yield ".(type) ", None
         yield "{", brace
         yield "\n", None
@@ -2180,6 +2185,12 @@ class GoFunctionCall(GoExpression, FunctionCallNode):
     def callee_func_addr(self) -> int | None:
         """The callee's address, without loading the callee."""
         return self._callee_func.addr if self._callee_func is not None else self._callee_func_addr
+
+    @callee_func_addr.setter
+    def callee_func_addr(self, addr: int | None):
+        # the callee is resolved on the first use of callee_func
+        self._callee_func = None
+        self._callee_func_addr = addr
 
     @property
     def prettify_thiscall(self) -> bool:
@@ -2289,7 +2300,7 @@ class GoFunctionCall(GoExpression, FunctionCallNode):
             name = self.callee_target.intrinsic_name()
             yield (name if name is not None else "/* unsupported call */"), self
         else:
-            chunks = list(GoExpression._try_c_repr_chunks(self.callee_target))
+            chunks = list(GoExpression.try_c_repr_chunks(self.callee_target))
             if isinstance(self.callee_target, (GoUnaryOp, GoBinaryOp)):
                 yield "(", None
             yield from chunks
@@ -2322,7 +2333,7 @@ class GoFunctionCall(GoExpression, FunctionCallNode):
                 # a variadic argument list built by the caller
                 yield from arg.elem_chunks()
                 continue
-            yield from GoExpression._try_c_repr_chunks(arg)
+            yield from GoExpression.try_c_repr_chunks(arg)
         if self.args and (
             call_tag(self, "go_ellipsis", False)
             or (call_tag(self, "go_variadic", False) and not isinstance(self.args[-1], GoSliceLiteral))
@@ -2343,9 +2354,9 @@ class GoFunctionCall(GoExpression, FunctionCallNode):
         assert self.args
         this_ref = self.args[0]
         if isinstance(this_ref, GoUnaryOp) and this_ref.op == "Reference":
-            yield from GoExpression._try_c_repr_chunks(this_ref.operand)
+            yield from GoExpression.try_c_repr_chunks(this_ref.operand)
         else:
-            yield from GoExpression._try_c_repr_chunks(this_ref)
+            yield from GoExpression.try_c_repr_chunks(this_ref)
 
         if func_name != "<ctor>":
             yield ".", None
@@ -2360,7 +2371,7 @@ class GoFunctionCall(GoExpression, FunctionCallNode):
                 continue
             if i > 1:
                 yield ", ", None
-            yield from GoExpression._try_c_repr_chunks(arg)
+            yield from GoExpression.try_c_repr_chunks(arg)
 
         yield ")", paren
 
@@ -2633,7 +2644,7 @@ class GoIndexedVariable(GoExpression, IndexedVariableNode):
         if not isinstance(base, (GoVariable, GoVariableField)):
             yield ")", None
         yield "[", bracket
-        yield from GoExpression._try_c_repr_chunks(self.index)
+        yield from GoExpression.try_c_repr_chunks(self.index)
         yield "]", bracket
 
 
@@ -2735,10 +2746,10 @@ class GoUnaryOp(GoExpression, UnaryOpNode):
         if isinstance(self.operand, GoBinaryOp):
             paren = GoClosingObject("(")
             yield "(", paren
-            yield from GoExpression._try_c_repr_chunks(self.operand)
+            yield from GoExpression.try_c_repr_chunks(self.operand)
             yield ")", paren
         else:
-            yield from GoExpression._try_c_repr_chunks(self.operand)
+            yield from GoExpression.try_c_repr_chunks(self.operand)
 
     _CMP_NEGATION = {
         "CmpEQ": "CmpNE",
@@ -2772,7 +2783,7 @@ class GoUnaryOp(GoExpression, UnaryOpNode):
         yield from self._operand_chunks()
 
     def _operand_chunks(self, op: str = ""):
-        chunks = list(GoExpression._try_c_repr_chunks(self.operand))
+        chunks = list(GoExpression.try_c_repr_chunks(self.operand))
         # `- -x` and `& &x` must not lex as `--` / `&&`
         first = next((c for c, _ in chunks if c), "")
         if isinstance(self.operand, (GoBinaryOp, GoITE)) or (op and first.startswith(op)):
@@ -2799,7 +2810,7 @@ class GoUnaryOp(GoExpression, UnaryOpNode):
         paren = GoClosingObject("(")
         yield "Clz", self
         yield "(", paren
-        yield from GoExpression._try_c_repr_chunks(self.operand)
+        yield from GoExpression.try_c_repr_chunks(self.operand)
         yield ")", paren
 
 
@@ -2808,7 +2819,7 @@ class GoBinaryOp(GoExpression, BinaryOpNode):
     Binary operations.
     """
 
-    __slots__ = ("_cstyle_null_cmp", "common_type", "lhs", "op", "rhs", "signed")
+    __slots__ = ("common_type", "cstyle_null_cmp", "lhs", "op", "rhs", "signed")
 
     _ASSOCIATIVE_OPS = frozenset(("Add", "Mul", "And", "Or", "Xor", "LogicalAnd", "LogicalOr"))
 
@@ -2820,7 +2831,7 @@ class GoBinaryOp(GoExpression, BinaryOpNode):
         self.rhs = rhs
         # signedness of Div/Mod; None when unknown
         self.signed: bool | None = None
-        self._cstyle_null_cmp = self.codegen.cstyle_null_cmp
+        self.cstyle_null_cmp = self.codegen.cstyle_null_cmp
 
         self.common_type = self.compute_common_type(self.op, self.lhs.type, self.rhs.type)
         if self.op.startswith("Cmp"):
@@ -2997,10 +3008,10 @@ class GoBinaryOp(GoExpression, BinaryOpNode):
         if parens:
             paren = GoClosingObject("(")
             yield "(", paren
-            yield from self._try_c_repr_chunks(operand)
+            yield from self.try_c_repr_chunks(operand)
             yield ")", paren
         else:
-            yield from self._try_c_repr_chunks(operand)
+            yield from self.try_c_repr_chunks(operand)
 
     def _c_repr_chunks(self, op):
         yield from self._operand_chunks(
@@ -3013,9 +3024,9 @@ class GoBinaryOp(GoExpression, BinaryOpNode):
         yield op, self
         paren = GoClosingObject("(")
         yield "(", paren
-        yield from self._try_c_repr_chunks(self.lhs)
+        yield from self.try_c_repr_chunks(self.lhs)
         yield ", ", None
-        yield from self._try_c_repr_chunks(self.rhs)
+        yield from self.try_c_repr_chunks(self.rhs)
         yield ")", paren
 
     def _c_repr_chunks_add(self):
@@ -3047,10 +3058,10 @@ class GoBinaryOp(GoExpression, BinaryOpNode):
             paren = GoClosingObject("(")
             yield go_type_str(cast_ty), cast_ty
             yield "(", paren
-            yield from self._try_c_repr_chunks(self.lhs)
+            yield from self.try_c_repr_chunks(self.lhs)
             yield ")", paren
             yield op, self
-            yield from self._try_c_repr_chunks(self.rhs)
+            yield from self.try_c_repr_chunks(self.rhs)
             return
         yield from self._c_repr_chunks(op)
 
@@ -3073,7 +3084,7 @@ class GoBinaryOp(GoExpression, BinaryOpNode):
         ):
             # a bool flipped by the compiler's xor
             yield "!", self
-            yield from GoExpression._try_c_repr_chunks(lhs)
+            yield from GoExpression.try_c_repr_chunks(lhs)
             return
         yield from self._c_repr_chunks(" ^ ")
 
@@ -3102,7 +3113,7 @@ class GoBinaryOp(GoExpression, BinaryOpNode):
             paren = GoClosingObject("(")
             yield go_type_str(signed_ty), signed_ty
             yield "(", paren
-            yield from self._try_c_repr_chunks(self.lhs)
+            yield from self.try_c_repr_chunks(self.lhs)
             yield ")", paren
             yield " >> ", self
             yield from self._operand_chunks(self.rhs, self._rhs_needs_parens())
@@ -3142,7 +3153,7 @@ class GoBinaryOp(GoExpression, BinaryOpNode):
     def _c_repr_chunks_cmpeq(self):
         value = self._nil_compared_value()
         if value is not None:
-            yield from self._try_c_repr_chunks(value)
+            yield from self.try_c_repr_chunks(value)
             yield " == nil", self
         else:
             yield from self._c_repr_chunks(" == ")
@@ -3150,7 +3161,7 @@ class GoBinaryOp(GoExpression, BinaryOpNode):
     def _c_repr_chunks_cmpne(self):
         value = self._nil_compared_value()
         if value is not None:
-            yield from self._try_c_repr_chunks(value)
+            yield from self.try_c_repr_chunks(value)
             yield " != nil", self
         else:
             yield from self._c_repr_chunks(" != ")
@@ -3162,18 +3173,18 @@ class GoBinaryOp(GoExpression, BinaryOpNode):
         yield "bits.RotateLeft", self
         paren = GoClosingObject("(")
         yield "(", paren
-        yield from self._try_c_repr_chunks(self.lhs)
+        yield from self.try_c_repr_chunks(self.lhs)
         yield ", ", None
-        yield from self._try_c_repr_chunks(self.rhs)
+        yield from self.try_c_repr_chunks(self.rhs)
         yield ")", paren
 
     def _c_repr_chunks_ror(self):
         yield "bits.RotateRight", self
         paren = GoClosingObject("(")
         yield "(", paren
-        yield from self._try_c_repr_chunks(self.lhs)
+        yield from self.try_c_repr_chunks(self.lhs)
         yield ", ", None
-        yield from self._try_c_repr_chunks(self.rhs)
+        yield from self.try_c_repr_chunks(self.rhs)
         yield ")", paren
 
 
@@ -3204,7 +3215,7 @@ class GoTypeCast(GoExpression):
             return
         paren = GoClosingObject("(")
         if not self.codegen.show_casts:
-            yield from GoExpression._try_c_repr_chunks(self.expr)
+            yield from GoExpression.try_c_repr_chunks(self.expr)
             return
         type_str = go_type_str(self.dst_type)
         if type_str.startswith(("*", "<-", "func(")):
@@ -3216,7 +3227,7 @@ class GoTypeCast(GoExpression):
         else:
             yield type_str, self.dst_type
         yield "(", paren
-        yield from GoExpression._try_c_repr_chunks(self.expr)
+        yield from GoExpression.try_c_repr_chunks(self.expr)
         yield ")", paren
 
 
@@ -3727,7 +3738,7 @@ class GoStructLiteral(GoExpression):
             if name is not None:
                 yield name, self
                 yield ": ", None
-            yield from GoExpression._try_c_repr_chunks(field)
+            yield from GoExpression.try_c_repr_chunks(field)
         yield "}", brace
 
 
@@ -3800,10 +3811,10 @@ class GoBoxedValue(GoExpression):
             return
         cond = self._bool_condition()
         if cond is not None:
-            yield from GoExpression._try_c_repr_chunks(cond)
+            yield from GoExpression.try_c_repr_chunks(cond)
             return
         if self.concrete is None or not self._needs_conversion():
-            yield from GoExpression._try_c_repr_chunks(self.expr)
+            yield from GoExpression.try_c_repr_chunks(self.expr)
             return
         paren = GoClosingObject("(")
         if self.concrete.startswith(("*", "<-", "func(")):
@@ -3814,7 +3825,7 @@ class GoBoxedValue(GoExpression):
         else:
             yield self.concrete, self
         yield "(", paren
-        yield from GoExpression._try_c_repr_chunks(self.expr)
+        yield from GoExpression.try_c_repr_chunks(self.expr)
         yield ")", paren
 
 
@@ -3844,13 +3855,13 @@ class GoTypeAssertion(GoExpression):
             paren = GoClosingObject("(")
             yield self.type_name, self
             yield "(", paren
-            yield from GoExpression._try_c_repr_chunks(self.expr)
+            yield from GoExpression.try_c_repr_chunks(self.expr)
             yield ")", paren
             return
         compound = isinstance(self.expr, (GoUnaryOp, GoBinaryOp, GoTypeCast))
         if compound:
             yield "(", None
-        yield from GoExpression._try_c_repr_chunks(self.expr)
+        yield from GoExpression.try_c_repr_chunks(self.expr)
         if compound:
             yield ")", None
         paren = GoClosingObject("(")
@@ -3880,7 +3891,7 @@ class GoSliceLiteral(GoExpression):
         for i, elem in enumerate(self.elems):
             if i:
                 yield ", ", None
-            yield from GoExpression._try_c_repr_chunks(elem)
+            yield from GoExpression.try_c_repr_chunks(elem)
 
     def c_repr_chunks(self, indent=0, asexpr=False):
         if self.collapsed:

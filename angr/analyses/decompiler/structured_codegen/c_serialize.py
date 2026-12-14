@@ -284,8 +284,8 @@ class SerializeContext:
         pb.tags_ref = self.intern_tags(node.tags)
         if isinstance(node, CExpression):
             pb.collapsed = bool(node.collapsed)
-            if node._type is not None:
-                pb.expr_type_ref = self.intern_type(node._type)
+            if node.stored_type is not None:
+                pb.expr_type_ref = self.intern_type(node.stored_type)
 
     def serialize(self, node: CConstruct | None) -> int:
         """Serialize ``node`` (recursively) and return its node_id. 0 indicates absent."""
@@ -386,7 +386,7 @@ class ParseContext:
         obj.tags = self.resolve_tags(pb.tags_ref)
         if isinstance(obj, CExpression):
             obj.collapsed = bool(pb.collapsed) if pb.HasField("collapsed") else False
-            obj._type = self.resolve_type(pb.expr_type_ref)
+            obj.set_type(self.resolve_type(pb.expr_type_ref))
 
     def resolve(self, node_id: int):
         if node_id == 0:
@@ -405,7 +405,7 @@ class ParseContext:
             node.codegen = codegen
             # CBinaryOp caches this display flag per-instance at __init__ (bypassed by parse); rebuild it here
             if isinstance(node, CBinaryOp):
-                node._cstyle_null_cmp = codegen.cstyle_null_cmp
+                node.cstyle_null_cmp = codegen.cstyle_null_cmp
 
 
 #
@@ -1056,7 +1056,7 @@ def _parse_cbinop(pb, ctx):
     obj.lhs = ctx.resolve(pb.cbinop.lhs_id)
     obj.rhs = ctx.resolve(pb.cbinop.rhs_id)
     obj.common_type = ctx.resolve_type(pb.cbinop.common_type_ref)
-    obj._cstyle_null_cmp = False  # rebuilt from codegen flags after set_codegen; safe default
+    obj.cstyle_null_cmp = False  # rebuilt from codegen flags after set_codegen; safe default
     return obj
 
 
@@ -1146,7 +1146,7 @@ def _parse_cstructfield(pb, ctx):
 
 def _ser_cfakevar(node, pb, ctx):
     pb.cfake_var.name = node.name
-    ty = getattr(node, "_type", None)
+    ty = getattr(node, "stored_type", None)
     if ty is not None:
         pb.cfake_var.type_ref = ctx.intern_type(ty)
 
@@ -1157,7 +1157,7 @@ def _parse_cfakevar(pb, ctx):
     # _type is restored by ParseContext.resolve via expr_type_ref on the wrapper; CFakeVariable also has _type
     # in __slots__, set there too if present in body.
     if pb.cfake_var.type_ref:
-        obj._type = ctx.resolve_type(pb.cfake_var.type_ref)
+        obj.set_type(ctx.resolve_type(pb.cfake_var.type_ref))
     return obj
 
 
@@ -1184,7 +1184,7 @@ def _parse_cvar(pb, ctx):
 def _ser_cidxvar(node, pb, ctx):
     pb.cindexed_var.variable_id = ctx.serialize(node.variable)
     pb.cindexed_var.index_id = ctx.serialize(node.index)
-    ty = getattr(node, "_type", None)
+    ty = getattr(node, "stored_type", None)
     if ty is not None:
         pb.cindexed_var.type_ref = ctx.intern_type(ty)
 
@@ -1195,7 +1195,7 @@ def _parse_cidxvar(pb, ctx):
     obj.variable = ctx.resolve(body.variable_id)
     obj.index = ctx.resolve(body.index_id)
     if body.type_ref:
-        obj._type = ctx.resolve_type(body.type_ref)
+        obj.set_type(ctx.resolve_type(body.type_ref))
     return obj
 
 
@@ -1244,7 +1244,7 @@ def _write_constant(node, body, ctx, reference_values=None):
         body.float_value = node.value
     elif isinstance(node.value, str):
         body.str_value = node.value
-    body.type_ref = ctx.intern_type(node._type)
+    body.type_ref = ctx.intern_type(node.stored_type)
     if reference_values is None:
         reference_values = node.reference_values
     if reference_values:
@@ -1285,7 +1285,7 @@ def _read_constant(obj, body, ctx) -> None:
         obj.value = body.str_value
     else:
         obj.value = None
-    obj._type = ctx.resolve_type(body.type_ref)
+    obj.set_type(ctx.resolve_type(body.type_ref))
     if body.reference_values:
         refs = {}
         for entry in body.reference_values:
