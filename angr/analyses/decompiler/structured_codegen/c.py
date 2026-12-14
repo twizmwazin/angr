@@ -1260,6 +1260,11 @@ class CExpression(CConstruct, ExpressionNode):
     def type(self) -> SimType | None:
         raise NotImplementedError(f"Class {type(self)} does not implement type().")
 
+    @property
+    def stored_type(self) -> SimType | None:
+        """The type that is stored on this expression. Unlike `type`, reading it never computes a type."""
+        return self._type
+
     def set_type(self, v):
         self._type = v
 
@@ -2554,7 +2559,7 @@ class CBinaryOp(CExpression, BinaryOpNode):
     Binary operations.
     """
 
-    __slots__ = ("_cstyle_null_cmp", "common_type", "lhs", "op", "rhs", "signed")
+    __slots__ = ("common_type", "cstyle_null_cmp", "lhs", "op", "rhs", "signed")
 
     def __init__(
         self, op: str | BinaryOpKind, lhs: CExpression, rhs: CExpression, signed: bool | None = None, **kwargs
@@ -2566,7 +2571,7 @@ class CBinaryOp(CExpression, BinaryOpNode):
         self.rhs = rhs
         # signedness of an integer ordering compare, division, or remainder; None when unknown
         self.signed = signed
-        self._cstyle_null_cmp = self.codegen.cstyle_null_cmp
+        self.cstyle_null_cmp = self.codegen.cstyle_null_cmp
 
         self.common_type = self.compute_common_type(self.op, self.lhs.type, self.rhs.type)
         if self.op.startswith("Cmp") and not self.op.endswith("V"):
@@ -2859,13 +2864,13 @@ class CBinaryOp(CExpression, BinaryOpNode):
         yield from self._c_repr_chunks(" >= ")
 
     def _c_repr_chunks_cmpeq(self):
-        if self._cstyle_null_cmp and self._has_const_null_rhs():
+        if self.cstyle_null_cmp and self._has_const_null_rhs():
             yield from CUnaryOp("Not", self.lhs, codegen=self.codegen).c_repr_chunks()
         else:
             yield from self._c_repr_chunks(" == ")
 
     def _c_repr_chunks_cmpne(self):
-        if self._cstyle_null_cmp and self._has_const_null_rhs():
+        if self.cstyle_null_cmp and self._has_const_null_rhs():
             yield from self._try_c_repr_chunks(self.lhs)
         else:
             yield from self._c_repr_chunks(" != ")
@@ -5875,7 +5880,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             and child.op in {"CmpNE", "CmpNEF"}
         ):
             # a bool used as an integer value: `x != 0` must not be shortened to `x`
-            child._cstyle_null_cmp = False
+            child.cstyle_null_cmp = False
 
         is_fp = expr.to_type == Expr.ConvertType.TYPE_FP
         if is_fp:

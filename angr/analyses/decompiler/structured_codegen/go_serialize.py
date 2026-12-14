@@ -208,8 +208,8 @@ class GoSerializeContext(SerializeContext):
         pb.tags_ref = self.intern_tags(node.tags)
         if isinstance(node, GoExpression):
             pb.collapsed = bool(node.collapsed)
-            if node._type is not None:
-                pb.expr_type_ref = self.intern_type(node._type)
+            if node.stored_type is not None:
+                pb.expr_type_ref = self.intern_type(node.stored_type)
 
 
 def _seed_library_refs(ty, memo: dict[str, SimTypeRef], is_library, seen: set[int]) -> None:
@@ -303,13 +303,13 @@ class GoParseContext(ParseContext):
         obj.tags = self.resolve_tags(pb.tags_ref)
         if isinstance(obj, GoExpression):
             obj.collapsed = bool(pb.collapsed) if pb.HasField("collapsed") else False
-            obj._type = self.resolve_type(pb.expr_type_ref)
+            obj.set_type(self.resolve_type(pb.expr_type_ref))
 
     def set_codegen(self, codegen) -> None:
         for node in self._parsed.values():
             node.codegen = codegen
             if isinstance(node, GoBinaryOp):
-                node._cstyle_null_cmp = codegen.cstyle_null_cmp
+                node.cstyle_null_cmp = codegen.cstyle_null_cmp
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -800,8 +800,7 @@ def _parse_funcall(pb, ctx):
     else:
         obj.callee_target = None
     # resolved on first use of callee_func
-    obj._callee_func = None
-    obj._callee_func_addr = call.callee_func_addr if call.HasField("callee_func_addr") else None
+    obj.callee_func_addr = call.callee_func_addr if call.HasField("callee_func_addr") else None
     obj.args = [ctx.resolve(i) for i in call.args_ids]
     obj.site_returnty = ctx.resolve_type(body.site_returnty_ref)
     obj.show_demangled_name, obj.show_disambiguated_name = ctx.cfuncall_config(pb.node_id)
@@ -826,7 +825,7 @@ def _parse_binop(pb, ctx):
     obj.rhs = ctx.resolve(body.binop.rhs_id)
     obj.common_type = ctx.resolve_type(body.binop.common_type_ref)
     obj.signed = body.signed if body.HasField("signed") else None
-    obj._cstyle_null_cmp = False  # rebuilt from the codegen by set_codegen
+    obj.cstyle_null_cmp = False  # rebuilt from the codegen by set_codegen
     return obj
 
 

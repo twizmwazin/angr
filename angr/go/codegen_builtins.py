@@ -34,7 +34,7 @@ RENDER_KINDS = frozenset({"index", "assign", "send", "recv", "go", "defer", "con
 
 
 def _chunks(obj) -> Iterator[tuple[str, object]]:
-    yield from go_codegen.GoExpression._try_c_repr_chunks(obj)
+    yield from go_codegen.GoExpression.try_c_repr_chunks(obj)
 
 
 def _call_chunks(func, args, node) -> Iterator[tuple[str, object]]:
