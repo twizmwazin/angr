@@ -524,6 +524,23 @@ class TypeVariables:
             self._last_typevars[var] = typevar
         self._typevar2var[typevar] = var
 
+    def set_type_variables(self, var: SimVariable, typevars: Iterable[TypeVariable], latest: TypeVariable):
+        """
+        Replace all type variables of a variable with the given ones, and set its latest type variable.
+        """
+        typevars = list(typevars)
+        self._typevars[var] = set(typevars)
+        self._last_typevars[var] = latest
+        for typevar in typevars:
+            self._typevar2var[typevar] = var
+
+    @property
+    def var_to_typevars(self) -> dict[SimVariable, set[TypeVariable]]:
+        """
+        The mapping from each variable to all of its type variables.
+        """
+        return self._typevars
+
     def get_type_variable(self, var):  # pylint:disable=unused-argument
         return self._last_typevars[var]
 

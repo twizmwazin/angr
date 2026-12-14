@@ -420,10 +420,7 @@ class VariableRecoverySSANativeSupport:
 
         typevar_store = analysis.typevars
         for var, all_tvs, last in var_tvs:
-            typevar_store._typevars[var] = {ty(t) for t in all_tvs}
-            typevar_store._last_typevars[var] = ty(last)
-            for t in all_tvs:
-                typevar_store._typevar2var[ty(t)] = var
+            typevar_store.set_type_variables(var, [ty(t) for t in all_tvs], ty(last))
         for offset, t in stack_offset_tvs:
             analysis.stack_offset_typevars[offset] = ty(t)
         for t, callee, arg_idx, arg_type, value_id in observations:
