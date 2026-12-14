@@ -858,7 +858,7 @@ class CallingConventionAnalysis(Analysis):
     ) -> None:
         all_defs: set[Definition] = {
             def_
-            for def_ in rda.all_uses._uses_by_definition
+            for def_ in rda.all_uses.definitions()
             if (
                 (def_.codeloc.block_addr == caller_block_addr and def_.codeloc.stmt_idx == DEFAULT_STATEMENT)
                 or any(isinstance(tag, ReturnValueTag) for tag in def_.tags)

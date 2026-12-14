@@ -7,6 +7,8 @@ from angr.code_location import CodeLocation
 from angr.utils.cowdict import DefaultChainMapCOW
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from .definition import Definition
 
 
@@ -103,6 +105,12 @@ class Uses:
                 for item in list(self._uses_by_location[codeloc]):
                     if item[0] == definition:
                         self._uses_by_location[codeloc].remove(item)
+
+    def definitions(self) -> Iterator[Definition]:
+        """
+        Iterate over all definitions that uses have been recorded for.
+        """
+        return iter(self._uses_by_definition)
 
     def get_uses_by_location(
         self, codeloc: CodeLocation, exprs: bool = False
