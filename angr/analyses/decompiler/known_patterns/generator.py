@@ -394,7 +394,7 @@ class PatternGenerator:
         return symbol_name_at(self.codegen.project.loader, const.value)
 
     def _is_string_pointer(self, const: Const) -> bool:
-        cfg = self.codegen._cfg
+        cfg = self.codegen.cfg
         if cfg is None or not isinstance(const.value, int):
             return False
         md = cfg.memory_data.get(const.value)
