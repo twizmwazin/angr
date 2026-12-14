@@ -802,7 +802,7 @@ class Identifier(Analysis):
         initial_state.memory.store(initial_state.regs.sp, symbolic_stack)
         if initial_state.arch.bp_offset != initial_state.arch.sp_offset:
             initial_state.regs.bp = initial_state.regs.sp + 20 * initial_state.arch.bytes
-        initial_state.solver._solver.timeout = 500  # only solve for half a second at most
+        initial_state.solver.claripy_solver.timeout = 500  # only solve for half a second at most
         return initial_state
 
     @staticmethod

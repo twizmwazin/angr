@@ -84,7 +84,7 @@ class SimUCManager(SimStatePlugin):
         :return: True if there is at least one related constraint, False otherwise
         """
 
-        return len(ast.variables.intersection(self.state.solver._solver.variables)) != 0
+        return len(ast.variables.intersection(self.state.solver.claripy_solver.variables)) != 0
 
     def set_state(self, state):
         super().set_state(state)

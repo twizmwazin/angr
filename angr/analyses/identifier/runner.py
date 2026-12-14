@@ -132,7 +132,7 @@ class Runner:
             entry_state.inspect.b("syscall", BP_AFTER, action=self.syscall_hook_concrete_rand)
 
         # solver timeout
-        entry_state.solver._solver.timeout = 500
+        entry_state.solver.claripy_solver.timeout = 500
 
         return entry_state
 

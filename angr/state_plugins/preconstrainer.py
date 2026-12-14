@@ -72,7 +72,7 @@ class SimStatePreconstrainer(SimStatePlugin):
         self.variable_map[next(iter(variable.variables))] = constraint
         self.preconstraints.append(constraint)
         if o.REPLACEMENT_SOLVER in self.state.options:
-            self.state.solver._solver.add_replacement(variable, value)
+            self.state.solver.claripy_solver.add_replacement(variable, value)
         else:
             self.state.add_constraints(constraint)
         if not self.state.satisfiable():
@@ -171,7 +171,7 @@ class SimStatePreconstrainer(SimStatePlugin):
         """
 
         # test all solver splits
-        subsolvers = self.state.solver._solver.split()
+        subsolvers = self.state.solver.claripy_solver.split()
 
         for solver in subsolvers:
             solver.timeout = 1000 * 10  # 10 seconds
