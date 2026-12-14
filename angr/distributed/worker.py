@@ -156,7 +156,7 @@ class Worker:
             _l.info("Worker %d got state %s.", self.worker_id, state_oid)
             state = spiller._load_state(state_oid)
             # update simgr._project
-            simgr._project = state.project
+            simgr.project = state.project
             simgr.stashes["active"] = [state]
 
             simgr.explore()

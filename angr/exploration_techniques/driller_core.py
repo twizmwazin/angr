@@ -33,7 +33,7 @@ class DrillerCore(ExplorationTechnique):
         self.encounters = set()
 
     def setup(self, simgr):
-        self.project = simgr._project
+        self.project = simgr.project
 
         # Update encounters with known state transitions.
         self.encounters.update(zip(self.trace, islice(self.trace, 1, None)))

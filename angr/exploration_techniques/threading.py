@@ -39,8 +39,9 @@ class Threading(ExplorationTechnique):
             # this means that threads won't trample each other's hook stacks
             # but can still negotiate over shared resources
             tsimgr = simgr.copy()
-            tsimgr._stashes = {self.local_stash: [state]}
-            tsimgr._errored = []
+            tsimgr.stashes.clear()
+            tsimgr.stashes[self.local_stash] = [state]
+            tsimgr.errored.clear()
             self.tasks.add(self.executor.submit(self.inner_step, state, tsimgr, target_stash=target_stash, **kwargs))
             self.queued.add(state)
 

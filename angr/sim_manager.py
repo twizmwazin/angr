@@ -192,6 +192,17 @@ class SimulationManager:
         )
 
     @property
+    def project(self):
+        """
+        The project that this simulation manager steps states of.
+        """
+        return self._project
+
+    @project.setter
+    def project(self, project):
+        self._project = project
+
+    @property
     def errored(self) -> list[ErrorRecord]:
         return self._errored
 
