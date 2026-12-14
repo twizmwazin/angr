@@ -29,6 +29,17 @@ class MultiValueMergerMixin(MemoryMixin):
 
         super().__init__(*args, **kwargs)
 
+    @property
+    def phi_maker(self) -> Callable | None:
+        """
+        The callback used to create a phi value when values are merged, if any.
+        """
+        return self._phi_maker
+
+    @phi_maker.setter
+    def phi_maker(self, phi_maker: Callable | None):
+        self._phi_maker = phi_maker
+
     def store(self, addr, data, size=None, **kwargs):
         # Apply the element limit on the store path too. Merging only happens at control-flow joins, so a
         # straight-line chain of ITEs (e.g., cmovs) would otherwise grow value sets exponentially.

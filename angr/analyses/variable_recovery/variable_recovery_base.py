@@ -442,7 +442,7 @@ class VariableRecoveryStateBase:
 
         if stack_region is not None:
             self.stack_region: MultiValuedMemory = stack_region
-            self.stack_region._phi_maker = self._make_phi_variable
+            self.stack_region.phi_maker = self._make_phi_variable
         else:
             self.stack_region: MultiValuedMemory = MultiValuedMemory(
                 memory_id="mem",
@@ -456,7 +456,7 @@ class VariableRecoveryStateBase:
 
         if register_region is not None:
             self.register_region: MultiValuedMemory = register_region
-            self.register_region._phi_maker = self._make_phi_variable
+            self.register_region.phi_maker = self._make_phi_variable
         else:
             self.register_region: MultiValuedMemory = MultiValuedMemory(
                 memory_id="reg",
@@ -470,7 +470,7 @@ class VariableRecoveryStateBase:
 
         if global_region is not None:
             self.global_region: MultiValuedMemory = global_region
-            self.global_region._phi_maker = self._make_phi_variable
+            self.global_region.phi_maker = self._make_phi_variable
         else:
             self.global_region: MultiValuedMemory = MultiValuedMemory(
                 memory_id="mem",
@@ -672,7 +672,7 @@ class VariableRecoveryStateBase:
         :param region:  A MultiValuedMemory region.
         :return:        None
         """
-        region._phi_maker = None
+        region.phi_maker = None
         return region
 
     #
