@@ -99,7 +99,7 @@ class Slicecutor(ExplorationTechnique):
                 if suc.mode == "fastpath":
                     # dropping constraints and making the state satisfiable again under fastpath mode is easy
                     suc.solver._solver.constraints = []
-                    suc._satisfiable = True
+                    suc.static_satisfiable = True
                     new_active.append(suc)
                     l.debug("Forced unsat at %#x to be sat again.", suc.addr)
                 else:

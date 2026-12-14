@@ -467,7 +467,7 @@ class SimEngineUnicorn(SuccessorsEngine):
             for bp in state.inspect._breakpoints["irsb"]:
                 if bp.check(state, BP_AFTER):
                     for bbl_addr in state.history.recent_bbl_addrs:
-                        state._inspect("irsb", BP_AFTER, address=bbl_addr)
+                        state.inspect_action("irsb", BP_AFTER, address=bbl_addr)
                     break
 
         if state.unicorn.stop_reason in (

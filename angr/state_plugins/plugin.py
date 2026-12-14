@@ -90,7 +90,7 @@ class SimStatePlugin:
         """
         Sets a new state (for example, if the state has been branched)
         """
-        self.state = state._get_weakref()
+        self.state = state.get_weakref()
 
     def __getstate__(self) -> dict[str, Any]:
         d = dict(self.__dict__)

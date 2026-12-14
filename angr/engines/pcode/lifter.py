@@ -1264,7 +1264,7 @@ class PcodeLifterEngineMixin(SimEngine):
 
         # vex_lift breakpoints only triggered when the cache isn't used
         if state:
-            state._inspect("vex_lift", BP_BEFORE, mem_read_address=addr, mem_read_length=size)
+            state.inspect_action("vex_lift", BP_BEFORE, mem_read_address=addr, mem_read_length=size)
 
         # phase 4: get bytes
         if insn_bytes is not None:
@@ -1304,7 +1304,7 @@ class PcodeLifterEngineMixin(SimEngine):
                 if use_cache:
                     self._block_cache[cache_key] = irsb
                 if state:
-                    state._inspect(
+                    state.inspect_action(
                         "vex_lift",
                         BP_AFTER,
                         mem_read_address=addr,

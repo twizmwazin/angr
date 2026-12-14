@@ -498,7 +498,7 @@ class VariableRecoveryStateBase:
             {} if stack_offset_typevars is None else stack_offset_typevars
         )
 
-    def _get_weakref(self):
+    def get_weakref(self):
         return weakref.proxy(self)
 
     @staticmethod

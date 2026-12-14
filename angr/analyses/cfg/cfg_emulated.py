@@ -1196,7 +1196,7 @@ class CFGEmulated(ForwardAnalysis, CFGBase):  # pylint: disable=abstract-method
             should_skip = True
 
         # SimInspect breakpoints support
-        job.state._inspect("cfg_handle_job", BP_BEFORE)
+        job.state.inspect_action("cfg_handle_job", BP_BEFORE)
 
         # Get a SimSuccessors out of current job
         sim_successors, exception_info, _ = self._get_simsuccessors(addr, job, current_function_addr=job.func_addr)
@@ -1522,7 +1522,7 @@ class CFGEmulated(ForwardAnalysis, CFGBase):  # pylint: disable=abstract-method
             self._post_handle_job_debug(job, successors)
 
         # SimInspect breakpoints support
-        job.state._inspect("cfg_handle_job", BP_AFTER)
+        job.state.inspect_action("cfg_handle_job", BP_AFTER)
 
     def _post_process_successors(self, input_state, sim_successors, successors):
         """

@@ -379,8 +379,8 @@ class CallStack(SimStatePlugin, SupportsMerge):
         # condition for call = Ijk_Call
         # condition for ret = stack pointer drops below call point
         if self.state.history.jumpkind == "Ijk_Call":
-            self.state._inspect("call", BP_BEFORE, function_address=self.state.regs._ip)
-            new_func_addr = self.state._inspect_getattr("function_address", None)
+            self.state.inspect_action("call", BP_BEFORE, function_address=self.state.regs._ip)
+            new_func_addr = self.state.inspect_getattr("function_address", None)
             if new_func_addr is not None and not claripy.is_true(new_func_addr == self.state.regs._ip):
                 self.state.regs._ip = new_func_addr
 
@@ -412,7 +412,7 @@ class CallStack(SimStatePlugin, SupportsMerge):
             )
             self.push(new_frame)
 
-            self.state._inspect("call", BP_AFTER)
+            self.state.inspect_action("call", BP_AFTER)
         else:
             rself = self
             while True:
@@ -423,9 +423,9 @@ class CallStack(SimStatePlugin, SupportsMerge):
                 )
                 if not rself.state.solver.is_true(cur_sp > rself.top.stack_ptr):
                     break
-                rself.state._inspect("return", BP_BEFORE, function_address=rself.top.func_addr)
+                rself.state.inspect_action("return", BP_BEFORE, function_address=rself.top.func_addr)
                 rself = rself.pop()
-                rself.state._inspect("return", BP_AFTER)
+                rself.state.inspect_action("return", BP_AFTER)
 
             if (
                 not rself.state.arch.call_pushes_ret
@@ -437,9 +437,9 @@ class CallStack(SimStatePlugin, SupportsMerge):
                 # before and after the call. therefore we have to check for equality with the marker
                 # along with this other check with the instruction pointer to guess whether it's time
                 # to pop a callframe. Still better than relying on Ijk_Ret.
-                rself.state._inspect("return", BP_BEFORE, function_address=rself.top.func_addr)
+                rself.state.inspect_action("return", BP_BEFORE, function_address=rself.top.func_addr)
                 rself = rself.pop()
-                rself.state._inspect("return", BP_AFTER)
+                rself.state.inspect_action("return", BP_AFTER)
 
 
 class CallStackAction:

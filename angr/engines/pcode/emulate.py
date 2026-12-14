@@ -60,7 +60,7 @@ class PcodeEmulatorMixin(SimEngine):
             if op.opcode == OpCode.IMARK:
                 if op_idx > 0:
                     # Trigger BP for previous instruction once we reach next IMARK
-                    self.state._inspect("instruction", BP_AFTER)
+                    self.state.inspect_action("instruction", BP_AFTER)
 
                 decode_addr = op.inputs[0].offset
                 last_imark_op_idx = op_idx
@@ -68,7 +68,7 @@ class PcodeEmulatorMixin(SimEngine):
                 # Note: instruction BP will not be triggered on p-code-relative jumps
                 l.debug("Executing machine instruction @ %#x", decode_addr)
                 for vn in op.inputs:
-                    self.state._inspect("instruction", BP_BEFORE, instruction=vn.offset)
+                    self.state.inspect_action("instruction", BP_BEFORE, instruction=vn.offset)
 
                 # FIXME: Hacking this on here but ideally should use "scratch".
                 self._pcode_tmps = {}  # FIXME: Consider alignment requirements
@@ -83,7 +83,7 @@ class PcodeEmulatorMixin(SimEngine):
             self._current_op = None
 
         if self.state.scratch.statement_offset == 0:
-            self.state._inspect("instruction", BP_AFTER)
+            self.state.inspect_action("instruction", BP_AFTER)
 
         if not self.state.scratch.exit_handled:
             self.successors.add_successor(

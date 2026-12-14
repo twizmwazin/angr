@@ -23,7 +23,7 @@ class InspectMixin(MemoryMixin):
             return
 
         if self.category == "reg":
-            self.state._inspect(
+            self.state.inspect_action(
                 "reg_write",
                 BP_BEFORE,
                 reg_write_offset=addr,
@@ -32,13 +32,13 @@ class InspectMixin(MemoryMixin):
                 reg_write_condition=condition,
                 reg_write_endness=endness,
             )
-            addr = self.state._inspect_getattr("reg_write_offset", addr)
-            size = self.state._inspect_getattr("reg_write_length", size)
-            data = self.state._inspect_getattr("reg_write_expr", data)
-            condition = self.state._inspect_getattr("reg_write_condition", condition)
-            endness = self.state._inspect_getattr("reg_write_endness", endness)
+            addr = self.state.inspect_getattr("reg_write_offset", addr)
+            size = self.state.inspect_getattr("reg_write_length", size)
+            data = self.state.inspect_getattr("reg_write_expr", data)
+            condition = self.state.inspect_getattr("reg_write_condition", condition)
+            endness = self.state.inspect_getattr("reg_write_endness", endness)
         elif self.category == "mem":
-            self.state._inspect(
+            self.state.inspect_action(
                 "mem_write",
                 BP_BEFORE,
                 mem_write_address=addr,
@@ -47,16 +47,16 @@ class InspectMixin(MemoryMixin):
                 mem_write_condition=condition,
                 mem_write_endness=endness,
             )
-            addr = self.state._inspect_getattr("mem_write_address", addr)
-            size = self.state._inspect_getattr("mem_write_length", size)
-            data = self.state._inspect_getattr("mem_write_expr", data)
-            condition = self.state._inspect_getattr("mem_write_condition", condition)
-            endness = self.state._inspect_getattr("mem_write_endness", endness)
+            addr = self.state.inspect_getattr("mem_write_address", addr)
+            size = self.state.inspect_getattr("mem_write_length", size)
+            data = self.state.inspect_getattr("mem_write_expr", data)
+            condition = self.state.inspect_getattr("mem_write_condition", condition)
+            endness = self.state.inspect_getattr("mem_write_endness", endness)
 
         super().store(addr, data, size=size, condition=condition, endness=endness, inspect=inspect, **kwargs)
 
         if self.category == "reg":
-            self.state._inspect(
+            self.state.inspect_action(
                 "reg_write",
                 BP_AFTER,
                 reg_write_offset=addr,
@@ -66,7 +66,7 @@ class InspectMixin(MemoryMixin):
                 reg_write_endness=endness,
             )
         elif self.category == "mem":
-            self.state._inspect(
+            self.state.inspect_action(
                 "mem_write",
                 BP_AFTER,
                 mem_write_address=addr,
@@ -82,7 +82,7 @@ class InspectMixin(MemoryMixin):
 
         r = None
         if self.category == "reg":
-            self.state._inspect(
+            self.state.inspect_action(
                 "reg_read",
                 BP_BEFORE,
                 reg_read_offset=addr,
@@ -91,13 +91,13 @@ class InspectMixin(MemoryMixin):
                 reg_read_endness=endness,
                 reg_read_expr=None,
             )
-            r = self.state._inspect_getattr("reg_read_expr", None)
-            addr = self.state._inspect_getattr("reg_read_offset", addr)
-            size = self.state._inspect_getattr("reg_read_length", size)
-            condition = self.state._inspect_getattr("reg_read_condition", condition)
-            endness = self.state._inspect_getattr("reg_read_endness", endness)
+            r = self.state.inspect_getattr("reg_read_expr", None)
+            addr = self.state.inspect_getattr("reg_read_offset", addr)
+            size = self.state.inspect_getattr("reg_read_length", size)
+            condition = self.state.inspect_getattr("reg_read_condition", condition)
+            endness = self.state.inspect_getattr("reg_read_endness", endness)
         elif self.category == "mem":
-            self.state._inspect(
+            self.state.inspect_action(
                 "mem_read",
                 BP_BEFORE,
                 mem_read_address=addr,
@@ -106,17 +106,17 @@ class InspectMixin(MemoryMixin):
                 mem_read_endness=endness,
                 mem_read_expr=None,
             )
-            r = self.state._inspect_getattr("mem_read_expr", None)
-            addr = self.state._inspect_getattr("mem_read_address", addr)
-            size = self.state._inspect_getattr("mem_read_length", size)
-            condition = self.state._inspect_getattr("mem_read_condition", condition)
-            endness = self.state._inspect_getattr("mem_read_endness", endness)
+            r = self.state.inspect_getattr("mem_read_expr", None)
+            addr = self.state.inspect_getattr("mem_read_address", addr)
+            size = self.state.inspect_getattr("mem_read_length", size)
+            condition = self.state.inspect_getattr("mem_read_condition", condition)
+            endness = self.state.inspect_getattr("mem_read_endness", endness)
 
         if r is None:
             r = super().load(addr, size=size, condition=condition, endness=endness, inspect=inspect, **kwargs)
 
         if self.category == "mem":
-            self.state._inspect(
+            self.state.inspect_action(
                 "mem_read",
                 BP_AFTER,
                 mem_read_expr=r,
@@ -125,10 +125,10 @@ class InspectMixin(MemoryMixin):
                 mem_read_condition=condition,
                 mem_read_endness=endness,
             )
-            r = self.state._inspect_getattr("mem_read_expr", r)
+            r = self.state.inspect_getattr("mem_read_expr", r)
 
         elif self.category == "reg":
-            self.state._inspect(
+            self.state.inspect_action(
                 "reg_read",
                 BP_AFTER,
                 reg_read_expr=r,
@@ -137,13 +137,13 @@ class InspectMixin(MemoryMixin):
                 reg_read_condition=condition,
                 reg_read_endness=endness,
             )
-            r = self.state._inspect_getattr("reg_read_expr", r)
+            r = self.state.inspect_getattr("reg_read_expr", r)
 
         return r
 
     def _add_constraints(self, c, *, add_constraints=True, inspect=True, **kwargs):
         if inspect and self.state.supports_inspect:
             # tracer uses address_concretization_add_constraints
-            add_constraints = self.state._inspect_getattr("address_concretization_add_constraints", add_constraints)
+            add_constraints = self.state.inspect_getattr("address_concretization_add_constraints", add_constraints)
 
         super()._add_constraints(c, add_constraints=add_constraints, inspect=inspect, **kwargs)

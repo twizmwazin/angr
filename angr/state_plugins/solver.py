@@ -444,7 +444,7 @@ class SimSolver(SimStatePlugin, SupportsMerge):
                 self.register_variable(r, key, eternal)
 
         if inspect:
-            self.state._inspect(
+            self.state.inspect_action(
                 "symbolic_variable",
                 BP_AFTER,
                 symbolic_name=next(iter(r.variables)),
@@ -669,7 +669,7 @@ class SimSolver(SimStatePlugin, SupportsMerge):
         :return:                    True if sat, otherwise false
         """
         if o.ABSTRACT_SOLVER in self.state.options or o.SYMBOLIC not in self.state.options:
-            return self.state._satisfiable and all(not self.is_false(e) for e in extra_constraints)
+            return self.state.static_satisfiable and all(not self.is_false(e) for e in extra_constraints)
 
         if exact is False and o.VALIDATE_APPROXIMATIONS in self.state.options:
             er = self._solver.satisfiable(extra_constraints=extra_constraints)
@@ -696,10 +696,10 @@ class SimSolver(SimStatePlugin, SupportsMerge):
                 [self.simplify(a) for a in constraints] if o.SIMPLIFY_CONSTRAINTS in self.state.options else constraints
             )
 
-            self.state._inspect("constraints", BP_BEFORE, added_constraints=constraints)
-            constraints = self.state._inspect_getattr("added_constraints", constraints)
+            self.state.inspect_action("constraints", BP_BEFORE, added_constraints=constraints)
+            constraints = self.state.inspect_getattr("added_constraints", constraints)
             added = self._solver.add(constraints)
-            self.state._inspect("constraints", BP_AFTER)
+            self.state.inspect_action("constraints", BP_AFTER)
 
             # add actions for the added constraints
             if o.TRACK_CONSTRAINT_ACTIONS in self.state.options:
@@ -711,7 +711,7 @@ class SimSolver(SimStatePlugin, SupportsMerge):
             for arg in constraints:
                 if self.is_false(arg):
                     # VSA has no constraint set to become unsat; remember it on the state instead
-                    self.state._satisfiable = False
+                    self.state.static_satisfiable = False
                     return
 
                 if self.is_true(arg):

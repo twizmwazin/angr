@@ -283,7 +283,10 @@ class SimState[IPTypeConc, IPTypeSym](PluginHub[SimStatePlugin]):
         for p in self.plugins.values():
             p.set_state(self)
 
-    def _get_weakref(self):
+    def get_weakref(self):
+        """
+        Get a weak proxy to this state. This is what state plugins hold on to as their ``state`` attribute.
+        """
         return weakref.proxy(self)
 
     def _get_strongref(self):
@@ -418,14 +421,38 @@ class SimState[IPTypeConc, IPTypeSym](PluginHub[SimStatePlugin]):
     # Plugin accessors
     #
 
-    def _inspect(self, *args, **kwargs):
+    def inspect_action(self, *args, **kwargs):
+        """
+        Fire a breakpoint event (see :meth:`SimInspector.action`) if the inspect plugin is active on this state.
+        """
         if self.supports_inspect:
             self.inspect.action(*args, **kwargs)
 
-    def _inspect_getattr[T](self, attr: str, default_value: T):
+    def inspect_getattr[T](self, attr: str, default_value: T):
+        """
+        Get an attribute of the current breakpoint event, or ``default_value`` if the inspect plugin is not active.
+        """
         if self.supports_inspect:
             return getattr(self.inspect.attrs, attr)
         return default_value
+
+    @property
+    def static_satisfiable(self) -> bool:
+        """
+        The satisfiability flag used in static mode, where there are no constraints to check.
+        """
+        return self._satisfiable
+
+    @static_satisfiable.setter
+    def static_satisfiable(self, value: bool):
+        self._satisfiable = value
+
+    @property
+    def special_memory_filler(self):
+        """
+        The callback used to fill uninitialized memory under the SPECIAL_MEMORY_FILL option, if any.
+        """
+        return self._special_memory_filler
 
     #
     # Plugins
