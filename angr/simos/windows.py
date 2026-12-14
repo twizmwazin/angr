@@ -416,7 +416,7 @@ class SimWindows(SimOS):
             raise exception
 
         # serialize the thread context and set up the exception record...
-        self._dump_regs(exc_state, exc_state.regs._esp - 0x300)
+        self.dump_regs(exc_state, exc_state.regs._esp - 0x300)
         exc_state.regs.esp -= 0x400
         record = exc_state.regs._esp + 0x20
         context = exc_state.regs._esp + 0x100
@@ -481,7 +481,7 @@ class SimWindows(SimOS):
     # these two methods load and store register state from a struct CONTEXT
     # https://www.nirsoft.net/kernel_struct/vista/CONTEXT.html
     @staticmethod
-    def _dump_regs(state, addr):
+    def dump_regs(state, addr):
         if state.arch.name != "X86":
             raise SimUnsupportedError("I don't know how to work with struct CONTEXT outside of i386")
 
@@ -509,7 +509,7 @@ class SimWindows(SimOS):
         # TOTAL SIZE: 0x2cc
 
     @staticmethod
-    def _load_regs(state, addr):
+    def load_regs(state, addr):
         if state.arch.name != "X86":
             raise SimUnsupportedError("I don't know how to work with struct CONTEXT outside of i386")
 

@@ -32,7 +32,7 @@ class KiUserExceptionDispatcher(angr.SimProcedure):
             except angr.errors.SimSolverError as err:
                 raise angr.errors.SimError(f"Exception handler returned symbolic value {self.call_ret_expr}") from err
             if disposition == 0:  # Handled!!!
-                self.project.simos._load_regs(self.state, context)
+                self.project.simos.load_regs(self.state, context)
                 # TODO: re-set the exception handler somehow?
                 # self.state.mem[self.tib_ptr].uint32_t
                 self.jump(self.state.regs._ip)
