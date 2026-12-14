@@ -812,8 +812,8 @@ class Function(Serializable):
         return obj
 
     def _store_manual_bytes(self, idx: int, node: CodeNode) -> None:
-        if isinstance(node, BlockNode) and node._bytestr is not None:
-            self._graph.set_node_bytes(idx, node._bytestr)
+        if isinstance(node, BlockNode) and node.raw_bytestr is not None:
+            self._graph.set_node_bytes(idx, node.raw_bytestr)
 
     def _node_objs_of(self, idxs: Iterable[int]) -> list[CodeNode]:
         return [self._node_obj(i) for i in idxs]
@@ -1044,7 +1044,7 @@ class Function(Serializable):
         for block_addr, idx in items:
             node = self._node_objs.get(idx)
             # bytestr is only set for user-supplied bytes
-            bytestr = node._bytestr if isinstance(node, BlockNode) else None
+            bytestr = node.raw_bytestr if isinstance(node, BlockNode) else None
             with contextlib.suppress(SimEngineError, SimMemoryError):
                 yield self.get_block(block_addr, size=self._graph.node_size(idx), byte_string=bytestr)
 
@@ -2161,7 +2161,7 @@ class Function(Serializable):
 
         for b in self.code_nodes.values():
             # TODO: should I call get_blocks?
-            block = self.get_block(b.addr, size=b.size, byte_string=b._bytestr if isinstance(b, BlockNode) else None)
+            block = self.get_block(b.addr, size=b.size, byte_string=b.raw_bytestr if isinstance(b, BlockNode) else None)
             common_insns = set(block.instruction_addrs).intersection(ins_addrs)
             if common_insns:
                 blocks.append(b)

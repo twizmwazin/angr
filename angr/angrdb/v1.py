@@ -148,7 +148,7 @@ class AngrDbV1:
         elif isinstance(node, BlockNode):
             block.kind = primitives_pb2.CodeNodeKind.BLOCK_NODE
             if node.manual_bytes:
-                block.bytes = node._bytestr
+                block.bytes = node.raw_bytestr
         else:
             raise TypeError(f"Unsupported node type {type(node)}")
         return block
