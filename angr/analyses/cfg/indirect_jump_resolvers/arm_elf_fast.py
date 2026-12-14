@@ -56,7 +56,7 @@ class ArmElfFastResolver(IndirectJumpResolver):
         try:
             target_addr = self.project.loader.memory.unpack_word(load_addr, size=load_size, endness=endness)
             if cfg.tag == "CFGFast":
-                cfg._seg_list.occupy(load_addr, load_size, "pointer-array")
+                cfg.seg_list.occupy(load_addr, load_size, "pointer-array")
         except KeyError:
             return False, []
 
@@ -103,7 +103,7 @@ class ArmElfFastResolver(IndirectJumpResolver):
         try:
             target_addr = self.project.loader.memory.unpack_word(load_addr, size=load_size, endness=endness)
             if cfg.tag == "CFGFast":
-                cfg._seg_list.occupy(load_addr, load_size, "pointer-array")
+                cfg.seg_list.occupy(load_addr, load_size, "pointer-array")
         except KeyError:
             return False, []
 

@@ -772,6 +772,11 @@ class CFGEmulated(ForwardAnalysis, CFGBase):  # pylint: disable=abstract-method
         return subcfg
 
     @property
+    def initial_state(self):
+        """The initial state of the analysis, if one was specified or created."""
+        return self._initial_state
+
+    @property
     def context_sensitivity_level(self):
         return self._context_sensitivity_level
 

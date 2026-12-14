@@ -1495,7 +1495,7 @@ class JumpTableResolver(IndirectJumpResolver):
                     self._rejected_unmapped_table = True
                     if jumptable_addr is not None and cfg.tag == "CFGFast":
                         # the table location is still known; keep it from being scanned as code
-                        cfg._seg_list.occupy(jumptable_addr, jumptable_size, "data")
+                        cfg.seg_list.occupy(jumptable_addr, jumptable_size, "data")
                     continue
 
                 l.info(
