@@ -588,12 +588,12 @@ class FunctionHandler:
 
         sub_rda = state.analysis.project.analyses.ReachingDefinitions(
             data.function,
-            observe_all=state.analysis._observe_all,
-            observation_points=list(state.analysis._observation_points or []) + return_observation_points,
-            observe_callback=state.analysis._observe_callback,
+            observe_all=state.analysis.observe_all,
+            observation_points=list(state.analysis.observation_points or []) + return_observation_points,
+            observe_callback=state.analysis.observe_callback,
             dep_graph=state.dep_graph,
             function_handler=self,
-            max_iterations=state.analysis._max_iterations,
+            max_iterations=state.analysis.max_iterations,
             init_state=state,
         )
         # migrate data from sub_rda to its parent

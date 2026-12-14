@@ -245,6 +245,41 @@ class ReachingDefinitionsAnalysis(
         return self._dep_graph
 
     @property
+    def dep_graph_or_none(self) -> DepGraph | None:
+        """
+        The dependency graph, or None if the analysis was not configured to generate one.
+        """
+        return self._dep_graph
+
+    @property
+    def max_iterations(self) -> int:
+        """
+        The maximum number of iterations before the analysis is terminated.
+        """
+        return self._max_iterations
+
+    @property
+    def observation_points(self) -> Iterable[ObservationPoint] | None:
+        """
+        The locations where reaching definitions are copied and stored.
+        """
+        return self._observation_points
+
+    @property
+    def observe_all(self) -> bool:
+        """
+        Whether every statement is observed, both before and after.
+        """
+        return self._observe_all
+
+    @property
+    def observe_callback(self):
+        """
+        The callback that decides whether a location should be observed.
+        """
+        return self._observe_callback
+
+    @property
     def visited_blocks(self):
         return self._visited_blocks
 

@@ -264,7 +264,7 @@ class ReachingDefinitionsState:
 
     @property
     def _dep_graph(self):
-        return self.analysis._dep_graph
+        return self.analysis.dep_graph_or_none
 
     @property
     def dep_graph(self):
