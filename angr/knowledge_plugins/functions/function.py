@@ -13,7 +13,7 @@ from collections import UserDict, defaultdict
 from collections.abc import Iterable, Iterator, Mapping
 from enum import Enum
 from functools import wraps
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 import networkx
 import pydemumble
@@ -372,7 +372,50 @@ class Function(Serializable):
 
             self.returning = self._get_initial_returning()
 
-        self._init_prototype_and_calling_convention()
+        self.init_prototype_and_calling_convention()
+
+    @classmethod
+    def from_stored_fields(
+        cls,
+        function_manager: FunctionManager | None,
+        addr: int,
+        graph: FunctionGraph,
+        calling_convention: SimCC | None,
+        prototype: SimTypeFunction | None,
+        prototype_libname: str | None,
+        prototype_source: PrototypeSource,
+        alignment: bool,
+        *,
+        name: str,
+        is_syscall: bool,
+        is_simprocedure: bool,
+        is_plt: bool,
+        binary_name: str | None,
+        from_signature: str | None = None,
+    ) -> Self:
+        """
+        Create a function out of field values that are already known, e.g., when deserializing a function. Unlike
+        __init__, this method does not derive them from the project again (with the exception of the binary name if
+        `binary_name` is empty), and it does not notify the function manager about any of the values.
+        """
+        self = cls.__new__(cls)
+        self._init_slots(
+            function_manager,
+            addr,
+            graph,
+            calling_convention,
+            prototype,
+            prototype_libname,
+            prototype_source,
+            alignment,
+        )
+        self._is_syscall = is_syscall
+        self._is_simprocedure = is_simprocedure
+        self._is_plt = is_plt
+        self._name = name
+        self.binary_name = binary_name or self._get_initial_binary_name()
+        self._from_signature = from_signature
+        return self
 
     def _init_slots(
         self,
@@ -386,8 +429,8 @@ class Function(Serializable):
         alignment: bool,
     ) -> None:
         """
-        Initialize every slot to its default. Shared by __init__ and FunctionParser, which fills in the stored values
-        afterwards instead of letting __init__ derive them from the project.
+        Initialize every slot to its default. Shared by __init__ and from_stored_fields(), which fills in the stored
+        values afterwards instead of letting __init__ derive them from the project.
         """
         self._graph = graph
         # the networkx view of the store, created on-demand
@@ -451,6 +494,13 @@ class Function(Serializable):
     def name(self):
         return self._name
 
+    def sync_name_from_label(self, name: str) -> None:
+        """
+        Set the name of this function to the name of the label at its address. This is what the labels plugin calls
+        when a label changes; unlike the name setter, it notifies neither the function manager nor the labels plugin.
+        """
+        self._name = name
+
     @name.setter
     def name(self, v):
         if v == self._name:
@@ -479,11 +529,29 @@ class Function(Serializable):
             self._function_manager.set_from_signature(self.addr, v)
 
     @property
+    def function_manager(self) -> FunctionManager | None:
+        """The function manager that this function belongs to."""
+        return self._function_manager
+
+    @function_manager.setter
+    def function_manager(self, v: FunctionManager | None):
+        self._function_manager = v
+
+    @property
     def project(self) -> Project | None:
         if self._project is None and self._function_manager is not None:
             # try to set it from function manager
             self._project = self._function_manager.kb.project
         return self._project
+
+    @project.setter
+    def project(self, v: Project | None):
+        self._project = v
+
+    @property
+    def function_graph(self) -> FunctionGraph:
+        """The native graph store that backs the transition graph of this function."""
+        return self._graph
 
     @property
     def returning(self):
@@ -525,6 +593,25 @@ class Function(Serializable):
     def prototype_sources(self) -> dict[str, PrototypeSource]:
         """A snapshot of every flavor's prototype source; the default-flavor entry is also exposed as .prototype_source."""
         return dict(self._prototype_sources)
+
+    def save_prototype_state(self) -> tuple[dict[str, SimTypeFunction | None], dict[str, PrototypeSource], set[str]]:
+        """
+        Copy the prototypes of all flavors as they are stored, i.e., without dereferencing them, together with their
+        sources and the set of flavors that are already dereferenced. Pass the result to restore_prototype_state().
+        """
+        return dict(self._prototypes), dict(self._prototype_sources), set(self._prototypes_resolved)
+
+    def restore_prototype_state(
+        self, state: tuple[dict[str, SimTypeFunction | None], dict[str, PrototypeSource], set[str]]
+    ) -> None:
+        """
+        Roll the prototypes of all flavors back to a state that save_prototype_state() returned. The function is not
+        marked as dirty.
+        """
+        prototypes, sources, resolved = state
+        self._prototypes = dict(prototypes)
+        self._prototype_sources = dict(sources)
+        self._prototypes_resolved = set(resolved)
 
     @property
     def prototype(self) -> SimTypeFunction | None:
@@ -850,13 +937,13 @@ class Function(Serializable):
             raise networkx.NetworkXError(f"The node {node} is not in the graph.")
         return idx
 
-    def _successors_of(self, node: CodeNode) -> list[CodeNode]:
+    def successors_of(self, node: CodeNode) -> list[CodeNode]:
         """
         The successors of a node in the transition graph.
         """
         return self._node_objs_of(self._graph.successors(self._node_index(node)))
 
-    def _predecessors_of(self, node: CodeNode) -> list[CodeNode]:
+    def predecessors_of(self, node: CodeNode) -> list[CodeNode]:
         return self._node_objs_of(self._graph.predecessors(self._node_index(node)))
 
     def first_non_block_successor(self, node: CodeNode) -> CodeNode | None:
@@ -1515,6 +1602,12 @@ class Function(Serializable):
     def mark_dirty(self) -> None:
         self._dirty = True
 
+    def mark_clean(self) -> None:
+        """
+        Mark this function as unmodified since it was last serialized, e.g., after loading it from its serialized form.
+        """
+        self._dirty = False
+
     @dirty_func
     def add_jumpout_site(self, node: CodeNode):
         """
@@ -1634,7 +1727,7 @@ class Function(Serializable):
         return None
 
     @dirty_func
-    def _init_prototype_and_calling_convention(self) -> None:
+    def init_prototype_and_calling_convention(self) -> None:
         """
         Initialize prototype and calling convention from a SimProcedure, if available.
         """
@@ -2289,7 +2382,7 @@ class Function(Serializable):
         pyplot.savefig(filename)
 
     @dirty_func
-    def _add_argument_register(self, reg_offset):
+    def add_argument_register(self, reg_offset):
         """
         Registers a register offset as being used as an argument to the function.
 
@@ -2300,7 +2393,7 @@ class Function(Serializable):
             self._argument_registers.append(reg_offset)
 
     @dirty_func
-    def _add_argument_stack_variable(self, stack_var_offset):
+    def add_argument_stack_variable(self, stack_var_offset):
         if stack_var_offset not in self._argument_stack_variables:
             self._argument_stack_variables.append(stack_var_offset)
 

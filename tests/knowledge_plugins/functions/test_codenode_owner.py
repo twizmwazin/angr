@@ -52,7 +52,7 @@ class TestCodeNodeOwner(unittest.TestCase):
 
         # a node that is not in the graph
         with self.assertRaises(networkx.NetworkXError):
-            func._successors_of(BlockNode(0x500000, 1))
+            func.successors_of(BlockNode(0x500000, 1))
 
         # the view, once materialized, agrees
         assert set(func.transition_graph.successors(b)) == set(b.successors())

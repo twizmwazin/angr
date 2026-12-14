@@ -445,7 +445,7 @@ class Identifier(Analysis):
         # in extreme cases (like at the end of a section where VEX cannot disassemble the instruction beyond the
         # section boundary), directly calling self.project.factory.block() on func.addr may lead to an
         # AngrTranslationError.
-        bl = func._get_block(func.addr).vex
+        bl = func.get_block(func.addr).vex
 
         if any(c.type.startswith("Ity_F") for c in bl.all_constants):
             raise IdentifierException("floating const")

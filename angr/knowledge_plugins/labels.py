@@ -47,7 +47,7 @@ class Labels(KnowledgeBasePlugin):
         self._labels[k] = v
         self._reverse_labels[v] = k
         if k in self._kb.functions:
-            self._kb.functions[k]._name = v
+            self._kb.functions[k].sync_name_from_label(v)
 
     def __delitem__(self, k):
         if k in self._labels:

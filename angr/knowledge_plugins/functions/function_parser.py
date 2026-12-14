@@ -89,7 +89,7 @@ class FunctionParser:
         """
         :return :
         """
-        obj = angr.knowledge_plugins.Function._get_cmsg()
+        obj = function_pb2.Function()
         obj.ea = function.addr
         obj.is_entrypoint = False  # TODO: Set this up accordingly
         obj.name = function.name
@@ -133,7 +133,7 @@ class FunctionParser:
                     f"Cannot convert from_signature {function.from_signature} into a SignatureSource enum."
                 )
 
-        obj.graph_blob = function._graph.to_bytes()
+        obj.graph_blob = function.function_graph.to_bytes()
 
         return obj
 
@@ -194,10 +194,18 @@ class FunctionParser:
         else:
             graph = FunctionGraph(cmsg.ea)
 
-        # every stored field is known, so skip Function.__init__ (which would derive them from the project again)
-        function_cls = angr.knowledge_plugins.functions.Function
-        obj = function_cls.__new__(function_cls)
-        obj._init_slots(
+        # signature matched?
+        if cmsg.matched_from == function_pb2.Function.UNMATCHED:
+            from_signature = None
+        elif cmsg.matched_from == function_pb2.Function.FLIRT:
+            from_signature = "flirt"
+        else:
+            raise ValueError(f"Cannot convert SignatureSource enum {cmsg.matched_from} to Function.from_signature.")
+
+        # every stored field is known, so skip Function.__init__ (which would derive them from the project again).
+        # from_signature is passed in here as well so that loading a function from LMDB does not mark it dirty or
+        # trigger the FunctionManager cache hook
+        obj = angr.knowledge_plugins.functions.Function.from_stored_fields(
             function_manager,
             cmsg.ea,
             graph,
@@ -206,12 +214,13 @@ class FunctionParser:
             cmsg.prototype_libname or None,
             _prototype_source(cmsg.prototype_source),
             cmsg.alignment,
+            name=cmsg.name,
+            is_syscall=cmsg.is_syscall,
+            is_simprocedure=cmsg.is_simprocedure,
+            is_plt=cmsg.is_plt,
+            binary_name=cmsg.binary_name,
+            from_signature=from_signature,
         )
-        obj._is_syscall = cmsg.is_syscall
-        obj._is_simprocedure = cmsg.is_simprocedure
-        obj._is_plt = cmsg.is_plt
-        obj._name = cmsg.name
-        obj.binary_name = cmsg.binary_name or obj._get_initial_binary_name()
         if returning is not None:
             obj.returning = returning
         for flavored in cmsg.flavored_prototypes:
@@ -222,12 +231,12 @@ class FunctionParser:
             )
         if cmsg.is_syscall or cmsg.is_simprocedure:
             # a SimProcedure (or syscall) overrides the stored prototype and calling convention
-            obj._init_prototype_and_calling_convention()
-        obj._project = project
+            obj.init_prototype_and_calling_convention()
+        obj.project = project
         obj.normalized = cmsg.normalized
         if cmsg.info:
             info = _decode_info(cmsg.info)
-            obj._info.data = info
+            obj.info.data = info
             if function_manager is not None:
                 for key, value in info.items():
                     if key.startswith("is_") and value is True:
@@ -236,23 +245,13 @@ class FunctionParser:
         obj.ran_cca = cmsg.ran_cca
         obj.previous_names = list(cmsg.previous_names)
 
-        # signature matched?
-        # set the backing slot directly so that loading a function from LMDB does not mark it dirty or
-        # trigger the FunctionManager cache hook
-        if cmsg.matched_from == function_pb2.Function.UNMATCHED:
-            obj._from_signature = None
-        elif cmsg.matched_from == function_pb2.Function.FLIRT:
-            obj._from_signature = "flirt"
-        else:
-            raise ValueError(f"Cannot convert SignatureSource enum {cmsg.matched_from} to Function.from_signature.")
-
         if cmsg.graph_blob:
-            obj._block_addrs_cache = None
+            obj.clear_cache()
             if meta_only:
                 obj.meta_only = True  # can't be serialized again when evicted from the cache
             else:
                 obj.update_func_block_count()
-            obj._dirty = False
+            obj.mark_clean()
             return obj
 
         # Fall back to angrDb V1 legacy function record.
