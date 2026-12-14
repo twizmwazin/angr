@@ -222,7 +222,10 @@ struct vex_stmt_details_t {
 	std::unordered_set<register_value_t> reg_deps;
 
 	vex_stmt_details_t() {
+		instr_addr = 0;
 		stmt_idx = -1;
+		memory_values = NULL;
+		memory_values_count = 0;
 		has_concrete_memory_dep = false;
 		has_symbolic_memory_dep = false;
 		has_read_from_symbolic_addr = false;
@@ -234,7 +237,7 @@ struct vex_stmt_details_t {
 	}
 
 	bool operator<(const vex_stmt_details_t &other_stmt) const {
-		return (instr_addr < other_stmt.instr_addr) || (stmt_idx < other_stmt.stmt_idx);
+		return stmt_idx < other_stmt.stmt_idx;
 	}
 };
 
