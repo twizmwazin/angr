@@ -172,7 +172,7 @@ class ReachingDefinitionsState:
             return self._to_signed(offset)
         return None
 
-    def _initial_stack_pointer(self):
+    def initial_stack_pointer(self):
         if self.arch.bits not in (16, 32, 64):
             raise ValueError(f"Unsupported architecture word size {self.arch.bits}")
         return claripy.BVS("stack_base", self.arch.bits, explicit_name=True)
@@ -261,6 +261,31 @@ class ReachingDefinitionsState:
     @property
     def environment(self):
         return self._environment
+
+    @property
+    def subject(self) -> Subject:
+        """
+        The subject being analyzed.
+        """
+        return self._subject
+
+    @property
+    def element_limit(self) -> int:
+        """
+        The maximum number of values to track for each memory location or register.
+        """
+        return self._element_limit
+
+    @property
+    def sp_adjusted(self) -> bool:
+        """
+        Whether the stack pointer has been assigned to.
+        """
+        return self._sp_adjusted
+
+    @sp_adjusted.setter
+    def sp_adjusted(self, v: bool):
+        self._sp_adjusted = v
 
     @property
     def _dep_graph(self):
