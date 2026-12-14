@@ -994,6 +994,41 @@ class TestUnicorn(unittest.TestCase):
         assert merged.unicorn.cooldown_stop_point == 5
         assert merged.unicorn.min_steps_per_sec_threshold == 25
 
+    def test_register_sync_is_the_same_with_and_without_breakpoints(self):
+        """
+        Registers are copied to and from unicorn in bulk, unless something could observe the individual accesses.
+        Both ways have to leave the same registers behind.
+        """
+        # mov eax, 0x11223344; movd xmm2, eax; fldz; fld1; push eax; pop esi; add ecx, 7; l: jmp l
+        code = bytes.fromhex("b844332211 660f6ed0 d9ee d9e8 50 5e 83c107 ebfe")
+        p = angr.load_shellcode(code, "x86", load_address=0x400000)
+
+        def run(observed):
+            options = so.unicorn | {so.ZERO_FILL_UNCONSTRAINED_MEMORY, so.ZERO_FILL_UNCONSTRAINED_REGISTERS}
+            state = p.factory.blank_state(addr=0x400000, add_options=options)
+            state.memory.map_region(0x600000, 0x2000, 3)
+            state.memory.store(0x600000, bytes(0x2000))
+            state.regs.esp = 0x601000
+            state.regs.ecx = 0x1000
+            if observed:
+                state.inspect.b("reg_write", action=lambda _: None)
+            state.unicorn.max_steps = 3
+            for _ in range(2):
+                successors = state.step()
+                assert successors.description.startswith("Unicorn")
+                (state,) = successors.successors
+            return {
+                name: state.solver.eval(state.registers.load(offset, size, inspect=False, disable_actions=True))
+                for name, (offset, size) in p.arch.registers.items()
+            }
+
+        fast = run(False)
+        assert fast["eax"] == 0x11223344
+        assert fast["esi"] == 0x11223344
+        assert fast["ecx"] == 0x1007
+        assert fast["xmm2"] == 0x11223344
+        assert fast == run(True)
+
 
 if __name__ == "__main__":
     import logging
