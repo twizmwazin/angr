@@ -62,7 +62,7 @@ class RDAStateInitializer:
         It will be called during the initialization of an ReachingDefinitionsState,
         if the state was freshly created (without existing live_definitions)
         """
-        call_string = self._generate_call_string(state._subject, func_addr)
+        call_string = self._generate_call_string(state.subject, func_addr)
         ex_loc = ExternalCodeLocation(call_string)
         if state.analysis is not None:
             state.analysis.model.at_new_stmt(ex_loc)
@@ -144,7 +144,7 @@ class RDAStateInitializer:
         # initialize stack pointer
         sp_atom = Register(self.arch.sp_offset, self.arch.bytes)
         sp_def = Definition(sp_atom, ex_loc, tags={InitialValueTag()})
-        sp = state.annotate_with_def(state._initial_stack_pointer(), sp_def)
+        sp = state.annotate_with_def(state.initial_stack_pointer(), sp_def)
         state.registers.store(self.arch.sp_offset, sp)
 
     def initialize_architectural_state(

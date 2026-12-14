@@ -543,7 +543,7 @@ class SimEngineRDVEX(
             return iffalse
         # Union both branches, but not without bound: a chain of ITEs (e.g., cmovs) doubles the set at every step.
         merged = iftrue.merge(iffalse)
-        if any(len(vs) > self.state._element_limit for vs in merged.values()):
+        if any(len(vs) > self.state.element_limit for vs in merged.values()):
             return self._top(len(iftrue))
         return merged
 

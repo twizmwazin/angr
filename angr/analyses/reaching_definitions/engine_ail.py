@@ -152,7 +152,7 @@ class SimEngineRDAIL(SimEngineNostmtAIL[ReachingDefinitionsState, MultiValues, N
             self.state.kill_and_add_definition(reg, src)
 
             if dst.reg_offset == self.arch.sp_offset:
-                self.state._sp_adjusted = True
+                self.state.sp_adjusted = True
                 # TODO: Special logic that frees all definitions above the current stack pointer
         else:
             l.warning("Unsupported type of Assignment dst %s.", type(dst).__name__)
@@ -435,11 +435,11 @@ class SimEngineRDAIL(SimEngineNostmtAIL[ReachingDefinitionsState, MultiValues, N
             if reg_offset == self.arch.sp_offset:
                 sb_offset = self._stack_pointer_tracker.offset_before(self.ins_addr, self.arch.sp_offset)
                 if sb_offset is not None:
-                    return MultiValues(v=self.state._initial_stack_pointer() + sb_offset)
+                    return MultiValues(v=self.state.initial_stack_pointer() + sb_offset)
             elif reg_offset == self.arch.bp_offset and not self.bp_as_gpr:
                 sb_offset = self._stack_pointer_tracker.offset_before(self.ins_addr, self.arch.bp_offset)
                 if sb_offset is not None:
-                    return MultiValues(v=self.state._initial_stack_pointer() + sb_offset)
+                    return MultiValues(v=self.state.initial_stack_pointer() + sb_offset)
 
         reg_atom = Register(RegisterOffset(reg_offset), size)
 
