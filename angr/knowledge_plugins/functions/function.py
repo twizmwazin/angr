@@ -996,7 +996,7 @@ class Function(Serializable):
         if created or idx not in self._node_objs:
             self._node_objs[idx] = node
         if self._transition_graph is not None:
-            self._transition_graph._mirror_add_node(self._node_objs[idx])
+            self._transition_graph.mirror_add_node(self._node_objs[idx])
         return idx
 
     def _find_node(self, node: CodeNode) -> int | None:
@@ -1008,7 +1008,7 @@ class Function(Serializable):
             attrs = dict(data)
             if present & PRESENT_TYPE:
                 attrs["type"] = _EDGE_KIND_NAMES[kind]
-            self._transition_graph._mirror_add_edge(self._node_obj(src), self._node_obj(dst), attrs)
+            self._transition_graph.mirror_add_edge(self._node_obj(src), self._node_obj(dst), attrs)
 
     def _node_index(self, node: CodeNode) -> int:
         idx = self._find_node(node)
@@ -1102,7 +1102,7 @@ class Function(Serializable):
     def _set_edge_confirmed(self, src: int, dst: int, confirmed: bool) -> None:
         self._graph.set_edge_confirmed(src, dst, confirmed)
         if self._transition_graph is not None:
-            self._transition_graph._mirror_set_edge_attr(
+            self._transition_graph.mirror_set_edge_attr(
                 self._node_obj(src), self._node_obj(dst), "confirmed", confirmed
             )
 
@@ -1168,7 +1168,7 @@ class Function(Serializable):
         if idx is None or not self._graph.remove_node(idx):
             raise networkx.NetworkXError(f"The node {node} is not in the graph.")
         if self._transition_graph is not None:
-            self._transition_graph._mirror_remove_node(self._node_obj(idx))
+            self._transition_graph.mirror_remove_node(self._node_obj(idx))
         self.mark_dirty()
         self._local_transition_graph = None
 
@@ -1192,8 +1192,8 @@ class Function(Serializable):
         if tg is None:
             tg = TransitionGraph()
             objs = self._node_obj
-            tg._mirror_add_nodes(objs(i) for i in self._graph.nodes())
-            tg._mirror_add_edges((objs(u), objs(v), d) for u, v, d in self._graph.edges_with_data())
+            tg.mirror_add_nodes(objs(i) for i in self._graph.nodes())
+            tg.mirror_add_edges((objs(u), objs(v), d) for u, v, d in self._graph.edges_with_data())
             self._transition_graph = tg
         return tg
 
@@ -2022,7 +2022,7 @@ class Function(Serializable):
         if s is None or d is None or not self._graph.remove_edge(s, d):
             raise networkx.NetworkXError(f"The edge {from_node}-{to_node} is not in the graph.")
         if self._transition_graph is not None:
-            self._transition_graph._mirror_remove_edge(self._node_obj(s), self._node_obj(d))
+            self._transition_graph.mirror_remove_edge(self._node_obj(s), self._node_obj(d))
         self._local_transition_graph = None
 
     @dirty_func
@@ -2069,7 +2069,7 @@ class Function(Serializable):
             if update_func_block_count:
                 self.update_func_block_count()
         if self._transition_graph is not None and self._graph.contains_node(idx):
-            self._transition_graph._mirror_add_node(self._node_objs[idx])
+            self._transition_graph.mirror_add_node(self._node_objs[idx])
         return idx
 
     def register_node(self, is_local: bool, node: CodeNode, update_func_block_count: bool = True) -> CodeNode:
@@ -2273,9 +2273,9 @@ class Function(Serializable):
         g = TransitionGraph()
         startpoint = self._graph.startpoint
         if startpoint is not None:
-            g._mirror_add_node(objs(startpoint))
-        g._mirror_add_nodes(objs(idx) for _, idx in self._graph.local_items())
-        g._mirror_add_edges((objs(u), objs(v), d) for u, v, d in self._graph.local_edges_with_data())
+            g.mirror_add_node(objs(startpoint))
+        g.mirror_add_nodes(objs(idx) for _, idx in self._graph.local_items())
+        g.mirror_add_edges((objs(u), objs(v), d) for u, v, d in self._graph.local_edges_with_data())
 
         self._local_transition_graph = g
 

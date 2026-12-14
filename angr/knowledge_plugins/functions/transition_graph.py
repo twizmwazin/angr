@@ -121,20 +121,20 @@ class TransitionGraph(networkx.DiGraph):
     # mirror maintenance, for the owning Function only
     #
 
-    def _mirror_add_node(self, node) -> None:
+    def mirror_add_node(self, node) -> None:
         if node not in self._node:
             self._succ[node] = self.adjlist_inner_dict_factory()
             self._pred[node] = self.adjlist_inner_dict_factory()
             self._node[node] = ReadOnlyAttrDict()
             networkx._clear_cache(self)
 
-    def _mirror_add_nodes(self, nodes: Iterable) -> None:
+    def mirror_add_nodes(self, nodes: Iterable) -> None:
         for node in nodes:
-            self._mirror_add_node(node)
+            self.mirror_add_node(node)
 
-    def _mirror_add_edge(self, src, dst, data: dict[str, Any]) -> None:
-        self._mirror_add_node(src)
-        self._mirror_add_node(dst)
+    def mirror_add_edge(self, src, dst, data: dict[str, Any]) -> None:
+        self.mirror_add_node(src)
+        self.mirror_add_node(dst)
         existing = self._succ[src].get(dst)
         merged = ReadOnlyAttrDict(existing) if existing is not None else ReadOnlyAttrDict()
         for key, value in data.items():
@@ -143,20 +143,20 @@ class TransitionGraph(networkx.DiGraph):
         self._pred[dst][src] = merged
         networkx._clear_cache(self)
 
-    def _mirror_add_edges(self, edges: Iterable[tuple[Any, Any, dict[str, Any]]]) -> None:
+    def mirror_add_edges(self, edges: Iterable[tuple[Any, Any, dict[str, Any]]]) -> None:
         for src, dst, data in edges:
-            self._mirror_add_edge(src, dst, data)
+            self.mirror_add_edge(src, dst, data)
 
-    def _mirror_set_edge_attr(self, src, dst, key: str, value: Any) -> None:
+    def mirror_set_edge_attr(self, src, dst, key: str, value: Any) -> None:
         _write(self._succ[src][dst], key, value)
 
-    def _mirror_remove_edge(self, src, dst) -> None:
+    def mirror_remove_edge(self, src, dst) -> None:
         if dst in self._succ.get(src, ()):
             del self._succ[src][dst]
             del self._pred[dst][src]
             networkx._clear_cache(self)
 
-    def _mirror_remove_node(self, node) -> None:
+    def mirror_remove_node(self, node) -> None:
         if node in self._node:
             for dst in list(self._succ[node]):
                 del self._pred[dst][node]
