@@ -126,10 +126,10 @@ class IcicleEngine(SuccessorsEngine):
                 end = (addr + len(backer) - 1) // page_size
                 pages.update(range(start, end + 1))
 
-        # The paged memory model stores explicit page overrides in _pages.
+        # The paged memory model stores explicit page overrides in pages.
         # A None entry means the page was explicitly unmapped and must shadow
         # loader backers.
-        for page_num, page in state.memory._pages.items():
+        for page_num, page in state.memory.pages.items():
             if page is None:
                 pages.discard(page_num)
             else:
@@ -145,7 +145,7 @@ class IcicleEngine(SuccessorsEngine):
         is explicitly unmapped.
         """
         metadata = {}
-        for page_num, page in state.memory._pages.items():
+        for page_num, page in state.memory.pages.items():
             if page is None:
                 metadata[page_num] = None
             else:
@@ -330,7 +330,7 @@ class IcicleEngine(SuccessorsEngine):
                     candidate_pages.add(page_num)
             mapped_pages = set(base.mapped_pages)
             writable_pages = set(base.writable_pages)
-            base_state_pages = state.memory._pages
+            base_state_pages = state.memory.pages
 
         for page_num in candidate_pages:
             addr = page_num * page_size
@@ -370,7 +370,7 @@ class IcicleEngine(SuccessorsEngine):
         # For full init (base is None), `base_state_pages` is empty so the
         # CoW check unconditionally writes every writable page.
         for page_num in writable_pages:
-            if state.memory._pages.get(page_num) is base_state_pages.get(page_num):
+            if state.memory.pages.get(page_num) is base_state_pages.get(page_num):
                 continue
             IcicleEngine._write_page(emu, state, page_num)
 
@@ -496,7 +496,7 @@ class IcicleEngine(SuccessorsEngine):
             emu = icicle_plugin.vm_ref.vm
             pages_to_sync = set(icicle_plugin.dirty_pages)
             # Pick up pages newly mapped by syscall handlers (e.g. mmap).
-            for page_num, page in state.memory._pages.items():
+            for page_num, page in state.memory.pages.items():
                 if page is not None and page_num not in icicle_plugin.translation_data.mapped_pages:
                     pages_to_sync.add(page_num)
             translation_data = self._sync_continuation(emu, state, icicle_plugin.translation_data, list(pages_to_sync))

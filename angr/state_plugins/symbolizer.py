@@ -59,7 +59,7 @@ class SimSymbolizer(SimStatePlugin):  # pylint:disable=abstract-method
 
     def _page_map_callback(self):
         if self._symbolize_all:
-            page_id, _ = self.state.memory._divide_addr(self.state.inspect.attrs.mapped_address)
+            page_id, _ = self.state.memory.divide_addr(self.state.inspect.attrs.mapped_address)
             self.symbolization_target_pages.add(page_id)
 
     def _mem_write_callback(self):
@@ -149,7 +149,7 @@ class SimSymbolizer(SimStatePlugin):  # pylint:disable=abstract-method
         Sets the symbolizer to symbolize pointers to all pages as they are written to memory..
         """
         self._symbolize_all = True
-        self.symbolization_target_pages.update(set(self.state.memory._pages.keys()))
+        self.symbolization_target_pages.update(set(self.state.memory.pages.keys()))
         self._update_ranges()
 
     def set_symbolized_target_range(self, base, length):
@@ -267,9 +267,9 @@ class SimSymbolizer(SimStatePlugin):  # pylint:disable=abstract-method
         that were written (and not mangled beyond recognition) before symbolization was set.
         """
 
-        for i, p_id in enumerate(self.state.memory._pages):
+        for i, p_id in enumerate(self.state.memory.pages):
             if i % 100 == 0:
-                l.info("%s/%s memory pages symbolized", i, len(self.state.memory._pages))
+                l.info("%s/%s memory pages symbolized", i, len(self.state.memory.pages))
             addr_start = p_id * self.state.memory.page_size
             length = self.state.memory.page_size
             self._resymbolize_region(self.state.memory, addr_start, length)

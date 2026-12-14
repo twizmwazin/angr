@@ -63,6 +63,20 @@ class PagedMemoryMixin[PageType: PageBase](
             if page is not None:
                 page.release_shared()
 
+    @property
+    def pages(self) -> dict[int, PageType | None]:
+        """
+        The mapping from page number to page object. An explicitly unmapped page is stored as None.
+        """
+        return self._pages
+
+    def get_page(self, pageno: int, writing: bool = False, **kwargs) -> PageType:
+        """
+        Get the page object for page number ``pageno``, initializing it if necessary. Pass ``writing=True`` to get a
+        page that is safe to mutate.
+        """
+        return self._get_page(pageno, writing, **kwargs)
+
     def _get_page(self, pageno: int, writing: bool, **kwargs) -> PageType:
         force_default = True
         # force_default means don't consult any "backers"
@@ -114,7 +128,7 @@ class PagedMemoryMixin[PageType: PageBase](
             **self._extra_page_kwargs,
         }
 
-    def _divide_addr(self, addr: int) -> tuple[int, int]:
+    def divide_addr(self, addr: int) -> tuple[int, int]:
         return divmod(addr, self.page_size)
 
     def load(self, addr: int, size: int | None = None, *, endness=None, **kwargs):
@@ -130,7 +144,7 @@ class PagedMemoryMixin[PageType: PageBase](
         if addr < 0:
             raise ValueError("Negative addresses are not supported in paged memory")
 
-        pageno, pageoff = self._divide_addr(addr)
+        pageno, pageoff = self.divide_addr(addr)
         vals = []
 
         # fasttrack basic case
@@ -170,7 +184,7 @@ class PagedMemoryMixin[PageType: PageBase](
                 pageno = (pageno + 1) % max_pageno
                 pageoff = 0
 
-        out = self.PAGE_TYPE._compose_objects(vals, size, endness, memory=self, **kwargs)
+        out = self.PAGE_TYPE.compose_objects(vals, size, endness, memory=self, **kwargs)
         l.debug("%s.load(%#x, %d, %s) = %s", self.id, addr, size, endness, out)
         return out
 
@@ -189,8 +203,8 @@ class PagedMemoryMixin[PageType: PageBase](
 
         # l.debug("%s.store(%#x, %s, %s)", self.id, addr, data, endness)
 
-        pageno, pageoff = self._divide_addr(addr)
-        sub_gen = self.PAGE_TYPE._decompose_objects(addr, data, endness, memory=self, max_size=self.page_size, **kwargs)
+        pageno, pageoff = self.divide_addr(addr)
+        sub_gen = self.PAGE_TYPE.decompose_objects(addr, data, endness, memory=self, max_size=self.page_size, **kwargs)
         next(sub_gen)
 
         # fasttrack basic case
@@ -255,7 +269,7 @@ class PagedMemoryMixin[PageType: PageBase](
         if not isinstance(addr, int):
             raise TypeError("Need addr to be resolved to an int by this point")
 
-        pageno, pageoff = self._divide_addr(addr)
+        pageno, pageoff = self.divide_addr(addr)
         max_pageno = (1 << self.state.arch.bits) // self.page_size
         bytes_done = 0
         while bytes_done < size:
@@ -317,7 +331,7 @@ class PagedMemoryMixin[PageType: PageBase](
     def permissions(self, addr, permissions=None, **kwargs):
         if not isinstance(addr, int):
             raise TypeError("addr must be an int in paged memory")
-        pageno, _ = self._divide_addr(addr)
+        pageno, _ = self.divide_addr(addr)
         try:
             page = self._get_page(pageno, permissions is not None, allow_default=False, **kwargs)
         except SimMemoryError as e:
@@ -334,7 +348,7 @@ class PagedMemoryMixin[PageType: PageBase](
     def map_region(self, addr, length, permissions, *, init_zero=False, **kwargs):
         if type(addr) is not int:
             raise TypeError("addr must be an int in paged memory")
-        pageno, pageoff = self._divide_addr(addr)
+        pageno, pageoff = self.divide_addr(addr)
         size_done = 0
         max_pageno = (1 << self.state.arch.bits) // self.page_size
 
@@ -348,7 +362,7 @@ class PagedMemoryMixin[PageType: PageBase](
         if type(addr) is not int:
             raise TypeError("addr must be an int in paged memory")
 
-        pageno, pageoff = self._divide_addr(addr)
+        pageno, pageoff = self.divide_addr(addr)
         size_done = 0
         max_pageno = (1 << self.state.arch.bits) // self.page_size
 
@@ -391,7 +405,7 @@ class PagedMemoryMixin[PageType: PageBase](
             pass
 
     def __contains__(self, addr):
-        pageno, _ = self._divide_addr(addr)
+        pageno, _ = self.divide_addr(addr)
         try:
             self._get_page(pageno, False, allow_default=False)
         except SimMemoryError:
@@ -484,7 +498,7 @@ class PagedMemoryMixin[PageType: PageBase](
         return memoryview(b"")
 
     def concrete_load(self, addr, size, writing=False, *, with_bitmap: bool = False, **kwargs):
-        pageno, offset = self._divide_addr(addr)
+        pageno, offset = self.divide_addr(addr)
         subsize = min(size, self.page_size - offset)
         try:
             page = self._get_page(pageno, writing, **kwargs)
@@ -611,7 +625,7 @@ class PagedMemoryMixin[PageType: PageBase](
     def _replace_all(self, addrs: Iterable[int], old: claripy.ast.BV, new: claripy.ast.BV):
         page_offsets: dict[set[int]] = defaultdict(set)
         for addr in addrs:
-            page_no, page_offset = self._divide_addr(addr)
+            page_no, page_offset = self.divide_addr(addr)
             page_offsets[page_no].add(page_offset)
 
         for page_no, offsets in page_offsets.items():
@@ -637,7 +651,7 @@ class PagedMemoryMixin[PageType: PageBase](
 
         for addr in white_list:
             for page_addr in range(addr[0], addr[1], self.page_size):
-                pageno, _ = self.state.memory._divide_addr(page_addr)
+                pageno, _ = self.state.memory.divide_addr(page_addr)
                 white_list_page_number.append(pageno)
 
         new_page_dict = {}
@@ -668,7 +682,7 @@ class LabeledPagesMixin(PagedMemoryMixin):
         if not isinstance(addr, int):
             raise TypeError("Need addr to be resolved to an int by this point")
 
-        pageno, pageoff = self._divide_addr(addr)
+        pageno, pageoff = self.divide_addr(addr)
         vals = []
 
         # fasttrack basic case
@@ -709,7 +723,7 @@ class LabeledPagesMixin(PagedMemoryMixin):
                 pageoff = 0
 
         labels = []
-        out = self.PAGE_TYPE._compose_objects(vals, size, endness, memory=self, labels=labels, **kwargs)
+        out = self.PAGE_TYPE.compose_objects(vals, size, endness, memory=self, labels=labels, **kwargs)
         l.debug("%s.load_with_labels(%#x, %d, %s) = %s", self.id, addr, size, endness, out)
         return out, tuple(labels)
 

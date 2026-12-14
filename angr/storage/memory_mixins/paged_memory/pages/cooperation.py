@@ -17,14 +17,14 @@ class CooperationBase[T]:
 
     @classmethod
     @abstractmethod
-    def _compose_objects(cls, objects: list[list[tuple[int, T]]], size: str, endness: str, **kwargs) -> T:
+    def compose_objects(cls, objects: list[list[tuple[int, T]]], size: str, endness: str, **kwargs) -> T:
         """
         Provide this a list of the result of several load calls, and it will compose them into a single result.
         """
 
     @classmethod
     @abstractmethod
-    def _decompose_objects(cls, addr, data, endness, **kwargs) -> Generator[tuple[T, int, int], int]:
+    def decompose_objects(cls, addr, data, endness, **kwargs) -> Generator[tuple[T, int, int], int]:
         """
         A bidirectional generator. No idea if this is overengineered. Usage is that you send it a size to use
         and it yields a tuple of three elements: the object to store for the next n bytes, the base address of the
@@ -41,7 +41,7 @@ class CooperationBase[T]:
     @classmethod
     def _force_store_cooperation(cls, addr: int, data: T, size: int, endness: str, **kwargs):
         if data is not None:
-            sub_gen = cls._decompose_objects(addr, data, endness, **kwargs)
+            sub_gen = cls.decompose_objects(addr, data, endness, **kwargs)
         else:
             sub_gen = cls._zero_objects(addr, size, **kwargs)
 
@@ -52,7 +52,7 @@ class CooperationBase[T]:
 
     @classmethod
     def _force_load_cooperation(cls, results, size, endness, **kwargs):
-        return cls._compose_objects([results], size, endness, **kwargs)
+        return cls.compose_objects([results], size, endness, **kwargs)
 
 
 class MemoryObjectMixin(CooperationBase[SimMemoryObject]):
@@ -62,7 +62,7 @@ class MemoryObjectMixin(CooperationBase[SimMemoryObject]):
     """
 
     @classmethod
-    def _compose_objects(
+    def compose_objects(
         cls,
         objects: list[list[tuple[int, SimMemoryObject]]],
         size,
@@ -119,7 +119,7 @@ class MemoryObjectMixin(CooperationBase[SimMemoryObject]):
         return elements[0].concat(*elements[1:])
 
     @classmethod
-    def _decompose_objects(cls, addr, data, endness, memory=None, page_addr=0, label=None, **kwargs):
+    def decompose_objects(cls, addr, data, endness, memory=None, page_addr=0, label=None, **kwargs):
         # the generator model is definitely overengineered here but wouldn't be if we were working with raw BVs
         cur_addr = addr + page_addr
         byte_width = memory.state.arch.byte_width if memory is not None else 8
@@ -166,7 +166,7 @@ class MemoryObjectMixin(CooperationBase[SimMemoryObject]):
     @classmethod
     def _zero_objects(cls, addr, size, memory=None, **kwargs):
         data = claripy.BVV(0, size * memory.state.arch.byte_width if memory is not None else 8)
-        return cls._decompose_objects(addr, data, "Iend_BE", memory=memory, **kwargs)
+        return cls.decompose_objects(addr, data, "Iend_BE", memory=memory, **kwargs)
 
 
 class MemoryObjectSetMixin(CooperationBase):
@@ -175,7 +175,7 @@ class MemoryObjectSetMixin(CooperationBase):
     """
 
     @classmethod
-    def _compose_objects(
+    def compose_objects(
         cls, objects: list[list[tuple[int, set[SimMemoryObject]]]], size, endness=None, memory=None, **kwargs
     ):
         c_objects: list[tuple[int, SimMemoryObject | set[SimMemoryObject]]] = []
@@ -246,7 +246,7 @@ class MemoryObjectSetMixin(CooperationBase):
         return mv
 
     @classmethod
-    def _decompose_objects(cls, addr, data, endness, memory=None, page_addr=0, label=None, **kwargs):
+    def decompose_objects(cls, addr, data, endness, memory=None, page_addr=0, label=None, **kwargs):
         # the generator model is definitely overengineered here but wouldn't be if we were working with raw BVs
         cur_addr = addr + page_addr
         if isinstance(data, MultiValues):
@@ -300,7 +300,7 @@ class MemoryObjectSetMixin(CooperationBase):
     @classmethod
     def _zero_objects(cls, addr, size, memory=None, **kwargs):
         data = claripy.BVV(0, size * memory.state.arch.byte_width if memory is not None else 8)
-        return cls._decompose_objects(addr, data, "Iend_BE", memory=memory, **kwargs)
+        return cls.decompose_objects(addr, data, "Iend_BE", memory=memory, **kwargs)
 
 
 class BasicClaripyCooperation(CooperationBase):
@@ -310,14 +310,14 @@ class BasicClaripyCooperation(CooperationBase):
     """
 
     @classmethod
-    def _compose_objects(cls, objects, size, endness, **kwargs):
+    def compose_objects(cls, objects, size, endness, **kwargs):
         if endness == "Iend_LE":
             objects = reversed(objects)
 
         return claripy.Concat(*objects)
 
     @classmethod
-    def _decompose_objects(cls, addr, data, endness, memory=None, **kwargs):
+    def decompose_objects(cls, addr, data, endness, memory=None, **kwargs):
         if endness == "Iend_BE":
             size = yield
             offset = 0
@@ -337,4 +337,4 @@ class BasicClaripyCooperation(CooperationBase):
     @classmethod
     def _zero_objects(cls, addr, size, memory=None, **kwargs):
         data = claripy.BVV(0, size * memory.state.arch.byte_width if memory is not None else 8)
-        return cls._decompose_objects(addr, data, "Iend_BE", memory=memory, **kwargs)
+        return cls.decompose_objects(addr, data, "Iend_BE", memory=memory, **kwargs)
