@@ -89,7 +89,7 @@ class TestHeapLazyMapping(unittest.TestCase):
 
         extents = []
         for _ in range(12):
-            state.heap._malloc(0x1000)
+            state.heap.handle_malloc(0x1000)
             extents.append(state.heap._mapped_end - base)
             # the mapped extent must always cover everything that has been handed out
             assert state.heap._mapped_end >= state.heap.heap_location
@@ -114,7 +114,7 @@ class TestHeapLazyMapping(unittest.TestCase):
         state.heap._map_range = lambda start, end: (calls.append((start, end)), real_map_range(start, end))[1]
 
         for _ in range(4096):
-            state.heap._malloc(0x400)
+            state.heap.handle_malloc(0x400)
 
         assert state.heap._mapped_end == state.heap.heap_base + 4096 * 0x400
         assert 1 <= len(calls) <= 16, f"{len(calls)} mapping operations for 4096 allocations is not logarithmic"
@@ -123,11 +123,11 @@ class TestHeapLazyMapping(unittest.TestCase):
         state = make_state(SimHeapBrk(heap_base=0xD0000000, heap_size=0x10000))
         region_end = state.heap.heap_base + state.heap.heap_size
 
-        state.heap._malloc(0x100000)  # sixteen times the whole region
+        state.heap.handle_malloc(0x100000)  # sixteen times the whole region
         assert state.heap._mapped_end == region_end
         assert resident_heap_pages(state) == state.heap.heap_size // state.memory.page_size
 
-        state.heap._malloc(0x100000)
+        state.heap.handle_malloc(0x100000)
         assert state.heap._mapped_end == region_end
 
     def test_allocation_landing_exactly_on_a_growth_boundary(self):
@@ -135,7 +135,7 @@ class TestHeapLazyMapping(unittest.TestCase):
         base = state.heap.heap_base
 
         # exactly fills the initial extent: nothing has run past the end yet, so nothing grows
-        first = state.heap._malloc(HEAP_INITIAL_MAPPED_SIZE)
+        first = state.heap.handle_malloc(HEAP_INITIAL_MAPPED_SIZE)
         assert first == base
         assert state.heap._mapped_end == base + HEAP_INITIAL_MAPPED_SIZE
 
@@ -144,7 +144,7 @@ class TestHeapLazyMapping(unittest.TestCase):
         assert load_pattern(state, base + HEAP_INITIAL_MAPPED_SIZE - 16, 16) == pattern(1, 16)
 
         # ...and the very next byte is the one that triggers the growth
-        second = state.heap._malloc(16)
+        second = state.heap.handle_malloc(16)
         assert second == base + HEAP_INITIAL_MAPPED_SIZE
         assert state.heap._mapped_end == base + HEAP_INITIAL_MAPPED_SIZE * HEAP_MAPPING_GROWTH_FACTOR
         store_pattern(state, second, 2, 16)
@@ -152,7 +152,7 @@ class TestHeapLazyMapping(unittest.TestCase):
 
     def test_many_small_allocations_keep_their_data(self):
         state = make_state()
-        addrs = [state.heap._malloc(1) for _ in range(20000)]
+        addrs = [state.heap.handle_malloc(1) for _ in range(20000)]
         for i, addr in enumerate(addrs):
             state.memory.store(addr, claripy.BVV(i & 0xFF, 8))
 
@@ -163,7 +163,7 @@ class TestHeapLazyMapping(unittest.TestCase):
     def test_one_large_allocation_maps_everything_it_needs(self):
         state = make_state()
         size = 4 * 1024 * 1024
-        addr = state.heap._malloc(size)
+        addr = state.heap.handle_malloc(size)
 
         assert state.heap._mapped_end == state.heap.heap_base + size
         assert resident_heap_pages(state) == size // state.memory.page_size
@@ -180,7 +180,7 @@ class TestHeapLazyMapping(unittest.TestCase):
         size = claripy.BVS("size", 64)
         state.solver.add(size.UGE(0x1000), size.ULE(0x5000))
 
-        addr = state.heap._malloc(size)
+        addr = state.heap.handle_malloc(size)
         # the symbolic size is maximized, so the whole 0x5000 has to be backed
         assert state.heap._mapped_end >= addr + 0x5000
         for i, off in enumerate((0, 0x1000, 0x2FFF, 0x5000 - 64)):
@@ -192,7 +192,7 @@ class TestHeapLazyMapping(unittest.TestCase):
         # deliberate: release() does not unmap, because unmapping would discard the page contents and a release
         # followed by an allocation would hand back blank memory instead of the old bytes
         state = make_state()
-        first = state.heap._malloc(0x4000)
+        first = state.heap.handle_malloc(0x4000)
         store_pattern(state, first + 0x3000, 5, 64)
         extent_before = state.heap._mapped_end
 
@@ -201,7 +201,7 @@ class TestHeapLazyMapping(unittest.TestCase):
         assert state.heap._mapped_end == extent_before
         assert resident_heap_pages(state) == (extent_before - state.heap.heap_base) // state.memory.page_size
 
-        second = state.heap._malloc(0x4000)
+        second = state.heap.handle_malloc(0x4000)
         assert second == first
         assert load_pattern(state, second + 0x3000, 64) == pattern(5, 64)
 
@@ -212,7 +212,7 @@ class TestHeapLazyMapping(unittest.TestCase):
 
     def test_copy_carries_the_mapped_extent(self):
         state = make_state()
-        state.heap._malloc(0x9000)
+        state.heap.handle_malloc(0x9000)
         copy = state.copy()
         assert copy.heap._mapped_end == state.heap._mapped_end
         assert resident_heap_pages(copy) == resident_heap_pages(state)
@@ -221,18 +221,18 @@ class TestHeapLazyMapping(unittest.TestCase):
         state = make_state()
         common = []
         for i in range(64):
-            addr = state.heap._malloc(64)
+            addr = state.heap.handle_malloc(64)
             store_pattern(state, addr, i, 64)
             common.append((addr, i))
 
         first, second = state.copy(), state.copy()
         first_allocs, second_allocs = [], []
         for i in range(64):
-            addr = first.heap._malloc(0x200)
+            addr = first.heap.handle_malloc(0x200)
             store_pattern(first, addr, i + 1000, 64)
             first_allocs.append((addr, i + 1000))
 
-            addr = second.heap._malloc(0x2000)
+            addr = second.heap.handle_malloc(0x2000)
             store_pattern(second, addr, i + 5000, 64)
             second_allocs.append((addr, i + 5000))
 
@@ -246,10 +246,10 @@ class TestHeapLazyMapping(unittest.TestCase):
         # understating the extent is safe (growing it skips pages that already exist); overstating it could leave
         # a hole in the middle of the region that nothing would ever map
         state = make_state()
-        state.heap._malloc(64)
+        state.heap.handle_malloc(64)
         first, second = state.copy(), state.copy()
-        first.heap._malloc(0x10000)
-        second.heap._malloc(0x40)
+        first.heap.handle_malloc(0x10000)
+        second.heap.handle_malloc(0x40)
         assert first.heap._mapped_end > second.heap._mapped_end
 
         merged, _, _ = first.merge(second)
@@ -261,7 +261,7 @@ class TestHeapLazyMapping(unittest.TestCase):
         assert merged.heap.heap_location == second.heap.heap_location
 
         # whatever the extent ended up being, allocating out of the merged state still has to work
-        addr = merged.heap._malloc(0x20000)
+        addr = merged.heap.handle_malloc(0x20000)
         assert addr >= merged.heap.heap_base
         store_pattern(merged, addr, 7, 64)
         store_pattern(merged, addr + 0x20000 - 64, 8, 64)
@@ -291,15 +291,15 @@ class TestHeapLazyMapping(unittest.TestCase):
 
         # and a state pickled *now* round-trips its actual extent
         state = make_state()
-        state.heap._malloc(0x5000)
+        state.heap.handle_malloc(0x5000)
         extent = state.heap._mapped_end
         assert pickle.loads(pickle.dumps(state)).heap._mapped_end == extent
 
     def test_abstract_memory_does_not_manage_the_mapping(self):
         state = SimState(project=minimal_project("AMD64"), add_options={angr.options.ABSTRACT_MEMORY})
         assert state.heap._mapped_end is None
-        # ...and _ensure_mapped stays a no-op forever after
-        state.heap._ensure_mapped(state.heap.heap_base + 0x100000)
+        # ...and ensure_mapped stays a no-op forever after
+        state.heap.ensure_mapped(state.heap.heap_base + 0x100000)
         assert state.heap._mapped_end is None
 
     def test_a_preexisting_mapping_is_left_alone(self):
@@ -313,7 +313,7 @@ class TestHeapLazyMapping(unittest.TestCase):
         assert heap._mapped_end is None
         assert len(state.memory._pages) == pages_before
 
-        heap._ensure_mapped(0x50000000 + 0x80000)
+        heap.ensure_mapped(0x50000000 + 0x80000)
         assert heap._mapped_end is None
         assert len(state.memory._pages) == pages_before
 
@@ -338,7 +338,7 @@ class TestHeapLazyMapping(unittest.TestCase):
         # 8 MB heap under STRICT_PAGE_ACCESS and get away with it. Now only what has been handed out (rounded up
         # to the mapped extent) is backed, so writing past it faults. Pinned here so the change is visible.
         state = make_state(add_options={angr.options.STRICT_PAGE_ACCESS})
-        addr = state.heap._malloc(64)
+        addr = state.heap.handle_malloc(64)
         beyond = state.heap.heap_base + HEAP_INITIAL_MAPPED_SIZE
         assert state.heap._mapped_end == beyond
 
