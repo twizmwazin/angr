@@ -53,6 +53,6 @@ class AILCallStack(CallStack):
             if isinstance(val, MemoryMixin):
                 val.set_state(state)
 
-    def _manage(self):
+    def manage(self):
         # this is managed by the engine
         pass

@@ -365,7 +365,11 @@ class CallStack(SimStatePlugin, SupportsMerge):
                 return i
         return None
 
-    def _manage(self):
+    def manage(self):
+        """
+        Update the callstack for the control flow transfer that the state has just made: push a frame on a call, and
+        pop frames on a return. Called by the engine for every successor state.
+        """
         # For architectures with no stack pointer, we can't manage a callstack. This has the side effect of breaking
         # SimProcedures that call out to binary code self.call.
         try:

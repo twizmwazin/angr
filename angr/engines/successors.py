@@ -194,7 +194,7 @@ class SimSuccessors:
         state.ip = state.scratch.target
 
         if state.has_plugin("callstack"):
-            state.callstack._manage()
+            state.callstack.manage()
 
         if len(self.successors) != 0:
             # This is a fork!
