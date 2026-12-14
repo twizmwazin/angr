@@ -166,6 +166,15 @@ class CFGNode(Serializable):
         self.dirty = True
 
     @property
+    def cfg_model(self) -> CFGModel:
+        """The CFG model that this node belongs to."""
+        return self._cfg_model
+
+    @cfg_model.setter
+    def cfg_model(self, v: CFGModel) -> None:
+        self._cfg_model = v
+
+    @property
     def addr(self):
         return self._addr
 

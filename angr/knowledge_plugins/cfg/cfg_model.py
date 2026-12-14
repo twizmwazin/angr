@@ -193,7 +193,7 @@ class CFGModel(Serializable):
         # Restore cfg_model reference in all nodes
         for addr in self._nodes:
             node = self._nodes[addr]
-            node._cfg_model = self
+            node.cfg_model = self
 
         self._cfg_manager = None
 
