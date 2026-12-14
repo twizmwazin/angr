@@ -212,7 +212,7 @@ class StateHierarchy:
 
             all_children = list(networkx.algorithms.dfs_postorder_nodes(self._graph, h))
             for n in all_children:
-                n()._satisfiable = False
+                n().mark_unreachable()
                 try:
                     if n().state is not None:
                         n().state.add_constraints(claripy.false())

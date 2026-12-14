@@ -295,6 +295,13 @@ class SimStateHistory(SimStatePlugin, SupportsMerge):
         """
         self.strongref_state = None
 
+    def mark_unreachable(self):
+        """
+        Record that this history is known to be unsatisfiable, so that :meth:`reachable` returns False without
+        consulting a solver.
+        """
+        self._satisfiable = False
+
     def reachable(self):
         if self._satisfiable is not None:
             return self._satisfiable
