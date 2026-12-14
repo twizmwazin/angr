@@ -585,12 +585,14 @@ class CallingConventionAnalysis(Analysis):
         )
         forced_cc_cls = self._forced_cc_cls()
         if forced_cc_cls is not None:
-            forced_cc_cls._match(
+            # the convention is used whether it fits or not; the matching still filters full_input_args_copy
+            SimCC.find_cc(
                 self.project.arch,
                 full_input_args_copy,
                 sp_delta,
-                self._unused_args,
-                self._extra_pop,
+                unused_hint=self._unused_args,
+                extra_pop=self._extra_pop,
+                candidates=[forced_cc_cls],
                 ret_facts=ret_facts,
             )
             cc = forced_cc_cls(self.project.arch)
