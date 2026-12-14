@@ -110,7 +110,7 @@ class GoTypeTranslator(TypeTranslator):
 
         name = tc.name or self.struct_name()
         s = GoSimStruct(OrderedDict(), go_name=name).with_arch(self.arch)
-        s._def_order = self._next_struct_def_order()
+        s.def_order = self._next_struct_def_order()
         self.structs[tc] = s
 
         next_offset = 0

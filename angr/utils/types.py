@@ -139,7 +139,7 @@ def dereference_simtype(
         if key in memo:
             return memo[key]
         real_struct = cast(SimStruct, _archify(t))
-        real_struct._def_order = t._def_order
+        real_struct.def_order = t.def_order
         memo[key] = real_struct
         real_struct.fields = OrderedDict(
             (k, dereference_simtype(v, type_collections, memo=memo, keep_missing=keep_missing, arch=arch))
