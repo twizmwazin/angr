@@ -334,7 +334,7 @@ class CFGEmulated(ForwardAnalysis, CFGBase):  # pylint: disable=abstract-method
         # A dict to log edges and the jumpkind between each basic block
         self._edge_map = defaultdict(list)
 
-        self._model._iropt_level = self._iropt_level
+        self._model.iropt_level = self._iropt_level
 
         self._start_keys = []  # a list of block IDs of all starts
 

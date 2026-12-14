@@ -173,6 +173,37 @@ class CFGModel(Serializable):
     def node_addr_has_return(self, node_addr: int | SootAddressDescriptor) -> bool:
         return node_addr in self._block_addrs_with_return
 
+    @property
+    def cfg_manager(self):
+        """The CFG manager that this model belongs to."""
+        return self._cfg_manager
+
+    @cfg_manager.setter
+    def cfg_manager(self, value) -> None:
+        self._cfg_manager = value
+
+    @property
+    def iropt_level(self) -> int | None:
+        """The optimization level to lift the blocks of this CFG with. None means the default level."""
+        return self._iropt_level
+
+    @iropt_level.setter
+    def iropt_level(self, value: int | None) -> None:
+        self._iropt_level = value
+
+    @property
+    def node_function_addrs_complete(self) -> bool:
+        """
+        Whether this model was deserialized through the spilled fast path with every serialized node record carrying
+        the address of its function.
+        """
+        return self._node_function_addrs_complete
+
+    @property
+    def node_dict(self):
+        """CFGNodes dict indexed by block ID."""
+        return self._nodes
+
     #
     # Serialization
     #
