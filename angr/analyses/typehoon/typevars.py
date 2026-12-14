@@ -295,6 +295,17 @@ class TypeVariableManager:
         return r
 
     @property
+    def counter(self) -> int:
+        """
+        The ID that the next type variable will get.
+        """
+        return self._counter
+
+    @counter.setter
+    def counter(self, v: int):
+        self._counter = v
+
+    @property
     def max_tv_id(self) -> int:
         return self._counter - 1
 

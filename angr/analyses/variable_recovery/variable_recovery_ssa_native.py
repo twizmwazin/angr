@@ -430,7 +430,7 @@ class VariableRecoverySSANativeSupport:
 
         manager_counters = self._manager._variable_counters
         manager_counters["register"], manager_counters["stack"], manager_counters["constant"] = counters
-        analysis.tv_manager._counter = tv_counter
+        analysis.tv_manager.counter = tv_counter
 
 
 def _tag_to_label(encoded: tuple):

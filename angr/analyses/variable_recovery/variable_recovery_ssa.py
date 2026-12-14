@@ -191,7 +191,7 @@ class VariableRecoverySSA(VariableRecoveryBase):
             list(self.vvar_type_hints.items()),
             [(varid, var, offset) for varid, (var, offset) in (stack_region_vars or {}).items()],
             (counters["register"], counters["stack"], counters["constant"]),
-            self.tv_manager._counter,
+            self.tv_manager.counter,
             records,
         )
         support.apply_results(results)
