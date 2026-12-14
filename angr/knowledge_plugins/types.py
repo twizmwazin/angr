@@ -93,7 +93,7 @@ class TypesStore(KnowledgeBasePlugin, UserDict[str, TypeRef]):
 
     def rename(self, old: str, new: str):
         value = self.pop(old)
-        value._name = new
+        value.set_name(new)
         self[new] = value
 
     def unique_type_name(self) -> str:

@@ -355,6 +355,13 @@ class TypeRef(SimType):
         """
         return self._name
 
+    def set_name(self, name) -> None:
+        """
+        Rename this typeref. This must only be called by the mapping that stores this typeref (e.g.,
+        :meth:`TypesStore.rename`), so that the mapping stays in sync with the name.
+        """
+        self._name = name
+
     def __eq__(self, other, avoid=None):
         return type(other) is TypeRef and self.type == other.type
 
