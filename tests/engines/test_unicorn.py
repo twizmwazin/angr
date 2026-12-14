@@ -924,6 +924,49 @@ class TestUnicorn(unittest.TestCase):
             assert len(successor.inspect._breakpoints["mem_read"]) == 1
             assert not successor.inspect._breakpoints["mem_write"]
 
+    def test_native_procedures_take_register_arguments_on_amd64(self):
+        """
+        malloc and memset run natively, and have to find their arguments where the System V calling convention puts
+        them. memset also has to fill more than its first page.
+        """
+        malloc_addr, memset_addr, buf = 0x700000, 0x700010, 0x800000
+
+        def call(target):
+            return b"\xe8" + (target - (0x400000 + len(code) + 5)).to_bytes(4, "little", signed=True)
+
+        code = bytes.fromhex("bf20000000")  # mov edi, 0x20
+        code += call(malloc_addr)
+        code += bytes.fromhex("4889c3 bf10000000")  # mov rbx, rax; mov edi, 0x10
+        code += call(malloc_addr)
+        code += bytes.fromhex("4989c4 48c7c700008000 be41000000 ba00180000")  # mov r12, rax; memset(buf, 0x41, 0x1800)
+        code += call(memset_addr)
+        code += bytes.fromhex("eb00 9090")  # jmp next; next: nop; nop
+        p = angr.load_shellcode(code, "amd64", load_address=0x400000)
+        p.hook(malloc_addr, angr.SIM_PROCEDURES["libc"]["malloc"]())
+        p.hook(memset_addr, angr.SIM_PROCEDURES["libc"]["memset"]())
+        options = so.unicorn | {so.ZERO_FILL_UNCONSTRAINED_MEMORY, so.ZERO_FILL_UNCONSTRAINED_REGISTERS}
+        state = p.factory.blank_state(addr=0x400000, add_options=options)
+        state.memory.map_region(malloc_addr, 0x1000, 5)
+        state.memory.map_region(buf, 0x3000, 3)
+        state.memory.store(buf, bytes(0x3000))
+        state.memory.store(buf + 0x2800, b"\xff" * 0x800)
+        state.regs.rsp = buf + 0x2F00
+        state.unicorn.max_steps = 7
+        successors = state.step()
+        assert successors.description.startswith("Unicorn")
+        (successor,) = successors.successors
+        assert successor.history.recent_bbl_addrs == [
+            0x400000,
+            malloc_addr,
+            0x40000A,
+            malloc_addr,
+            0x400017,
+            memset_addr,
+            0x400030,
+        ]
+        assert successor.solver.eval_one(successor.regs.r12 - successor.regs.rbx) >= 0x20
+        assert successor.solver.eval_one(successor.memory.load(buf, 0x1801), cast_to=bytes) == b"A" * 0x1800 + b"\0"
+
     def test_map_page_by_copy(self):
         """
         A page whose symbolic bitmap is read-only cannot be mapped into unicorn directly; it is copied in, and what
