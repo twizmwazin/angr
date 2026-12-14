@@ -244,7 +244,7 @@ class VariableRecoverySSA(VariableRecoveryBase):
         if self._unify_variables:
             self.variable_manager[self.function.addr].unify_variables()
 
-        for var, typevar_set in self.typevars._typevars.items():
+        for var, typevar_set in self.typevars.var_to_typevars.items():
             self.var_to_typevars[var] = typevar_set
         self._finalize_type_constraints(self.var_to_typevars, self.type_constraints, self.func_typevar)
 

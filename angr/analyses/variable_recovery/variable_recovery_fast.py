@@ -597,7 +597,7 @@ class VariableRecoveryFast(ForwardAnalysis, VariableRecoveryBase):  # pylint:dis
 
         # fill in var_to_typevars
         assert self.typevars is not None
-        for var, typevar_set in self.typevars._typevars.items():
+        for var, typevar_set in self.typevars.var_to_typevars.items():
             self.var_to_typevars[var] = typevar_set
 
         assert self.type_constraints is not None
