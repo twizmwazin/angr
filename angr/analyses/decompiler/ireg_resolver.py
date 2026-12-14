@@ -208,7 +208,7 @@ class IRegisterResolver:
 
         def handle_assignment(stmt_idx: int, stmt: Assignment, block_: Block | None):
             dst = stmt.dst
-            new_src = rewriter._handle_expr(1, stmt.src, stmt_idx, stmt, block_)
+            new_src = rewriter.walk_expression(stmt.src, stmt_idx, stmt, block_, expr_idx=1)
             new_stmt = stmt
             if isinstance(dst, IRegister):
                 resolved = self._resolve_ireg(dst, tmps, regs, flag_tmps)
@@ -225,7 +225,7 @@ class IRegisterResolver:
             return new_stmt
 
         def handle_side_effect(stmt_idx: int, stmt: SideEffectStatement, block_: Block | None):
-            new_stmt = rewriter._handle_SideEffectStatement(stmt_idx, stmt, block_)
+            new_stmt = rewriter.handle_stmt_default(stmt_idx, stmt, block_)
             if isinstance(stmt.expr, Call):
                 self._apply_call(stmt.expr, regs, block, stmt_idx)
             return new_stmt

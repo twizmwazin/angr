@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from angr.ailment import Block
-from angr.ailment.block_walker import AILBlockRewriter, AILBlockViewer, AILBlockWalker
+from angr.ailment.block_walker import AILBlockRewriter, AILBlockViewer
 from angr.ailment.expression import Call, Const, Phi, VirtualVariable, VirtualVariableCategory
 from angr.ailment.statement import Assignment, ConditionalJump, Jump, Return, Statement
 from angr.analyses.analysis import AnalysesHub, Analysis
@@ -196,7 +196,7 @@ class _ConstLifter(AILBlockRewriter, _ConstRole):
         # would count its target twice and the indices would drift from the collector's
         self._enter()
         try:
-            return AILBlockWalker._handle_expr(self, expr_idx, expr, stmt_idx, stmt, block)
+            return super(AILBlockRewriter, self)._handle_expr(expr_idx, expr, stmt_idx, stmt, block)
         finally:
             self._leave()
 

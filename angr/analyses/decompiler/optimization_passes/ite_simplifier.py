@@ -49,12 +49,11 @@ class ITESimplifier(OptimizationPass):
             for block in self._graph.nodes():
                 viewer = AILBlockViewer()
                 found = [False]
-                orig_handler = viewer._handle_ITE
 
-                def check_ite(expr_idx, expr, *args, _orig=orig_handler, _found=found, **kwargs):
+                def check_ite(expr_idx, expr, *args, _viewer=viewer, _found=found, **kwargs):
                     if isinstance(expr.cond, ailment.expression.Const):
                         _found[0] = True
-                    return _orig(expr_idx, expr, *args, **kwargs)
+                    return _viewer.handle_expr_default(expr_idx, expr, *args, **kwargs)
 
                 viewer.expr_handlers[ailment.expression.ITE] = check_ite
                 viewer.walk(block)
