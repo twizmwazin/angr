@@ -532,8 +532,8 @@ class TypeTranslator:
     def _translate_SimTypeEnum(self, st: sim_type.SimTypeEnum) -> typeconsts.Enum:
         """Convert SimTypeEnum to Enum type constant."""
         base_tc = None
-        if st._base_type is not None:
-            base_tc = self._simtype2tc(st._base_type)
+        if st.base_type is not None:
+            base_tc = self._simtype2tc(st.base_type)
         return typeconsts.Enum(
             members=dict(st.members),
             base_type=base_tc,
