@@ -513,7 +513,7 @@ class SimSystemPosix(SimStatePlugin, SupportsMerge):
 
         # if it is mounted, let the filesystem figure out the stat
         if guest_path is not None and mount is not None:
-            stat = mount._get_stat(guest_path, dereference=True)
+            stat = mount.get_stat(guest_path, dereference=True)
             if stat is None:
                 raise SimPosixError(f"file {guest_path} does not exist on mount {mount}")
             size = stat.st_size

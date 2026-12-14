@@ -32,10 +32,8 @@ class chroot(angr.SimProcedure):
         mountpoint, chunks = self.state.fs.get_mountpoint(path)
         if isinstance(mountpoint, SimHostFilesystem):
             # the host can tell us whether this is really a directory
-            guest_path = mountpoint._join_chunks(  # pylint:disable=protected-access
-                [chunk.decode(errors="surrogateescape") for chunk in chunks]
-            )
-            host_stat = mountpoint._get_stat(guest_path, dereference=True)  # pylint:disable=protected-access
+            guest_path = mountpoint.join_chunks([chunk.decode(errors="surrogateescape") for chunk in chunks])
+            host_stat = mountpoint.get_stat(guest_path, dereference=True)
             if host_stat is None:
                 return self.state.libc.ret_errno("ENOENT")
             if not stat.S_ISDIR(host_stat.st_mode):

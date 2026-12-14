@@ -179,7 +179,7 @@ class SimFilesystem(SimStatePlugin, SupportsMerge):  # pretends links don't exis
         """
         return self._root + self._normalize_path(path)
 
-    def _join_chunks(self, keys):
+    def join_chunks(self, keys):
         """
         Takes a list of directories from the root and joins them into a string path
         """
@@ -191,13 +191,13 @@ class SimFilesystem(SimStatePlugin, SupportsMerge):  # pretends links don't exis
         The current root directory, as an absolute path in the filesystem's original namespace, i.e. the one paths
         were resolved in before any chroot.
         """
-        return self._join_chunks(self._root)
+        return self.join_chunks(self._root)
 
     def chdir(self, path):
         """
         Changes the current directory to the given path
         """
-        self.cwd = self._join_chunks(self._normalize_path(path))
+        self.cwd = self.join_chunks(self._normalize_path(path))
 
     def chroot(self, path):
         """
@@ -212,7 +212,7 @@ class SimFilesystem(SimStatePlugin, SupportsMerge):  # pretends links don't exis
         self._root = self._resolve_path(path)
 
         if cwd_chunks[: len(self._root)] == self._root:
-            self.cwd = self._join_chunks(cwd_chunks[len(self._root) :])
+            self.cwd = self.join_chunks(cwd_chunks[len(self._root) :])
         else:
             l.info("chroot: the current directory is outside of the new root %r; resetting it to the root", self.root)
             self.cwd = self.pathsep
@@ -224,7 +224,7 @@ class SimFilesystem(SimStatePlugin, SupportsMerge):  # pretends links don't exis
         mountpoint, chunks = self.get_mountpoint(path)
 
         if mountpoint is None:
-            return self._files.get(self._join_chunks(chunks))
+            return self._files.get(self.join_chunks(chunks))
         return mountpoint.get(chunks)
 
     def insert(self, path, simfile):
@@ -236,7 +236,7 @@ class SimFilesystem(SimStatePlugin, SupportsMerge):  # pretends links don't exis
         mountpoint, chunks = self.get_mountpoint(path)
 
         if mountpoint is None:
-            self._files[self._join_chunks(chunks)] = simfile
+            self._files[self.join_chunks(chunks)] = simfile
             return True
         return mountpoint.insert(chunks, simfile)
 
@@ -247,7 +247,7 @@ class SimFilesystem(SimStatePlugin, SupportsMerge):  # pretends links don't exis
         This will add a ``fs_unlink`` event with the path of the file and also the index into the `unlinks` list.
         """
         mountpoint, chunks = self.get_mountpoint(path)
-        apath = self._join_chunks(chunks)
+        apath = self.join_chunks(chunks)
 
         if mountpoint is None:
             try:
@@ -265,13 +265,13 @@ class SimFilesystem(SimStatePlugin, SupportsMerge):  # pretends links don't exis
         """
         Add a mountpoint to the filesystem.
         """
-        self._mountpoints[self._join_chunks(self._resolve_path(path))] = mount
+        self._mountpoints[self.join_chunks(self._resolve_path(path))] = mount
 
     def unmount(self, path):
         """
         Remove a mountpoint from the filesystem.
         """
-        del self._mountpoints[self._join_chunks(self._resolve_path(path))]
+        del self._mountpoints[self.join_chunks(self._resolve_path(path))]
 
     def get_mountpoint(self, path):
         """
@@ -283,9 +283,9 @@ class SimFilesystem(SimStatePlugin, SupportsMerge):  # pretends links don't exis
         path_chunks = self._resolve_path(path)
         if not path_chunks:
             # the path is the real root itself; the loop below cannot express that
-            return self._mountpoints.get(self._join_chunks([])), []
+            return self._mountpoints.get(self.join_chunks([])), []
         for i in range(len(path_chunks) - 1, -1, -1):
-            partial_path = self._join_chunks(path_chunks[:-i])
+            partial_path = self.join_chunks(path_chunks[:-i])
             if partial_path in self._mountpoints:
                 mountpoint = self._mountpoints[partial_path]
                 if mountpoint is None:
@@ -358,7 +358,7 @@ class SimConcreteFilesystem(SimMount):
         self.deleted_list = set()
 
     def get(self, path_elements):
-        path = self._join_chunks([x.decode() for x in path_elements])
+        path = self.join_chunks([x.decode() for x in path_elements])
         if path in self.deleted_list:
             return None
         if path not in self.cache:
@@ -372,18 +372,25 @@ class SimConcreteFilesystem(SimMount):
     def _load_file(self, guest_path):
         raise NotImplementedError
 
+    def get_stat(self, guest_path, dereference=False):
+        """
+        Get the stat result for the file at ``guest_path``, a path relative to this mount, or None if there is no
+        such file. Pass ``dereference=True`` to follow symbolic links.
+        """
+        return self._get_stat(guest_path, dereference=dereference)
+
     def _get_stat(self, guest_path, dereference=False):
         raise NotImplementedError
 
     def insert(self, path_elements, simfile):
-        path = self._join_chunks([x.decode() for x in path_elements])
+        path = self.join_chunks([x.decode() for x in path_elements])
         simfile.set_state(self.state)
         self.cache[path] = simfile
         self.deleted_list.discard(path)
         return True
 
     def delete(self, path_elements):
-        path = self._join_chunks([x.decode() for x in path_elements])
+        path = self.join_chunks([x.decode() for x in path_elements])
         self.deleted_list.add(path)
         return self.cache.pop(path, None) is not None
 
@@ -435,7 +442,7 @@ class SimConcreteFilesystem(SimMount):
             merging_occurred |= subdeck[0].merge(subdeck[1:], merge_conditions, common_ancestor=common_simfile)
         return merging_occurred
 
-    def _join_chunks(self, keys):
+    def join_chunks(self, keys):
         """
         Takes a list of directories from the root and joins them into a string path
         """
