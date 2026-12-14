@@ -148,8 +148,8 @@ class CFGModel(Serializable):
 
     @property
     def _nodes(self):
-        """CFGNodes dict indexed by block ID. Delegates to graph._nodes."""
-        return self.graph._nodes
+        """CFGNodes dict indexed by block ID. Delegates to graph.node_dict."""
+        return self.graph.node_dict
 
     @property
     def node_addrs(self) -> SortedList[int]:
@@ -188,7 +188,7 @@ class CFGModel(Serializable):
             self.__setattr__(attribute, value)
 
         # Restore cfg_model reference in the graph
-        self.graph._cfg_model = self
+        self.graph.cfg_model = self
 
         # Restore cfg_model reference in all nodes
         for addr in self._nodes:
@@ -226,15 +226,15 @@ class CFGModel(Serializable):
         # Integer-keyed graphs are written as the packed store's segment blobs (evicted segments are copied
         # straight out of the backend, nothing is materialized); other key types fall back to per-edge messages.
         if spilling and self.graph.addr_type == "int":
-            header, blobs = self.graph._graph.to_blobs()
+            header, blobs = self.graph.cfg_graph.to_blobs()
             cmsg.graph_header = header
             cmsg.graph_segments.extend(blobs)
-            if self.graph._extra_edge_attrs:
+            if self.graph.extra_edge_attrs:
                 l.warning("Non-standard CFG edge attributes are not serialized.")
         else:
             if spilling:
-                store = self.graph._graph
-                key_of = self.graph._keys.key_of
+                store = self.graph.cfg_graph
+                key_of = self.graph.key_of_id
                 edge_iter = (
                     (key_to_addr[key_of(s)], key_to_addr[key_of(d)], jk, ins_addr, stmt_idx)
                     for s, d, jk, ins_addr, stmt_idx in store.edges_with_tuples()
@@ -286,13 +286,13 @@ class CFGModel(Serializable):
         if has_blobs:
             if model.addr_type != "int":
                 raise ValueError("serialized CFG graph segments require an integer-keyed graph")
-            model.graph._load_graph_blobs(bytes(cmsg.graph_header), [bytes(b) for b in cmsg.graph_segments])
+            model.graph.load_graph_blobs(bytes(cmsg.graph_header), [bytes(b) for b in cmsg.graph_segments])
 
         if (
-            model.graph._spilling_enabled
-            and model.graph._nodes.rtdb is not None
+            model.graph.spilling_enabled
+            and model.graph.node_dict.rtdb is not None
             and model.addr_type == "int"
-            and len(cmsg.nodes) > model.graph._nodes.cache_limit
+            and len(cmsg.nodes) > model.graph.node_dict.cache_limit
         ):
             # Move the serialized node bytes directly into the LMDB backing store and the adjacency structure is built
             # without creating any CFGNode object. Nodes are then deserialized on-demand upon first access.
@@ -374,7 +374,7 @@ class CFGModel(Serializable):
             segment_budget=self._segment_budget,
         )
         model.graph = self.graph.copy()
-        model.graph._cfg_model = model
+        model.graph.cfg_model = model
         model.jump_tables = self.jump_tables.copy()
         model.memory_data = self.memory_data.copy()
         model.insn_addr_to_memory_data = self.insn_addr_to_memory_data.copy()

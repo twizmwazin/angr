@@ -1077,7 +1077,7 @@ class SpillingCFG:
             self._graph.compact()
             self._graph.flush()
 
-    def _load_graph_blobs(self, header: bytes, blobs: list[bytes]) -> None:
+    def load_graph_blobs(self, header: bytes, blobs: list[bytes]) -> None:
         """Replace the (empty) store with one rebuilt from serialized segment blobs."""
         if self._graph.number_of_nodes() > 0:
             raise RuntimeError("cannot load graph blobs into a non-empty graph")
@@ -1086,15 +1086,40 @@ class SpillingCFG:
         self._init_paging()
 
     @property
-    def _cfg_model(self) -> CFGModel | None:
+    def cfg_model(self) -> CFGModel | None:
+        """The CFG model that this graph belongs to."""
         if self._cfg_model_ref is None:
             return None
         return self._cfg_model_ref()
 
-    @_cfg_model.setter
-    def _cfg_model(self, value: CFGModel | None) -> None:
+    @cfg_model.setter
+    def cfg_model(self, value: CFGModel | None) -> None:
         self._cfg_model_ref = weakref.ref(value) if value is not None else None
         self._nodes._cfg_model = value
+
+    @property
+    def cfg_graph(self) -> CfgGraph:
+        """The native graph store that holds the adjacency structure of this graph."""
+        return self._graph
+
+    @property
+    def node_dict(self) -> SpillingCFGNodeDict:
+        """The dict that maps block keys to CFG nodes."""
+        return self._nodes
+
+    @property
+    def spilling_enabled(self) -> bool:
+        """Whether CFG nodes are spilled to the runtime database once the cache limit is exceeded."""
+        return self._spilling_enabled
+
+    @property
+    def extra_edge_attrs(self) -> dict[tuple[int, int], dict]:
+        """Non-standard edge attributes, which the native graph store cannot hold, keyed by (source ID, target ID)."""
+        return self._extra_edge_attrs
+
+    def key_of_id(self, idx: int) -> K:
+        """The block key of the node with the given ID in the native graph store."""
+        return self._keys.key_of(idx)
 
     def get_node_by_key(self, block_key: K) -> CFGNode:
         """Get a CFGNode by block key."""
@@ -1459,7 +1484,7 @@ class SpillingCFG:
     def copy(self) -> SpillingCFG:
         new_graph = SpillingCFG(
             rtdb=self._rtdb,
-            cfg_model=self._cfg_model,
+            cfg_model=self.cfg_model,
             cache_limit=self._nodes._cache_limit if self._spilling_enabled else None,
             db_batch_size=self._nodes.db_batch_size,
             addr_type=self._addr_type,
