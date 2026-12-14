@@ -91,7 +91,7 @@ class CFGJob(CFGJobBase):
     def block_id(self):
         if self._block_id is None:
             # generate a new block ID
-            self._block_id = CFGEmulated._generate_block_id(
+            self._block_id = CFGEmulated.generate_block_id(
                 self.call_stack.stack_suffix(self._context_sensitivity_level), self.addr, self.is_syscall
             )
         return self._block_id
@@ -775,6 +775,16 @@ class CFGEmulated(ForwardAnalysis, CFGBase):  # pylint: disable=abstract-method
     def context_sensitivity_level(self):
         return self._context_sensitivity_level
 
+    @property
+    def keep_state(self) -> bool:
+        """Whether the input states of all nodes are kept."""
+        return self._keep_state
+
+    @property
+    def iropt_level(self):
+        """The optimization level that the blocks of this CFG are lifted with. None means the default level."""
+        return self._iropt_level
+
     #
     # Serialization
     #
@@ -1451,7 +1461,7 @@ class CFGEmulated(ForwardAnalysis, CFGBase):  # pylint: disable=abstract-method
                 return_target = job.call_stack.current_return_target
                 if return_target is not None:
                     new_call_stack = job.call_stack_copy()
-                    return_target_key = self._generate_block_id(
+                    return_target_key = self.generate_block_id(
                         new_call_stack.stack_suffix(self.context_sensitivity_level), return_target, False
                     )  # You can never return to a syscall
 
@@ -1842,7 +1852,7 @@ class CFGEmulated(ForwardAnalysis, CFGBase):  # pylint: disable=abstract-method
         # Create the callstack suffix
         new_call_stack_suffix = new_call_stack.stack_suffix(self._context_sensitivity_level)
         # Tuple that will be used to index this exit
-        new_tpl = self._generate_block_id(new_call_stack_suffix, target_addr, suc_jumpkind.startswith("Ijk_Sys"))
+        new_tpl = self.generate_block_id(new_call_stack_suffix, target_addr, suc_jumpkind.startswith("Ijk_Sys"))
 
         # We might have changed the mode for this basic block
         # before. Make sure it is still running in 'fastpath' mode
@@ -3307,7 +3317,7 @@ class CFGEmulated(ForwardAnalysis, CFGBase):  # pylint: disable=abstract-method
         return not (default_jumpkind not in ("Ijk_Call", "Ijk_Boring", "Ijk_InvalICache"))
 
     @staticmethod
-    def _generate_block_id(call_stack_suffix, block_addr, is_syscall):
+    def generate_block_id(call_stack_suffix, block_addr, is_syscall):
         if not is_syscall:
             return BlockID.new(block_addr, call_stack_suffix, "normal")
         return BlockID.new(block_addr, call_stack_suffix, "syscall")

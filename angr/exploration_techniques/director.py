@@ -71,7 +71,7 @@ class BaseGoal:
         call_stack_suffix = state.callstack.stack_suffix(cfg.context_sensitivity_level)
         is_syscall = state.history.jumpkind is not None and state.history.jumpkind.startswith("Ijk_Sys")
 
-        block_id = cfg._generate_block_id(call_stack_suffix, state.addr, is_syscall)
+        block_id = cfg.generate_block_id(call_stack_suffix, state.addr, is_syscall)
 
         return cfg.model.get_node(block_id)
 

@@ -396,7 +396,7 @@ class DDGViewInstruction:
 
             # determine the statement ID
             vex_block = self._project.factory.block(
-                cfg_node.addr, size=cfg_node.size, opt_level=self._cfg._iropt_level
+                cfg_node.addr, size=cfg_node.size, opt_level=self._cfg.iropt_level
             ).vex
             stmt_idx = None
             insn_addr = cfg_node.addr
@@ -494,7 +494,7 @@ class DDG(Analysis):
         """
 
         # Sanity check
-        if not cfg._keep_state:
+        if not cfg.keep_state:
             raise AngrDDGError('CFG must have "keep_state" set to True.')
 
         self._cfg = cfg
