@@ -1058,6 +1058,18 @@ class SimFileDescriptor(SimFileDescriptorBase):
         return self.file
 
     @property
+    def raw_read_pos(self):
+        """
+        The read position stored on this descriptor itself. Unlike :attr:`read_pos`, it does not defer to the
+        position of the underlying file when that file is a stream.
+        """
+        return self._pos
+
+    @raw_read_pos.setter
+    def raw_read_pos(self, pos):
+        self._pos = pos
+
+    @property
     def read_pos(self):
         if self.file.pos is not None:
             return self.file.pos
@@ -1169,6 +1181,18 @@ class SimFileDescriptorDuplex(SimFileDescriptorBase):
     @property
     def write_storage(self):
         return self._write_file
+
+    @property
+    def raw_read_pos(self):
+        """
+        The read position stored on this descriptor itself. Unlike :attr:`read_pos`, it does not defer to the
+        position of the underlying file when that file is a stream.
+        """
+        return self._read_pos
+
+    @raw_read_pos.setter
+    def raw_read_pos(self, pos):
+        self._read_pos = pos
 
     @property
     def read_pos(self):

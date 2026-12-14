@@ -299,7 +299,7 @@ class FormatString:
 
         if simfd is not None:
             region = simfd.read_storage
-            addr = simfd._pos if hasattr(simfd, "_pos") else simfd._read_pos  # XXX THIS IS BAD
+            addr = simfd.raw_read_pos  # XXX THIS IS BAD
         else:
             region = self.parser.state.memory
 
