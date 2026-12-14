@@ -239,7 +239,7 @@ class VariableRecoveryBase(Analysis):
                 # remove this variable; atoms linked to it (e.g. an earlier &var) now refer to an overlapping one
                 replacement = min((v for v in var_list if v is not single_byte_var), key=lambda v: v.ident or "")
                 varman.rebind_variable_records(single_byte_var, replacement)
-                varman._variables.discard(single_byte_var)
+                varman.discard_variable(single_byte_var)
 
     def _return_address_variable(self) -> SimStackVariable:
         """

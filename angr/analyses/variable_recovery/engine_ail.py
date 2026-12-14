@@ -216,10 +216,7 @@ class SimEngineVRAIL(
                     if vvar is not None:
                         r = self._read_from_vvar(vvar, expr=stmt.src, vvar_id=self._mapped_vvarid(vvar.varid))
                         if r.variable is not None:
-                            pv = self.state.variable_manager[self.func_addr]._phi_variables
-                            if variable not in pv:
-                                pv[variable] = set()
-                            pv[variable].add(r.variable)
+                            self.state.variable_manager[self.func_addr].add_phi_subvariable(variable, r.variable)
 
             if stmt.dst.was_stack and isinstance(stmt.dst.stack_offset, int):
                 # store it to the stack region in case it's directly referenced later

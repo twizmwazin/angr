@@ -621,6 +621,21 @@ class VariableManagerInternal(Serializable):
     # Public methods
     #
 
+    @property
+    def variable_counters(self) -> dict[str, int]:
+        """The next unused variable identifier number of each variable sort."""
+        return self._variable_counters
+
+    @property
+    def stmt_to_variable(self):
+        """The (variable, offset) records of each statement, keyed by statement location."""
+        return self._stmt_to_variable
+
+    @property
+    def atom_to_variable(self):
+        """The (variable, offset) records of each atom, keyed by statement location and then by atom hash."""
+        return self._atom_to_variable
+
     def next_variable_ident(self, sort):
         if sort not in self._variable_counters:
             raise ValueError(f"Unsupported variable sort {sort}")
@@ -889,6 +904,19 @@ class VariableManagerInternal(Serializable):
         for vvar_id in self._variable_to_vvarids.pop(old, set()):
             self._vvarid_to_variable[vvar_id] = new
             self._variable_to_vvarids[new].add(vvar_id)
+
+    def discard_variable(self, variable: SimVariable) -> None:
+        """
+        Remove `variable` from the set of variables. Its records are left alone; call rebind_variable_records() first
+        to re-point them to another variable.
+        """
+        self._variables.discard(variable)
+
+    def add_phi_subvariable(self, phi: SimVariable, variable: SimVariable) -> None:
+        """
+        Record that the phi variable `phi` represents `variable`.
+        """
+        self._phi_variables.setdefault(phi, set()).add(variable)
 
     def make_phi_node(self, block_addr, *variables):
         """
