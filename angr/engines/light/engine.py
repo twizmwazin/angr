@@ -457,7 +457,7 @@ class SimEngineLightVEX[StateType, DataType_co, ResultType, StmtDataType](
             # SimOp reads these sizes off the operation's name, so for a lane-wise conversion they are
             # lane widths: Iop_F32toI32Sx4_RZ says 32 bits for a 128-bit operand, and the vector forms
             # have no to_size at all. _handle_conversion converts a single scalar value.
-            from_size, to_size = simop._from_size, simop._to_size
+            from_size, to_size = simop.from_size, simop.to_size
             operand_size = pyvex.get_type_size(expr.args[0].result_type(self.tyenv))
             if from_size == operand_size and to_size == result_size:
                 return self._handle_conversion(from_size, to_size, simop.is_signed, expr.args[0])

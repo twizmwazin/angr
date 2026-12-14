@@ -957,7 +957,7 @@ class Unicorn(SimStatePlugin, SupportsMerge):
 
         # Set floating point operations VEX codes
         if options.UNSUPPORTED_FORCE_CONCRETIZE in self.state.options:
-            fp_op_codes = [pyvex.irop_enums_to_ints[op.name] for op in irop_ops.values() if op._float]
+            fp_op_codes = [pyvex.irop_enums_to_ints[op.name] for op in irop_ops.values() if op.is_float]
             fp_reg_start_offset, fp_regs_size = self.state.arch.registers["fpu_regs"]
             self._uc_state.set_fp_regs_fp_ops_vex_codes(fp_reg_start_offset, fp_regs_size, fp_op_codes)
 

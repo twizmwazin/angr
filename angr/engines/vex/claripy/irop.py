@@ -541,6 +541,34 @@ class SimIROp:
         raise SimOperationError(f"output of {self.name} is too big")
 
     @property
+    def generic_name(self) -> str | None:
+        """
+        The generic name of the operation (the operation name without its type and size decorations), if any.
+        """
+        return self._generic_name
+
+    @property
+    def from_size(self) -> int | None:
+        """
+        The source size in bits as stated in the operation name, if any.
+        """
+        return self._from_size
+
+    @property
+    def to_size(self) -> int | None:
+        """
+        The destination size in bits as stated in the operation name, if any.
+        """
+        return self._to_size
+
+    @property
+    def is_float(self) -> bool | None:
+        """
+        Whether this is a floating-point operation.
+        """
+        return self._float
+
+    @property
     def is_signed(self):
         return self._from_signed == "S" or self._vector_signed == "S"
 

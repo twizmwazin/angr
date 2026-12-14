@@ -55,7 +55,7 @@ l = logging.getLogger(name=__name__)
 def _generic_name_of(op):
     """Generic name of a VEX op, or None if angr cannot interpret the op."""
     try:
-        return vexop_to_simop(op)._generic_name
+        return vexop_to_simop(op).generic_name
     except (SimOperationError, UnsupportedIROpError):
         return None
 
