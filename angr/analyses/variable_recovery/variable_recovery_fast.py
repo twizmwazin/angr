@@ -653,7 +653,7 @@ class VariableRecoveryFast(ForwardAnalysis, VariableRecoveryBase):  # pylint:dis
                         ):
                             # found it!
                             # make a copy so we don't trash the cached VEX IRSB
-                            block._vex = block.vex.copy()
+                            block.vex = block.vex.copy()
                             block.vex.statements[i] = pyvex.IRStmt.NoOp()
                             block.vex.statements[i + 1] = pyvex.IRStmt.NoOp()
                             size = block.vex.tyenv.sizeof(tmp0)  # pyright: ignore[reportOptionalMemberAccess]

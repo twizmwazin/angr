@@ -2137,10 +2137,10 @@ class Clinic(Analysis, Serializable):
 
         arch = self.project.arch
         thumb = 1 if block.thumb is True else 0
-        opt_level = block._opt_level
+        opt_level = block.opt_level
         if opt_level is None:
             opt_level = engine._default_opt_level
-        strict_block_end = block._strict_block_end
+        strict_block_end = block.strict_block_end
         if strict_block_end is None:
             strict_block_end = engine.default_strict_block_end
 
@@ -2171,7 +2171,7 @@ class Clinic(Analysis, Serializable):
                 self._ail_manager,
                 opt_level=opt_level,
                 strict_block_end=strict_block_end,
-                cross_insn_opt=block._cross_insn_opt,
+                cross_insn_opt=block.cross_insn_opt,
                 max_bytes=size,
                 bytes_offset=offset + thumb,
             )

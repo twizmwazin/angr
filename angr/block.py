@@ -404,12 +404,37 @@ class Block(Serializable):
         return vex
 
     @property
+    def opt_level(self) -> int | None:
+        """
+        The VEX optimization level this block is lifted with, or None for the default of the lifter.
+        """
+        return self._opt_level
+
+    @property
+    def strict_block_end(self) -> bool | None:
+        """
+        Whether this block is lifted with strict block ends, or None for the default of the lifter.
+        """
+        return self._strict_block_end
+
+    @property
+    def cross_insn_opt(self) -> bool:
+        """
+        Whether this block is lifted with cross-instruction optimization enabled.
+        """
+        return self._cross_insn_opt
+
+    @property
     def vex(self) -> IRSB | PcodeIRSB:
         if not self._vex:
             self._vex = self._lift_nocache(False)
             self._parse_vex_info(self._vex)
 
         return self._vex
+
+    @vex.setter
+    def vex(self, v: IRSB | PcodeIRSB):
+        self._vex = v
 
     @property
     def vex_nostmt(self):
