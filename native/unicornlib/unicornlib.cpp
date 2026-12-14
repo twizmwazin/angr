@@ -490,7 +490,8 @@ NB_MODULE(unicornlib, m) {
 			}
 			return true;
 		}, "hook_addr"_a, "proc_name"_a,
-			"Run the named procedure natively at ``hook_addr``. Returns False if there is no such native procedure.")
+			"Run the named procedure natively at ``hook_addr``, with the cdecl calling convention on x86 and the System V "
+			"one on x86-64. Returns False if there is no such native procedure, or none for the architecture.")
 		.def("get_heap_base", [](PyState &state) { return state.heap_base; })
 		.def("set_heap_base", [](PyState &state, uint64_t base) { state.heap_base = base; }, "base"_a);
 }
