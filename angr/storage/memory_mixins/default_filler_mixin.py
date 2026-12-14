@@ -104,10 +104,10 @@ class SpecialFillerMixin(MemoryMixin):
     def _default_value(self, addr, size, *, name=None, **kwargs):
         if (
             options.SPECIAL_MEMORY_FILL in self.state.options
-            and self.state._special_memory_filler is not None
+            and self.state.special_memory_filler is not None
             and type(addr) is int
         ):
-            return self.state._special_memory_filler(name, addr, size * self.state.arch.byte_width, self.state)
+            return self.state.special_memory_filler(name, addr, size * self.state.arch.byte_width, self.state)
         return super()._default_value(addr, size, name=name, **kwargs)
 
     def copy(self, memo):

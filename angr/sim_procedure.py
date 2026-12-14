@@ -239,7 +239,7 @@ class SimProcedure:
         if inst.is_syscall:
             state.history.recent_syscall_count = 1
 
-        state._inspect(
+        state.inspect_action(
             "simprocedure",
             BP_BEFORE,
             simprocedure_name=inst.display_name,
@@ -248,7 +248,7 @@ class SimProcedure:
             simprocedure_result=NO_OVERRIDE,
         )
 
-        r = state._inspect_getattr("simprocedure_result", NO_OVERRIDE)
+        r = state.inspect_getattr("simprocedure_result", NO_OVERRIDE)
         if r is NO_OVERRIDE:
             # get the arguments
 
@@ -309,7 +309,7 @@ class SimProcedure:
             l.debug("Executing %s%s%s%s%s with %s, %s", *((*inst._describe_me(), sim_args, inst.kwargs)))
             r = getattr(inst, inst.run_func)(*sim_args, **inst.kwargs)
 
-        state._inspect(
+        state.inspect_action(
             "simprocedure",
             BP_AFTER,
             simprocedure_name=inst.display_name,
@@ -317,7 +317,7 @@ class SimProcedure:
             simprocedure=inst,
             simprocedure_result=r,
         )
-        r = state._inspect_getattr("simprocedure_result", r)
+        r = state.inspect_getattr("simprocedure_result", r)
 
         if inst.returns and inst.is_function and not inst.inhibit_autoret:
             inst.ret(r)

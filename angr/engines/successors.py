@@ -139,10 +139,10 @@ class SimSuccessors:
         """
 
         # First, trigger the SimInspect breakpoint
-        state._inspect("exit", BP_BEFORE, exit_target=target, exit_guard=guard, exit_jumpkind=jumpkind)
-        state.scratch.target = state._inspect_getattr("exit_target", target)
-        state.scratch.guard = state._inspect_getattr("exit_guard", guard)
-        state.history.jumpkind = state._inspect_getattr("exit_jumpkind", jumpkind)
+        state.inspect_action("exit", BP_BEFORE, exit_target=target, exit_guard=guard, exit_jumpkind=jumpkind)
+        state.scratch.target = state.inspect_getattr("exit_target", target)
+        state.scratch.guard = state.inspect_getattr("exit_guard", guard)
+        state.history.jumpkind = state.inspect_getattr("exit_jumpkind", jumpkind)
         state.history.jump_target = state.scratch.target
         state.history.jump_guard = state.scratch.guard
 
@@ -158,7 +158,7 @@ class SimSuccessors:
             return
 
         self._categorize_successor(state)
-        state._inspect("exit", BP_AFTER, exit_target=target, exit_guard=guard, exit_jumpkind=jumpkind)
+        state.inspect_action("exit", BP_AFTER, exit_target=target, exit_guard=guard, exit_jumpkind=jumpkind)
         if state.supports_inspect:
             state.inspect.downsize()
 
@@ -198,7 +198,7 @@ class SimSuccessors:
 
         if len(self.successors) != 0:
             # This is a fork!
-            state._inspect("fork", BP_AFTER)
+            state.inspect_action("fork", BP_AFTER)
 
         # clean up the state
         state.options.discard(o.AST_DEPS)
@@ -554,10 +554,10 @@ class SuccessorsEngine(SimEngine[HeavyState, SimSuccessors]):
 
         self.successors = SimSuccessors(addr, old_state)
 
-        new_state._inspect(
+        new_state.inspect_action(
             "engine_process", when=BP_BEFORE, sim_engine=self, sim_successors=self.successors, address=addr
         )
-        self.successors = new_state._inspect_getattr("sim_successors", self.successors)
+        self.successors = new_state.inspect_getattr("sim_successors", self.successors)
         try:
             self.process_successors(self.successors, **kwargs)
         except SimException as e:
@@ -565,8 +565,8 @@ class SuccessorsEngine(SimEngine[HeavyState, SimSuccessors]):
                 raise
             old_state.project.simos.handle_exception(self.successors, self, e)
 
-        new_state._inspect("engine_process", when=BP_AFTER, sim_successors=self.successors, address=addr)
-        self.successors = new_state._inspect_getattr("sim_successors", self.successors)
+        new_state.inspect_action("engine_process", when=BP_AFTER, sim_successors=self.successors, address=addr)
+        self.successors = new_state.inspect_getattr("sim_successors", self.successors)
         assert self.successors is not None
 
         # downsizing

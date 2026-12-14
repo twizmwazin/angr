@@ -165,7 +165,7 @@ class AddressConcretizationMixin(MemoryMixin):
         for s in strategies:
             # first, we trigger the SimInspect breakpoint and give it a chance to intervene
             e = addr
-            self.state._inspect(
+            self.state.inspect_action(
                 "address_concretization",
                 BP_BEFORE,
                 address_concretization_strategy=s,
@@ -174,8 +174,8 @@ class AddressConcretizationMixin(MemoryMixin):
                 address_concretization_expr=e,
                 address_concretization_add_constraints=True,
             )
-            s = self.state._inspect_getattr("address_concretization_strategy", s)
-            e = self.state._inspect_getattr("address_concretization_expr", addr)
+            s = self.state.inspect_getattr("address_concretization_strategy", s)
+            e = self.state.inspect_getattr("address_concretization_expr", addr)
 
             # if the breakpoint None'd out the strategy, we skip it
             if s is None:
@@ -188,8 +188,8 @@ class AddressConcretizationMixin(MemoryMixin):
                 a = None
 
             # trigger the AFTER breakpoint and give it a chance to intervene
-            self.state._inspect("address_concretization", BP_AFTER, address_concretization_result=a)
-            a = self.state._inspect_getattr("address_concretization_result", a)
+            self.state.inspect_action("address_concretization", BP_AFTER, address_concretization_result=a)
+            a = self.state.inspect_getattr("address_concretization_result", a)
 
             # return the result if not None!
             if a is not None:

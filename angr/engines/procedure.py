@@ -33,7 +33,7 @@ class ProcedureMixin:
 
         # prepare and run!
         if procedure.is_syscall:
-            state._inspect("syscall", BP_BEFORE, syscall_name=procedure.display_name)
+            state.inspect_action("syscall", BP_BEFORE, syscall_name=procedure.display_name)
 
         cleanup_options = o.AUTO_REFS not in state.options and o.ADD_AUTO_REFS in state.options
         if cleanup_options:
@@ -49,7 +49,7 @@ class ProcedureMixin:
             state.options.discard(o.AUTO_REFS)
 
         if procedure.is_syscall:
-            state._inspect("syscall", BP_AFTER, syscall_name=procedure.display_name, simprocedure=inst)
+            state.inspect_action("syscall", BP_AFTER, syscall_name=procedure.display_name, simprocedure=inst)
 
         successors.description = "SimProcedure " + procedure.display_name
         if procedure.is_syscall:

@@ -227,10 +227,12 @@ class VEXLifter(SimEngine):
         # vex_lift breakpoints only triggered when the cache isn't used
         buff = NO_OVERRIDE
         if state:
-            state._inspect("vex_lift", BP_BEFORE, vex_lift_addr=addr, vex_lift_size=size, vex_lift_buff=NO_OVERRIDE)
-            buff = state._inspect_getattr("vex_lift_buff", NO_OVERRIDE)
-            addr = state._inspect_getattr("vex_lift_addr", addr)
-            size = state._inspect_getattr("vex_lift_size", size)
+            state.inspect_action(
+                "vex_lift", BP_BEFORE, vex_lift_addr=addr, vex_lift_size=size, vex_lift_buff=NO_OVERRIDE
+            )
+            buff = state.inspect_getattr("vex_lift_buff", NO_OVERRIDE)
+            addr = state.inspect_getattr("vex_lift_addr", addr)
+            size = state.inspect_getattr("vex_lift_size", size)
 
         # phase 4: get bytes
         if buff is NO_OVERRIDE:
@@ -279,7 +281,7 @@ class VEXLifter(SimEngine):
                 if use_cache:
                     self._block_cache[cache_key] = irsb
                 if state:
-                    state._inspect("vex_lift", BP_AFTER, vex_lift_addr=addr, vex_lift_size=size)
+                    state.inspect_action("vex_lift", BP_AFTER, vex_lift_addr=addr, vex_lift_size=size)
                 return irsb
 
         # phase x: error handling

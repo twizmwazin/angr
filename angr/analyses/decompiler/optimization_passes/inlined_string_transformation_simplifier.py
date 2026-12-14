@@ -100,7 +100,7 @@ class InlinedStringTransformationState:
         self.registers.set_state(self)
         self.memory.set_state(self)
 
-    def _get_weakref(self):
+    def get_weakref(self):
         return self
 
     def reg_store(self, reg: Register, value: claripy.ast.BV) -> None:

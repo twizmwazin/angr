@@ -240,7 +240,7 @@ class LiveDefinitions:
         self.heap_uses = Uses()
         self.other_uses = Uses()
 
-    def _get_weakref(self):
+    def get_weakref(self):
         return weakref.proxy(self)
 
     @staticmethod

@@ -121,7 +121,7 @@ class PropagatorState:
     ):
         raise NotImplementedError
 
-    def _get_weakref(self):
+    def get_weakref(self):
         return weakref.proxy(self)
 
     @staticmethod

@@ -126,9 +126,9 @@ class SootMixin(SuccessorsEngine, ProcedureMixin):
         stmt = stmt_idx = None
         for tindex, stmt in enumerate(block.statements[starting_stmt_idx:]):
             stmt_idx = starting_stmt_idx + tindex
-            state._inspect("statement", BP_BEFORE, statement=stmt_idx)
+            state.inspect_action("statement", BP_BEFORE, statement=stmt_idx)
             terminate = self._handle_soot_stmt(state, successors, stmt_idx, stmt)
-            state._inspect("statement", BP_AFTER)
+            state.inspect_action("statement", BP_AFTER)
             if terminate:
                 break
         else:
