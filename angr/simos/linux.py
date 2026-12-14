@@ -273,8 +273,8 @@ class SimLinux(SimUserland):
         if init_libc:
             libc_start_main = P["glibc"]["__libc_start_main"]()
             libc_start_main.state = state
-            libc_start_main._initialize_ctype_table()
-            libc_start_main._initialize_errno()
+            libc_start_main.initialize_ctype_table()
+            libc_start_main.initialize_errno()
         return state
 
     def state_entry(self, args=None, env=None, argc=None, **kwargs):

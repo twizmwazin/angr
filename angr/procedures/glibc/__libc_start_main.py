@@ -115,12 +115,12 @@ class __libc_start_main(angr.SimProcedure):
 
         self.state.libc.ctype_toupper_loc_table_ptr = table_ptr
 
-    def _initialize_ctype_table(self):
+    def initialize_ctype_table(self):
         self._initialize_b_loc_table()
         self._initialize_tolower_loc_table()
         self._initialize_toupper_loc_table()
 
-    def _initialize_errno(self):
+    def initialize_errno(self):
         malloc = angr.SIM_PROCEDURES["libc"]["malloc"]
         errno_loc = self.inline_call(malloc, self.state.arch.bytes).ret_expr
 
@@ -134,8 +134,8 @@ class __libc_start_main(angr.SimProcedure):
     def run(self, main, argc, argv, init, fini):
         # TODO: handle symbolic and static modes
 
-        self._initialize_ctype_table()
-        self._initialize_errno()
+        self.initialize_ctype_table()
+        self.initialize_errno()
 
         self.main, self.argc, self.argv, self.init, self.fini = self._extract_args(
             self.state, main, argc, argv, init, fini
