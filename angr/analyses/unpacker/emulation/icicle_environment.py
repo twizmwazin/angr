@@ -212,10 +212,10 @@ class IcicleWindowsEmulator(WindowsEmulator):
     def sp(self) -> int:
         return self.vm.reg_read("rsp" if self.is_64bit else "esp")
 
-    def _set_pc(self, addr: int) -> None:
+    def set_pc(self, addr: int) -> None:
         self.vm.pc = addr
 
-    def _set_sp(self, value: int) -> None:
+    def set_sp(self, value: int) -> None:
         self.vm.reg_write("rsp" if self.is_64bit else "esp", value)
 
     def reg(self, name: str) -> int:
@@ -306,7 +306,7 @@ class IcicleWindowsEmulator(WindowsEmulator):
                 continue
             continuation = self._continuations.pop(addr, None)
             if continuation is not None:
-                self._set_sp(self._saved_sp.pop(addr))
+                self.set_sp(self._saved_sp.pop(addr))
                 continuation(self.reg("rax" if self.is_64bit else "eax"))
                 continue
             if self.trap_pending:
@@ -398,11 +398,11 @@ class IcicleWindowsEmulator(WindowsEmulator):
             return
         next_pc = self.vm.reg_read("next_pc")
         if code[0] == 0xF1:
-            self._set_pc(next_pc)
+            self.set_pc(next_pc)
             self.exceptions.dispatch(EXCEPTION_SINGLE_STEP, next_pc)
             return
         if code in (b"\x0f\x05", b"\x0f\x34", b"\xcd\x2e"):
-            self._set_pc(next_pc)
+            self.set_pc(next_pc)
             self._on_syscall_instruction()
             return
         if code == b"\xcd\x03":
@@ -410,7 +410,7 @@ class IcicleWindowsEmulator(WindowsEmulator):
             return
         if code == b"\xcd\x2d":
             # Without a debugger, Windows reports the breakpoint exception of `int 0x2d` at the next instruction.
-            self._set_pc(next_pc)
+            self.set_pc(next_pc)
             self.exceptions.dispatch(EXCEPTION_BREAKPOINT, next_pc)
             return
         # User mode may not raise any other software interrupt, so we dispatch an access violation.

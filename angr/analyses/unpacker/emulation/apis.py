@@ -677,7 +677,7 @@ def unhandled_exception_filter(emu: WindowsEmulator, args: list[int]) -> int | N
 
     def after_filter(result: int) -> None:
         emu.set_reg("rax" if emu.is_64bit else "eax", result if result & 0xFFFFFFFF else 1)
-        emu._set_pc(ret_pc)
+        emu.set_pc(ret_pc)
 
     emu.call_guest(top_level, (args[0],), after_filter)
     return None
@@ -771,8 +771,8 @@ def rtl_unwind(emu: WindowsEmulator, args: list[int]) -> None:
     emu.write_u32(context + 0xB0, return_value)
 
     def finish() -> None:
-        emu._set_sp(ret_sp)
-        emu._set_pc(ret_pc)
+        emu.set_sp(ret_sp)
+        emu.set_pc(ret_pc)
         emu.set_reg("eax", return_value)
 
     def next_frame(_: int = 0) -> None:
@@ -785,7 +785,7 @@ def rtl_unwind(emu: WindowsEmulator, args: list[int]) -> None:
             emu.write_ptr(emu.teb, emu.read_ptr(frame))
             next_frame()
 
-        emu._set_sp(scratch - 0x40)
+        emu.set_sp(scratch - 0x40)
         emu.call_guest(emu.read_ptr(frame + 4), (record, frame, context, dispatcher), unlink)
 
     next_frame()
@@ -837,7 +837,7 @@ def c_specific_handler(emu: WindowsEmulator, args: list[int]) -> int | None:
                 else:
                     disposition = 0
                 emu.set_reg("rax", disposition)
-                emu._set_pc(ret_pc)
+                emu.set_pc(ret_pc)
 
             emu.call_guest(base + handler, (pointers, establisher), after_filter)
             return None
@@ -3392,7 +3392,7 @@ def _guest_calls(
         if owner is not None:
             caller.window_owners.pop()
         emu.set_reg("rax" if emu.is_64bit else "eax", finish(results))
-        emu._set_pc(ret_pc)  # pylint:disable=protected-access
+        emu.set_pc(ret_pc)
 
     step()
 

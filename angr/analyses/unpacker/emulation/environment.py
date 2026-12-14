@@ -727,7 +727,7 @@ class WindowsEmulator:
         self.set_current_directory(self.current_directory)
         self._set_thread_register(self.thread)
         # we put sp on the stack of the thread now, so that handlers and `call_guest()` work before `start()`
-        self._set_sp(self.thread.stack_base - 0x2000)
+        self.set_sp(self.thread.stack_base - 0x2000)
 
         self._add_ldr_entry(ntpath.basename(self.image_path), self.image_path, self.image_base, self.image_size,
                             self.project.entry)  # fmt: skip
@@ -825,7 +825,7 @@ class WindowsEmulator:
             return True
         thread.started = True
         self._set_thread_register(thread)
-        self._set_sp(thread.stack_base - 0x2000)
+        self.set_sp(thread.stack_base - 0x2000)
 
         def exited(_: int) -> None:
             self.exit_thread()
@@ -894,12 +894,12 @@ class WindowsEmulator:
         """
         slot, sp = self._api_frame
         ret_sp, ret_pc = self.sp, self.pc
-        self._set_sp(sp)
-        self._set_pc(slot)
+        self.set_sp(sp)
+        self.set_pc(slot)
         if self.switch_thread():
             return True
-        self._set_sp(ret_sp)
-        self._set_pc(ret_pc)
+        self.set_sp(ret_sp)
+        self.set_pc(ret_pc)
         return False
 
     def yield_thread(self, result: int) -> None:
@@ -1277,10 +1277,10 @@ class WindowsEmulator:
     def sp(self) -> int:
         return self.state.solver.eval(self.state.regs.sp)
 
-    def _set_pc(self, addr: int) -> None:
+    def set_pc(self, addr: int) -> None:
         self.state.regs.ip = addr
 
-    def _set_sp(self, value: int) -> None:
+    def set_sp(self, value: int) -> None:
         self.state.regs.sp = value
 
     def reg(self, name: str) -> int:
@@ -1335,14 +1335,14 @@ class WindowsEmulator:
             for idx, arg in enumerate(args):
                 self.write_ptr(sp + 4 + 4 * idx, arg)
         self.write_ptr(sp, sentinel)
-        self._set_sp(sp)
-        self._set_pc(addr)
+        self.set_sp(sp)
+        self.set_pc(addr)
 
     def start(self) -> None:
         """
         Queue the TLS callbacks and the entry point.
         """
-        self._set_sp(self.thread.stack_base - 0x2000)
+        self.set_sp(self.thread.stack_base - 0x2000)
         pending = list(self.tls_callbacks)
         is_dll = self.pe.is_dll()
 
@@ -1371,7 +1371,7 @@ class WindowsEmulator:
                 self.write(top - 0xC, struct.pack("<III", entry, self.peb, 0))
                 frame = top - 0x6C
                 self.write(frame, struct.pack("<III", top - 0x2C, start + SLOT_SIZE - 4, self.peb))
-                self._set_sp(frame)
+                self.set_sp(frame)
                 self.set_reg("ebp", frame)
             self.call_guest(entry, (self.peb,), finished, return_address=thunk + SLOT_SIZE - 4)
             self.entry_sp = self.sp
@@ -1429,8 +1429,8 @@ class WindowsEmulator:
             except SimSegfaultException:
                 # the stack pointer of the process does not point at a stack
                 return None
-            self._set_sp(start_sp)
-            self._set_pc(addr)
+            self.set_sp(start_sp)
+            self.set_pc(addr)
             if fill_registers:
                 for idx, name in enumerate(names):
                     self.set_reg(name, _REGISTER_FILL + (idx << 8))
@@ -1636,8 +1636,8 @@ class WindowsEmulator:
         new_sp = sp + self.ptr_size
         if not self.is_64bit and not cdecl:
             new_sp += 4 * nargs
-        self._set_pc(self.read_ptr(sp))
-        self._set_sp(new_sp)
+        self.set_pc(self.read_ptr(sp))
+        self.set_sp(new_sp)
 
     def _dispatch_api(self, addr: int) -> None:
         com_slot = self.com.slots.get(addr)
@@ -1813,8 +1813,8 @@ class WindowsEmulator:
             # With sysenter the arguments sit above two return addresses. The kernel resumes at KiFastSystemCallRet,
             # which is a ret, so we pop the first return address.
             sp = self.sp
-            self._set_pc(self.read_ptr(sp))
-            self._set_sp(sp + 4)
+            self.set_pc(self.read_ptr(sp))
+            self.set_sp(sp + 4)
             self.system_call(edx + 8)
         else:
             self.system_call(edx)
@@ -1837,7 +1837,7 @@ class WindowsEmulator:
                 continue
             continuation = self._continuations.pop(addr, None)
             if continuation is not None:
-                self._set_sp(self._saved_sp.pop(addr))
+                self.set_sp(self._saved_sp.pop(addr))
                 continuation(self.reg("rax" if self.is_64bit else "eax"))
                 continue
             if self.trap_pending:

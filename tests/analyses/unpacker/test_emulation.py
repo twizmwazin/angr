@@ -398,7 +398,7 @@ class TestApiHandlers(unittest.TestCase):
             sp = emu.sp
             frame = sp - 4 * (nargs + 1)
             emu.write(frame, struct.pack(f"<{nargs + 1}I", 0x401000, *([0x20] * nargs)))
-            emu._set_sp(frame)
+            emu.set_sp(frame)
             emu._dispatch_api(addr)
             assert emu.sp == sp, name
         assert emu.reg("eax") == 0  # GetLastActivePopup
@@ -910,7 +910,7 @@ class TestThreads(unittest.TestCase):
         # any other API call starts the count again
         frame = emu.sp - 4
         emu.write_u32(frame, IMAGE_BASE + CODE_RVA)
-        emu._set_sp(frame)
+        emu.set_sp(frame)
         emu._dispatch_api(get_tick_count)
         for _ in range(streak - 1):
             assert emu.sleep_wake_tick(50) == emu.tick + 50
@@ -1315,7 +1315,7 @@ class TestImportWrappers(unittest.TestCase):
         emu.write(wrapper, b"\xe9" + struct.pack("<i", sleep - (wrapper + 5)))
         assert emu.trace_to_api(wrapper) == sleep
         # the program can leave the stack pointer at an address that is not mapped
-        emu._set_sp(0x30340)  # pylint:disable=protected-access
+        emu.set_sp(0x30340)
         assert emu.trace_to_api(wrapper) is None
 
     def test_trace_runs_calls_that_only_read(self):
