@@ -267,7 +267,7 @@ class GoTypeParser:
             described = self.resolve_named(name)
             assert isinstance(described, GoSimStruct)
             ty: SimType = GoSimStruct(
-                OrderedDict(described.fields), offsets=described._go_offsets, go_size=described.go_size
+                OrderedDict(described.fields), offsets=described.go_offsets, go_size=described.go_size
             ).with_arch(self.arch)
         else:
             ty = underlying

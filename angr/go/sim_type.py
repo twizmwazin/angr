@@ -310,6 +310,11 @@ class GoSimStruct(GoSimType, SimStruct):
             self.fields = OrderedDict(args["fields"])
 
     @property
+    def go_offsets(self) -> dict[str, int] | None:
+        """The field offsets that this struct is created with, or None if they follow from the field types."""
+        return self._go_offsets
+
+    @property
     def offsets(self) -> dict[str, int]:
         if self._go_offsets is not None:
             return dict(self._go_offsets)
