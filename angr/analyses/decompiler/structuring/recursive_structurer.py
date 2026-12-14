@@ -160,7 +160,7 @@ class RecursiveStructurer(Analysis):
 
             # remove all goto statements
             # TODO: Properly implement support for multi-entry regions
-            StructurerBase._remove_all_jumps(self.result)
+            StructurerBase.remove_all_jumps(self.result)
 
         else:
             StructurerBase.remove_redundant_jumps(self.result, self.ail_manager)
@@ -174,7 +174,7 @@ class RecursiveStructurer(Analysis):
 
         if self.structurer_cls is DreamStructurer:
             # remove conditional jumps
-            StructurerBase._remove_conditional_jumps(self.result)
+            StructurerBase.remove_conditional_jumps(self.result)
 
         self.result = self.cond_proc.remove_claripy_bool_asts(self.result)
 

@@ -334,7 +334,7 @@ class DreamStructurer(StructurerBase):
         self._rewrite_jumps_to_continues(seq)
 
         seq = self.remove_redundant_jumps(seq, self.ail_manager)
-        seq = self._remove_conditional_jumps(seq)
+        seq = self.remove_conditional_jumps(seq)
         seq = EmptyNodeRemover(seq, self.ail_manager).result
 
         while True:

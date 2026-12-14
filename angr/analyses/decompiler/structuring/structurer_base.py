@@ -124,7 +124,7 @@ class StructurerBase(Analysis):
             block.statements = stmts
 
     @staticmethod
-    def _remove_conditional_jumps(seq, follow_seq=True):
+    def remove_conditional_jumps(seq, follow_seq=True):
         """
         Remove all conditional jumps.
 
@@ -277,7 +277,7 @@ class StructurerBase(Analysis):
             walker.walk(default)
 
     @staticmethod
-    def _remove_all_jumps(seq):
+    def remove_all_jumps(seq):
         """
         Remove all constant jumps.
 
