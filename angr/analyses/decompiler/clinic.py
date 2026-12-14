@@ -2602,7 +2602,7 @@ class Clinic(Analysis, Serializable):
         if cache is not None:
             if cache_item:
                 del cache[cache_key]
-            cache[cache_key] = BlockCache(simp._propagator)
+            cache[cache_key] = BlockCache(simp.propagator)
         return simp.result_block
 
     @timethis

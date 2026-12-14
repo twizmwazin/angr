@@ -252,6 +252,11 @@ class BlockSimplifier:
 
         self.result_block = block
 
+    @property
+    def propagator(self) -> SPropagator | None:
+        """The propagator of the result block, if it is computed and still valid. Callers may cache and reuse it."""
+        return self._propagator
+
     def _compute_propagation(self, block) -> SPropagator:
         if self._propagator is None:
             self._propagator = SPropagator(
