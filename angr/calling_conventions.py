@@ -80,7 +80,7 @@ class AllocHelper:
     def translate(self, val, base):
         if type(val) is SimStructValue:
             return SimStructValue(
-                val.struct, {field: self.translate(subval, base) for field, subval in val._values.items()}
+                val.struct, {field: self.translate(subval, base) for field, subval in val.field_values.items()}
             )
         if isinstance(val, claripy.ast.Bits):
             return claripy.replace(val, self.base, base)
@@ -128,7 +128,7 @@ class AllocHelper:
                 val.struct,
                 {
                     field: cls.stack_loc(subval, arch, offset + val.struct.offsets[field])
-                    for field, subval in val._values.items()
+                    for field, subval in val.field_values.items()
                 },
             )
         raise TypeError(type(val))

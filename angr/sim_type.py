@@ -2177,6 +2177,13 @@ class SimStructValue:
     def struct(self):
         return self._struct
 
+    @property
+    def field_values(self) -> dict:
+        """
+        The mapping from the names of the fields that have been given a value to their values.
+        """
+        return self._values
+
     def __indented_repr__(self, indent=0):
         fields = []
         for name in self._struct.fields:
