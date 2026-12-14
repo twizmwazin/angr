@@ -99,7 +99,7 @@ class CrossFunctionTypeInference:
         self.kb = kb
         self.function = function
         self.flavor = flavor
-        states = kb.types._cross_function_inference  # pylint:disable=protected-access
+        states = kb.types.cross_function_inference
         if flavor not in states:
             states[flavor] = CrossFunctionInferenceState()
         self._state = states[flavor]

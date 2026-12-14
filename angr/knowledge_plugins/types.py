@@ -81,6 +81,11 @@ class TypesStore(KnowledgeBasePlugin, UserDict[str, TypeRef]):
         self.data = state
         self._cross_function_inference = {}
 
+    @property
+    def cross_function_inference(self) -> dict[str, CrossFunctionInferenceState]:
+        """The state of cross-function type inference, keyed by decompilation flavor. It is not copied or pickled."""
+        return self._cross_function_inference
+
     def iter_own(self):
         """
         Iterate over all the names which are stored in this object - i.e. ``values()`` without ``ALL_TYPES``
