@@ -1079,7 +1079,7 @@ class Tracer(ExplorationTechnique):
         expr = state.inspect.attrs.address_concretization_expr
         hit_indices = cls._to_indices(state, expr)
 
-        for action in state.preconstrainer._constrained_addrs:
+        for action in state.preconstrainer.constrained_addrs:
             var_indices = cls._to_indices(state, action.addr)
             if var_indices == hit_indices:
                 return True

@@ -39,6 +39,13 @@ class SimStatePreconstrainer(SimStatePlugin):
 
         return c
 
+    @property
+    def constrained_addrs(self):
+        """
+        The SimActions for memory operations whose addresses should be constrained during crash analysis.
+        """
+        return self._constrained_addrs
+
     def preconstrain(self, value, variable):
         """
         Add a preconstraint that ``variable == value`` to the state.
