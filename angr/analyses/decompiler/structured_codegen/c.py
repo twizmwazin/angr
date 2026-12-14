@@ -1052,7 +1052,7 @@ class CFunction(CConstruct, FunctionNode):  # pylint:disable=abstract-method
             layout_key_memo = _LayoutKeyMemo()  # shared so that types referenced by several locals are keyed once
 
             def _local_type_sort_key(ty) -> tuple:
-                order = ty._def_order if isinstance(ty, SimStruct) else None
+                order = ty.def_order if isinstance(ty, SimStruct) else None
                 tiebreak = (
                     (0, order) if order is not None else (1, ty.name if isinstance(ty, SimStruct) and ty.name else "")
                 )

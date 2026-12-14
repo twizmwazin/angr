@@ -1912,6 +1912,10 @@ class SimStruct(NamedTypeMixin, SimType):
     def def_order(self):
         return self._def_order
 
+    @def_order.setter
+    def def_order(self, v: int | None):
+        self._def_order = v
+
     @property
     def align(self):
         return self._align

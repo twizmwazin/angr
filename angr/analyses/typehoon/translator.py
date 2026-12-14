@@ -203,7 +203,7 @@ class TypeTranslator:
         else:
             s = sim_type.SimStruct({}, name=name).with_arch(self.arch)
         # stamp a stable, name-independent definition order for deterministic, rename-proof codegen ordering
-        s._def_order = self._next_struct_def_order()
+        s.def_order = self._next_struct_def_order()
         self.structs[tc] = s
 
         next_offset = 0
