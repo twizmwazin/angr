@@ -865,8 +865,8 @@ class Clinic(Analysis, Serializable):
                     and isinstance(stmt.expr, Call)
                     and isinstance(stmt.expr.target, ailment.Expr.Const)
                 ):
-                    assert self.function._function_manager is not None
-                    callee = self.function._function_manager.function(stmt.expr.target.value)
+                    assert self.function.function_manager is not None
+                    callee = self.function.function_manager.function(stmt.expr.target.value)
                     if (
                         callee is None
                         or callee.addr == self.function.addr

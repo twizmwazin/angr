@@ -1989,11 +1989,11 @@ class CFGEmulated(ForwardAnalysis, CFGBase):  # pylint: disable=abstract-method
                         # TODO: What if a variable locates higher than the stack is modified as well? We probably want
                         # TODO: to make sure the accessing address falls in the range of stack
                         offset = addr - new_sp_addr
-                        func._add_argument_stack_variable(offset)
+                        func.add_argument_stack_variable(offset)
                 elif a.type == "reg":
                     offset = a.offset
                     if a.action == "read" and offset not in accessed_registers:
-                        func._add_argument_register(offset)
+                        func.add_argument_register(offset)
                     elif a.action == "write":
                         accessed_registers.add(offset)
         else:
@@ -2106,7 +2106,7 @@ class CFGEmulated(ForwardAnalysis, CFGBase):  # pylint: disable=abstract-method
         if jumpkind == "Ijk_Call":
             ret_addr = src_node.return_target
             ret_node = (
-                self.kb.functions.function(src_node.function_address, create=True)._get_block(ret_addr).codenode
+                self.kb.functions.function(src_node.function_address, create=True).get_block(ret_addr).codenode
                 if ret_addr
                 else None
             )
@@ -2793,7 +2793,7 @@ class CFGEmulated(ForwardAnalysis, CFGBase):  # pylint: disable=abstract-method
 
         # Find number of instructions of start block
         func = self.project.kb.functions.get(function_addr)
-        start_block = func._get_block(function_addr)
+        start_block = func.get_block(function_addr)
         num_instr = start_block.instructions - 1
 
         symbolic_initial_state.ip = function_addr

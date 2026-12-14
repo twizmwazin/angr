@@ -267,7 +267,7 @@ class AngrDbV1:
             AngrDbV1.add_endpoint(obj, blocks[endpoint.ea], endpoint.type)
 
         for block in blocks.values():
-            if not obj._graph.is_local(block.addr):
+            if not obj.function_graph.is_local(block.addr):
                 obj.register(True, block, update_func_block_count=False)
         for nodes in external_nodes.values():
             for node in nodes:
@@ -277,13 +277,13 @@ class AngrDbV1:
         obj.update_func_block_count()
 
         for call_site_cmsg in cmsg.call_sites:
-            obj._graph.add_call_site(
+            obj.function_graph.add_call_site(
                 call_site_cmsg.ea,
                 call_site_cmsg.target_ea if call_site_cmsg.HasField("target_ea") else None,
                 call_site_cmsg.return_ea if call_site_cmsg.HasField("return_ea") else None,
             )
 
-        obj._dirty = False
+        obj.mark_clean()
 
         return obj
 
@@ -292,8 +292,8 @@ class AngrDbV1:
         match endpoint_type:
             case primitives_pb2.EndpointType.CALL:
                 idx = func.register(True, block)
-                func._graph.add_site(idx, SiteKind.CALLOUT)
-                func._graph.add_endpoint(idx, EndpointKind.CALL)
+                func.function_graph.add_site(idx, SiteKind.CALLOUT)
+                func.function_graph.add_endpoint(idx, EndpointKind.CALL)
             case primitives_pb2.EndpointType.RETURN:
                 func.add_return_site(block)
             case primitives_pb2.EndpointType.RETOUT:

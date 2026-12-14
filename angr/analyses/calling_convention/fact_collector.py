@@ -326,7 +326,7 @@ class FactCollector(Analysis):
     def _analyze(self):
         callbacks = FactCollectorCallbacks(self.project, self.kb.functions, self._flavor)
         self._core = FactCollectorCore(
-            self.function._graph,
+            self.function.function_graph,
             get_fact_collector_config(self.project),
             callbacks.callee_query,
             callbacks.get_backer,
@@ -399,7 +399,7 @@ class FactCollector(Analysis):
         The numbers of bytes that the ret instructions of func pop after popping the return addr on the stack.
         """
         sp_offset = self.project.arch.sp_offset
-        resolved, unresolved = self._core.ret_pops(func._graph)
+        resolved, unresolved = self._core.ret_pops(func.function_graph)
         pops = set(resolved)
         for last_ins_addr, size in unresolved:
             last_ins_block = self.project.factory.block(last_ins_addr, size=size)

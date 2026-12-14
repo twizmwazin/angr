@@ -192,13 +192,7 @@ class KnowledgeBaseSnapshot:
         names = self.COPIED_PLUGINS if included_plugins is None else tuple(included_plugins)
         self._copies = {name: self._plugins[name].copy() for name in names if name in self._plugins}
         self._prototypes = {
-            func: (
-                dict(func._prototypes),
-                dict(func._prototype_sources),
-                set(func._prototypes_resolved),
-                func.calling_convention,
-            )
-            for func in self._resident_functions(kb)
+            func: (func.save_prototype_state(), func.calling_convention) for func in self._resident_functions(kb)
         }
 
     @staticmethod
@@ -221,8 +215,6 @@ class KnowledgeBaseSnapshot:
         for name, plugin in self._copies.items():
             plugins[name] = plugin.copy()
             plugins[name].set_kb(self._kb)
-        for func, (prototypes, sources, resolved, cc) in self._prototypes.items():
-            func._prototypes = dict(prototypes)
-            func._prototype_sources = dict(sources)
-            func._prototypes_resolved = set(resolved)
+        for func, (prototype_state, cc) in self._prototypes.items():
+            func.restore_prototype_state(prototype_state)
             func.calling_convention = cc

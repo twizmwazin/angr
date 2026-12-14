@@ -954,7 +954,7 @@ class FunctionManager[K: (int, SootMethodDescriptor)](KnowledgeBasePlugin, colle
 
         self._function_map._backref = weakref.proxy(self)
         for func in self._function_map.values():
-            func._function_manager = self
+            func.function_manager = self
             if func.returning is None:
                 self._unknown_returning_func_addrs.add(func.addr)
             elif func.returning is False:

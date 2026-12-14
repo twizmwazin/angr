@@ -91,9 +91,9 @@ class FunctionStart(DisassemblyPiece):
         self.is_simprocedure = func.is_simprocedure
         self.sim_procedure = None
         if func.is_syscall:
-            self.sim_procedure = func._project.simos.syscall_from_addr(self.addr)
+            self.sim_procedure = func.project.simos.syscall_from_addr(self.addr)
         elif func.is_simprocedure:
-            self.sim_procedure = func._project.hooked_by(self.addr)
+            self.sim_procedure = func.project.hooked_by(self.addr)
 
     def _render(self, formatting):
         # TODO: Make the individual elements be individual Pieces

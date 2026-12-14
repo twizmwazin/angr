@@ -725,10 +725,10 @@ class SootFunction(Function):
                 targets.append(node.addr)
         return targets
 
-    def _successors_of(self, node) -> list:
+    def successors_of(self, node) -> list:
         return list(self.transition_graph.successors(node))
 
-    def _predecessors_of(self, node) -> list:
+    def predecessors_of(self, node) -> list:
         return list(self.transition_graph.predecessors(node))
 
     def remove_edge(self, from_node, to_node) -> None:

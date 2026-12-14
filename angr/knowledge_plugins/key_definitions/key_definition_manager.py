@@ -60,7 +60,7 @@ class KeyDefinitionManager(KnowledgeBasePlugin):
                 return None
             call_insn_addrs = set()
             for block_addr in callsites:
-                block = func._get_block(block_addr)
+                block = func.get_block(block_addr)
                 if block is None:
                     continue
                 if not block.instruction_addrs:
