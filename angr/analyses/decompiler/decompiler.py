@@ -379,6 +379,16 @@ class Decompiler(Analysis):
                                     self.kb.decompilations[(self.func.addr, self._flavor)].errors.append(error.format())
 
     @property
+    def cfg(self) -> CFGModel | None:
+        """The CFG model that this decompilation uses, if there is one."""
+        return self._cfg
+
+    @property
+    def variable_map(self) -> VariableMap | None:
+        """The variable map of this decompilation, or None if the decompilation has not linked variables."""
+        return self._variable_map
+
+    @property
     def complexity_error(self) -> AngrDecompilationComplexityError | None:
         """
         The complexity-limit violation that aborted this decompilation, or None if no limit was exceeded. Inspect

@@ -175,7 +175,7 @@ class ProximityGraphAnalysis(Analysis):
         self._cfg_model = cfg_model
         self._xrefs = xrefs
         self._decompilation = decompilation
-        self._variable_map = self._decompilation._variable_map if self._decompilation is not None else None
+        self._variable_map = self._decompilation.variable_map if self._decompilation is not None else None
         self._expand_funcs = expand_funcs.copy() if expand_funcs else None
 
         self.graph: networkx.DiGraph | None = None
@@ -229,7 +229,7 @@ class ProximityGraphAnalysis(Analysis):
                 self._expand_funcs.discard(func_node.func.addr)
 
             subgraph = networkx.DiGraph()
-            dec = self.project.analyses.Decompiler(func_node.func.addr, cfg=self._decompilation._cfg)
+            dec = self.project.analyses.Decompiler(func_node.func.addr, cfg=self._decompilation.cfg)
             if not dec:
                 sub_expand = self._process_function(func_node.func.addr, subgraph, func_proxi_node=func_node)
             else:
