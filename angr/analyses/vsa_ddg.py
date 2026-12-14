@@ -259,9 +259,7 @@ class VSA_DDG(Analysis):
             if a.type == "mem":
                 if a.actual_addrs is None:
                     # For now, mem reads don't necessarily have actual_addrs set properly
-                    addr_list = {
-                        aw.to_valueset(state) for aw in state.memory._concretize_address_descriptor(a.addr.ast)
-                    }
+                    addr_list = {aw.to_valueset(state) for aw in state.memory.concretize_address_descriptor(a.addr.ast)}
                 else:
                     addr_list = set(a.actual_addrs)
 

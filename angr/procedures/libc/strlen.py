@@ -35,11 +35,11 @@ class strlen(angr.SimProcedure):
             self.max_null_index = 0
 
             # Make sure to convert s to ValueSet
-            addr_desc: AbstractAddressDescriptor = self.state.memory._normalize_address(s)
+            addr_desc: AbstractAddressDescriptor = self.state.memory.normalize_address(s)
 
             # size_t
             lengths = []
-            for s_aw in self.state.memory._concretize_address_descriptor(addr_desc, None):
+            for s_aw in self.state.memory.concretize_address_descriptor(addr_desc, None):
                 s_ptr = s_aw.to_valueset(self.state)
                 r, c, i = self.state.memory.find(
                     s,
@@ -53,8 +53,8 @@ class strlen(angr.SimProcedure):
                 self.max_null_index = max([self.max_null_index, *i])
 
                 # Convert r to the same region as s
-                r_desc = self.state.memory._normalize_address(r)
-                r_aw_iter = self.state.memory._concretize_address_descriptor(
+                r_desc = self.state.memory.normalize_address(r)
+                r_aw_iter = self.state.memory.concretize_address_descriptor(
                     r_desc,
                     None,
                     target_region=next(

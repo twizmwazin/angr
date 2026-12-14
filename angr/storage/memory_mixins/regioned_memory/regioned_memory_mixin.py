@@ -102,7 +102,7 @@ class RegionedMemoryMixin(MemoryMixin):
             return self.state.solver.Unconstrained(var_name, self.state.arch.bits)
 
         val = None
-        regioned_addrs_desc = self._normalize_address(addr, condition=condition)
+        regioned_addrs_desc = self.normalize_address(addr, condition=condition)
 
         if (regioned_addrs_desc.cardinality > 1 and AVOID_MULTIVALUED_READS in self.state.options) or (
             regioned_addrs_desc.cardinality >= self._read_targets_limit
@@ -110,7 +110,7 @@ class RegionedMemoryMixin(MemoryMixin):
         ):
             return self.state.solver.Unconstrained("unconstrained_read", size * self.state.arch.byte_width)
 
-        gen = self._concretize_address_descriptor(regioned_addrs_desc, addr, is_write=False)
+        gen = self.concretize_address_descriptor(regioned_addrs_desc, addr, is_write=False)
         for aw in gen:
             new_val = self._region_load(
                 aw.address,
@@ -133,14 +133,14 @@ class RegionedMemoryMixin(MemoryMixin):
         return val
 
     def store(self, addr, data, size: int | None = None, *, endness=None, **kwargs):  # pylint:disable=unused-argument
-        regioned_addrs_desc = self._normalize_address(addr)
+        regioned_addrs_desc = self.normalize_address(addr)
         if (
             regioned_addrs_desc.cardinality >= self._write_targets_limit
             and CONSERVATIVE_WRITE_STRATEGY in self.state.options
         ):
             return
 
-        gen = self._concretize_address_descriptor(regioned_addrs_desc, addr, is_write=True)
+        gen = self.concretize_address_descriptor(regioned_addrs_desc, addr, is_write=True)
         for aw in gen:
             self._region_store(aw.address, data, aw.region, endness, related_function_addr=aw.function_address)
 
@@ -333,7 +333,7 @@ class RegionedMemoryMixin(MemoryMixin):
     # Address concretization and conversion
     #
 
-    def _concretize_address_descriptor(
+    def concretize_address_descriptor(
         self,
         desc: AbstractAddressDescriptor,
         original_addr: claripy.ast.Bits,
@@ -342,7 +342,7 @@ class RegionedMemoryMixin(MemoryMixin):
     ) -> Generator[AddressWrapper]:
         raise NotImplementedError
 
-    def _normalize_address(self, addr: claripy.ast.Bits, condition=None) -> AbstractAddressDescriptor:
+    def normalize_address(self, addr: claripy.ast.Bits, condition=None) -> AbstractAddressDescriptor:
         """
         Translate an address into a series of internal representation of addresses that can be used to address in
         individual regions.
@@ -356,11 +356,11 @@ class RegionedMemoryMixin(MemoryMixin):
         if type(addr) is not int:
             for constraint in self.state.solver.constraints:
                 if getattr(addr, "variables", set()) & constraint.variables:
-                    addr = self._apply_condition_to_symbolic_addr(addr, constraint)
+                    addr = self.apply_condition_to_symbolic_addr(addr, constraint)
 
         # Apply the condition if necessary
         if condition is not None:
-            addr = self._apply_condition_to_symbolic_addr(addr, condition)
+            addr = self.apply_condition_to_symbolic_addr(addr, condition)
 
         addr_with_regions = self._normalize_address_type(addr, self.state.arch.bits)
 
@@ -413,7 +413,7 @@ class RegionedMemoryMixin(MemoryMixin):
         return AddressWrapper(new_region_id, self._region_base(new_region_id), new_relative_address, False, None)
 
     @staticmethod
-    def _apply_condition_to_symbolic_addr(addr, condition):
+    def apply_condition_to_symbolic_addr(addr, condition):
         _, converted = constraint_to_si(condition)
         for original_expr, constrained_expr in converted:
             addr = claripy.replace(addr, original_expr, constrained_expr)

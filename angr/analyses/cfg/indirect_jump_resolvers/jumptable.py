@@ -2796,7 +2796,7 @@ class JumpTableResolver(IndirectJumpResolver):
             guard_tmp = load_stmt.guard.tmp
             guard = state.scratch.temps[guard_tmp] != 0
             try:
-                jump_addr = state.memory._apply_condition_to_symbolic_addr(jump_addr, guard)
+                jump_addr = state.memory.apply_condition_to_symbolic_addr(jump_addr, guard)
             except Exception:  # pylint: disable=broad-except
                 l.exception("Error computing jump table address!")
                 return None
