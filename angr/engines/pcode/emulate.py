@@ -54,7 +54,7 @@ class PcodeEmulatorMixin(SimEngine):
         self.state.scratch.statement_offset = 0
         assert start_op_idx == 0, "FIXME: Test statement_offset behavior"
 
-        for op_idx, op in enumerate(irsb._ops[start_op_idx:]):  # FIXME: Shouldn't use protected members of IRSB
+        for op_idx, op in enumerate(irsb.ops[start_op_idx:]):
             op_idx += start_op_idx
 
             if op.opcode == OpCode.IMARK:

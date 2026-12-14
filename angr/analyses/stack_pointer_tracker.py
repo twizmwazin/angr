@@ -927,7 +927,7 @@ class StackPointerTracker(Analysis, ForwardAnalysis):
                 raise CouldNotResolveException
 
         is_call = False
-        for op in pcode_irsb._ops:
+        for op in pcode_irsb.ops:
             if op.opcode == pypcode.OpCode.IMARK:
                 if curr_stmt_start_addr is not None:
                     # we've reached a new instruction. record the previous instruction's delta
