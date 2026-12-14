@@ -1419,7 +1419,7 @@ class Unicorn(SimStatePlugin, SupportsMerge):
                 return False
 
         if self.state.arch.vex_conditional_helpers:
-            flags = ccall._get_flags(self.state)
+            flags = ccall.get_flags(self.state)
             processed_flags = self._process_value(flags, "reg")
             if processed_flags is None or processed_flags.symbolic:
                 # l.info("detected symbolic rflags/eflags")

@@ -2152,7 +2152,7 @@ def riscv64g_calculate_fclass_d(state, a1):  # pylint:disable=unused-argument
 #
 
 
-def _get_flags(state) -> claripy.ast.bv.BV:
+def get_flags(state) -> claripy.ast.bv.BV:
     cc_op = strip_simaction(state.regs.cc_op)
     cc_dep1 = strip_simaction(state.regs.cc_dep1)
     cc_dep2 = strip_simaction(state.regs.cc_dep2)
