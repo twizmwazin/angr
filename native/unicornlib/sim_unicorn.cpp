@@ -1518,20 +1518,18 @@ bool State::is_cpuid_in_block(address_t block_address, int32_t block_size) {
 	// Assume block size is MAX_BB_SIZE if block size is report as 0.
 	// See State::step
 	real_size = block_size == 0 ? MAX_BB_SIZE : block_size;
-	std::unique_ptr<uint8_t[]> instructions(new uint8_t[real_size]);
-	uc_mem_read(this->uc, block_address, instructions.get(), real_size);
+	std::unique_ptr<uint8_t[]> instructions(new uint8_t[real_size]());
+	if (uc_mem_read(this->uc, block_address, instructions.get(), real_size) != UC_ERR_OK) {
+		real_size = std::min<int64_t>(real_size, ANGR_PAGE_SIZE - (block_address & 0xFFF));
+		uc_mem_read(this->uc, block_address, instructions.get(), real_size);
+	}
 	// Test 1: Look for bytes corresponding to the cpuid instruction(0fa2) in the block. Naive linear search for two
 	// byte pattern
-	i = 0;
-	while (i < real_size) {
-		if (instructions[i] == cpuid_bytes[0]) {
-			if (instructions[i + 1] == cpuid_bytes[1]) {
-				found_cpuid_bytes = true;
-				break;
-			}
-			i ++;
+	for (i = 0; i + 1 < real_size; i++) {
+		if ((instructions[i] == cpuid_bytes[0]) && (instructions[i + 1] == cpuid_bytes[1])) {
+			found_cpuid_bytes = true;
+			break;
 		}
-		i++;
 	}
 	if (!found_cpuid_bytes) {
 		return false;
@@ -1546,11 +1544,12 @@ bool State::is_cpuid_in_block(address_t block_address, int32_t block_size) {
 	}
 	process_vex_block(vex_lift_result->irsb, block_address);
 	block_entry = block_taint_cache.find(block_address);
+	bool has_cpuid_instr = block_entry->second.has_cpuid_instr;
 	if (block_size == 0) {
 		// Remove block from block taint cache since size reported by unicorn is 0
 		block_taint_cache.erase(block_entry);
 	}
-	return block_entry->second.has_cpuid_instr;
+	return has_cpuid_instr;
 }
 
 VEXLiftResult* State::lift_block(address_t block_address, int32_t block_size) {
@@ -1674,7 +1673,7 @@ bool State::is_symbolic_register(vex_reg_offset_t reg_offset, int64_t reg_size) 
 	}
 	bool is_concrete = true;
 	for (auto i = 0; i < reg_size; i++) {
-		if (block_concrete_registers.count(reg_offset) == 0) {
+		if (block_concrete_registers.count(reg_offset + i) == 0) {
 			is_concrete = false;
 			break;
 		}
@@ -1991,7 +1990,9 @@ void State::propagate_taint_of_mem_read_instr_and_continue(address_t read_addres
 	if (!stopped) {
 		auto curr_stmt_entry = block_taint_entry.block_stmts_taint_data.find(curr_stmt_idx);
 		if (curr_stmt_entry != block_taint_entry.block_stmts_taint_data.end()) {
-			taint_engine_next_stmt_idx = std::next(curr_stmt_entry)->first;
+			auto next_stmt_entry = std::next(curr_stmt_entry);
+			taint_engine_next_stmt_idx = (next_stmt_entry == block_taint_entry.block_stmts_taint_data.end()) ?
+				INT64_MAX : next_stmt_entry->first;
 			continue_propagating_taint();
 		}
 	}
@@ -2285,8 +2286,7 @@ void State::save_concrete_memory_deps(vex_stmt_details_t &vex_stmt_det) {
 }
 
 void State::save_mem_values(mem_read_result_t &mem_read_result) {
-	std::vector<uint8_t> mem_bytes;
-	mem_bytes.reserve(mem_read_result.read_size);
+	std::vector<uint8_t> mem_bytes(mem_read_result.read_size);
 	uc_mem_read(uc, mem_read_result.first_byte_addr, mem_bytes.data(), mem_read_result.read_size);
 	for (auto &mem_value: mem_read_result.memory_values) {
 		if (!mem_value.is_value_symbolic && !mem_value.is_value_set) {
@@ -2507,37 +2507,24 @@ void State::perform_cgc_receive() {
 	if (actual_count > 0) {
 		// Update taint status. The taint status update tries to minimize updates by updating status of contiguous chunk
 		// of bytes with same taint
-		taint_t curr_taint_status = tmp_taint_buf[0];
-		uint64_t start_offset = 0, curr_offset = 1, slice_size = 1;
+		uint64_t start_offset = 0;
 		for (int i = 0; i < actual_count; i++) {
-			if (tmp_taint_buf[i] == TAINT_STATUS_CONCRETE) {
+			if (tmp_taint_buf[i] == TAINT_NONE) {
 				// Track address of concrete write by syscall for finding write-write conflicts with other concrete
 				// writes
 				syscall_concrete_writes.emplace(buf + i);
 			}
 		}
-		for (; curr_offset < actual_count; curr_offset++) {
-			if (tmp_taint_buf[curr_offset] != curr_taint_status) {
-				// Taint status of next byte differs. Update all previous ones
-				handle_write(buf + start_offset, slice_size, true, (curr_taint_status == TAINT_SYMBOLIC));
+		for (uint64_t curr_offset = 1; curr_offset <= actual_count; curr_offset++) {
+			if ((curr_offset == actual_count) || (tmp_taint_buf[curr_offset] != tmp_taint_buf[start_offset])) {
+				// The run of bytes with one taint status ends here. Update all of them
+				handle_write(buf + start_offset, curr_offset - start_offset, true,
+					(tmp_taint_buf[start_offset] == TAINT_SYMBOLIC));
 				if (stopped) {
 					free(tmp_buf);
 					return;
 				}
 				start_offset = curr_offset;
-				curr_taint_status = tmp_taint_buf[curr_offset];
-				slice_size = 0;
-			}
-			else {
-				slice_size++;
-			}
-		}
-		if (start_offset != curr_offset) {
-			// Taint status of some more bytes need to be updated
-			handle_write(buf + start_offset, slice_size, true, (curr_taint_status == TAINT_SYMBOLIC));
-			if (stopped) {
-				free(tmp_buf);
-				return;
 			}
 		}
 		uc_mem_write(uc, buf, tmp_buf, actual_count);
@@ -2639,13 +2626,10 @@ void State::perform_cgc_transmit() {
 		if (tx_bytes != 0) {
 			handle_write(tx_bytes, 4, true);
 			if (stopped) {
+				free(dup_buf);
 				return;
 			}
 			uc_mem_write(uc, tx_bytes, &count, 4);
-		}
-
-		if (stopped) {
-			return;
 		}
 
 		transmit_records.push_back({fd, dup_buf, count});
