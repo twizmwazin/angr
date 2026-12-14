@@ -46,7 +46,7 @@ class SimAction(SimEvent):
         raise NotImplementedError
 
     @staticmethod
-    def _make_object(v):
+    def make_object(v):
         if v is None:
             return None
         if isinstance(v, SimActionObject):
@@ -107,8 +107,8 @@ class SimActionExit(SimAction):
         else:
             self.exit_type = SimActionExit.DEFAULT
 
-        self.target = self._make_object(target)
-        self.condition = self._make_object(condition)
+        self.target = self.make_object(target)
+        self.condition = self.make_object(condition)
 
     def _desc(self):
         return self.exit_type
@@ -135,8 +135,8 @@ class SimActionConstraint(SimAction):
     def __init__(self, state, constraint, condition=None):
         super().__init__(state, "constraint")
 
-        self.constraint = self._make_object(constraint)
-        self.condition = self._make_object(condition)
+        self.constraint = self.make_object(constraint)
+        self.condition = self.make_object(condition)
 
     @property
     def all_objects(self):
@@ -234,12 +234,12 @@ class SimActionData(SimAction):
                 else:
                     # it's not symbolic
                     self.offset = state.solver.eval_one(addr)
-        self.addr = self._make_object(addr)
-        self.size = self._make_object(size)
-        self.data = self._make_object(data)
-        self.condition = self._make_object(condition)
-        self.fallback = self._make_object(fallback)
-        self.fd = self._make_object(fd)
+        self.addr = self.make_object(addr)
+        self.size = self.make_object(size)
+        self.data = self.make_object(data)
+        self.condition = self.make_object(condition)
+        self.fallback = self.make_object(fallback)
+        self.fd = self.make_object(fd)
 
         # these are extra attributes that expose low-level effects, such as the *actual*
         # written value

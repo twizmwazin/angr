@@ -20,7 +20,7 @@ class ActionsMixinHigh(MemoryMixin):
             if action is not None and action.actual_addrs and o.AUTO_REFS in self.state.options:
                 # ActionsMixinLow fills up action.actual_addrs. If the load fails, actual_addrs will be None or empty.
                 # In that case, we do not add the action.
-                action.data = action._make_object(r)
+                action.data = action.make_object(r)
                 if action.size is None:
                     action.size = len(r)
 
@@ -74,5 +74,5 @@ class ActionsMixinLow(MemoryMixin):
             if action.actual_addrs is None:
                 action.actual_addrs = []
             action.actual_addrs.append(addr)
-            action.actual_value = action._make_object(data)
+            action.actual_value = action.make_object(data)
         return super().store(addr, data, size, action=action, **kwargs)
