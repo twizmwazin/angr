@@ -2139,7 +2139,7 @@ class Clinic(Analysis, Serializable):
         thumb = 1 if block.thumb is True else 0
         opt_level = block._opt_level
         if opt_level is None:
-            opt_level = engine._default_opt_level
+            opt_level = engine.default_opt_level
         strict_block_end = block._strict_block_end
         if strict_block_end is None:
             strict_block_end = engine.default_strict_block_end

@@ -1270,7 +1270,7 @@ class PcodeLifterEngineMixin(SimEngine):
         if insn_bytes is not None:
             buff, size = insn_bytes, len(insn_bytes)
         else:
-            buff, size, _ = self._load_bytes(addr, size, state, clemory)
+            buff, size, _ = self.load_bytes(addr, size, state, clemory)
 
         if not buff or size == 0:
             raise SimEngineError(f"No bytes in memory for block starting at {addr:#x}.")
@@ -1318,7 +1318,7 @@ class PcodeLifterEngineMixin(SimEngine):
             l.debug("Translation error at %#x", addr)
             raise SimTranslationError("Unable to translate bytecode") from e
 
-    def _load_bytes(
+    def load_bytes(
         self,
         addr: int,
         max_size: int,
@@ -1326,7 +1326,7 @@ class PcodeLifterEngineMixin(SimEngine):
         clemory: cle.Clemory | cle.ClemoryReadOnlyView | None = None,
     ) -> tuple[bytes, int, int]:
         if clemory is None and state is None:
-            raise SimEngineError("state and clemory cannot both be None in _load_bytes().")
+            raise SimEngineError("state and clemory cannot both be None in load_bytes().")
 
         buff, size, offset = b"", 0, 0
 

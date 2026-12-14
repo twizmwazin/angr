@@ -63,6 +63,13 @@ class VEXLifter(SimEngine):
 
         self._initialize_block_cache()
 
+    @property
+    def default_opt_level(self) -> int:
+        """
+        The VEX optimization level used when lifting a block without an explicit ``opt_level``.
+        """
+        return self._default_opt_level
+
     def _initialize_block_cache(self):
         self._block_cache = LRUCache(maxsize=self._cache_size)
         self._block_cache_hits = 0
@@ -238,7 +245,7 @@ class VEXLifter(SimEngine):
                 buff, size = insn_bytes, len(insn_bytes)
                 # offset stays unchanged
             else:
-                buff, size, offset = self._load_bytes(addr, size, state, clemory)
+                buff, size, offset = self.load_bytes(addr, size, state, clemory)
 
         if isinstance(buff, claripy.ast.BV):  # pylint:disable=isinstance-second-argument-not-valid-type
             if len(buff) == 0:
@@ -288,11 +295,11 @@ class VEXLifter(SimEngine):
             l.debug("Using bytes: %r", buff[offset : offset + size])
             raise SimTranslationError("Unable to translate bytecode") from e
 
-    def _load_bytes(
+    def load_bytes(
         self, addr, max_size, state=None, clemory: cle.Clemory | cle.ClemoryReadOnlyView | None = None
     ) -> tuple[bytes, int, int]:
         if clemory is None and state is None:
-            raise SimEngineError("state and clemory cannot both be None in _load_bytes().")
+            raise SimEngineError("state and clemory cannot both be None in load_bytes().")
 
         buff, size, offset = b"", 0, 0
 

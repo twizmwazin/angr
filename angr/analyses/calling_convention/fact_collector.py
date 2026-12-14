@@ -125,7 +125,7 @@ def get_fact_collector_config(project: Project) -> FactCollectorConfig:
     config = FactCollectorConfig(
         arch,
         vex_engine=vex_engine,
-        opt_level=engine._default_opt_level if isinstance(engine, VEXLifter) else 1,
+        opt_level=engine.default_opt_level if isinstance(engine, VEXLifter) else 1,
         strict_block_end=engine.default_strict_block_end if isinstance(engine, VEXLifter) else False,
         fp_arg_reg_offsets=[arch.registers[r][0] for r in cc.FP_ARG_REGS if r in arch.registers] if cc else [],
         default_cc_clobbers=_clobbered_reg_spans(arch, cc) if cc is not None else None,
