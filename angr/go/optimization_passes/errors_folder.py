@@ -257,7 +257,7 @@ class ErrorsFolder:
             new_stmts.append(stmt)
         join.statements = new_stmts
         if replacements:
-            subst = builtin_rewriter._VVarSubstituter(replacements)
+            subst = builtin_rewriter.VVarSubstituter(replacements)
             for blk in self.graph.nodes:
                 subst.walk(blk)
 
