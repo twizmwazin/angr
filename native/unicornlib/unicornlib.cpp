@@ -478,6 +478,9 @@ NB_MODULE(unicornlib, m) {
 		}, nb::sig("def take_transmits(self) -> list[tuple[int, bytes]]"),
 			"Remove and return the (fd, data) of the transmit syscalls that were handled natively.")
 		.def("set_ucproc", [](PyState &state, uint64_t hook_addr, const std::string &proc_name) {
+			if (state.arch != UC_ARCH_X86) {
+				return false;
+			}
 			if (proc_name == "malloc") {
 				state.uc_procedures[hook_addr] = ucproc_malloc;
 			} else if (proc_name == "memset") {

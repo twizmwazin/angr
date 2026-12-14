@@ -14,6 +14,7 @@ import pyvex
 import angr
 from angr import claripy, unicornlib
 from angr import sim_options as options
+from angr.calling_conventions import SimCCCdecl, SimCCSystemVAMD64
 from angr.engines.vex.claripy import ccall
 from angr.engines.vex.claripy.irop import operations as irop_ops
 from angr.errors import SimMemoryError, SimSegfaultError, SimUnicornError, SimUnicornUnsupport, SimValueError
@@ -879,13 +880,14 @@ class Unicorn(SimStatePlugin, SupportsMerge):
 
         self._uc_state.set_heap_base(self.state.heap.heap_base)
 
-        implemented_procedures = {
-            angr.SIM_PROCEDURES["libc"]["malloc"],
-            angr.SIM_PROCEDURES["libc"]["memset"],
-        }
-        for addr, proc in self.state.project._sim_procedures.items():
-            if type(proc) in implemented_procedures:
-                self._uc_state.set_ucproc(addr, type(proc).__name__.split(".")[-1])
+        if type(self.state.project.factory.cc()) in (SimCCCdecl, SimCCSystemVAMD64):
+            implemented_procedures = {
+                angr.SIM_PROCEDURES["libc"]["malloc"],
+                angr.SIM_PROCEDURES["libc"]["memset"],
+            }
+            for addr, proc in self.state.project._sim_procedures.items():
+                if type(proc) in implemented_procedures:
+                    self._uc_state.set_ucproc(addr, type(proc).__name__.split(".")[-1])
 
         # set memory map callback so we can call it explicitly
         self._uc_state.set_map_callback(

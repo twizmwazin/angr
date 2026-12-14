@@ -193,9 +193,8 @@ bool State::step(address_t current_address, int32_t size, bool check_stop_points
 	if (cur_steps >= max_steps) {
 		stop(STOP_NORMAL);
 	} else if (uc_procedures.count(current_address) != 0) {
-  	        uc_procedures[current_address](this);
-  	        result = true;
-  	        commit();
+		uc_procedures[current_address](this);
+		result = true;
 	} else if (check_stop_points) {
 		// If size is zero, that means that the current basic block was too large for qemu
 		// and it got split into multiple parts. unicorn will only call this hook for the
