@@ -78,6 +78,13 @@ class Worker:
         self.add_options = add_options
         self.remove_options = remove_options
 
+    @property
+    def process(self) -> multiprocessing.Process | None:
+        """
+        The process this worker runs in, or None if the worker has not been started.
+        """
+        return self._proc
+
     def start(self):
         self._proc = multiprocessing.Process(target=self.run, args=(Initializer.get(),))
         self._proc.start()

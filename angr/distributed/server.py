@@ -189,9 +189,9 @@ class Server:
             for worker in self._workers:
                 # wait for 10 seconds then kill the process
                 _l.info("Joining worker %d.", worker.worker_id)
-                worker._proc.join(10)
-                if worker._proc.is_alive():
+                worker.process.join(10)
+                if worker.process.is_alive():
                     _l.info("Worker %d is still running. Kill it", worker.worker_id)
-                    worker._proc.kill()
+                    worker.process.kill()
 
             self._workers = []
