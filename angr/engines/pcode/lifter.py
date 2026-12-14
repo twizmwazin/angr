@@ -366,6 +366,13 @@ class IRSB:
         return self._size
 
     @property
+    def ops(self) -> list[PcodeOp]:
+        """
+        The list of P-code operations in this block.
+        """
+        return self._ops
+
+    @property
     def operations(self):
         """
         A list of all operations done by the IRSB, as libVEX enum names

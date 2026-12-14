@@ -73,7 +73,7 @@ class MockIRSB:
     Mock IRSB
     """
 
-    _ops: list[MockPcodeOp]
+    ops: list[MockPcodeOp]
     addr: int = 0
     behaviors: BehaviorFactory = BEHAVIORS
     jumpkind: str = "Ijk_Boring"
