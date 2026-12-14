@@ -302,7 +302,7 @@ class GoPrototypeInference(OptimizationPass):
             return set()
         returnty = proto.returnty.with_arch(self.project.arch)
         results = list(returnty.elems) if isinstance(returnty, GoSimTypeTuple) else [returnty]
-        per_result = [cc._go_classify(r.with_arch(self.project.arch)) for r in results]
+        per_result = [cc.go_classify(r.with_arch(self.project.arch)) for r in results]
         if any(c is None for c in per_result):
             return set()
         if count == len(results):

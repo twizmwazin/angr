@@ -791,7 +791,7 @@ def _result_registers(ty, arch) -> tuple[int, int]:
     ty = ty.with_arch(arch)
     cc_cls = GO_REGISTER_CC.get(arch.name)
     if cc_cls is not None and issubclass(cc_cls, SimCCGoAMD64):
-        classes = cc_cls(arch)._go_classify(ty)
+        classes = cc_cls(arch).go_classify(ty)
         if classes is not None:
             return classes.count("INTEGER"), classes.count("SSE")
     return max(1, (ty.size or arch.bits) // arch.bits), 0

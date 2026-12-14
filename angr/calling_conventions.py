@@ -2318,7 +2318,7 @@ class SimCCGoAMD64(SimCC):
     # them says nothing about whether this convention applies.
     STRICT_CALLER_SAVED_MATCH = False
 
-    def _go_classify(self, ty: SimType) -> list[str] | None:
+    def go_classify(self, ty: SimType) -> list[str] | None:
         """
         Flatten `ty` into one "INTEGER"/"SSE" class per scalar leaf, in Go's register assignment
         order. Returns None if the type can never be register-assigned and must go on the stack.
@@ -2331,7 +2331,7 @@ class SimCCGoAMD64(SimCC):
         if isinstance(ty, SimStruct):
             out: list[str] = []
             for field_ty in ty.fields.values():
-                sub = self._go_classify(field_ty)
+                sub = self.go_classify(field_ty)
                 if sub is None:
                     return None
                 out += sub
@@ -2341,7 +2341,7 @@ class SimCCGoAMD64(SimCC):
             if ty.length == 0:
                 return []
             if ty.length == 1:
-                return self._go_classify(ty.elem_type)
+                return self.go_classify(ty.elem_type)
             return None
         if isinstance(ty, (SimUnion, SimTypeArray)):
             # Go has no unions, and a variable-length array is never a value type
@@ -2354,7 +2354,7 @@ class SimCCGoAMD64(SimCC):
 
     def _go_build(self, ty: SimType, locs: Iterator[SimFunctionArgument]) -> SimFunctionArgument:
         """
-        Consume one location per scalar leaf of `ty`, in the same order as :meth:`_go_classify`.
+        Consume one location per scalar leaf of `ty`, in the same order as :meth:`go_classify`.
         """
         if isinstance(ty, SimStruct):
             return SimStructArg(ty, {f: self._go_build(fty, locs) for f, fty in ty.fields.items()})
@@ -2384,7 +2384,7 @@ class SimCCGoAMD64(SimCC):
             arg_type = arg_type.with_arch(self.arch)
 
         state = session.getstate()
-        classification = self._go_classify(arg_type)
+        classification = self.go_classify(arg_type)
         if classification is not None:
             try:
                 locs = [next(session.fp_iter) if c == "SSE" else next(session.int_iter) for c in classification]
@@ -2403,7 +2403,7 @@ class SimCCGoAMD64(SimCC):
         if ty._arch is None:
             ty = ty.with_arch(self.arch)
 
-        classification = self._go_classify(ty)
+        classification = self.go_classify(ty)
         if (
             classification is not None
             and classification.count("INTEGER") <= len(self.ARG_REGS)
