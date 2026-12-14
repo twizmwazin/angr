@@ -70,6 +70,10 @@ class VFGJob(CFGJobBase):
     def block_id(self) -> BlockID | None:
         return self._block_id
 
+    @block_id.setter
+    def block_id(self, v: BlockID | None) -> None:
+        self._block_id = v
+
     def callstack_repr(self, kb: KnowledgeBase):
         s = []
         for i in range(0, len(self.call_stack_suffix), 2):
@@ -572,7 +576,7 @@ class VFG(ForwardAnalysis[SimState, VFGNode, VFGJob, BlockID, SimState], Analysi
             call_stack=call_stack,
         )
         block_id = BlockID.new(state.addr, job.get_call_stack_suffix(), job.jumpkind)
-        job._block_id = block_id
+        job.block_id = block_id
 
         self._insert_job(job)
 
