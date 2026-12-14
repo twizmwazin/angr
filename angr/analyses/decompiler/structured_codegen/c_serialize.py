@@ -418,10 +418,18 @@ _SERIALIZERS: dict[type, Callable[[Any, codegen_pb2.CConstructNode, SerializeCon
 _PARSERS: dict[int, Callable[[codegen_pb2.CConstructNode, ParseContext], Any]] = {}
 
 
-def _register(cls: type, kind: int, serializer: Callable, parser: Callable) -> None:
+def register_serializer(cls: type, kind: int, serializer: Callable) -> None:
+    """
+    Register the kind and the serializer of a node class. The two tables are keyed by class and are shared by all
+    codegen families; each family keeps its own kind-to-class and kind-to-parser tables.
+    """
     _SERIALIZE_KIND_BY_CLASS[cls] = kind
-    _CLASS_BY_KIND[kind] = cls
     _SERIALIZERS[cls] = serializer
+
+
+def _register(cls: type, kind: int, serializer: Callable, parser: Callable) -> None:
+    register_serializer(cls, kind, serializer)
+    _CLASS_BY_KIND[kind] = cls
     _PARSERS[kind] = parser
 
 
@@ -558,7 +566,7 @@ def _parse_const_formats(entries):
 # every optional scalar field from ``indent`` onward is a display option (repeated and message-typed fields with
 # higher numbers, e.g. vla_dims, are data fields, not display options).
 _DISPLAY_OPTION_FIELD_FIRST = codegen_pb2.Codegen.DESCRIPTOR.fields_by_name["indent"].number
-_DISPLAY_OPTION_ATTRS = tuple(
+DISPLAY_OPTION_ATTRS = tuple(
     f.name
     for f in codegen_pb2.Codegen.DESCRIPTOR.fields
     if f.number >= _DISPLAY_OPTION_FIELD_FIRST and not f.is_repeated and f.message_type is None
@@ -571,7 +579,7 @@ _CODEGEN_CTOR_DEFAULTS = {
     if param.default is not inspect.Parameter.empty
 }
 _DISPLAY_OPTION_DEFAULTS = {
-    attr: _CODEGEN_CTOR_DEFAULTS[attr] for attr in _DISPLAY_OPTION_ATTRS if attr in _CODEGEN_CTOR_DEFAULTS
+    attr: _CODEGEN_CTOR_DEFAULTS[attr] for attr in DISPLAY_OPTION_ATTRS if attr in _CODEGEN_CTOR_DEFAULTS
 }
 
 
@@ -618,7 +626,7 @@ def serialize_codegen(codegen) -> codegen_pb2.Codegen:
     _serialize_notes(codegen.notes, msg.notes_json)
     _serialize_const_formats(codegen.const_formats, msg.const_formats)
 
-    for attr in _DISPLAY_OPTION_ATTRS:
+    for attr in DISPLAY_OPTION_ATTRS:
         # ``indent`` is stored on the codegen as ``_indent``; every other display option matches the proto field name.
         cg_attr = "_indent" if attr == "indent" else attr
         if not hasattr(codegen, cg_attr):
@@ -710,7 +718,7 @@ def parse_codegen(msg, *, project=None, kb=None, func=None):
 
     # Display options: those present in the cmessage override the constructor defaults; options that were not
     # serialized (a None value, e.g. max_str_len) fall back to the constructor default so the attribute exists.
-    for attr in _DISPLAY_OPTION_ATTRS:
+    for attr in DISPLAY_OPTION_ATTRS:
         cg_attr = "_indent" if attr == "indent" else attr
         if msg.HasField(attr):
             setattr(cg, cg_attr, getattr(msg, attr))

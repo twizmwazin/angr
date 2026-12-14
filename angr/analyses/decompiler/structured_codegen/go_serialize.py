@@ -142,8 +142,7 @@ _PARSERS: dict[int, Callable[[codegen_pb2.CConstructNode, Any], Any]] = {}
 
 
 def _register(cls: type, kind: int, serializer: Callable, parser: Callable) -> None:
-    c_serialize._SERIALIZE_KIND_BY_CLASS[cls] = kind
-    c_serialize._SERIALIZERS[cls] = serializer
+    c_serialize.register_serializer(cls, kind, serializer)
     _CLASS_BY_KIND[kind] = cls
     _PARSERS[kind] = parser
 
@@ -323,7 +322,7 @@ _CODEGEN_CTOR_DEFAULTS = {
 }
 # The Go generator has no C++ STL field accesses to name: it accepts stl_accessor_calls but ignores it and keeps
 # no attribute for it.
-_DISPLAY_OPTION_ATTRS = tuple(a for a in c_serialize._DISPLAY_OPTION_ATTRS if a != "stl_accessor_calls")
+_DISPLAY_OPTION_ATTRS = tuple(a for a in c_serialize.DISPLAY_OPTION_ATTRS if a != "stl_accessor_calls")
 _DISPLAY_OPTION_DEFAULTS = {
     attr: _CODEGEN_CTOR_DEFAULTS[attr] for attr in _DISPLAY_OPTION_ATTRS if attr in _CODEGEN_CTOR_DEFAULTS
 }
