@@ -35,11 +35,11 @@ class GoSignaturesSerializer:
     def dump(session, db_kb, go_signatures: GoSignatures):
         data = {
             "go_version": go_signatures.go_version,
-            "inferred": go_signatures._inferred,
-            "callsites": {str(addr): rec for addr, rec in go_signatures._callsites.items()},
-            "closures": {str(addr): type_str for addr, type_str in go_signatures._closures.items()},
+            "inferred": go_signatures.inferred_records,
+            "callsites": {str(addr): rec for addr, rec in go_signatures.callsite_records.items()},
+            "closures": {str(addr): type_str for addr, type_str in go_signatures.closure_contexts.items()},
             "version": go_signatures.version,
-            "versions": go_signatures._versions,
+            "versions": go_signatures.record_versions,
         }
         PluginDataStore.save(session, db_kb, PLUGIN, data)
 
@@ -52,10 +52,12 @@ class GoSignaturesSerializer:
         from_json = GoSignaturesSerializer._record_from_json
         go_signatures = GoSignatures(kb)
         go_signatures.go_version = data["go_version"]
-        go_signatures._inferred = {name: from_json(rec) for name, rec in data["inferred"].items()}
-        go_signatures._callsites = {int(addr): from_json(rec) for addr, rec in data["callsites"].items()}
-        go_signatures._closures = {int(addr): type_str for addr, type_str in data["closures"].items()}
         # decompilation caches remember the versions they were based on
         go_signatures.version = data["version"]
-        go_signatures._versions = data["versions"]
+        go_signatures.restore_records(
+            {name: from_json(rec) for name, rec in data["inferred"].items()},
+            {int(addr): from_json(rec) for addr, rec in data["callsites"].items()},
+            {int(addr): type_str for addr, type_str in data["closures"].items()},
+            data["versions"],
+        )
         return go_signatures

@@ -295,6 +295,46 @@ class GoSignatures(KnowledgeBasePlugin):
         self._deps: dict[str, int] | None = None
 
     #
+    # Bulk access to the inferred records, for serialization
+    #
+
+    @property
+    def inferred_records(self) -> dict[str, GoInferredSignature]:
+        """Every inferred record of a function, keyed by function name. Reading it is not tracked as a dependency."""
+        return self._inferred
+
+    @property
+    def callsite_records(self) -> dict[int, GoInferredSignature]:
+        """Every inferred record of an indirect call, keyed by the address of the call instruction."""
+        return self._callsites
+
+    @property
+    def closure_contexts(self) -> dict[int, str]:
+        """The record type that the parent of each closure builds, keyed by the address of the closure body."""
+        return self._closures
+
+    @property
+    def record_versions(self) -> dict[str, int]:
+        """The value of the version counter at the last change of each record, keyed by record key."""
+        return self._versions
+
+    def restore_records(
+        self,
+        inferred: dict[str, GoInferredSignature],
+        callsites: dict[int, GoInferredSignature],
+        closures: dict[int, str],
+        versions: dict[str, int],
+    ) -> None:
+        """
+        Replace all inferred records and their versions, e.g., with what was loaded from a database. No version is
+        bumped.
+        """
+        self._inferred = inferred
+        self._callsites = callsites
+        self._closures = closures
+        self._versions = versions
+
+    #
     # Versioning and dependency tracking
     #
 
