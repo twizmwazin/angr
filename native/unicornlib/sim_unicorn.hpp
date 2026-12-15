@@ -500,6 +500,7 @@ struct transmit_record_t {
 static void hook_mem_read(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t value, void *user_data);
 static void hook_mem_write(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t value, void *user_data);
 static bool hook_mem_prot(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t value, void *user_data);
+static bool hook_mem_unmapped(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t value, void *user_data);
 static void hook_block(uc_engine *uc, uint64_t address, int32_t size, void *user_data);
 static void hook_intr(uc_engine *uc, uint32_t intno, void *user_data);
 
@@ -715,7 +716,7 @@ class State {
 		uint64_t syscall_count;
 		std::vector<transmit_record_t> transmit_records;
 		uint64_t cur_steps, max_steps;
-		uc_hook h_read, h_write, h_block, h_prot, h_intr;
+		uc_hook h_read, h_write, h_block, h_prot, h_unmap, h_intr;
 		bool stopped;
 
 		bool ignore_next_block;
