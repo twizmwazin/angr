@@ -11,6 +11,9 @@ import re
 import unittest
 from unittest import mock
 
+import archinfo
+import unicorn
+
 import angr
 from angr import claripy
 from angr import options as so
@@ -766,6 +769,65 @@ class TestUnicorn(unittest.TestCase):
             (successor,) = successors.successors
             result = successor.registers.load(fpu_reg, size=8)
             assert successor.solver.eval_one(result.raw_to_fp()) == 5.0
+
+    def test_native_uc(self):
+        uc_native = angr.unicornlib
+        arch = archinfo.ArchAMD64()
+        uc = uc_native.Uc(arch.uc_arch, arch.uc_mode)
+
+        # registers of every size are integers
+        uc.reg_write(arch.uc_regs["rax"], 0x1122334455667788)
+        assert uc.reg_read(arch.uc_regs["rax"]) == 0x1122334455667788
+        assert uc.reg_read(unicorn.x86_const.UC_X86_REG_EAX) == 0x55667788
+        uc.reg_write(arch.uc_regs["zmm3"], (0xAB << 504) | 0xCD)
+        assert uc.reg_read(arch.uc_regs["zmm3"]) == (0xAB << 504) | 0xCD
+        uc.reg_write_x86_fpr(unicorn.x86_const.UC_X86_REG_FP0, 0x8000000000000000, 0x3FFF)
+        assert uc.reg_read_x86_fpr(unicorn.x86_const.UC_X86_REG_FP0) == (0x8000000000000000, 0x3FFF)
+        uc.msr_write(0xC0000100, 0x7000)
+        assert uc.msr_read(0xC0000100) == 0x7000
+        # a register that unicorn does not implement reads as zero
+        uc.reg_write(arch.uc_regs["k0"], 0xFF)
+        assert uc.reg_read(arch.uc_regs["k0"]) == 0
+
+        # errors of unicorn are exceptions that carry its error code
+        uc.mem_map(0x1000, 0x1000)
+        with self.assertRaises(uc_native.UcError) as caught:
+            uc.mem_map(0x1000, 0x1000)
+        assert caught.exception.errno == unicorn.UC_ERR_MAP
+
+        # memory that is mapped by reference is shared with unicorn
+        # syscall; mov byte ptr [rip + 0x100], 0x42; nop
+        page = bytearray(bytes.fromhex("0f05 c6050001000042 90").ljust(0x1000, b"\x90"))
+        uc.mem_map_ptr(0x4000, 0x1000, unicorn.UC_PROT_ALL, page)
+        syscalls = []
+        handle = uc.hook_add_insn(
+            unicorn.x86_const.UC_X86_INS_SYSCALL, lambda: syscalls.append(uc.reg_read(arch.uc_regs["rip"]))
+        )
+        uc.emu_start(0x4000, 0x400A)
+        assert syscalls == [0x4000]
+        assert page[0x109] == 0x42
+        assert uc.mem_read(0x4109, 1) == b"\x42"
+
+        # a hook is gone once deleted
+        uc.hook_del(handle)
+        uc.emu_start(0x4000, 0x400A)
+        assert syscalls == [0x4000]
+
+        # an exception in a hook stops the emulation where it is
+        def fail():
+            raise ValueError("raised in a hook")
+
+        uc.hook_add_insn(unicorn.x86_const.UC_X86_INS_SYSCALL, fail)
+        raised = []
+        with mock.patch("sys.unraisablehook", lambda unraisable: raised.append(unraisable.exc_type)):
+            uc.emu_start(0x4000, 0x400A)
+        assert raised == [ValueError]
+        assert uc.reg_read(arch.uc_regs["rip"]) == 0x4002
+
+        # the CPU context moves to another instance
+        other = uc_native.Uc(arch.uc_arch, arch.uc_mode)
+        other.context_restore(uc.context_save())
+        assert other.reg_read(arch.uc_regs["rax"]) == 0x1122334455667788
 
     def test_registers_survive_an_untranslatable_first_block(self):
         # mov eax, 0x11223344; mov ecx, 0x88776655; ret

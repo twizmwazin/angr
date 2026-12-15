@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import binascii
 import copy
-import ctypes
 import itertools
 import logging
 import threading
@@ -82,7 +81,7 @@ def _unicorn_cpuid(uc_arch: int, uc_mode: int, cr4: int, leaf: int, subleaf: int
     key = (uc_arch, uc_mode, cr4, leaf, subleaf)
     if key not in _cpuid_cache:
         const = unicorn.x86_const
-        uc = unicorn.Uc(uc_arch, uc_mode)
+        uc = unicornlib.Uc(uc_arch, uc_mode)
         uc.mem_map(0x1000, 0x1000)
         uc.mem_write(0x1000, b"\x0f\xa2")
         uc.reg_write(const.UC_X86_REG_CR4, cr4)
@@ -99,7 +98,7 @@ def _unicorn_cpuid(uc_arch: int, uc_mode: int, cr4: int, leaf: int, subleaf: int
 
 
 class Uniwrapper:
-    """Wrapper around unicorn.Uc that tracks mapped memory and hooks."""
+    """Wrapper around unicornlib.Uc that tracks mapped memory and hooks."""
 
     # pylint: disable=missing-class-docstring
     def __init__(self, arch, cache_key, thumb=False):
@@ -110,15 +109,26 @@ class Uniwrapper:
         self.wrapped_hooks = set()
         self.id = next(_unicounter)
         self._uc_mode = arch.uc_mode_thumb if thumb else arch.uc_mode
-        self._uc = unicorn.Uc(arch.uc_arch, self._uc_mode)
+        self._uc = unicornlib.Uc(arch.uc_arch, self._uc_mode)
 
     def __getattr__(self, name):
         # Delegate attribute access to the underlying Uc instance
         return getattr(self._uc, name)
 
-    def hook_add(self, htype, callback, user_data=None, begin=1, end=0, aux1=0, aux2=0):
-        h = self._uc.hook_add(htype, callback, user_data=user_data, begin=begin, end=end, aux1=aux1, aux2=aux2)
-        # l.debug("Hook: %s,%s -> %s", htype, callback.__name__, h)
+    @property
+    def native(self) -> unicornlib.Uc:
+        """The instance of unicorn, which a native state runs in."""
+        return self._uc
+
+    def hook_add_intr(self, callback):
+        h = self._uc.hook_add_intr(callback)
+        # l.debug("Hook: interrupts,%s -> %s", callback.__name__, h)
+        self.wrapped_hooks.add(h)
+        return h
+
+    def hook_add_insn(self, insn, callback):
+        h = self._uc.hook_add_insn(insn, callback)
+        # l.debug("Hook: instruction %s,%s -> %s", insn, callback.__name__, h)
         self.wrapped_hooks.add(h)
         return h
 
@@ -130,12 +140,12 @@ class Uniwrapper:
 
     def mem_map(self, addr, size, perms=7):
         # l.debug("Mapping %d bytes at %#x", size, addr)
-        m = self._uc.mem_map(addr, size, perms=perms)
+        m = self._uc.mem_map(addr, size, perms)
         self.wrapped_mapped.add((addr, size))
         return m
 
-    def mem_map_ptr(self, addr, size, perms, ptr):
-        m = self._uc.mem_map_ptr(addr, size, perms, ptr)
+    def mem_map_ptr(self, addr, size, perms, data):
+        m = self._uc.mem_map_ptr(addr, size, perms, data)
         self.wrapped_mapped.add((addr, size))
         return m
 
@@ -165,7 +175,7 @@ class Uniwrapper:
             return
         # angr does not keep every register in the state, so the new instance takes the CPU context of the old one
         context = self._uc.context_save()
-        self._uc = unicorn.Uc(self.arch.uc_arch, self._uc_mode)
+        self._uc = unicornlib.Uc(self.arch.uc_arch, self._uc_mode)
         self._uc.context_restore(context)
         self.wrapped_mapped.clear()
 
@@ -473,24 +483,20 @@ class Unicorn(SimStatePlugin, SupportsMerge):
         # l.debug('adding native hooks')
         self._uc_state.hook()  # prefer to use native hooks
 
-        self.uc.hook_add(unicorn.UC_HOOK_MEM_UNMAPPED, self._hook_mem_unmapped, None, 1)
+        # accesses to unmapped memory reach _hook_mem_unmapped through the map callback of the native state
 
         arch = self.state.arch.qemu_name
         if self.hide_hypervisor and arch in ("x86_64", "i386"):
-            self.uc.hook_add(unicorn.UC_HOOK_INSN, self._hook_cpuid_x86, None, aux1=self._uc_const.UC_X86_INS_CPUID)
+            self.uc.hook_add_insn(self._uc_const.UC_X86_INS_CPUID, self._hook_cpuid_x86)
         if arch == "x86_64":
-            self.uc.hook_add(unicorn.UC_HOOK_INTR, self._hook_intr_x86, None, 1, 0)
-            self.uc.hook_add(
-                unicorn.UC_HOOK_INSN, self._hook_syscall_x86_64, None, aux1=self._uc_const.UC_X86_INS_SYSCALL
-            )
+            self.uc.hook_add_intr(self._hook_intr_x86)
+            self.uc.hook_add_insn(self._uc_const.UC_X86_INS_SYSCALL, self._hook_syscall_x86_64)
         elif arch == "i386":
-            self.uc.hook_add(unicorn.UC_HOOK_INTR, self._hook_intr_x86, None, 1, 0)
+            self.uc.hook_add_intr(self._hook_intr_x86)
             # without a hook, Unicorn enters ring 0 at the address in the SYSENTER MSR
-            self.uc.hook_add(
-                unicorn.UC_HOOK_INSN, self._hook_sysenter_i386, None, aux1=self._uc_const.UC_X86_INS_SYSENTER
-            )
+            self.uc.hook_add_insn(self._uc_const.UC_X86_INS_SYSENTER, self._hook_sysenter_i386)
         elif arch == "mips" or arch == "mipsel":
-            self.uc.hook_add(unicorn.UC_HOOK_INTR, self._hook_intr_mips, None, 1, 0)
+            self.uc.hook_add_intr(self._hook_intr_mips)
         elif arch == "arm":
             # EDG says: Unicorn's ARM support has no concept of interrupts.
             # This is because interrupts are not a part of the ARM ISA per se, and interrupt controllers
@@ -500,20 +506,21 @@ class Unicorn(SimStatePlugin, SupportsMerge):
         else:
             raise SimUnicornUnsupport
 
-    def _hook_intr_mips(self, uc, intno, user_data):
-        self.trap_ip = self.uc.reg_read(unicorn.mips_const.UC_MIPS_REG_PC)
+    def _hook_intr_mips(self, intno):
+        uc = self.uc
+        self.trap_ip = uc.reg_read(unicorn.mips_const.UC_MIPS_REG_PC)
 
         if intno == 17:  # EXCP_SYSCALL
             sysno = uc.reg_read(self._uc_regs["v0"])
             pc = uc.reg_read(self._uc_regs["pc"])
             l.debug("hit sys_%d at %#x", sysno, pc)
             self._syscall_pc = pc
-            self._handle_syscall(uc, user_data)
+            self._handle_syscall()
         else:
             l.warning("unhandled interrupt %d", intno)
             self._uc_state.stop(StopReason.STOP_ERROR)
 
-    def _hook_intr_x86(self, uc, intno, user_data):
+    def _hook_intr_x86(self, intno):
         if self._uc_state.is_interrupt_handled():
             return
 
@@ -528,9 +535,9 @@ class Unicorn(SimStatePlugin, SupportsMerge):
             self._uc_state.stop(StopReason.STOP_ZERO_DIV)
         elif intno == 0x80:
             if self.state.arch.bits == 32:
-                self._hook_syscall_i386(uc, user_data)
+                self._hook_syscall_i386()
             else:
-                self._hook_syscall_x86_64(uc, user_data)
+                self._hook_syscall_x86_64()
         elif intno == 1:
             # Interrupt 1 is the debug exception of a single step. We stop and let the caller handle the exception.
             self._uc_state.stop(StopReason.STOP_ERROR)
@@ -538,34 +545,37 @@ class Unicorn(SimStatePlugin, SupportsMerge):
             l.warning("unhandled interrupt %d", intno)
             self._uc_state.stop(StopReason.STOP_ERROR)
 
-    def _hook_syscall_x86_64(self, uc, user_data):
+    def _hook_syscall_x86_64(self):
+        uc = self.uc
         sysno = uc.reg_read(self._uc_regs["rax"])
         pc = uc.reg_read(self._uc_regs["rip"])
         l.debug("hit sys_%d at %#x", sysno, pc)
         self._syscall_pc = pc + 2  # skip syscall instruction
-        self._handle_syscall(uc, user_data)
+        self._handle_syscall()
 
-    def _hook_syscall_i386(self, uc, user_data):
+    def _hook_syscall_i386(self):
+        uc = self.uc
         sysno = uc.reg_read(self._uc_regs["eax"])
         pc = uc.reg_read(self._uc_regs["eip"])
         l.debug("hit sys_%d at %#x", sysno, pc)
         self._syscall_pc = pc
         if not self._quick_syscall(sysno):
-            self._handle_syscall(uc, user_data)
+            self._handle_syscall()
 
-    def _hook_sysenter_i386(self, uc, user_data):  # pylint:disable=unused-argument
-        pc = uc.reg_read(self._uc_regs["eip"])
+    def _hook_sysenter_i386(self):
+        pc = self.uc.reg_read(self._uc_regs["eip"])
         l.debug("hit sysenter at %#x", pc)
         self._syscall_pc = pc + 2  # skip the sysenter instruction
         self.jumpkind = "Ijk_Sys_sysenter"
         self._uc_state.stop(StopReason.STOP_SYSCALL)
 
-    def _hook_cpuid_x86(self, uc, user_data) -> int:  # pylint:disable=unused-argument
+    def _hook_cpuid_x86(self) -> bool:
         """
         Execute a `cpuid` instruction with the values of Unicorn, but report that no hypervisor is present.
 
-        :return: 1, which tells Unicorn to skip its own implementation of the instruction.
+        :return: True, which tells Unicorn to skip its own implementation of the instruction.
         """
+        uc = self.uc
         const = self._uc_const
         leaf = uc.reg_read(const.UC_X86_REG_EAX)
         subleaf = uc.reg_read(const.UC_X86_REG_ECX)
@@ -577,7 +587,7 @@ class Unicorn(SimStatePlugin, SupportsMerge):
         uc.reg_write(const.UC_X86_REG_EBX, ebx)
         uc.reg_write(const.UC_X86_REG_ECX, ecx)
         uc.reg_write(const.UC_X86_REG_EDX, edx)
-        return 1
+        return True
 
     def _quick_syscall(self, sysno):
         if sysno in self.syscall_hooks:
@@ -585,7 +595,7 @@ class Unicorn(SimStatePlugin, SupportsMerge):
             return True
         return False
 
-    def _handle_syscall(self, uc, user_data):  # pylint:disable=unused-argument
+    def _handle_syscall(self):
         # unicorn does not support syscall, we should giveup emulation
         # and send back to SimProcedure. (ignore is always False)
         l.info("stop emulation")
@@ -665,7 +675,7 @@ class Unicorn(SimStatePlugin, SupportsMerge):
         l.debug("... denied")
         return None
 
-    def _hook_mem_unmapped(self, uc, access, address, size, value, user_data):  # pylint:disable=unused-argument
+    def _hook_mem_unmapped(self, access, address, size, value):  # pylint:disable=unused-argument
         """
         This callback is called when unicorn needs to access data that's not yet present in memory.
         """
@@ -691,8 +701,8 @@ class Unicorn(SimStatePlugin, SupportsMerge):
             except SimSegfaultError:
                 self._uc_state.stop(StopReason.STOP_SEGFAULT)
                 return False
-            except unicorn.UcError as e:
-                if e.errno != 11:
+            except unicornlib.UcError as e:
+                if e.errno != unicorn.UC_ERR_MAP:
                     self.error = str(e)
                     self._uc_state.stop(StopReason.STOP_ERROR)
                     return False
@@ -728,17 +738,14 @@ class Unicorn(SimStatePlugin, SupportsMerge):
         if bitmap.readonly:
             # old-style mapping, do it via copy
             self.uc.mem_map(addr, 0x1000, perm)
-            # unicorn's own mem_write only takes bytes, which would be another copy of the page
-            err = self._uc_state.mem_write(addr, data)
-            if err != unicorn.UC_ERR_OK:
-                raise unicorn.UcError(err)
+            self.uc.mem_write(addr, data)
             self._mapped += 1
             self._uc_state.activate_page(addr, bitmap)
         else:
             # new-style mapping, do it directly
-            # unicorn's own bindings are ctypes and want the address of the page; the native state then keeps the
-            # page and its bitmap alive for as long as it runs
-            self.uc.mem_map_ptr(addr, 0x1000, perm, ctypes.addressof(ctypes.c_char.from_buffer(data)))
+            # unicorn keeps the page alive for as long as it is mapped, and the native state the page and its
+            # bitmap for as long as it runs
+            self.uc.mem_map_ptr(addr, 0x1000, perm, data)
             self._mapped += 1
             self._uc_state.activate_page(addr, bitmap, data)
 
@@ -815,12 +822,11 @@ class Unicorn(SimStatePlugin, SupportsMerge):
         else:
             simos_val = SimOSEnum.SIMOS_OTHER
 
-        # tricky: using unicorn handle from unicorn.Uc object
         handle_symb_addrs = options.UNICORN_HANDLE_SYMBOLIC_ADDRESSES in self.state.options
         handle_symb_conds = options.UNICORN_HANDLE_SYMBOLIC_CONDITIONS in self.state.options
         handle_symbolic_syscalls = options.UNICORN_HANDLE_SYMBOLIC_SYSCALLS in self.state.options
         self._uc_state = unicornlib.State(
-            self.uc._uch.value,
+            self.uc.native,
             simos_val,
             handle_symb_addrs,
             handle_symb_conds,
@@ -888,9 +894,7 @@ class Unicorn(SimStatePlugin, SupportsMerge):
                 self._uc_state.set_ucproc(addr, type(proc).__name__.split(".")[-1])
 
         # set memory map callback so we can call it explicitly
-        self._uc_state.set_map_callback(
-            lambda access, address, size, value: self._hook_mem_unmapped(None, access, address, size, value, None)
-        )
+        self._uc_state.set_map_callback(self._hook_mem_unmapped)
 
         # activate gdt page, which was written/mapped during set_regs
         if self.gdt is not None:
@@ -1024,7 +1028,7 @@ class Unicorn(SimStatePlugin, SupportsMerge):
             ):
                 l.warning("Emulation touched fake GDT at %#x, discarding changes", unicorn_obj.gdt.addr)
             else:
-                s = bytes(self.uc.mem_read(address, length))
+                s = self.uc.mem_read(address, length)
                 l.debug("...changed memory: [%#x, %#x] = %s", address, address + length, binascii.hexlify(s))
                 state.memory.store(address, s)
 
@@ -1214,7 +1218,7 @@ class Unicorn(SimStatePlugin, SupportsMerge):
                     if sign:
                         exponent |= 0x8000
 
-                    uc.reg_write(uc_offset, (mantissa, exponent))
+                    uc.reg_write_x86_fpr(uc_offset, mantissa, exponent)
 
                 uc_offset += 1
                 vex_offset += 8
@@ -1256,7 +1260,7 @@ class Unicorn(SimStatePlugin, SupportsMerge):
 
         uc.mem_map(gdt.addr, gdt.limit)
         uc.mem_write(gdt.addr + 8, gdt.table)
-        uc.reg_write(self._uc_const.UC_X86_REG_GDTR, (0, gdt.addr, gdt.limit, 0x0))
+        uc.reg_write_x86_mmr(self._uc_const.UC_X86_REG_GDTR, 0, gdt.addr, gdt.limit, 0x0)
 
         uc.reg_write(self._uc_const.UC_X86_REG_CS, gdt.cs)
         uc.reg_write(self._uc_const.UC_X86_REG_DS, gdt.ds)
@@ -1355,7 +1359,7 @@ class Unicorn(SimStatePlugin, SupportsMerge):
                 else:
                     state.registers.store(vex_tag_offset, 1, size=1)
 
-                    mantissa, exponent = self.uc.reg_read(uc_offset)
+                    mantissa, exponent = self.uc.reg_read_x86_fpr(uc_offset)
                     sign = bool(exponent & 0x8000)
                     exponent = exponent & 0x7FFF
                     if exponent not in {0, 0x7FFF}:  # normal value

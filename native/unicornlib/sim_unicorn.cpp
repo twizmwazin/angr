@@ -34,7 +34,7 @@ State::State(uc_engine *_uc, simos_t curr_os, bool symb_addrs, bool symb_cond, b
   uc(_uc), simos(curr_os), handle_symbolic_addrs(symb_addrs), handle_symbolic_conditions(symb_cond),
   handle_symbolic_syscalls(symb_syscalls) {
 	hooked = false;
-	h_read = h_write = h_block = h_prot = h_intr = 0;
+	h_read = h_write = h_block = h_prot = h_unmap = h_intr = 0;
 	max_steps = cur_steps = 0;
 	stopped = true;
 	stop_details.stop_reason = STOP_NOSTART;
@@ -70,6 +70,7 @@ void State::hook() {
 	uc_hook_add(uc, &h_write, UC_HOOK_MEM_WRITE, (void *)hook_mem_write, this, 1, 0);
 	uc_hook_add(uc, &h_block, UC_HOOK_BLOCK, (void *)hook_block, this, 1, 0);
 	uc_hook_add(uc, &h_prot, UC_HOOK_MEM_PROT, (void *)hook_mem_prot, this, 1, 0);
+	uc_hook_add(uc, &h_unmap, UC_HOOK_MEM_UNMAPPED, (void *)hook_mem_unmapped, this, 1, 0);
 	uc_hook_add(uc, &h_intr, UC_HOOK_INTR, (void *)hook_intr, this, 1, 0);
 
 	hooked = true;
@@ -83,10 +84,11 @@ void State::unhook() {
 	uc_hook_del(uc, h_write);
 	uc_hook_del(uc, h_block);
 	uc_hook_del(uc, h_prot);
+	uc_hook_del(uc, h_unmap);
 	uc_hook_del(uc, h_intr);
 
 	hooked = false;
-	h_read = h_write = h_block = h_prot = h_intr = 0;
+	h_read = h_write = h_block = h_prot = h_unmap = h_intr = 0;
 }
 
 uc_err State::start(address_t pc, uint64_t step) {
@@ -2739,6 +2741,12 @@ static void hook_intr(uc_engine *uc, uint32_t intno, void *user_data) {
 			}
 		}
 	}
+}
+
+static bool hook_mem_unmapped(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t value, void *user_data) {
+	// every page is for angr to map
+	State *state = (State *)user_data;
+	return state->py_mem_callback && state->py_mem_callback(type, address, size, value);
 }
 
 static bool hook_mem_prot(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t value, void *user_data) {
