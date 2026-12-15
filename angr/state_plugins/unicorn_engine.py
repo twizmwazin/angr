@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import binascii
 import copy
-import ctypes
 import itertools
 import logging
 import threading
@@ -82,7 +81,7 @@ def _unicorn_cpuid(uc_arch: int, uc_mode: int, cr4: int, leaf: int, subleaf: int
     key = (uc_arch, uc_mode, cr4, leaf, subleaf)
     if key not in _cpuid_cache:
         const = unicorn.x86_const
-        uc = unicorn.Uc(uc_arch, uc_mode)
+        uc = unicornlib.Uc(uc_arch, uc_mode)
         uc.mem_map(0x1000, 0x1000)
         uc.mem_write(0x1000, b"\x0f\xa2")
         uc.reg_write(const.UC_X86_REG_CR4, cr4)
@@ -99,7 +98,7 @@ def _unicorn_cpuid(uc_arch: int, uc_mode: int, cr4: int, leaf: int, subleaf: int
 
 
 class Uniwrapper:
-    """Wrapper around unicorn.Uc that tracks mapped memory and hooks."""
+    """Wrapper around unicornlib.Uc that tracks mapped memory and hooks."""
 
     # pylint: disable=missing-class-docstring
     def __init__(self, arch, cache_key, thumb=False):
@@ -110,14 +109,14 @@ class Uniwrapper:
         self.wrapped_hooks = set()
         self.id = next(_unicounter)
         self._uc_mode = arch.uc_mode_thumb if thumb else arch.uc_mode
-        self._uc = unicorn.Uc(arch.uc_arch, self._uc_mode)
+        self._uc = unicornlib.Uc(arch.uc_arch, self._uc_mode)
 
     def __getattr__(self, name):
         # Delegate attribute access to the underlying Uc instance
         return getattr(self._uc, name)
 
-    def hook_add(self, htype, callback, user_data=None, begin=1, end=0, aux1=0, aux2=0):
-        h = self._uc.hook_add(htype, callback, user_data=user_data, begin=begin, end=end, aux1=aux1, aux2=aux2)
+    def hook_add(self, htype, callback, user_data=None, begin=1, end=0, aux1=0):
+        h = self._uc.hook_add(htype, callback, user_data=user_data, begin=begin, end=end, aux1=aux1)
         # l.debug("Hook: %s,%s -> %s", htype, callback.__name__, h)
         self.wrapped_hooks.add(h)
         return h
@@ -165,7 +164,7 @@ class Uniwrapper:
             return
         # angr does not keep every register in the state, so the new instance takes the CPU context of the old one
         context = self._uc.context_save()
-        self._uc = unicorn.Uc(self.arch.uc_arch, self._uc_mode)
+        self._uc = unicornlib.Uc(self.arch.uc_arch, self._uc_mode)
         self._uc.context_restore(context)
         self.wrapped_mapped.clear()
 
@@ -694,7 +693,7 @@ class Unicorn(SimStatePlugin, SupportsMerge):
             except SimSegfaultError:
                 self._uc_state.stop(StopReason.STOP_SEGFAULT)
                 return False
-            except unicorn.UcError as e:
+            except unicornlib.UcError as e:
                 if e.errno != 11:
                     self.error = str(e)
                     self._uc_state.stop(StopReason.STOP_ERROR)
@@ -731,17 +730,14 @@ class Unicorn(SimStatePlugin, SupportsMerge):
         if bitmap.readonly:
             # old-style mapping, do it via copy
             self.uc.mem_map(addr, 0x1000, perm)
-            # unicorn's own mem_write only takes bytes, which would be another copy of the page
-            err = self._uc_state.mem_write(addr, data)
-            if err != unicorn.UC_ERR_OK:
-                raise unicorn.UcError(err)
+            self.uc.mem_write(addr, data)
             self._mapped += 1
             self._uc_state.activate_page(addr, bitmap)
         else:
             # new-style mapping, do it directly
-            # unicorn's own bindings are ctypes and want the address of the page; the native state then keeps the
-            # page and its bitmap alive for as long as it runs
-            self.uc.mem_map_ptr(addr, 0x1000, perm, ctypes.addressof(ctypes.c_char.from_buffer(data)))
+            # unicorn keeps the page alive for as long as it is mapped, and the native state the page and its
+            # bitmap for as long as it runs
+            self.uc.mem_map_ptr(addr, 0x1000, perm, data)
             self._mapped += 1
             self._uc_state.activate_page(addr, bitmap, data)
 
@@ -818,12 +814,11 @@ class Unicorn(SimStatePlugin, SupportsMerge):
         else:
             simos_val = SimOSEnum.SIMOS_OTHER
 
-        # tricky: using unicorn handle from unicorn.Uc object
         handle_symb_addrs = options.UNICORN_HANDLE_SYMBOLIC_ADDRESSES in self.state.options
         handle_symb_conds = options.UNICORN_HANDLE_SYMBOLIC_CONDITIONS in self.state.options
         handle_symbolic_syscalls = options.UNICORN_HANDLE_SYMBOLIC_SYSCALLS in self.state.options
         self._uc_state = unicornlib.State(
-            self.uc._uch.value,
+            self.uc._uc,
             simos_val,
             handle_symb_addrs,
             handle_symb_conds,

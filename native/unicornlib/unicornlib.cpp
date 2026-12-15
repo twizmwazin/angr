@@ -12,8 +12,12 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
+#include <map>
+#include <memory>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -76,16 +80,280 @@ void check_size(const Bytes &bytes, size_t min_size, const char *what) {
 	}
 }
 
-struct PyState: State {
+// An error that unicorn reported, raised in Python as unicornlib.UcError.
+struct UcError: std::exception {
+	uc_err err;
+
+	explicit UcError(uc_err err): err(err) {}
+
+	const char *what() const noexcept override {
+		return uc_strerror(err);
+	}
+};
+
+PyObject *uc_error_type = nullptr;
+
+// The byte order of the host, as int.from_bytes names it. Unicorn stores a register in that order.
+const char *host_byteorder() {
+	const uint16_t one = 1;
+	return *(const uint8_t *)&one ? "little" : "big";
+}
+
+inline void check(uc_err err) {
+	if (err != UC_ERR_OK) {
+		throw UcError(err);
+	}
+}
+
+// The CPU context of an engine, as uc_context_save copies it out.
+struct PyUcContext {
+	uc_context *context;
+
+	explicit PyUcContext(uc_context *context): context(context) {}
+	PyUcContext(const PyUcContext &) = delete;
+	PyUcContext &operator=(const PyUcContext &) = delete;
+
+	~PyUcContext() {
+		uc_context_free(context);
+	}
+};
+
+// An instance of unicorn, and everything of Python that it refers to.
+struct PyUc {
+	// A hook that calls into Python. Unicorn holds a pointer to this as the user data of the hook.
+	struct Hook {
+		PyUc *owner;
+		nb::object callback;
+		nb::object user_data;
+	};
+
+	uc_engine *uc = nullptr;
+	uc_arch arch;
+	std::unordered_map<uc_hook, std::unique_ptr<Hook>> hooks;
+	// the buffers that mem_map_ptr mapped, by the address they are mapped at
+	std::map<uint64_t, WritableBytes> mapped_buffers;
+
+	PyUc(int arch, int mode): arch((uc_arch)arch) {
+		if (!uc_open) {
+			throw std::runtime_error("unicorn is not available");
+		}
+		check(uc_open(this->arch, (uc_mode)mode, &uc));
+	}
+
+	// unicorn refers to the hooks of this object
+	PyUc(const PyUc &) = delete;
+	PyUc &operator=(const PyUc &) = delete;
+
+	~PyUc() {
+		// closing the engine drops its hooks and mappings, and only then can what they refer to go
+		uc_close(uc);
+	}
+
+	// Like the bindings of unicorn, the registers of x86 that are not integers are tuples.
+	bool is_x87(int regid) const {
+		return arch == UC_ARCH_X86 && ((regid >= UC_X86_REG_FP0 && regid <= UC_X86_REG_FP7)
+			|| (regid >= UC_X86_REG_ST0 && regid <= UC_X86_REG_ST7));
+	}
+
+	bool is_mmr(int regid) const {
+		return arch == UC_ARCH_X86 && (regid == UC_X86_REG_IDTR || regid == UC_X86_REG_GDTR
+			|| regid == UC_X86_REG_LDTR || regid == UC_X86_REG_TR);
+	}
+
+	nb::object reg_read(int regid) {
+		// Unicorn warns about a register that it does not implement, and leaves both the value and the size as
+		// they are: such a register reads as zero.
+		uint8_t buffer[MAX_REGISTER_BYTE_SIZE] = {};
+		size_t size = sizeof(buffer);
+		check(uc_reg_read2(uc, regid, buffer, &size));
+		if (is_x87(regid)) {
+			// 64 bits of mantissa, then 16 of sign and exponent
+			uint64_t mantissa;
+			uint16_t exponent;
+			memcpy(&mantissa, buffer, sizeof(mantissa));
+			memcpy(&exponent, buffer + sizeof(mantissa), sizeof(exponent));
+			return nb::make_tuple(mantissa, exponent);
+		}
+		if (is_mmr(regid)) {
+			uc_x86_mmr mmr;
+			memcpy(&mmr, buffer, sizeof(mmr));
+			return nb::make_tuple(mmr.selector, mmr.base, mmr.limit, mmr.flags);
+		}
+		return nb::handle((PyObject *)&PyLong_Type).attr("from_bytes")(
+			nb::bytes((const char *)buffer, size), host_byteorder());
+	}
+
+	void reg_write(int regid, nb::object value) {
+		if (is_x87(regid)) {
+			auto [mantissa, exponent] = nb::cast<std::pair<uint64_t, uint16_t>>(value);
+			uint8_t buffer[sizeof(mantissa) + sizeof(exponent)];
+			size_t size = sizeof(buffer);
+			memcpy(buffer, &mantissa, sizeof(mantissa));
+			memcpy(buffer + sizeof(mantissa), &exponent, sizeof(exponent));
+			check(uc_reg_write2(uc, regid, buffer, &size));
+			return;
+		}
+		if (is_mmr(regid)) {
+			uc_x86_mmr mmr;
+			memset(&mmr, 0, sizeof(mmr));
+			std::tie(mmr.selector, mmr.base, mmr.limit, mmr.flags) =
+				nb::cast<std::tuple<uint16_t, uint64_t, uint32_t, uint32_t>>(value);
+			size_t size = sizeof(mmr);
+			check(uc_reg_write2(uc, regid, &mmr, &size));
+			return;
+		}
+		// unicorn only tells the size of a register along with its value
+		uint8_t buffer[MAX_REGISTER_BYTE_SIZE];
+		size_t size = sizeof(buffer);
+		check(uc_reg_read2(uc, regid, buffer, &size));
+		// like the registers themselves, wrap around rather than refuse a value that does not fit
+		nb::object mask = (nb::int_(1) << nb::int_(size * 8)) - nb::int_(1);
+		nb::bytes bytes = nb::cast<nb::bytes>((value & mask).attr("to_bytes")(size, host_byteorder()));
+		check(uc_reg_write2(uc, regid, bytes.c_str(), &size));
+	}
+
+	// Run a hook's callback, which takes this Uc first and the user data of the hook last, as with the bindings of
+	// unicorn. Hooks run underneath frames of C code that no exception may cross, so an exception stops the
+	// emulation and is reported as unraisable. Returns whether the callback returned.
+	template <typename F>
+	static bool run_hook(void *hook_data, F &&call) noexcept {
+		nb::gil_scoped_acquire gil;
+		Hook *hook = (Hook *)hook_data;
+		// the callback may delete its own hook
+		nb::object callback = hook->callback;
+		nb::object user_data = hook->user_data;
+		uc_engine *uc = hook->owner->uc;
+		nb::object self = nb::find(hook->owner);
+		if (!callback.is_valid() || !self.is_valid()) {
+			return false;
+		}
+		try {
+			call(callback, self, user_data);
+			return true;
+		}
+		catch (nb::python_error &e) {
+			e.discard_as_unraisable(callback);
+		}
+		catch (const std::exception &e) {
+			PyErr_SetString(PyExc_RuntimeError, e.what());
+			PyErr_WriteUnraisable(callback.ptr());
+		}
+		uc_emu_stop(uc);
+		return false;
+	}
+
+	static int truth(nb::object value) {
+		int result = PyObject_IsTrue(value.ptr());
+		if (result < 0) {
+			throw nb::python_error();
+		}
+		return result;
+	}
+
+	static void hook_intr(uc_engine *, uint32_t intno, void *hook_data) {
+		run_hook(hook_data, [&](nb::object &callback, nb::object &self, nb::object &user_data) {
+			callback(self, intno, user_data);
+		});
+	}
+
+	static void hook_insn(uc_engine *, void *hook_data) {
+		run_hook(hook_data, [&](nb::object &callback, nb::object &self, nb::object &user_data) {
+			callback(self, user_data);
+		});
+	}
+
+	static int hook_insn_cpuid(uc_engine *, void *hook_data) {
+		int skip = 0;
+		run_hook(hook_data, [&](nb::object &callback, nb::object &self, nb::object &user_data) {
+			skip = truth(callback(self, user_data));
+		});
+		return skip;
+	}
+
+	static bool hook_mem_invalid(uc_engine *, uc_mem_type type, uint64_t address, int size, int64_t value,
+	  void *hook_data) {
+		bool handled = false;
+		run_hook(hook_data, [&](nb::object &callback, nb::object &self, nb::object &user_data) {
+			handled = truth(callback(self, (int)type, address, size, value, user_data));
+		});
+		return handled;
+	}
+
+	uc_hook hook_add(int type, nb::object callback, nb::object user_data, uint64_t begin, uint64_t end, int aux1) {
+		auto hook = std::make_unique<Hook>(Hook{this, std::move(callback), std::move(user_data)});
+		uc_hook handle;
+		if (type == UC_HOOK_INTR) {
+			check(uc_hook_add(uc, &handle, type, (void *)hook_intr, hook.get(), begin, end));
+		} else if (type == UC_HOOK_INSN && aux1 == UC_X86_INS_CPUID) {
+			check(uc_hook_add(uc, &handle, type, (void *)hook_insn_cpuid, hook.get(), begin, end, aux1));
+		} else if (type == UC_HOOK_INSN && (aux1 == UC_X86_INS_SYSCALL || aux1 == UC_X86_INS_SYSENTER)) {
+			check(uc_hook_add(uc, &handle, type, (void *)hook_insn, hook.get(), begin, end, aux1));
+		} else if (type != 0 && (type & ~UC_HOOK_MEM_INVALID) == 0) {
+			check(uc_hook_add(uc, &handle, type, (void *)hook_mem_invalid, hook.get(), begin, end));
+		} else {
+			throw nb::value_error("unsupported kind of hook");
+		}
+		hooks[handle] = std::move(hook);
+		return handle;
+	}
+
+	void hook_del(uc_hook handle) {
+		auto hook = hooks.find(handle);
+		if (hook == hooks.end()) {
+			throw nb::key_error(std::to_string(handle).c_str());
+		}
+		// unicorn does not call a deleted hook again, not even when it is that hook that is running now
+		check(uc_hook_del(uc, handle));
+		hooks.erase(hook);
+	}
+};
+
+// Hook callbacks are typically bound methods of an object that owns a State, which in turn owns this: let the
+// garbage collector see that cycle.
+int uc_tp_traverse(PyObject *self, visitproc visit, void *arg) {
+	Py_VISIT(Py_TYPE(self));
+	if (!nb::inst_ready(self)) {
+		return 0;
+	}
+	for (auto &hook: nb::inst_ptr<PyUc>(self)->hooks) {
+		Py_VISIT(hook.second->callback.ptr());
+		Py_VISIT(hook.second->user_data.ptr());
+	}
+	return 0;
+}
+
+int uc_tp_clear(PyObject *self) {
+	for (auto &hook: nb::inst_ptr<PyUc>(self)->hooks) {
+		hook.second->callback.reset();
+		hook.second->user_data.reset();
+	}
+	return 0;
+}
+
+PyType_Slot uc_slots[] = {
+	{Py_tp_traverse, (void *)uc_tp_traverse},
+	{Py_tp_clear, (void *)uc_tp_clear},
+	{0, nullptr},
+};
+
+// Keeps the engine of a State alive. A base of PyState rather than a member, and the first one: the engine has to
+// be there before State is constructed and until after it is destroyed.
+struct UcReference {
+	nb::object uc_object;
+};
+
+struct PyState: UcReference, State {
 	// angr's callback for mapping pages; see State::py_mem_callback
 	nb::object map_callback;
 	// State keeps raw pointers into the memory of direct-mapped pages, their taint bitmaps and the bytes of file
 	// descriptors. Hold on to those buffers so that the memory cannot go away under it.
 	std::vector<Bytes> borrowed;
 
-	PyState(uintptr_t uc, simos_t simos, bool handle_symbolic_addrs, bool handle_symbolic_conditions,
+	PyState(nb::object uc, simos_t simos, bool handle_symbolic_addrs, bool handle_symbolic_conditions,
 	  bool handle_symbolic_syscalls):
-	  State((uc_engine *)uc, simos, handle_symbolic_addrs, handle_symbolic_conditions, handle_symbolic_syscalls) {
+	  UcReference{std::move(uc)},
+	  State(nb::cast<PyUc &>(uc_object).uc, simos, handle_symbolic_addrs, handle_symbolic_conditions,
+	  handle_symbolic_syscalls) {
 		py_mem_callback = [this](uc_mem_type type, uint64_t address, int size, int64_t value) {
 			return call_map_callback(type, address, size, value);
 		};
@@ -123,10 +391,12 @@ int state_tp_traverse(PyObject *self, visitproc visit, void *arg) {
 		return 0;
 	}
 	Py_VISIT(nb::inst_ptr<PyState>(self)->map_callback.ptr());
+	Py_VISIT(nb::inst_ptr<PyState>(self)->uc_object.ptr());
 	return 0;
 }
 
 int state_tp_clear(PyObject *self) {
+	// the engine stays: the state uses it until it is destroyed
 	nb::inst_ptr<PyState>(self)->map_callback.reset();
 	return 0;
 }
@@ -272,6 +542,107 @@ NB_MODULE(unicornlib, m) {
 	}
 	m.attr("available") = available;
 
+	uc_error_type = PyErr_NewException(
+		(nb::cast<std::string>(m.attr("__name__")) + ".UcError").c_str(), nullptr, nullptr);
+	if (!uc_error_type) {
+		throw nb::python_error();
+	}
+	// the uc_err of an error, which every instance sets
+	nb::handle(uc_error_type).attr("errno") = (int)UC_ERR_OK;
+	m.attr("UcError") = nb::handle(uc_error_type);
+	nb::register_exception_translator([](const std::exception_ptr &pointer, void *) {
+		try {
+			std::rethrow_exception(pointer);
+		}
+		catch (const UcError &e) {
+			nb::object error = nb::handle(uc_error_type)(e.what());
+			error.attr("errno") = (int)e.err;
+			PyErr_SetObject(uc_error_type, error.ptr());
+		}
+	});
+
+	nb::class_<PyUcContext>(m, "UcContext", "A copy of the CPU context of a Uc.");
+
+	nb::class_<PyUc>(m, "Uc", nb::type_slots(uc_slots), "An instance of unicorn.")
+		.def(nb::init<int, int>(), "arch"_a, "mode"_a, "Open unicorn for a uc_arch and uc_mode.")
+
+		// Registers
+		.def("reg_read", &PyUc::reg_read, "regid"_a, nb::sig("def reg_read(self, regid: int) -> typing.Any"),
+			"The value of a register: an integer, other than the (mantissa, exponent) of an x87 register and the "
+			"(selector, base, limit, flags) of a memory-management register of x86.")
+		.def("reg_write", &PyUc::reg_write, "regid"_a, "value"_a,
+			"Set a register to a value as reg_read returns it. An integer that does not fit the register wraps "
+			"around.")
+		.def("msr_read", [](PyUc &uc, uint32_t msr_id) {
+			uc_x86_msr msr = {msr_id, 0};
+			size_t size = sizeof(msr);
+			check(uc_reg_read2(uc.uc, UC_X86_REG_MSR, &msr, &size));
+			return msr.value;
+		}, "msr_id"_a, "The value of a model-specific register of x86.")
+		.def("msr_write", [](PyUc &uc, uint32_t msr_id, uint64_t value) {
+			uc_x86_msr msr = {msr_id, value};
+			size_t size = sizeof(msr);
+			check(uc_reg_write2(uc.uc, UC_X86_REG_MSR, &msr, &size));
+		}, "msr_id"_a, "value"_a)
+
+		// Memory
+		.def("mem_map", [](PyUc &uc, uint64_t address, uint64_t size, uint32_t perms) {
+			check(uc_mem_map(uc.uc, address, size, perms));
+		}, "address"_a, "size"_a, "perms"_a = (uint32_t)UC_PROT_ALL)
+		.def("mem_map_ptr", [](PyUc &uc, uint64_t address, uint64_t size, uint32_t perms, WritableBytes data) {
+			if (data.size() < size) {
+				throw nb::value_error("data is shorter than the mapping");
+			}
+			check(uc_mem_map_ptr(uc.uc, address, size, perms, data.data()));
+			uc.mapped_buffers.insert_or_assign(address, std::move(data));
+		}, "address"_a, "size"_a, "perms"_a, "data"_a,
+			"Map ``data`` itself as the memory at ``address``. It is kept alive until that memory is unmapped.")
+		.def("mem_unmap", [](PyUc &uc, uint64_t address, uint64_t size) {
+			check(uc_mem_unmap(uc.uc, address, size));
+			auto first = uc.mapped_buffers.lower_bound(address);
+			auto last = first;
+			while (last != uc.mapped_buffers.end() && last->first - address < size) {
+				++last;
+			}
+			uc.mapped_buffers.erase(first, last);
+		}, "address"_a, "size"_a)
+		.def("mem_read", [](PyUc &uc, uint64_t address, uint64_t size) {
+			std::vector<char> data(size);
+			check(uc_mem_read(uc.uc, address, data.data(), size));
+			return nb::bytes(data.data(), size);
+		}, "address"_a, "size"_a)
+		.def("mem_write", [](PyUc &uc, uint64_t address, Bytes data) {
+			check(uc_mem_write(uc.uc, address, data.data(), data.size()));
+		}, "address"_a, "data"_a, "Write ``data`` to memory, without copying it first.")
+
+		// Emulation
+		.def("emu_start", [](PyUc &uc, uint64_t begin, uint64_t until, uint64_t timeout, size_t count) {
+			// hooks call back into Python, each taking the GIL for itself
+			nb::gil_scoped_release release;
+			check(uc_emu_start(uc.uc, begin, until, timeout, count));
+		}, "begin"_a, "until"_a, "timeout"_a = 0, "count"_a = 0,
+			"Emulate from ``begin`` until reaching ``until``, or for ``timeout`` microseconds or ``count`` "
+			"instructions if those are not zero.")
+		.def("context_save", [](PyUc &uc) {
+			uc_context *context;
+			check(uc_context_alloc(uc.uc, &context));
+			auto result = std::make_unique<PyUcContext>(context);
+			check(uc_context_save(uc.uc, context));
+			return result.release();
+		}, nb::rv_policy::take_ownership)
+		.def("context_restore", [](PyUc &uc, const PyUcContext &context) {
+			check(uc_context_restore(uc.uc, context.context));
+		}, "context"_a, "Take on a CPU context, which may be that of another Uc of the same architecture and mode.")
+
+		// Hooks
+		.def("hook_add", &PyUc::hook_add, "htype"_a, "callback"_a, "user_data"_a.none() = nb::none(),
+			"begin"_a = 1, "end"_a = 0, "aux1"_a = 0,
+			"Call ``callback`` on interrupts (UC_HOOK_INTR), on the cpuid, syscall or sysenter instruction of x86 "
+			"that ``aux1`` names (UC_HOOK_INSN), or on invalid memory accesses (any of UC_HOOK_MEM_INVALID). It "
+			"takes what the bindings of unicorn pass for that kind of hook. An exception that it raises stops the "
+			"emulation and is reported as unraisable. Returns the handle of the hook.")
+		.def("hook_del", &PyUc::hook_del, "handle"_a);
+
 	nb::class_<memory_value_t>(m, "MemoryValue", "A byte of memory that a symbolic VEX statement depends on.")
 		.def_ro("address", &memory_value_t::address)
 		.def_ro("value", &memory_value_t::value)
@@ -299,10 +670,12 @@ NB_MODULE(unicornlib, m) {
 		.def_ro("register_values", &BlockDetails::register_values);
 
 	nb::class_<PyState>(m, "State", nb::type_slots(state_slots), "The native side of a run of a state in unicorn.")
-		.def(nb::init<uintptr_t, simos_t, bool, bool, bool>(),
-			"uc"_a, "simos"_a, "handle_symbolic_addrs"_a, "handle_symbolic_conditions"_a,
-			"handle_symbolic_syscalls"_a,
-			"``uc`` is the address of the uc_engine to run in, which has to outlive the state.")
+		.def("__init__", [](PyState *state, nb::handle_t<PyUc> uc, simos_t simos, bool handle_symbolic_addrs,
+		  bool handle_symbolic_conditions, bool handle_symbolic_syscalls) {
+			new (state) PyState(nb::borrow(uc), simos, handle_symbolic_addrs, handle_symbolic_conditions,
+				handle_symbolic_syscalls);
+		}, "uc"_a, "simos"_a, "handle_symbolic_addrs"_a, "handle_symbolic_conditions"_a,
+			"handle_symbolic_syscalls"_a, "``uc`` is the unicorn to run in, which the state keeps alive.")
 		.def("hook", [](PyState &state) { state.hook(); })
 		.def("unhook", [](PyState &state) { state.unhook(); })
 		.def("start", [](PyState &state, uint64_t pc, uint64_t step) {
@@ -351,10 +724,6 @@ NB_MODULE(unicornlib, m) {
 			state.page_activate(address, const_cast<uint8_t *>(taint.data()), nullptr);
 		}, "address"_a, "taint"_a,
 			"Start tracking the taint of the page at ``address``, which unicorn has a copy of. The bitmap is copied.")
-		.def("mem_write", [](PyState &state, address_t address, Bytes data) {
-			return (int)uc_mem_write(state.uc, address, data.data(), data.size());
-		}, "address"_a, "data"_a,
-			"Write ``data`` to unicorn's memory, without copying it first. Returns the uc_err of unicorn.")
 		.def("get_concrete_writes_to_reexecute", [](PyState &state) {
 			return std::vector<std::pair<uint64_t, uint8_t>>(
 				state.concrete_writes_to_reexecute.begin(), state.concrete_writes_to_reexecute.end());

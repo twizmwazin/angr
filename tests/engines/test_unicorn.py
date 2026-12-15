@@ -11,6 +11,9 @@ import re
 import unittest
 from unittest import mock
 
+import archinfo
+import unicorn
+
 import angr
 from angr import claripy
 from angr import options as so
@@ -766,6 +769,80 @@ class TestUnicorn(unittest.TestCase):
             (successor,) = successors.successors
             result = successor.registers.load(fpu_reg, size=8)
             assert successor.solver.eval_one(result.raw_to_fp()) == 5.0
+
+    def test_native_uc(self):
+        uc_native = angr.unicornlib
+        arch = archinfo.ArchAMD64()
+        uc = uc_native.Uc(arch.uc_arch, arch.uc_mode)
+
+        # registers of every size are integers, other than those that the bindings of unicorn have as tuples
+        uc.reg_write(arch.uc_regs["rax"], 0x1122334455667788)
+        assert uc.reg_read(arch.uc_regs["rax"]) == 0x1122334455667788
+        assert uc.reg_read(unicorn.x86_const.UC_X86_REG_EAX) == 0x55667788
+        uc.reg_write(arch.uc_regs["zmm3"], (0xAB << 504) | 0xCD)
+        assert uc.reg_read(arch.uc_regs["zmm3"]) == (0xAB << 504) | 0xCD
+        uc.reg_write(unicorn.x86_const.UC_X86_REG_FP0, (0x8000000000000000, 0x3FFF))
+        assert uc.reg_read(unicorn.x86_const.UC_X86_REG_FP0) == (0x8000000000000000, 0x3FFF)
+        uc.reg_write(unicorn.x86_const.UC_X86_REG_GDTR, (0, 0x5000, 0xFFF, 0))
+        assert uc.reg_read(unicorn.x86_const.UC_X86_REG_GDTR) == (0, 0x5000, 0xFFF, 0)
+        uc.msr_write(0xC0000100, 0x7000)
+        assert uc.msr_read(0xC0000100) == 0x7000
+        # a register that unicorn does not implement reads as zero
+        uc.reg_write(arch.uc_regs["k0"], 0xFF)
+        assert uc.reg_read(arch.uc_regs["k0"]) == 0
+
+        # errors of unicorn are exceptions that carry its error code
+        uc.mem_map(0x1000, 0x1000)
+        with self.assertRaises(uc_native.UcError) as caught:
+            uc.mem_map(0x1000, 0x1000)
+        assert caught.exception.errno == unicorn.UC_ERR_MAP
+
+        # memory that is mapped by reference is shared with unicorn
+        # syscall; mov byte ptr [rip + 0x100], 0x42; nop
+        page = bytearray(bytes.fromhex("0f05 c6050001000042 90").ljust(0x1000, b"\x90"))
+        uc.mem_map_ptr(0x4000, 0x1000, unicorn.UC_PROT_ALL, page)
+        syscalls = []
+        handle = uc.hook_add(
+            unicorn.UC_HOOK_INSN,
+            lambda hooked, user_data: syscalls.append((hooked.reg_read(arch.uc_regs["rip"]), user_data)),
+            "data",
+            aux1=unicorn.x86_const.UC_X86_INS_SYSCALL,
+        )
+        uc.emu_start(0x4000, 0x400A)
+        assert syscalls == [(0x4000, "data")]
+        assert page[0x109] == 0x42
+        assert uc.mem_read(0x4109, 1) == b"\x42"
+
+        # a hook is gone once deleted
+        uc.hook_del(handle)
+        uc.emu_start(0x4000, 0x400A)
+        assert syscalls == [(0x4000, "data")]
+
+        # an exception in a hook stops the emulation where it is
+        def fail(hooked, user_data):
+            raise ValueError("raised in a hook")
+
+        uc.hook_add(unicorn.UC_HOOK_INSN, fail, aux1=unicorn.x86_const.UC_X86_INS_SYSCALL)
+        raised = []
+        with mock.patch("sys.unraisablehook", lambda unraisable: raised.append(unraisable.exc_type)):
+            uc.emu_start(0x4000, 0x400A)
+        assert raised == [ValueError]
+        assert uc.reg_read(arch.uc_regs["rip"]) == 0x4002
+
+        # a hook of unmapped memory says whether it mapped it
+        def map_page(hooked, access, address, size, value, user_data):
+            hooked.mem_map(address & ~0xFFF, 0x1000)
+            return True
+
+        uc.hook_add(unicorn.UC_HOOK_MEM_UNMAPPED, map_page)
+        uc.mem_write(0x4002, bytes.fromhex("c6042500900000 42"))  # mov byte ptr [0x9000], 0x42
+        uc.emu_start(0x4002, 0x400A)
+        assert uc.mem_read(0x9000, 1) == b"\x42"
+
+        # the CPU context moves to another instance
+        other = uc_native.Uc(arch.uc_arch, arch.uc_mode)
+        other.context_restore(uc.context_save())
+        assert other.reg_read(arch.uc_regs["rax"]) == 0x1122334455667788
 
     def test_registers_survive_an_untranslatable_first_block(self):
         # mov eax, 0x11223344; mov ecx, 0x88776655; ret
