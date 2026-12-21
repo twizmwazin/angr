@@ -165,7 +165,9 @@ class ConstPropOptReverter(OptimizationPass):
             variable_map=variable_map_of(self.manager),
         )
 
-        for (call0, blk0, call1, blk1, arg_conflicts), _ in self._call_pair_targets:
+        for (call0_, blk0, call1_, blk1, arg_conflicts), _ in self._call_pair_targets:
+            # calls are immutable: these names follow the rewritten calls from one argument to the next
+            call0, call1 = call0_, call1_
             # attempt to do constant resolution for each argument that differs
             for i, args in arg_conflicts.items():
                 a0, a1 = args[:]
@@ -217,14 +219,17 @@ class ConstPropOptReverter(OptimizationPass):
 
                 _l.debug("Constant argument at position %d was resolved to symbolic arg %s", i, sym_arg)
                 const_call = calls[const_arg]
-                # Capture the containing block before mutating ``const_call`` below. the in-place ``.args =``
-                # assignment clears ``const_call``'s cached hash and invalidates the ``blks`` dict lookup that's keyed
-                # on it.
                 const_call_blk = blks[const_call]
                 const_arg_i = const_call.args.index(const_arg)
-                const_call.args = (*const_call.args[:const_arg_i], sym_arg, *const_call.args[const_arg_i + 1 :])
+                new_call = const_call.copy_with(
+                    args=(*const_call.args[:const_arg_i], sym_arg, *const_call.args[const_arg_i + 1 :])
+                )
                 # Rebuild the containing statement's call expression explicitly so the new args land in the block.
-                self._rewrite_call_in_block(const_call_blk, const_call)
+                self._rewrite_call_in_block(const_call_blk, new_call)
+                if const_call is call0:
+                    call0 = new_call
+                else:
+                    call1 = new_call
                 self.resolution = True
 
     #
@@ -385,7 +390,7 @@ class ConstPropOptReverter(OptimizationPass):
     def _rewrite_call_in_block(self, blk: Block, updated_call: Call) -> None:
         """
         Find the statement in ``blk`` whose call expression has the same ``idx`` as ``updated_call`` and rebuild it
-        with the mutated call.
+        with the updated call.
         """
         target_idx = updated_call.idx
         for i, stmt in enumerate(blk.statements):
