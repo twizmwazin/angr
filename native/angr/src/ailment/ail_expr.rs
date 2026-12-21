@@ -2595,22 +2595,6 @@ impl Expression {
 
 /// Field updates behind ``Expression.copy_with``. Not exposed to Python: expressions are immutable there.
 impl Expression {
-    fn set_idx(&mut self, v: i64) {
-        self.expr.header.idx = v;
-        self.expr.header.cached_hash.take();
-    }
-
-    fn set_bits(&mut self, v: u32) {
-        self.expr.header.bits = v;
-        self.expr.header.cached_hash.take();
-    }
-
-    fn set_tags(&mut self, value: Tags) -> PyResult<()> {
-        self.expr.header.tags = value;
-        self.expr.header.cached_hash.take();
-        Ok(())
-    }
-
     fn set_value(&mut self, new_value: Bound<'_, PyAny>) -> PyResult<()> {
         match &mut self.expr.inner {
             ExprInner::Const { value, .. } => {
@@ -4723,9 +4707,9 @@ impl Expression {
             for (key, value) in fields.iter() {
                 let name: String = key.extract()?;
                 match name.as_str() {
-                    "idx" => new.set_idx(value.extract()?),
-                    "bits" => new.set_bits(value.extract()?),
-                    "tags" => new.set_tags(value.extract()?)?,
+                    "idx" => new.expr.header.idx = value.extract()?,
+                    "bits" => new.expr.header.bits = value.extract()?,
+                    "tags" => new.expr.header.tags = value.extract()?,
                     "value" => new.set_value(value.extract()?)?,
                     "reg_offset" => new.set_reg_offset(value.extract()?)?,
                     "registers" => new.set_registers(value.extract()?)?,
@@ -4751,6 +4735,7 @@ impl Expression {
                 }
             }
         }
+        new.expr.header.cached_hash.take();
         Ok(new)
     }
 
