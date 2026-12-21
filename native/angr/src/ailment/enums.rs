@@ -36,7 +36,7 @@ impl VirtualVariableCategory {
     }
 
     #[getter]
-    fn name(&self) -> &'static str {
+    pub(crate) fn name(&self) -> &'static str {
         match self {
             Self::Register => "REGISTER",
             Self::Stack => "STACK",

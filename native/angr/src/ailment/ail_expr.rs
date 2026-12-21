@@ -609,8 +609,8 @@ impl ParameterOIdent {
     }
 }
 
-/// Materialize back to the Python representation. Inverse of
-/// [`OIdent::from_py`].
+/// Materialize back to the Python representation. Inverse of the
+/// [`FromPyObject`] impl below.
 impl<'py> IntoPyObject<'py> for &OIdent {
     type Target = PyAny;
     type Output = Bound<'py, PyAny>;
@@ -645,17 +645,27 @@ impl<'py> IntoPyObject<'py> for OIdent {
     }
 }
 
-impl OIdent {
-    /// Extract from a Python value using the surrounding ``category`` as
-    /// the dispatch key. Stack offsets are sign-normalized: large
-    /// unsigned values (e.g. ``2^64 - 8``) are reinterpreted as the
-    /// corresponding ``i64`` (``-8``).
-    pub fn from_py(obj: &Bound<'_, PyAny>, category: VirtualVariableCategory) -> PyResult<Self> {
-        if obj.is_none() {
-            return Ok(Self::None);
-        }
-        // Helper: extract a signed i64 from a Python int that may have
-        // been stored as a large unsigned value (legacy stack offsets).
+/// Extract from the Python representation. Inverse of the
+/// [`IntoPyObject`] impls above; the variant is chosen from the shape of
+/// the value alone:
+///
+/// | Python value                              | OIdent variant        |
+/// |-------------------------------------------|-----------------------|
+/// | ``None``                                  | ``OIdent::None``      |
+/// | ``int``                                   | ``OIdent::Int``       |
+/// | ``(VirtualVariableCategory, payload)``    | ``OIdent::Parameter`` |
+/// | any other ``tuple`` of ``int``            | ``OIdent::RegList``   |
+///
+/// Integers are sign-normalized: large unsigned values (e.g. ``2^64 - 8``,
+/// a legacy stack offset) are reinterpreted as the corresponding ``i64``
+/// (``-8``). Use [`OIdent::check_category`] to validate the result against
+/// the surrounding ``category``.
+impl<'py> FromPyObject<'_, 'py> for OIdent {
+    type Error = PyErr;
+
+    fn extract(obj: Borrowed<'_, 'py, PyAny>) -> Result<Self, Self::Error> {
+        // Extract a signed i64 from a Python int that may have been stored
+        // as a large unsigned value (legacy stack offsets).
         fn signed(obj: &Bound<'_, PyAny>) -> PyResult<i64> {
             if let Ok(v) = obj.extract::<i64>() {
                 return Ok(v);
@@ -666,66 +676,79 @@ impl OIdent {
             let big: i128 = obj.extract()?;
             Ok(big as i64)
         }
-        fn extract_reg_list(t: &Bound<'_, PyTuple>) -> PyResult<Vec<i64>> {
-            let mut out = Vec::with_capacity(t.len());
-            for x in t.iter() {
-                out.push(x.extract::<i64>()?);
-            }
-            Ok(out)
+        fn reg_list(t: &Bound<'_, PyTuple>) -> PyResult<Vec<i64>> {
+            t.iter().map(|x| x.extract::<i64>()).collect()
         }
-        match category {
-            VirtualVariableCategory::Register
-            | VirtualVariableCategory::Memory
-            | VirtualVariableCategory::Tmp => Ok(Self::Int(obj.extract::<i64>()?)),
-            VirtualVariableCategory::Stack => Ok(Self::Int(signed(obj)?)),
-            VirtualVariableCategory::ComboRegister => {
-                let t = obj.cast::<PyTuple>().map_err(|_| {
-                    PyTypeError::new_err("COMBO_REGISTER oident must be a tuple of int")
-                })?;
-                Ok(Self::RegList(extract_reg_list(t)?))
-            }
-            VirtualVariableCategory::Parameter => {
-                let t = obj.cast::<PyTuple>().map_err(|_| {
-                    PyTypeError::new_err(
-                        "PARAMETER oident must be a 2-tuple (inner_category, inner_payload)",
-                    )
-                })?;
-                if t.len() != 2 {
-                    return Err(PyTypeError::new_err(
-                        "PARAMETER oident tuple must have exactly 2 elements",
-                    ));
+
+        if obj.is_none() {
+            return Ok(Self::None);
+        }
+        let Ok(t) = obj.cast::<PyTuple>() else {
+            return signed(&obj).map(Self::Int).map_err(|_| {
+                PyTypeError::new_err("oident must be None, an int, or a tuple")
+            });
+        };
+        // A 2-tuple led by a category instance is a PARAMETER payload;
+        // every other tuple is a COMBO_REGISTER offset list.
+        if t.len() == 2
+            && let Ok(inner_cat) = t.get_item(0)?.cast::<VirtualVariableCategory>()
+        {
+            let inner_cat = *inner_cat.borrow();
+            let inner_payload = t.get_item(1)?;
+            let inner = match inner_cat {
+                VirtualVariableCategory::Register => {
+                    ParameterOIdent::Register(inner_payload.extract::<i64>()?)
                 }
-                let inner_cat: VirtualVariableCategory =
-                    t.get_item(0)?.extract().map_err(|e: PyErr| {
-                        PyTypeError::new_err(format!("PARAMETER oident inner category: {}", e))
+                VirtualVariableCategory::Stack => ParameterOIdent::Stack(signed(&inner_payload)?),
+                VirtualVariableCategory::ComboRegister => {
+                    let tt = inner_payload.cast::<PyTuple>().map_err(|_| {
+                        PyTypeError::new_err(
+                            "PARAMETER+COMBO_REGISTER inner payload must be a tuple of int",
+                        )
                     })?;
-                let inner_payload = t.get_item(1)?;
-                let inner = match inner_cat {
-                    VirtualVariableCategory::Register => {
-                        ParameterOIdent::Register(inner_payload.extract::<i64>()?)
-                    }
-                    VirtualVariableCategory::Stack => {
-                        ParameterOIdent::Stack(signed(&inner_payload)?)
-                    }
-                    VirtualVariableCategory::ComboRegister => {
-                        let tt = inner_payload.cast::<PyTuple>().map_err(|_| {
-                            PyTypeError::new_err(
-                                "PARAMETER+COMBO_REGISTER inner payload must be a tuple of int",
-                            )
-                        })?;
-                        ParameterOIdent::ComboRegister(extract_reg_list(tt)?)
-                    }
-                    _ => {
-                        return Err(PyTypeError::new_err(format!(
-                            "PARAMETER oident inner category {:?} is not supported",
-                            inner_cat
-                        )));
-                    }
-                };
-                Ok(Self::Parameter(inner))
-            }
-            VirtualVariableCategory::Unknown => Ok(Self::None),
+                    ParameterOIdent::ComboRegister(reg_list(tt)?)
+                }
+                _ => {
+                    return Err(PyTypeError::new_err(format!(
+                        "PARAMETER oident inner category {:?} is not supported",
+                        inner_cat
+                    )));
+                }
+            };
+            return Ok(Self::Parameter(inner));
         }
+        Ok(Self::RegList(reg_list(&t)?))
+    }
+}
+
+impl OIdent {
+    /// Check that this payload has the shape ``category`` requires (see
+    /// the table on [`OIdent`]). ``OIdent::None`` is accepted for every
+    /// category.
+    pub fn check_category(&self, category: VirtualVariableCategory) -> PyResult<()> {
+        let expected = match (category, self) {
+            (_, Self::None) => return Ok(()),
+            (
+                VirtualVariableCategory::Register
+                | VirtualVariableCategory::Stack
+                | VirtualVariableCategory::Memory
+                | VirtualVariableCategory::Tmp,
+                Self::Int(_),
+            )
+            | (VirtualVariableCategory::ComboRegister, Self::RegList(_))
+            | (VirtualVariableCategory::Parameter, Self::Parameter(_)) => return Ok(()),
+            (VirtualVariableCategory::ComboRegister, _) => "a tuple of int",
+            (VirtualVariableCategory::Parameter, _) => {
+                "a 2-tuple (inner_category, inner_payload)"
+            }
+            (VirtualVariableCategory::Unknown, _) => "None",
+            _ => "an int",
+        };
+        Err(PyTypeError::new_err(format!(
+            "{} oident must be {}",
+            category.name(),
+            expected
+        )))
     }
 }
 
@@ -2627,15 +2650,17 @@ impl Expression {
         varid: i64,
         bits: u32,
         category: VirtualVariableCategory,
-        oident: Option<Bound<'_, PyAny>>,
+        oident: Option<OIdent>,
         reg_vvars: Option<Vec<AilExpression>>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
         let tags = kwargs.unwrap_or_default();
+        // UNKNOWN carries no payload; whatever was passed is dropped.
         let oident = match oident {
-            Some(o) if !o.is_none() => OIdent::from_py(&o, category)?,
+            Some(o) if category != VirtualVariableCategory::Unknown => o,
             _ => OIdent::None,
         };
+        oident.check_category(category)?;
         let reg_vvars = reg_vvars
             .map(|items| {
                 items
