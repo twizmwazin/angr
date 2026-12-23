@@ -11,8 +11,9 @@ use pyo3::types::PyDict;
 use rustc_hash::FxHashSet;
 
 use super::cx::ResolveCx;
-use super::fcp::{CodeLoc, FcpRequest, FcpTable, InsAddr, LoadPolicy, Var, run_fcp, table_rows};
-use super::u256::U256;
+use super::fcp::{
+    CodeLoc, FcpRequest, FcpTable, InsAddr, LoadPolicy, Var, int_to_py, run_fcp, table_rows,
+};
 use crate::cfg_scan::LoaderSnapshot;
 use crate::function_graph::EdgeKind;
 use crate::shared_borrow::SharedBorrow;
@@ -27,18 +28,22 @@ pub struct CvmMapping {
 #[pymethods]
 impl CvmMapping {
     /// `mapping[CodeLocation(block_addr, stmt_idx, ins_addr=ins_addr)][VEXReg(offset, size)]`, or None.
-    fn reg(
+    fn reg<'py>(
         &self,
+        py: Python<'py>,
         block_addr: u64,
         stmt_idx: i32,
         ins_addr: InsAddr,
         offset: i32,
         size: u32,
-    ) -> Option<U256> {
-        self.table.get(
-            &CodeLoc::new(block_addr, stmt_idx, ins_addr),
-            &Var::Reg(offset, size),
-        )
+    ) -> PyResult<Option<Bound<'py, pyo3::types::PyInt>>> {
+        self.table
+            .get(
+                &CodeLoc::new(block_addr, stmt_idx, ins_addr),
+                &Var::Reg(offset, size),
+            )
+            .map(|v| int_to_py(py, v))
+            .transpose()
     }
 
     fn rows<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, pyo3::types::PyList>> {

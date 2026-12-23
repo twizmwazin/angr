@@ -20,7 +20,6 @@ pub mod mips;
 pub mod si;
 pub mod symex;
 pub mod syscall;
-pub mod u256;
 pub mod x86;
 
 use pyo3::prelude::*;

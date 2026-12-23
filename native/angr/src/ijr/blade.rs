@@ -9,14 +9,15 @@ use pyo3::prelude::*;
 use rustc_hash::FxHashSet;
 
 use super::cx::{IrSpec, ResolveCx};
-use super::fcp::Decline;
-use super::u256::U256;
+use super::fcp::{Decline, mask};
 use crate::ailment::vex_ffi::JumpKind;
 use crate::ailment::vex_ffi::{
     ICO_F32, ICO_F32I, ICO_F64, ICO_F64I, ICO_U128, ICO_V128, ICO_V256, ICO_V512,
 };
 use crate::vexir::{Expr, ExprId, Stmt, VexIrsb, op_name};
 use crate::vexlift::{IJK_NODECODE, VEX_IRSB_MAX_SIZE, jumpkind};
+use bnum::cast::CastFrom;
+use bnum::types::U256;
 
 /// `angr.utils.constants.DEFAULT_STATEMENT`.
 pub const DEFAULT_STATEMENT: i64 = -2;
@@ -100,8 +101,8 @@ pub fn sim_slicer(
     let mut stack: FxHashSet<U256> = target_stack_offsets.clone();
 
     // alias analysis: a forward pass with sp and bp mocked
-    let sp = U256::from_u64(arch.initial_sp);
-    let bp = sp.wrapping_add(U256::from_u64(0x2000));
+    let sp = U256::cast_from(arch.initial_sp);
+    let bp = sp.wrapping_add(U256::cast_from(0x2000));
     let mut temps: rustc_hash::FxHashMap<u32, Alias> = Default::default();
     let mut aliases: rustc_hash::FxHashMap<u32, Alias> = Default::default();
     fn fwd(
@@ -131,10 +132,10 @@ pub fn sim_slicer(
                     let bytes: Vec<u8> = (0..n)
                         .map(|i| if (c.raw >> i) & 1 == 1 { 0xff } else { 0 })
                         .collect();
-                    Alias::Int(U256::from_le_bytes(&bytes).ok_or("wide_const")?)
+                    Alias::Int(U256::from_le_slice(&bytes).ok_or("wide_const")?)
                 }
                 ICO_V512 | ICO_U128 => return Err("wide_const"),
-                _ => Alias::Int(U256::from_u64(c.raw)),
+                _ => Alias::Int(U256::cast_from(c.raw)),
             }),
             Some(Expr::Binop { op, args }) => {
                 let bits = match op_name(*op) {
@@ -146,7 +147,7 @@ pub fn sim_slicer(
                 let b = fwd(ir, args[1], temps, sp_off, bp_off, sp, bp)?;
                 match (a, b) {
                     (Some(Alias::Int(a)), Some(Alias::Int(b))) => {
-                        Some(Alias::Int(a.wrapping_add(b).masked(bits)))
+                        Some(Alias::Int(mask(a.wrapping_add(b), bits)))
                     }
                     (Some(_), Some(_)) => return Err("float_alias"),
                     _ => None,

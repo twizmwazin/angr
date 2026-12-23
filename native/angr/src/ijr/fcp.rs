@@ -12,7 +12,6 @@ use pyo3::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::cx::{IrSpec, ResolveCx};
-use super::u256::U256;
 use crate::ailment::vex_ffi::{
     self, ICO_F32, ICO_F32I, ICO_F64, ICO_F64I, ICO_U128, ICO_V128, ICO_V256, ICO_V512,
 };
@@ -21,6 +20,8 @@ use crate::recovery_functions::RecoveryFunctions;
 use crate::shared_borrow::SharedBorrow;
 use crate::vexir::{Expr, ExprId, IrConst, Stmt, VexIrsb, op_name};
 use crate::vexlift::jumpkind_name;
+use bnum::cast::{As, CastFrom};
+use bnum::types::U256;
 
 /// The `ins_addr` of a `CodeLocation`. `NONE` is Python's -1, which is the value before the first IMark of a block.
 /// We pack it into 12 bytes so that `CodeLoc` stays at 24 bytes.
@@ -125,6 +126,16 @@ impl FcpTable {
     pub fn get(&self, loc: &CodeLoc, var: &Var) -> Option<U256> {
         self.entries.get(loc)?.get(var).copied()
     }
+}
+
+/// `v & ((1 << bits) - 1)`.
+pub(super) fn mask(v: U256, bits: u32) -> U256 {
+    v & U256::MAX.unbounded_shr(U256::BITS.saturating_sub(bits))
+}
+
+/// `v` as a Python int.
+pub(super) fn int_to_py<'py>(py: Python<'py>, v: U256) -> PyResult<Bound<'py, pyo3::types::PyInt>> {
+    num_bigint::BigUint::from_bytes_le(&v.to_le_bytes()).into_pyobject(py)
 }
 
 /// A Python value of the propagation.
@@ -248,7 +259,7 @@ fn unpack_word(
     size: u32,
     big_endian: bool,
 ) -> Result<Option<U256>, Decline> {
-    let Some(addr) = addr.to_u64() else {
+    let Some(addr) = u64::try_from(addr).ok() else {
         return Ok(None);
     };
     if size > 8 {
@@ -263,7 +274,7 @@ fn unpack_word(
         };
         let Some(lo) = unpack_word(
             cx,
-            U256::from_u64(addr.wrapping_add(lo_off)),
+            U256::cast_from(addr.wrapping_add(lo_off)),
             sub,
             big_endian,
         )?
@@ -272,7 +283,7 @@ fn unpack_word(
         };
         let Some(hi) = unpack_word(
             cx,
-            U256::from_u64(addr.wrapping_add(hi_off)),
+            U256::cast_from(addr.wrapping_add(hi_off)),
             sub,
             big_endian,
         )?
@@ -281,7 +292,7 @@ fn unpack_word(
         };
         let mut bytes = lo.to_le_bytes()[..sub as usize].to_vec();
         bytes.extend_from_slice(&hi.to_le_bytes()[..sub as usize]);
-        return Ok(U256::from_le_bytes(&bytes));
+        return Ok(U256::from_le_slice(&bytes));
     }
     if !matches!(size, 1 | 2 | 4 | 8) {
         return Err("unpack_size");
@@ -289,12 +300,12 @@ fn unpack_word(
     Ok(cx
         .snap
         .load_word_endian(addr, size as usize, big_endian)
-        .map(U256::from_u64))
+        .map(U256::cast_from))
 }
 
 /// `PropagatorLoadCallback.propagator_load_callback(addr, size)`.
 fn propagator_may_load(cx: &ResolveCx, addr: U256, size: u32) -> Result<bool, Decline> {
-    let Some(a) = addr.to_u64() else {
+    let Some(a) = u64::try_from(addr).ok() else {
         return Ok(false);
     };
     let snap = &cx.snap;
@@ -326,8 +337,8 @@ fn propagator_may_load(cx: &ResolveCx, addr: U256, size: u32) -> Result<bool, De
         let Some(target) = unpack_word(cx, addr, size, cx.arch.memory_be)? else {
             return Ok(false);
         };
-        if target >= U256::from_u64(0x1000)
-            && let Some(t) = target.to_u64()
+        if target >= U256::cast_from(0x1000)
+            && let Some(t) = u64::try_from(target).ok()
             && snap.find_object_containing(t, true).is_some()
         {
             return Ok(true);
@@ -368,11 +379,11 @@ impl Engine<'_> {
                 let bytes: Vec<u8> = (0..n)
                     .map(|i| if (c.raw >> i) & 1 == 1 { 0xff } else { 0 })
                     .collect();
-                Val::Int(U256::from_le_bytes(&bytes).ok_or("wide_const")?)
+                Val::Int(U256::from_le_slice(&bytes).ok_or("wide_const")?)
             }
             ICO_V512 => return Err("wide_const"),
             ICO_U128 => return Err("u128_const"),
-            _ => Val::Int(U256::from_u64(c.raw)),
+            _ => Val::Int(U256::cast_from(c.raw)),
         })
     }
 
@@ -442,7 +453,7 @@ impl Engine<'_> {
                 let bits = self.ir.result_bits(id);
                 let sp_add = |bits: u32, off: u64, x: U256, sub: bool| -> u64 {
                     // s2u(off +/- x, bits): the result modulo 2**bits
-                    let x = x.masked(bits.min(64)).low_u64();
+                    let x: u64 = mask(x, bits.min(64)).as_();
                     let r = if sub {
                         off.wrapping_sub(x)
                     } else {
@@ -487,14 +498,14 @@ impl Engine<'_> {
                                 if bits > 256 {
                                     return Err("wide_op");
                                 }
-                                Some(Val::Int(
+                                Some(Val::Int(mask(
                                     if sub {
                                         x.wrapping_sub(y)
                                     } else {
                                         x.wrapping_add(y)
-                                    }
-                                    .masked(bits),
-                                ))
+                                    },
+                                    bits,
+                                )))
                             }
                             _ => None,
                         }
@@ -502,7 +513,7 @@ impl Engine<'_> {
                     _ => match (op0, op1) {
                         (Some(v @ Val::Sp { .. }), _) => Some(v),
                         (_, Some(v @ Val::Sp { .. })) => Some(v),
-                        (Some(Val::Int(x)), Some(Val::Int(y))) => Some(Val::Int(x.and(y))),
+                        (Some(Val::Int(x)), Some(Val::Int(y))) => Some(Val::Int(x & y)),
                         _ => None,
                     },
                 }
@@ -691,7 +702,7 @@ pub fn run_fcp(
     }
     init.bp = init.sp;
     if let Some((off, size)) = cx.arch.ftop {
-        init.register_written(off as i64, size, Some(U256::ZERO));
+        init.register_written(off as i64, size, Some(U256::MIN));
     }
     let init = Rc::new(init);
 
@@ -787,7 +798,7 @@ pub fn table_rows<'py>(py: Python<'py>, t: &FcpTable) -> PyResult<Bound<'py, pyo
                 Var::Tmp(t) => ("tmp", *t as i64, 0u32).into_pyobject(py)?,
                 Var::Reg(o, s) => ("reg", *o as i64, *s).into_pyobject(py)?,
             };
-            row.append((key, *v))?;
+            row.append((key, int_to_py(py, *v)?))?;
         }
         out.append((*loc, row))?;
     }
@@ -802,6 +813,31 @@ mod tests {
     fn code_loc_size() {
         assert_eq!(std::mem::size_of::<InsAddr>(), 12);
         assert_eq!(std::mem::size_of::<CodeLoc>(), 24);
+    }
+
+    #[test]
+    fn mask_and_python_int() {
+        let one = U256::cast_from(1u64);
+        let wide = U256::cast_from(u128::MAX);
+        assert_eq!(wide.wrapping_add(one), one.unbounded_shl(128));
+        assert_eq!(
+            mask(U256::MIN.wrapping_sub(one), 64),
+            U256::cast_from(u64::MAX)
+        );
+        assert_eq!(mask(wide, 70), U256::cast_from((1u128 << 70) - 1));
+        assert_eq!(mask(wide, 0), U256::MIN);
+        assert_eq!(mask(U256::MAX, 256), U256::MAX);
+        assert_eq!(mask(U256::MAX, 300), U256::MAX);
+        Python::initialize();
+        Python::attach(|py| {
+            let v = int_to_py(py, U256::MAX).unwrap();
+            assert!(
+                v.as_any()
+                    .eq(py.eval(c"2**256 - 1", None, None).unwrap())
+                    .unwrap()
+            );
+            assert_eq!(int_to_py(py, one).unwrap().extract::<u64>().unwrap(), 1);
+        });
     }
 
     #[test]
@@ -832,10 +868,10 @@ mod tests {
         let block_addr = 0xffff_ffff_8000_1000u64;
         let loc = CodeLoc::new(block_addr, 3, InsAddr::new(block_addr + 4));
         let mut table = FcpTable::default();
-        table.put(loc, Var::Reg(16, 8), U256::from_u64(0x1234));
+        table.put(loc, Var::Reg(16, 8), U256::cast_from(0x1234));
         assert_eq!(
             table.get(&loc, &Var::Reg(16, 8)),
-            Some(U256::from_u64(0x1234))
+            Some(U256::cast_from(0x1234))
         );
         assert_eq!(
             table.get(
