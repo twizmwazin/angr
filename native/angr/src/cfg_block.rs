@@ -27,13 +27,14 @@ use pyo3::{PyTraverseError, PyVisit};
 use rustc_hash::FxHashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::ailment::vex_ffi::JumpKind;
 use crate::cfb_store::CfbStore;
 use crate::cfg_graph::{
     BYTES_LOADER, BYTES_MANUAL, CfgGraph, FLAG_SYSCALL, FLAG_THUMB, NodeFields, uses_x87_stack_of,
 };
 use crate::cfg_jobs::{
-    FuncEdge, JK_BORING, JK_CALL, JK_EXCEPTION, JK_FAKERET, JK_RET, JobRec, JobType, NodeRef,
-    PyIntSet, ScanState, SrcNode, cpython_set_order, jk_from_vex, jk_intern, jk_name, py_hash_u64,
+    FuncEdge, JobRec, JobType, NodeRef, PyIntSet, ScanState, SrcNode, cpython_set_order,
+    py_hash_u64,
 };
 use crate::cfg_mirror::{HookMirror, IntSetMirror, ThunkKind, ThunkMirror};
 use crate::cfg_returning::ReturningAnalyzer;
@@ -49,7 +50,7 @@ use crate::segmentlist::SegmentList;
 use crate::shared_borrow::SharedBorrow;
 use crate::vexlift::{
     DataRefWindows, IJK_BORING, IJK_NODECODE, LiftOptions, LiftSummary, NextExpr, VexLifter,
-    data_ref_type_str, jumpkind_from_name,
+    data_ref_type_str, jumpkind,
 };
 use crate::x86_frame;
 use crate::xrefs::{XRec, XRefStore};
@@ -309,7 +310,7 @@ struct Succ {
     stmt_idx: i64,
     ins_addr: Option<u64>,
     target: Option<u64>,
-    jk: u16,
+    jk: JumpKind,
 }
 
 /// The block being processed.
@@ -993,7 +994,7 @@ impl BlockScanner {
         }
         if self.conf.arch == ArchKind::X86 {
             let store = self.store.bind(py).shared()?;
-            if rec.jumpkind == JK_FAKERET
+            if rec.jumpkind == JumpKind::FakeRet
                 && let Some(rs) = rec.returning_source
                 && store.contains(rs)
                 && store.info_contains(rs, "get_pc")?
@@ -1118,13 +1119,7 @@ impl BlockScanner {
                 self.call_cfg(ctx, |cfg| {
                     cfg.call_method1(
                         intern!(py, "_rust_decoding_assumption"),
-                        (
-                            src_realaddr,
-                            real_addr,
-                            size,
-                            is_thumb,
-                            jk_name(rec.jumpkind),
-                        ),
+                        (src_realaddr, real_addr, size, is_thumb, rec.jumpkind.name()),
                     )
                     .map(drop)
                 })?;
@@ -1323,7 +1318,7 @@ impl BlockScanner {
                         src_id,
                         id,
                         7,
-                        Some(jk_name(rec.jumpkind)),
+                        Some(rec.jumpkind.name()),
                         rec.src_ins_addr,
                         rec.src_stmt_idx,
                     )?;
@@ -1358,7 +1353,7 @@ impl BlockScanner {
 
     /// Whether a job follows a return site whose callee is not known to return.
     fn behind_undecided_call(&self, py: Python<'_>, rec: &JobRec) -> PyResult<bool> {
-        if rec.jumpkind != JK_FAKERET {
+        if rec.jumpkind != JumpKind::FakeRet {
             return Ok(false);
         }
         let Some(callee) = rec.returning_source else {
@@ -1398,7 +1393,7 @@ impl BlockScanner {
                 src_id,
                 id,
                 7,
-                Some(jk_name(rec.jumpkind)),
+                Some(rec.jumpkind.name()),
                 rec.src_ins_addr,
                 rec.src_stmt_idx,
             )?;
@@ -1442,7 +1437,7 @@ impl BlockScanner {
         let real_addr = if is_arm { addr & !1 } else { addr };
         let traced = !scan.borrow_mut().traced.insert(real_addr);
         if traced {
-            if rec.jumpkind == JK_BORING {
+            if rec.jumpkind == JumpKind::Boring {
                 return self.resolve_call_again(ctx, addr, id, function_addr);
             }
             return Ok(Vec::new());
@@ -1476,7 +1471,7 @@ impl BlockScanner {
                 stmt_idx: s.stmt_idx as i64,
                 ins_addr: Some(s.ins_addr),
                 target: Some(s.dst),
-                jk: jk_from_vex(s.jumpkind),
+                jk: jumpkind(s.jumpkind),
             })
             .collect();
         let default_ins = summary.block_branch_ins_addr(self.conf.branch_delay_slot);
@@ -1488,14 +1483,14 @@ impl BlockScanner {
             stmt_idx: DEFAULT_STATEMENT,
             ins_addr: default_ins,
             target: next,
-            jk: jk_from_vex(summary.jumpkind),
+            jk: jumpkind(summary.jumpkind),
         });
         if let Some(handler) = self.conf.exc_by_end.get(&(addr + summary.size as u64)) {
             succs.push(Succ {
                 stmt_idx: DEFAULT_STATEMENT,
                 ins_addr: default_ins,
                 target: *handler,
-                jk: JK_EXCEPTION,
+                jk: JumpKind::Exception,
             });
         }
 
@@ -1509,7 +1504,7 @@ impl BlockScanner {
             self.create_jobs(ctx, &block, &succs, i, &mut entries)?;
             if let Some(arm) = &ctx.arm {
                 for e in &entries[n..] {
-                    if e.jumpkind == JK_BORING || e.jumpkind == JK_FAKERET {
+                    if e.jumpkind == JumpKind::Boring || e.jumpkind == JumpKind::FakeRet {
                         let dst = e.addr & 0xFFFF_FFFE;
                         self.call_py(ctx, |_| {
                             arm.relations
@@ -1763,7 +1758,7 @@ impl BlockScanner {
                     && thumb
                     && size == 26
                     && summary.instructions == 8
-                    && jk_from_vex(summary.jumpkind) == JK_RET;
+                    && jumpkind(summary.jumpkind) == JumpKind::Ret;
                 let constant_r4 = !thumb && addr == func && size > 0;
                 drop(store);
                 if !(read_lr || ifunc || constant_r4) {
@@ -1891,7 +1886,7 @@ impl BlockScanner {
                 if !self.conf.arm_has_arm_code && v % 2 != 1 {
                     return Ok(());
                 }
-                let mut job = JobRec::new(v, v, JK_BORING);
+                let mut job = JobRec::new(v, v, JumpKind::Boring);
                 job.job_type = JobType::DatarefHints;
                 let mut st = self.scan.bind(py).borrow_mut();
                 st.register_job(v, &job);
@@ -1944,9 +1939,10 @@ impl BlockScanner {
                     .iter()
                     .copied()
                     .filter(|t| {
-                        let n = jk_name(t.jk);
-                        matches!(n, "Ijk_Boring" | "Ijk_FakeRet" | "Ijk_Call" | "Ijk_Ret")
-                            || n.starts_with("Ijk_Sys")
+                        matches!(
+                            t.jk,
+                            JumpKind::Boring | JumpKind::FakeRet | JumpKind::Call | JumpKind::Ret
+                        ) || t.jk.is_syscall()
                     })
                     .collect();
                 if filtered.len() == 1 {
@@ -1959,7 +1955,7 @@ impl BlockScanner {
                 self.enter_python(ctx, true)?;
                 let all = PyList::empty(py);
                 for (i, t) in succs.iter().enumerate() {
-                    all.append((t.stmt_idx, t.ins_addr, t.target, jk_name(t.jk), i))?;
+                    all.append((t.stmt_idx, t.ins_addr, t.target, t.jk.name(), i))?;
                 }
                 let irsb = Py::new(py, b.summary.clone())?;
                 let kept: Vec<usize> = ctx
@@ -2081,7 +2077,7 @@ impl BlockScanner {
         let s = succs[i];
         let all = PyList::empty(py);
         for t in succs {
-            all.append((t.stmt_idx, t.ins_addr, t.target, jk_name(t.jk)))?;
+            all.append((t.stmt_idx, t.ins_addr, t.target, t.jk.name()))?;
         }
         let irsb = Py::new(py, b.summary.clone())?;
         let cfg_node = self.resolver.bind(py).call1((b.id,))?;
@@ -2091,7 +2087,7 @@ impl BlockScanner {
                 py,
                 [
                     s.target.into_pyobject(py)?.into_any(),
-                    jk_name(s.jk).into_pyobject(py)?.into_any(),
+                    s.jk.name().into_pyobject(py)?.into_any(),
                     b.func.into_pyobject(py)?.into_any(),
                     irsb.into_bound(py).into_any(),
                     b.addr.into_pyobject(py)?.into_any(),
@@ -2119,7 +2115,7 @@ impl BlockScanner {
         b: &Block<'_>,
         s: &Succ,
         target: u64,
-        jk: u16,
+        jk: JumpKind,
         reason: &str,
         out: &mut Vec<JobRec>,
     ) -> PyResult<()> {
@@ -2139,7 +2135,7 @@ impl BlockScanner {
                 s.ins_addr,
                 b.func,
                 target,
-                jk_name(jk),
+                jk.name(),
             ),
         );
         self.t_callback.fetch_add(
@@ -2181,7 +2177,7 @@ impl BlockScanner {
                     &ctx.cfg,
                     addr,
                     function_addr,
-                    jumpkind_from_name(jk_name(JK_CALL)).unwrap(),
+                    JumpKind::Call as u32,
                     size as u32,
                     None,
                 )
@@ -2227,7 +2223,7 @@ impl BlockScanner {
         b: &Block<'_>,
         succs: &[Succ],
         i: usize,
-        jk: u16,
+        jk: JumpKind,
         out: &mut Vec<JobRec>,
     ) -> PyResult<bool> {
         let py = ctx.cfg.py();
@@ -2244,13 +2240,13 @@ impl BlockScanner {
             Ok(false)
         };
         // InvalICache stays in Python
-        if jk != JK_BORING && jk != JK_CALL {
+        if jk != JumpKind::Boring && jk != JumpKind::Call {
             return escape(self, "kind");
         }
         if known {
             return escape(self, "known");
         }
-        if jk == JK_BORING {
+        if jk == JumpKind::Boring {
             // _resolve_plt (symbolic) or _indirect_jump_unresolved for a PLT stub
             if plt {
                 return escape(self, "plt");
@@ -2263,9 +2259,6 @@ impl BlockScanner {
                 return escape(self, "plt_function");
             }
         }
-        let Some(vex_jk) = jumpkind_from_name(jk_name(jk)) else {
-            return escape(self, "jumpkind");
-        };
         // the chain may run Python resolvers
         let r = self.call_py(ctx, |_| {
             chain.bind(py).borrow_mut().scan_timeless(
@@ -2273,7 +2266,7 @@ impl BlockScanner {
                 &ctx.cfg,
                 b.addr,
                 b.func,
-                vex_jk,
+                jk as u32,
                 b.size as u32,
                 Some(&b.summary.instruction_addresses),
             )
@@ -2301,13 +2294,13 @@ impl BlockScanner {
                 let hashes: Vec<i64> = uniq.iter().map(|&t| py_hash_u64(t)).collect();
                 for idx in cpython_set_order(&hashes) {
                     let t = uniq[idx];
-                    if jk == JK_CALL {
+                    if jk == JumpKind::Call {
                         self.direct_call(ctx, b, succs, i, t, jk, true, out)?;
                         continue;
                     }
                     let (to_outside, mut target_func_addr) =
                         self.branching_to_outside(ctx, b, t, jk, succs.len(), through_t9)?;
-                    if jk == JK_BORING && target_func_addr == b.func && b.addr == b.func {
+                    if jk == JumpKind::Boring && target_func_addr == b.func && b.addr == b.func {
                         // a function thunk is at the start of its function
                         target_func_addr = t;
                     }
@@ -2347,7 +2340,7 @@ impl BlockScanner {
                         s.stmt_idx,
                         s.ins_addr,
                         b.func,
-                        jk_name(jk),
+                        jk.name(),
                         predecessor_dependent,
                     ),
                 )?;
@@ -2375,13 +2368,13 @@ impl BlockScanner {
         let mut target = s.target;
         let mut jk = s.jk;
 
-        if jk == JK_BORING
+        if jk == JumpKind::Boring
             && let Some(t) = target
             && let Some(kind) = self.thunks.kind(ctx.cfg.py(), t)?
         {
             match kind {
                 ThunkKind::Ret => {
-                    jk = JK_RET;
+                    jk = JumpKind::Ret;
                     target = None;
                 }
                 ThunkKind::Jmp => {}
@@ -2389,35 +2382,36 @@ impl BlockScanner {
             }
         }
 
-        let jk_str = jk_name(jk);
-        let is_syscall = jk_str.starts_with("Ijk_Sys");
+        // the kind before the rewrites below
+        let orig_jk = jk;
+        let is_syscall = jk.is_syscall();
 
-        if jk == JK_CALL
+        if jk == JumpKind::Call
             && !self.conf.call_pushes_ret
             && !self.conf.branch_delay_slot
             && b.ins_count > 0
             && s.ins_addr == b.last_ins
             && target == Some(b.summary.addr + b.summary.size as u64)
         {
-            jk = JK_BORING;
+            jk = JumpKind::Boring;
         }
 
         // VEX ends a block at a spin-wait hint with Ijk_Yield and execution continues at the next instruction
-        if jk_str == "Ijk_Yield" {
-            jk = JK_BORING;
+        if orig_jk == JumpKind::Yield {
+            jk = JumpKind::Boring;
         }
 
         match target {
             None => {
-                if jk == JK_RET {
+                if jk == JumpKind::Ret {
                     self.ret_site(ctx, b)?;
                 } else if self.conf.resolve_indirect_jumps
-                    && (jk == JK_BORING
-                        || jk == JK_CALL
-                        || jk_str == "Ijk_InvalICache"
+                    && (jk == JumpKind::Boring
+                        || jk == JumpKind::Call
+                        || orig_jk == JumpKind::InvalICache
                         || is_syscall)
                 {
-                    let folded = if jk == JK_BORING || jk == JK_CALL {
+                    let folded = if jk == JumpKind::Boring || jk == JumpKind::Call {
                         self.const_folded_next(ctx, b)?
                     } else {
                         None
@@ -2428,12 +2422,12 @@ impl BlockScanner {
                         }
                         return self.create_jobs_py(ctx, b, succs, i, "indirect", out);
                     };
-                    if jk == JK_CALL {
+                    if jk == JumpKind::Call {
                         return self.direct_call(ctx, b, succs, i, t, jk, false, out);
                     }
                     let (to_outside, mut target_func_addr) =
                         self.branching_to_outside(ctx, b, t, jk, succs.len(), false)?;
-                    if jk == JK_BORING && target_func_addr == b.func && b.addr == b.func {
+                    if jk == JumpKind::Boring && target_func_addr == b.func && b.addr == b.func {
                         // a function thunk is at the start of its function
                         target_func_addr = t;
                     }
@@ -2457,10 +2451,10 @@ impl BlockScanner {
                 }
             }
             Some(t) => {
-                if jk == JK_BORING
-                    || jk == JK_EXCEPTION
-                    || jk_str == "Ijk_InvalICache"
-                    || jk_str == "Ijk_Privileged"
+                if jk == JumpKind::Boring
+                    || jk == JumpKind::Exception
+                    || orig_jk == JumpKind::InvalICache
+                    || orig_jk == JumpKind::Privileged
                 {
                     let (to_outside, target_func_addr) =
                         self.branching_to_outside(ctx, b, t, jk, succs.len(), false)?;
@@ -2472,7 +2466,7 @@ impl BlockScanner {
                         dst_func_addr: Some(target_func_addr),
                         stmt_idx: Some(s.stmt_idx),
                         ins_addr: s.ins_addr,
-                        is_exception: jk == JK_EXCEPTION,
+                        is_exception: jk == JumpKind::Exception,
                     };
                     let mut job = JobRec::new(t, target_func_addr, jk);
                     job.last_addr = Some(b.addr);
@@ -2481,7 +2475,7 @@ impl BlockScanner {
                     job.src_stmt_idx = Some(s.stmt_idx);
                     job.func_edges = vec![edge];
                     out.push(job);
-                } else if jk == JK_CALL || is_syscall {
+                } else if jk == JumpKind::Call || is_syscall {
                     if is_syscall {
                         return self.create_jobs_py(ctx, b, succs, i, "syscall", out);
                     }
@@ -2502,7 +2496,7 @@ impl BlockScanner {
         succs: &[Succ],
         i: usize,
         t: u64,
-        jk: u16,
+        jk: JumpKind,
         call_py: bool,
         out: &mut Vec<JobRec>,
     ) -> PyResult<()> {
@@ -2634,7 +2628,7 @@ impl BlockScanner {
         b: &Block<'_>,
         s: &Succ,
         target: u64,
-        jk: u16,
+        jk: JumpKind,
         gp: Option<u64>,
         callee_exists: bool,
         callee_returning: Option<bool>,
@@ -2672,7 +2666,7 @@ impl BlockScanner {
                 None
             };
             let scan = self.scan.bind(py);
-            let mut fr_job = JobRec::new(return_site, cur, JK_FAKERET);
+            let mut fr_job = JobRec::new(return_site, cur, JumpKind::FakeRet);
             fr_job.last_addr = Some(b.addr);
             fr_job.src = Some(b.src());
             fr_job.src_stmt_idx = Some(s.stmt_idx);
@@ -2753,7 +2747,7 @@ impl BlockScanner {
         ctx: &Ctx<'_>,
         b: &Block<'_>,
         target: u64,
-        jk: u16,
+        jk: JumpKind,
         n_succs: usize,
         through_t9: bool,
     ) -> PyResult<(bool, u64)> {
@@ -2784,7 +2778,7 @@ impl BlockScanner {
         // `CFGBase._is_single_jump_block`
         let single_jump = b.ins_count == 1
             || (self.conf.branch_delay_slot && b.ins_count == 2 && target != b.addr + b.size);
-        if tfa.is_none() && single_jump && b.addr == cur && jk == JK_BORING && n_succs == 1 {
+        if tfa.is_none() && single_jump && b.addr == cur && jk == JumpKind::Boring && n_succs == 1 {
             let inside = snap.symbol_at(cur).is_some_and(|s| {
                 s.is_function
                     && s.rebased_addr == cur
@@ -2798,7 +2792,7 @@ impl BlockScanner {
         }
         if tfa.is_none()
             && let Some(marker) = &self.conf.ibt_marker
-            && jk == JK_BORING
+            && jk == JumpKind::Boring
             && n_succs == 1
             && target != b.addr + b.size
             && !traced
@@ -2808,7 +2802,7 @@ impl BlockScanner {
         }
         if tfa.is_none()
             && let Some(arm) = &ctx.arm
-            && jk == JK_BORING
+            && jk == JumpKind::Boring
             && n_succs == 1
             && !traced
         {
@@ -2831,7 +2825,7 @@ impl BlockScanner {
             }
         }
         // A MIPS jump through t9 is a tail call. See `CFGBase._is_mips_jump_through_t9`.
-        if tfa.is_none() && through_t9 && jk == JK_BORING && n_succs == 1 && !traced {
+        if tfa.is_none() && through_t9 && jk == JumpKind::Boring && n_succs == 1 && !traced {
             tfa = Some(target);
         }
         let tfa = tfa.unwrap_or(cur);
@@ -3502,7 +3496,7 @@ impl BlockScanner {
 
     /// Queues and registers a job that starts a function at `addr`.
     fn queue_seed_job(&self, py: Python<'_>, addr: u64, job_type: JobType) {
-        let mut job = JobRec::new(addr, addr, JK_BORING);
+        let mut job = JobRec::new(addr, addr, JumpKind::Boring);
         job.job_type = job_type;
         let mut scan = self.scan.bind(py).borrow_mut();
         scan.register_job(addr, &job);
@@ -3659,7 +3653,5 @@ pub fn cfg_block(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("RUN_EH_PARSE_STAGE", RUN_EH_PARSE_STAGE)?;
     m.add("RUN_DEFERRED_IJR_STAGE", RUN_DEFERRED_IJR_STAGE)?;
     m.add("RUN_NO_JOB", RUN_NO_JOB)?;
-    let _ = jk_intern;
-    let _ = JK_CALL;
     Ok(())
 }

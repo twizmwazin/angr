@@ -16,6 +16,7 @@ use super::effects::{Effect, JtInfo};
 use super::si::{RESERVE_CAP, Ranges, Si, SiEval, gcd, path_ranges};
 use super::symex::{Arena, BinOp, ConvKind, Id, Node, PathState, Step, SymArch};
 use super::{Decision, Effects, IrSpec, JumpSite, Outcome, Phase, ResolveCx, Resolver};
+use crate::ailment::vex_ffi::JumpKind;
 use crate::cfg_scan::Snapshot;
 use crate::function_graph::FunctionGraph;
 use crate::shared_borrow::SharedBorrow;
@@ -877,10 +878,7 @@ impl JumpTableResolver {
         let recs = g.with_store(|s| {
             let mut out = Vec::new();
             for (src, rec) in s.in_edges_rec(n.id)? {
-                let jk = rec
-                    .jumpkind_code()
-                    .and_then(|c| s.jumpkind_str(c))
-                    .map(str::to_owned);
+                let jk = s.jumpkind(&rec);
                 let (addr, size) = s.node_key(src)?;
                 out.push((src, addr, size, jk));
             }
@@ -889,7 +887,7 @@ impl JumpTableResolver {
         drop(g);
         let mut out = Vec::with_capacity(recs.len());
         for (id, addr, size, jk) in recs {
-            if !matches!(jk.as_deref(), Some("Ijk_Boring" | "Ijk_FakeRet"))
+            if !matches!(jk, Some(JumpKind::Boring | JumpKind::FakeRet))
                 || size <= 0
                 || cx.is_hooked(py, addr)?
             {

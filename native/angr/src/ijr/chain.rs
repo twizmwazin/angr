@@ -12,9 +12,7 @@ use super::{
     Decision, Effects, IrSpec, JumpSite, Outcome, Phase, ResolveCx, Resolver, make_resolver,
 };
 use crate::ailment::vex_ffi::JumpKind;
-use crate::cfg_jobs::{
-    FuncEdge, JobRec, ScanState, SrcNode, cpython_set_order, jk_intern, py_hash_u64,
-};
+use crate::cfg_jobs::{FuncEdge, JobRec, ScanState, SrcNode, cpython_set_order, py_hash_u64};
 use crate::cfg_scan::LoaderSnapshot;
 use crate::shared_borrow::SharedBorrow;
 use crate::vexir::{Expr, Stmt, VexIrsb};
@@ -703,8 +701,8 @@ impl ResolverChain {
         jump.setattr(intern!(py, "resolved_targets"), targets)?;
         let source_addr: u64 = jump.getattr(intern!(py, "addr"))?.extract()?;
         let func_addr: u64 = jump.getattr(intern!(py, "func_addr"))?.extract()?;
-        let jumpkind: String = jump.getattr(intern!(py, "jumpkind"))?.extract()?;
-        let is_call = jumpkind == "Ijk_Call";
+        let jumpkind: JumpKind = jump.getattr(intern!(py, "jumpkind"))?.extract()?;
+        let is_call = jumpkind == JumpKind::Call;
         let is_vtable = jump.getattr(intern!(py, "type"))?.eq(vtable.bind(py))?;
         let ins_addr: Option<u64> = jump.getattr(intern!(py, "ins_addr"))?.extract()?;
         let stmt_idx: Option<i64> = jump.getattr(intern!(py, "stmt_idx"))?.extract()?;
@@ -778,7 +776,7 @@ impl ResolverChain {
                     is_exception: false,
                 }
             };
-            let mut job = JobRec::new(t, target_func_addr, jk_intern(&jumpkind));
+            let mut job = JobRec::new(t, target_func_addr, jumpkind);
             job.last_addr = Some(source_addr);
             job.src = Some(s);
             job.src_ins_addr = ins_addr;

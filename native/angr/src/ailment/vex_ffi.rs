@@ -103,6 +103,9 @@ pub const IEND_BE: u32 = 0x1201;
 /// The discriminants are the libVEX C enum values and the `strum` names are the libVEX /
 /// pyvex names, so `from_repr`, `parse` and `Display` convert to and from both. A value or
 /// name this enum does not list reads as `Invalid` via `unwrap_or_default()`.
+///
+/// The kinds from `FakeRet` on are angr's own (`is_pseudo`): libVEX never produces them, and
+/// their discriminants are outside the range libVEX uses.
 #[derive(
     Debug,
     Clone,
@@ -110,11 +113,11 @@ pub const IEND_BE: u32 = 0x1201;
     Default,
     PartialEq,
     Eq,
+    Hash,
     strum::FromRepr,
     strum::EnumString,
     strum::Display,
     strum::IntoStaticStr,
-    strum::VariantNames,
 )]
 #[repr(u32)]
 pub enum JumpKind {
@@ -181,6 +184,20 @@ pub enum JumpKind {
     SysSysenter = 0x1A1D,
     #[strum(serialize = "Ijk_Extension")]
     Extension = 0x1A1E,
+
+    /// The edge from a call site to its return site.
+    #[strum(serialize = "Ijk_FakeRet")]
+    FakeRet = 0x1B00,
+    /// The edge from a block to its exception handler.
+    #[strum(serialize = "Ijk_Exception")]
+    Exception = 0x1B01,
+    /// A jump to a hooked address that must not run the hook.
+    #[strum(serialize = "Ijk_NoHook")]
+    NoHook = 0x1B02,
+    /// The syscall kind of a CFG that was loaded from its serialized form, which does not keep
+    /// the `Ijk_Sys_*` flavor.
+    #[strum(serialize = "Ijk_Syscall")]
+    Syscall = 0x1B03,
 }
 
 /// Extracts a jump kind from its libVEX / pyvex name (a Python `str` such as `"Ijk_Boring"`).
@@ -196,11 +213,27 @@ impl<'py> FromPyObject<'_, 'py> for JumpKind {
 }
 
 impl JumpKind {
+    /// The libVEX / pyvex name, such as `"Ijk_Boring"`.
+    pub fn name(self) -> &'static str {
+        self.into()
+    }
+
+    /// One of angr's own kinds, which libVEX does not have.
+    pub fn is_pseudo(self) -> bool {
+        self as u32 >= Self::FakeRet as u32
+    }
+
+    /// `Ijk_Call` or any `Ijk_Sys*` kind: control enters a callee.
+    pub fn is_call_or_syscall(self) -> bool {
+        self == Self::Call || self.is_syscall()
+    }
+
     /// Any `Ijk_Sys*` kind.
     pub fn is_syscall(self) -> bool {
         matches!(
             self,
-            Self::SysSyscall
+            Self::Syscall
+                | Self::SysSyscall
                 | Self::SysInt
                 | Self::SysInt32
                 | Self::SysInt128
@@ -985,4 +1018,31 @@ pub fn op_result_type(op_int: u32) -> u32 {
     let mut a4: u32 = ITY_INVALID;
     unsafe { f(op_int, &mut dst, &mut a1, &mut a2, &mut a3, &mut a4) };
     dst
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn jumpkind_names_and_values() {
+        assert_eq!(JumpKind::from_repr(0x1A02), Some(JumpKind::Call));
+        assert_eq!("Ijk_Sys_int128".parse(), Ok(JumpKind::SysInt128));
+        assert_eq!(JumpKind::SigFPEIntDiv.name(), "Ijk_SigFPE_IntDiv");
+        assert!("Ijk_Something".parse::<JumpKind>().is_err());
+        assert!(!JumpKind::Extension.is_pseudo());
+        for (kind, name) in [
+            (JumpKind::FakeRet, "Ijk_FakeRet"),
+            (JumpKind::Exception, "Ijk_Exception"),
+            (JumpKind::NoHook, "Ijk_NoHook"),
+            (JumpKind::Syscall, "Ijk_Syscall"),
+        ] {
+            assert_eq!(kind.name(), name);
+            assert_eq!(name.parse(), Ok(kind));
+            assert!(kind.is_pseudo());
+        }
+        assert!(JumpKind::Syscall.is_syscall() && JumpKind::SysSysenter.is_syscall());
+        assert!(JumpKind::Call.is_call_or_syscall() && JumpKind::SysInt.is_call_or_syscall());
+        assert!(!JumpKind::FakeRet.is_call_or_syscall() && !JumpKind::Call.is_syscall());
+    }
 }

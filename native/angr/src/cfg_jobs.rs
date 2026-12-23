@@ -14,7 +14,6 @@
 
 use std::collections::{BinaryHeap, VecDeque};
 use std::hash::Hash;
-use std::sync::{LazyLock, RwLock};
 
 use pyo3::exceptions::{PyIndexError, PyStopIteration, PyTypeError};
 use pyo3::prelude::*;
@@ -23,68 +22,13 @@ use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 use pyo3::{PyTraverseError, PyVisit, intern};
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 
+use crate::ailment::vex_ffi::JumpKind;
 use crate::cfg_graph::{CfgGraph, FLAG_SYSCALL, FLAG_THUMB};
 use crate::cfg_mirror::HookMirror;
 use crate::cfg_scan::{LoaderSnapshot, Snapshot};
 use crate::function_graph::{FunctionGraph, NodeKind};
 use crate::recovery_functions::{NodeSpec, RecoveryFunctions};
 use crate::shared_borrow::SharedBorrow;
-use crate::vexlift::{IJK_INVALID, JUMPKIND_NAMES};
-
-// ---------------------------------------------------------------------------------------------------------------
-// Jumpkinds
-// ---------------------------------------------------------------------------------------------------------------
-
-/// Interned jumpkinds: the VEX `IRJumpKind` names in enum order (so `irjk - IJK_INVALID` is the id), then the
-/// pseudo-jumpkinds CFGFast uses, then anything else seen at runtime.
-struct JkTable {
-    names: Vec<&'static str>,
-    index: FxHashMap<&'static str, u16>,
-}
-
-static JK_TABLE: LazyLock<RwLock<JkTable>> = LazyLock::new(|| {
-    let mut names: Vec<&'static str> = JUMPKIND_NAMES.to_vec();
-    names.extend(["Ijk_FakeRet", "Ijk_Exception", "Ijk_NoHook"]);
-    let index = names
-        .iter()
-        .enumerate()
-        .map(|(i, &n)| (n, i as u16))
-        .collect();
-    RwLock::new(JkTable { names, index })
-});
-
-pub const JK_BORING: u16 = 1;
-pub const JK_CALL: u16 = 2;
-pub const JK_RET: u16 = 3;
-pub const JK_FAKERET: u16 = JUMPKIND_NAMES.len() as u16;
-pub const JK_EXCEPTION: u16 = JK_FAKERET + 1;
-
-pub fn jk_intern(name: &str) -> u16 {
-    if let Some(&i) = JK_TABLE.read().unwrap().index.get(name) {
-        return i;
-    }
-    let mut t = JK_TABLE.write().unwrap();
-    if let Some(&i) = t.index.get(name) {
-        return i;
-    }
-    let s: &'static str = Box::leak(name.to_owned().into_boxed_str());
-    let i = u16::try_from(t.names.len()).expect("too many distinct jumpkinds");
-    t.names.push(s);
-    t.index.insert(s, i);
-    i
-}
-
-pub fn jk_name(jk: u16) -> &'static str {
-    JK_TABLE.read().unwrap().names[jk as usize]
-}
-
-/// The jumpkind id of a VEX `IRJumpKind` value (as in `LiftSummary.jumpkind`).
-pub fn jk_from_vex(irjk: u32) -> u16 {
-    match irjk.checked_sub(IJK_INVALID) {
-        Some(i) if (i as usize) < JUMPKIND_NAMES.len() => i as u16,
-        _ => 0,
-    }
-}
 
 // ---------------------------------------------------------------------------------------------------------------
 // CPython hash and set-iteration emulation
@@ -554,7 +498,7 @@ impl FuncEdge {
 pub struct JobRec {
     pub addr: u64,
     pub func_addr: u64,
-    pub jumpkind: u16,
+    pub jumpkind: JumpKind,
     pub ret_target: Option<u64>,
     pub last_addr: Option<u64>,
     pub src: Option<SrcNode>,
@@ -568,7 +512,7 @@ pub struct JobRec {
 }
 
 impl JobRec {
-    pub fn new(addr: u64, func_addr: u64, jumpkind: u16) -> Self {
+    pub fn new(addr: u64, func_addr: u64, jumpkind: JumpKind) -> Self {
         JobRec {
             addr,
             func_addr,
@@ -617,7 +561,7 @@ impl JobRec {
 pub struct JobKey {
     addr: u64,
     func_addr: u64,
-    jumpkind: u16,
+    jumpkind: JumpKind,
     ret_target: Option<u64>,
     last_addr: Option<u64>,
     src: Option<(u64, i64, bool)>,
@@ -2044,7 +1988,7 @@ impl PyCFGJob {
         py: Python<'_>,
         addr: u64,
         func_addr: u64,
-        jumpkind: &str,
+        jumpkind: JumpKind,
         ret_target: Option<u64>,
         last_addr: Option<u64>,
         src_node: Option<&Bound<'_, PyAny>>,
@@ -2061,7 +2005,7 @@ impl PyCFGJob {
             rec: JobRec {
                 addr,
                 func_addr,
-                jumpkind: jk_intern(jumpkind),
+                jumpkind,
                 ret_target,
                 last_addr,
                 src,
@@ -2090,7 +2034,7 @@ impl PyCFGJob {
 
     #[getter]
     fn jumpkind<'py>(&self, py: Python<'py>) -> Bound<'py, PyString> {
-        PyString::new(py, jk_name(self.rec.jumpkind))
+        PyString::new(py, self.rec.jumpkind.name())
     }
 
     #[getter]
@@ -2817,7 +2761,7 @@ mod tests {
     fn pending_jobs_of_returning_functions_are_popped_first() {
         let mut pending = PendingJobs::default();
         let job = |addr, callee| {
-            let mut job = JobRec::new(addr, 0x1000, JK_FAKERET);
+            let mut job = JobRec::new(addr, 0x1000, JumpKind::FakeRet);
             job.returning_source = Some(callee);
             job
         };
@@ -2873,17 +2817,5 @@ mod tests {
         // hash((1, None, 3, 4)) on CPython 3.14
         let h = py_hash_tuple(&[py_hash_u64(1), PY_HASH_NONE, py_hash_u64(3), py_hash_u64(4)]);
         assert_eq!(h, -5408450541753567386);
-    }
-
-    #[test]
-    fn jumpkinds_follow_the_vex_enum() {
-        assert_eq!(jk_intern("Ijk_Boring"), JK_BORING);
-        assert_eq!(jk_intern("Ijk_Call"), JK_CALL);
-        assert_eq!(jk_intern("Ijk_Ret"), JK_RET);
-        assert_eq!(jk_intern("Ijk_FakeRet"), JK_FAKERET);
-        assert_eq!(jk_intern("Ijk_Exception"), JK_EXCEPTION);
-        assert_eq!(jk_from_vex(IJK_INVALID + 2), JK_CALL);
-        let x = jk_intern("Ijk_Something");
-        assert_eq!(jk_name(x), "Ijk_Something");
     }
 }

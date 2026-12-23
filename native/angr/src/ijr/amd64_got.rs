@@ -7,7 +7,7 @@ use pyo3::prelude::*;
 
 use super::{Decision, Effects, JumpSite, Outcome, ResolveCx, Resolver};
 use crate::vexir::Stmt;
-use crate::vexlift::jumpkind_name;
+use crate::vexlift::{IJK_BORING, IJK_CALL};
 
 pub struct Amd64ElfGotResolver;
 
@@ -91,9 +91,8 @@ impl Resolver for Amd64ElfGotResolver {
         _cfg: &Bound<'_, PyAny>,
         j: &JumpSite,
     ) -> PyResult<Decision<bool>> {
-        let jk = jumpkind_name(j.jumpkind);
         Ok(Decision::Done(
-            jk == "Ijk_Call" || (jk == "Ijk_Boring" && j.addr == j.func_addr),
+            j.jumpkind == IJK_CALL || (j.jumpkind == IJK_BORING && j.addr == j.func_addr),
         ))
     }
 

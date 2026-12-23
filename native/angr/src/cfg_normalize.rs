@@ -12,6 +12,7 @@ use pyo3::exceptions::{PyIndexError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use crate::ailment::vex_ffi::JumpKind;
 use crate::cfg_graph::{
     BYTES_NONE, CfgGraph, EdgeRec, NodeFields, PRESENT_INS_ADDR, PRESENT_JUMPKIND,
 };
@@ -548,10 +549,9 @@ impl<'py> Normalizer<'py> {
             for (d, rec) in &succs {
                 let ins_addr = rec.ins_addr_opt();
                 if ins_addr.is_none() {
-                    let jk = rec.jumpkind_code();
-                    let is_fakeret = self.graph.with_store(|st| {
-                        Ok(jk.and_then(|c| st.jumpkind_str(c)) == Some("Ijk_FakeRet"))
-                    })?;
+                    let is_fakeret = self
+                        .graph
+                        .with_store(|st| Ok(st.jumpkind(rec) == Some(JumpKind::FakeRet)))?;
                     if !is_fakeret {
                         self.warnings.push((WARN_NO_INS_ADDR, n_addr, *d));
                     }
@@ -616,7 +616,7 @@ impl<'py> Normalizer<'py> {
                     src,
                     dst,
                     PRESENT_JUMPKIND | PRESENT_INS_ADDR,
-                    Some("Ijk_Boring"),
+                    Some(JumpKind::Boring.name()),
                     Some(ins_addr),
                     None,
                 )

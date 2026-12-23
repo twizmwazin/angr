@@ -17,9 +17,8 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PySet, PyString};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::cfg_graph::{
-    CfgGraph, EdgeRec, FLAG_SYSCALL, FLAG_THUMB, node_id, split_id, uses_x87_stack_of,
-};
+use crate::ailment::vex_ffi::JumpKind;
+use crate::cfg_graph::{CfgGraph, FLAG_SYSCALL, FLAG_THUMB, node_id, split_id, uses_x87_stack_of};
 use crate::cfg_scan::LoaderSnapshot;
 use crate::function_core::{FunctionCore, FunctionIndex};
 use crate::function_graph::{FunctionGraph, NodeKind, SiteKind};
@@ -35,40 +34,12 @@ type Key = (u64, i64);
 /// `(addr, size, SimProcedure name)` of a CFG node
 type NodeIdentity = (u64, i64, Option<String>);
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Jk {
-    Call,
-    Sys,
-    Ret,
-    /// Ijk_Boring, Ijk_InvalICache, Ijk_Privileged
-    Boring,
-    Exception,
-    FakeRet,
-    Other,
-    /// absent or None: the Python handler raises on these
-    Missing,
-}
-
-impl Jk {
-    fn of(s: Option<&str>) -> Jk {
-        match s {
-            None => Jk::Missing,
-            Some("Ijk_Call") => Jk::Call,
-            Some("Ijk_Ret") => Jk::Ret,
-            Some("Ijk_Boring" | "Ijk_InvalICache" | "Ijk_Privileged") => Jk::Boring,
-            Some("Ijk_Exception") => Jk::Exception,
-            Some("Ijk_FakeRet") => Jk::FakeRet,
-            Some(s) if s.starts_with("Ijk_Sys") => Jk::Sys,
-            Some(_) => Jk::Other,
-        }
-    }
-}
-
 #[derive(Clone, Copy)]
 struct OutEdge {
     dst: u64,
     dst_addr: u64,
-    jk: Jk,
+    /// None when the edge has no jumpkind (absent or None): the Python handler raises on these
+    jk: Option<JumpKind>,
     ins_addr: Option<u64>,
     stmt_idx: Option<i64>,
 }
@@ -219,7 +190,6 @@ pub struct FunctionsBuilder {
     same_section: Py<PyAny>,
     is_arm: bool,
     skip_unmapped_addrs: bool,
-    jk_cache: Vec<Option<Jk>>,
     tail_calls: Vec<u64>,
     /// the functions that `take_records` moved out and `register_records` has not registered, in creation order
     pending: Vec<PendingFunction>,
@@ -329,47 +299,20 @@ impl FunctionsBuilder {
         self.graph.bind(py).get().with_store(|s| s.has_addr(addr))
     }
 
-    fn jk_of(&mut self, py: Python<'_>, rec: &EdgeRec) -> PyResult<Jk> {
-        let Some(code) = rec.jumpkind_code() else {
-            return Ok(Jk::Missing);
-        };
-        if let Some(Some(jk)) = self.jk_cache.get(code as usize) {
-            return Ok(*jk);
-        }
-        let jk = self
-            .graph
-            .bind(py)
-            .get()
-            .with_store(|s| Ok(Jk::of(s.jumpkind_str(code))))?;
-        if code != u16::MAX {
-            let i = code as usize;
-            if self.jk_cache.len() <= i {
-                self.jk_cache.resize(i + 1, None);
-            }
-            self.jk_cache[i] = Some(jk);
-        }
-        Ok(jk)
-    }
-
     fn out_edges(&mut self, py: Python<'_>, id: u64) -> PyResult<Vec<OutEdge>> {
-        let recs = self.graph.bind(py).get().with_store(|s| {
+        self.graph.bind(py).get().with_store(|s| {
             let mut out = Vec::new();
             for (dst, rec) in s.out_edges_rec(id)? {
-                out.push((dst, s.node_key(dst)?.0, rec));
+                out.push(OutEdge {
+                    dst,
+                    dst_addr: s.node_key(dst)?.0,
+                    jk: s.jumpkind(&rec),
+                    ins_addr: rec.ins_addr_opt(),
+                    stmt_idx: rec.stmt_idx_opt(),
+                });
             }
             Ok(out)
-        })?;
-        let mut out = Vec::with_capacity(recs.len());
-        for (dst, dst_addr, rec) in recs {
-            out.push(OutEdge {
-                dst,
-                dst_addr,
-                jk: self.jk_of(py, &rec)?,
-                ins_addr: rec.ins_addr_opt(),
-                stmt_idx: rec.stmt_idx_opt(),
-            });
-        }
-        Ok(out)
+        })
     }
 
     fn is_syscall_addr(&mut self, py: Python<'_>, addr: u64) -> PyResult<bool> {
@@ -771,7 +714,7 @@ impl FunctionsBuilder {
             let (addr, size, ..) = self.brief(py, id)?;
             let key = (addr, size);
             if has_return.contains(&addr) {
-                self.handle(py, key, None, Some(Jk::Ret), &[])?;
+                self.handle(py, key, None, Some(JumpKind::Ret), &[])?;
             }
             let edges = self.out_edges(py, id)?;
             if edges.is_empty() {
@@ -779,8 +722,10 @@ impl FunctionsBuilder {
                 continue;
             }
             for e in &edges {
-                self.handle(py, key, Some(e), Some(e.jk), &edges)?;
-                if !matches!(e.jk, Jk::Call | Jk::Ret | Jk::Sys)
+                self.handle(py, key, Some(e), e.jk, &edges)?;
+                if !e
+                    .jk
+                    .is_some_and(|jk| jk == JumpKind::Ret || jk.is_call_or_syscall())
                     && !queued.contains(&e.dst)
                     && !self.traversed.contains(e.dst)
                 {
@@ -792,13 +737,13 @@ impl FunctionsBuilder {
         Ok(())
     }
 
-    /// `CFGBase._graph_traversal_handler`; `jk` is None for a lone node.
+    /// `CFGBase._graph_traversal_handler`; `edge` and `jk` are None for a lone node.
     fn handle(
         &mut self,
         py: Python<'_>,
         src_key: Key,
         edge: Option<&OutEdge>,
-        jk: Option<Jk>,
+        jk: Option<JumpKind>,
         all_edges: &[OutEdge],
     ) -> PyResult<()> {
         let src_addr = src_key.0;
@@ -810,12 +755,12 @@ impl FunctionsBuilder {
         }
 
         let Some(jk) = jk else {
-            return Ok(());
+            return match edge {
+                Some(_) => Err(PyKeyError::new_err("jumpkind")),
+                None => Ok(()),
+            };
         };
-        if jk == Jk::Missing {
-            return Err(PyKeyError::new_err("jumpkind"));
-        }
-        if jk == Jk::Ret {
+        if jk == JumpKind::Ret {
             let node = self.snippet_at(py, src_addr)?;
             self.add_return_from(py, src_func, node)?;
         }
@@ -827,8 +772,8 @@ impl FunctionsBuilder {
         let stmt_idx = edge.stmt_idx;
 
         match jk {
-            Jk::Call | Jk::Sys => {
-                let is_syscall = jk == Jk::Sys;
+            _ if jk.is_call_or_syscall() => {
+                let is_syscall = jk.is_syscall();
                 let dst_func = self.addr_to_funcaddr_impl(py, dst_addr)?;
                 let dst_returning = self.returning(py, dst_func)?;
                 let src_snippet = if !self.has_node_addr(py, src_addr)? {
@@ -845,7 +790,7 @@ impl FunctionsBuilder {
                 } else {
                     all_edges
                         .iter()
-                        .find(|e| e.jk == Jk::FakeRet)
+                        .find(|e| e.jk == Some(JumpKind::FakeRet))
                         .map(|e| e.dst)
                 };
                 let mut return_to_outside = false;
@@ -893,8 +838,11 @@ impl FunctionsBuilder {
                     )?;
                 }
             }
-            Jk::Boring | Jk::Exception => {
-                let is_exception = jk == Jk::Exception;
+            JumpKind::Boring
+            | JumpKind::InvalICache
+            | JumpKind::Privileged
+            | JumpKind::Exception => {
+                let is_exception = jk == JumpKind::Exception;
                 let src_node = if !self.has_node_addr(py, src_addr)? {
                     Snip::Addr(src_addr)
                 } else {
@@ -958,7 +906,7 @@ impl FunctionsBuilder {
                     )?;
                 }
             }
-            Jk::FakeRet => {
+            JumpKind::FakeRet => {
                 let src_node = self.snippet_at(py, src_addr)?;
                 let dst_node = self.snippet_at(py, dst_addr)?;
                 let target_func = match self.b2f.get(dst_addr) {
@@ -974,7 +922,7 @@ impl FunctionsBuilder {
                 };
                 let mut called: Option<u64> = None;
                 for e in all_edges {
-                    if e.jk == Jk::Call && self.b2f.contains(e.dst_addr) {
+                    if e.jk == Some(JumpKind::Call) && self.b2f.contains(e.dst_addr) {
                         self.function_create(py, e.dst_addr, false)?;
                         called = Some(e.dst_addr);
                         break;
@@ -1049,7 +997,6 @@ impl FunctionsBuilder {
             same_section,
             is_arm,
             skip_unmapped_addrs,
-            jk_cache: Vec::new(),
             tail_calls: Vec::new(),
             pending: Vec::new(),
             irrational_starts: None,
@@ -1168,8 +1115,8 @@ impl FunctionsBuilder {
             self.graph.bind(py).get().with_store(|s| {
                 for (dst, rec) in s.out_edges_rec(id)? {
                     let fakeret = rec
-                        .jumpkind_code()
-                        .map(|code| s.jumpkind_str(code) == Some("Ijk_FakeRet"));
+                        .has_jumpkind()
+                        .then(|| s.jumpkind(&rec) == Some(JumpKind::FakeRet));
                     edges.push((dst, s.node_key(dst)?.0, fakeret));
                 }
                 Ok(())
@@ -1254,9 +1201,9 @@ impl FunctionsBuilder {
                 let mut has_predecessor = false;
                 let mut all_boring = true;
                 for (_, rec) in s.in_edges_rec(node_1)? {
-                    match rec.jumpkind_code().and_then(|code| s.jumpkind_str(code)) {
-                        Some("Ijk_FakeRet") => {}
-                        Some("Ijk_Boring") => has_predecessor = true,
+                    match s.jumpkind(&rec) {
+                        Some(JumpKind::FakeRet) => {}
+                        Some(JumpKind::Boring) => has_predecessor = true,
                         _ => {
                             all_boring = false;
                             break;
@@ -1433,7 +1380,6 @@ impl FunctionsBuilder {
         if self.taken == 0 {
             self.b2f = BlockFuncs::default();
             self.traversed = NodeSet::default();
-            self.jk_cache = Vec::new();
             for (i, (addr, _)) in self.info_events.iter().enumerate() {
                 self.info_last.insert(*addr, i as u32);
             }

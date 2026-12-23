@@ -32,7 +32,6 @@ pub const VEX_IRSB_MAX_SIZE: u32 = 400;
 pub const VEX_MAX_INSTRUCTIONS: u32 = 99;
 pub const VEX_MAX_BYTES: u32 = 5000;
 
-pub const IJK_INVALID: u32 = JumpKind::Invalid as u32;
 pub const IJK_BORING: u32 = JumpKind::Boring as u32;
 pub const IJK_CALL: u32 = JumpKind::Call as u32;
 pub const IJK_RET: u32 = JumpKind::Ret as u32;
@@ -100,9 +99,6 @@ const _: () = assert!(std::mem::offset_of!(VEXLiftResult, const_vals) == 75264);
 // Enum tables
 // ---------------------------------------------------------------------------
 
-/// The pyvex enum strings in `IRJumpKind` order.
-pub const JUMPKIND_NAMES: &[&str] = <JumpKind as strum::VariantNames>::VARIANTS;
-
 /// `IRJumpKind` int -> JumpKind (`Invalid` for unknown values).
 pub fn jumpkind(jk: u32) -> JumpKind {
     JumpKind::from_repr(jk).unwrap_or_default()
@@ -113,9 +109,12 @@ pub fn jumpkind_name(jk: u32) -> &'static str {
     jumpkind(jk).into()
 }
 
-/// The pyvex enum string -> `IRJumpKind` int.
+/// The pyvex enum string -> `IRJumpKind` int (None for angr's own kinds, which have no `IRJumpKind`).
 pub fn jumpkind_from_name(name: &str) -> Option<u32> {
-    name.parse::<JumpKind>().ok().map(|k| k as u32)
+    name.parse::<JumpKind>()
+        .ok()
+        .filter(|k| !k.is_pseudo())
+        .map(|k| k as u32)
 }
 
 /// `pyvex.data_ref.data_ref_type_str`.

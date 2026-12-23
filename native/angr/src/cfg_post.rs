@@ -12,6 +12,7 @@ use std::sync::Arc;
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 
+use crate::ailment::vex_ffi::JumpKind;
 use crate::cfg_graph::CfgGraph;
 use crate::cfg_scan::{LoaderSnapshot, Snapshot};
 use crate::function_graph::{FunctionGraph, NodeKind};
@@ -397,7 +398,7 @@ impl OverlapScan {
                 let Some(&id) = s.nodes_at_addr(addr)?.first() else {
                     return Ok(None);
                 };
-                Ok((!s.has_in_edge_with_jumpkind(id, "Ijk_Call")?).then_some(id))
+                Ok((!s.has_in_edge_with_jumpkind(id, JumpKind::Call)?).then_some(id))
             })?;
             let Some(id) = found else {
                 continue;

@@ -302,7 +302,7 @@ pub fn sim_slicer(
 }
 
 /// An in-edge of a CFG node: (pred id, pred addr, jumpkind, stmt_idx).
-type PredEdge = (u64, u64, Option<String>, Option<i64>);
+type PredEdge = (u64, u64, Option<JumpKind>, Option<i64>);
 
 struct Blade<'a> {
     py: Python<'a>,
@@ -343,10 +343,7 @@ impl Blade<'_> {
                 .into_iter()
                 .take(self.p.max_predecessors)
             {
-                let jk = rec
-                    .jumpkind_code()
-                    .and_then(|c| s.jumpkind_str(c))
-                    .map(str::to_owned);
+                let jk = s.jumpkind(&rec);
                 out.push((src, s.node_key(src)?.0, jk, rec.stmt_idx_opt()));
             }
             Ok(out)
@@ -354,8 +351,8 @@ impl Blade<'_> {
         Ok(edges)
     }
 
-    fn skip_pred(&self, pred_addr: u64, jk: &Option<String>) -> PyResult<bool> {
-        if self.p.stop_at_calls && matches!(jk.as_deref(), Some("Ijk_Call" | "Ijk_Ret")) {
+    fn skip_pred(&self, pred_addr: u64, jk: Option<JumpKind>) -> PyResult<bool> {
+        if self.p.stop_at_calls && matches!(jk, Some(JumpKind::Call | JumpKind::Ret)) {
             return Ok(true);
         }
         self.cx.is_hooked(self.py, pred_addr)
@@ -455,7 +452,7 @@ impl Blade<'_> {
         let stack = res.final_stack_offsets;
         if !regs.is_empty() || !stack.is_empty() {
             for (pred, pred_addr, jk, stmt_idx) in self.in_edges(dst_run)? {
-                if self.skip_pred(pred_addr, &jk)? {
+                if self.skip_pred(pred_addr, jk)? {
                     continue;
                 }
                 if let Err(d) = self.recursive(
@@ -546,7 +543,7 @@ impl Blade<'_> {
         let stack = res.final_stack_offsets;
         if !regs.is_empty() || !stack.is_empty() {
             for (pred, pred_addr, jk, stmt_idx) in self.in_edges(run_addr)? {
-                if self.skip_pred(pred_addr, &jk)? {
+                if self.skip_pred(pred_addr, jk)? {
                     continue;
                 }
                 if let Err(d) =

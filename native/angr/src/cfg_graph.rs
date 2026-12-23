@@ -30,6 +30,7 @@ use std::time::Instant;
 
 mod seg_graph;
 
+use crate::ailment::vex_ffi::JumpKind;
 use seg_graph::{IN, OUT, SegGraph};
 
 const FORMAT_VERSION: u8 = 3;
@@ -127,9 +128,9 @@ impl EdgeRec {
         self.present.bits() & bit != 0
     }
 
-    /// The jumpkind code (`Store::jumpkind_str`), or None when the attribute is absent.
-    pub fn jumpkind_code(&self) -> Option<u16> {
-        self.has(PRESENT_JUMPKIND).then_some(self.jk)
+    /// Whether the edge has a `jumpkind` attribute (which may be None).
+    pub fn has_jumpkind(&self) -> bool {
+        self.has(PRESENT_JUMPKIND)
     }
 
     /// The presence bits (`PRESENT_*`).
@@ -1206,9 +1207,12 @@ pub struct Store {
     order: Vec<u64>,
     n_live: usize,
     n_edges: usize,
+    /// The jumpkind names that `EdgeRec::jk` indexes, in the order this store first saw them. The header
+    /// persists them: an edge may carry any name, not only the ones `JumpKind` lists.
     jumpkinds: Vec<String>,
     jk_index: FxHashMap<String, u16>,
-    jk_is_call: Vec<bool>,
+    /// `jumpkinds` as `JumpKind` (`Invalid` for a name it does not list).
+    jk_kinds: Vec<JumpKind>,
     backend: Option<Box<dyn SegmentBackend>>,
     budget: usize,
     resident_bytes: usize,
@@ -1229,7 +1233,7 @@ impl Store {
             n_edges: 0,
             jumpkinds: Vec::new(),
             jk_index: FxHashMap::default(),
-            jk_is_call: Vec::new(),
+            jk_kinds: Vec::new(),
             backend: None,
             budget: usize::MAX,
             resident_bytes: 0,
@@ -1279,13 +1283,12 @@ impl Store {
         let i = self.jumpkinds.len() as u16;
         self.jumpkinds.push(jk.to_owned());
         self.jk_index.insert(jk.to_owned(), i);
-        self.jk_is_call
-            .push(jk == "Ijk_Call" || jk.starts_with("Ijk_Sys"));
+        self.jk_kinds.push(jk.parse().unwrap_or_default());
         i
     }
 
     fn rec_is_call(&self, e: &EdgeRec) -> bool {
-        e.jk != NO_JK && self.jk_is_call[e.jk as usize]
+        e.jk != NO_JK && self.jk_kinds[e.jk as usize].is_call_or_syscall()
     }
 
     /// `add_edge(src, dst, **data)` with the attributes of an existing edge record.
@@ -1301,13 +1304,19 @@ impl Store {
         )
     }
 
-    pub fn jumpkind_str(&self, jk: u16) -> Option<&str> {
+    fn jumpkind_str(&self, jk: u16) -> Option<&str> {
         (jk != NO_JK).then(|| self.jumpkinds[jk as usize].as_str())
     }
 
+    /// The jumpkind of an edge record: None when the attribute is absent or None, `Invalid` for a name that
+    /// `JumpKind` does not list.
+    pub fn jumpkind(&self, rec: &EdgeRec) -> Option<JumpKind> {
+        (rec.has(PRESENT_JUMPKIND) && rec.jk != NO_JK).then(|| self.jk_kinds[rec.jk as usize])
+    }
+
     /// Whether an in-edge of node `id` has the jumpkind `jk`.
-    pub fn has_in_edge_with_jumpkind(&mut self, id: u64, jk: &str) -> SResult<bool> {
-        let Some(&j) = self.jk_index.get(jk) else {
+    pub fn has_in_edge_with_jumpkind(&mut self, id: u64, jk: JumpKind) -> SResult<bool> {
+        let Some(&j) = self.jk_index.get(jk.name()) else {
             return Ok(false);
         };
         Ok(self.in_edges_rec(id)?.iter().any(|(_, r)| r.jk == j))
@@ -2647,7 +2656,7 @@ impl Store {
             n_edges: self.n_edges,
             jumpkinds: self.jumpkinds.clone(),
             jk_index: self.jk_index.clone(),
-            jk_is_call: self.jk_is_call.clone(),
+            jk_kinds: self.jk_kinds.clone(),
             backend: None,
             budget: usize::MAX,
             resident_bytes: 0,
@@ -3837,6 +3846,37 @@ mod tests {
         assert_eq!(g.nodes(), vec![b, a2]);
         assert_eq!(g.node_keys().unwrap(), vec![(0x12, 2), (0x10, 2)]);
         assert_eq!(g.nodes_at_addr(0x10).unwrap(), vec![a2]);
+    }
+
+    #[test]
+    fn edge_jumpkinds_read_as_the_enum() {
+        let mut g = Store::new(DEFAULT_WINDOW_SHIFT);
+        let (a, _) = g.add_node(1, 1).unwrap();
+        let (b, _) = g.add_node(2, 1).unwrap();
+        let (c, _) = g.add_node(3, 1).unwrap();
+        let kind = |g: &mut Store, s, d| {
+            let rec = g.edge_rec(s, d).unwrap().unwrap();
+            (rec.has_jumpkind(), g.jumpkind(&rec))
+        };
+        edge(&mut g, a, b, "Ijk_FakeRet");
+        assert_eq!(kind(&mut g, a, b), (true, Some(JumpKind::FakeRet)));
+        assert!(g.has_in_edge_with_jumpkind(b, JumpKind::FakeRet).unwrap());
+        assert!(!g.has_in_edge_with_jumpkind(b, JumpKind::Call).unwrap());
+        // a name the enum does not list is kept, and reads as Invalid
+        edge(&mut g, a, c, "Ijk_Exit");
+        assert_eq!(kind(&mut g, a, c), (true, Some(JumpKind::Invalid)));
+        let rec = g.edge_rec(a, c).unwrap().unwrap();
+        assert_eq!(g.jumpkind_str(rec.jk), Some("Ijk_Exit"));
+        assert!(!g.is_call_destination(c).unwrap());
+        // a jumpkind of None, and no jumpkind
+        g.add_edge(b, c, PRESENT_JUMPKIND, None, None, None)
+            .unwrap();
+        assert_eq!(kind(&mut g, b, c), (true, None));
+        g.add_edge(c, a, 0, None, None, None).unwrap();
+        assert_eq!(kind(&mut g, c, a), (false, None));
+        // the syscall kind of a deserialized CFG makes a call destination
+        edge(&mut g, b, a, "Ijk_Syscall");
+        assert!(g.is_call_destination(a).unwrap());
     }
 
     #[test]

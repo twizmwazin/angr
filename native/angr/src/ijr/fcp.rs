@@ -20,7 +20,7 @@ use crate::function_graph::NodeKind;
 use crate::recovery_functions::RecoveryFunctions;
 use crate::shared_borrow::SharedBorrow;
 use crate::vexir::{Expr, ExprId, IrConst, Stmt, VexIrsb, op_name};
-use crate::vexlift::jumpkind_name;
+use crate::vexlift::IJK_CALL;
 
 /// The `ins_addr` of a `CodeLocation`. `NONE` is Python's -1, which is the value before the first IMark of a block.
 /// We pack it into 12 bytes so that `CodeLoc` stays at 24 bytes.
@@ -582,7 +582,7 @@ impl Engine<'_> {
             }
             self.stmt(s)?;
         }
-        if jumpkind_name(self.ir.jumpkind) == "Ijk_Call" {
+        if self.ir.jumpkind == IJK_CALL {
             let arch = &self.cx.arch;
             self.state
                 .register_written(arch.ret_offset as i64, arch.bytes, None);
