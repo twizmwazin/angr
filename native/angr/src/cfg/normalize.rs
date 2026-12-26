@@ -575,7 +575,6 @@ impl<'py> Normalizer<'py> {
                     }
                 }
             }
-            // This also removes the edges of n.
             self.remove_node(n)?;
             self.block_keys.push((n_addr, self.objs[new_node].key()));
             self.add_node(new_node)?;
