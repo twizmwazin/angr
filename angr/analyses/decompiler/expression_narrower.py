@@ -336,7 +336,11 @@ class ExpressionNarrower(AILBlockRewriter):
 
                 src_and_vvars.append((src, new_var))
 
-            new_src = Phi(src_in.idx, src_in.bits, src_and_vvars, **src_in.tags)
+            new_bits = src_in.bits
+            if isinstance(dst_in, VirtualVariable) and dst_in.varid in self.new_vvar_sizes:
+                # the phi is as wide as the variable it defines
+                new_bits = self.new_vvar_sizes[dst_in.varid] * self.project.arch.byte_width
+            new_src = Phi(src_in.idx, new_bits, src_and_vvars, **src_in.tags)
 
         else:
             new_src = self._handle_expr(1, src_in, stmt_idx, stmt, block)
@@ -356,9 +360,7 @@ class ExpressionNarrower(AILBlockRewriter):
 
             self.replacement_core_vvars[new_dst.varid].append(new_dst)
 
-            if isinstance(new_src, Phi):
-                new_src = new_src.copy_with(bits=self.new_vvar_sizes[dst_in.varid] * self.project.arch.byte_width)
-            else:
+            if not isinstance(new_src, Phi):
                 new_src = Convert(
                     self.manager.next_atom(),
                     src_in.bits,
