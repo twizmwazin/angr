@@ -44,7 +44,6 @@ fixedbitset = "0.5"
 serde = { version = "1.0.228", features = ["derive", "rc"] }
 rustc-hash = "2"
 target-lexicon = "0.13.5"
-bnum = "0.14.4"
 
 [dev-dependencies]
 petgraph = { version = "0.8.3", default-features = false, features = ["stable_graph"] }

@@ -14,14 +14,16 @@ use rustc_hash::FxHashMap;
 
 use super::blade::{BladeParams, DEFAULT_STATEMENT, SliceGraph, SliceLoc, blade};
 use super::cx::IrSpec;
-use super::fcp::{CodeLoc, FcpRequest, FcpTable, InsAddr, LoadPolicy, Var, run_fcp, table_rows};
+use super::fcp::{
+    CodeLoc, FcpRequest, FcpTable, InsAddr, LoadPolicy, Var, int, int_from_le_bytes, int_to_u64,
+    run_fcp, table_rows,
+};
 use super::memload::{const_word_load, is_boring_or_call};
 use super::{Decision, Effects, JumpSite, Outcome, ResolveCx, Resolver};
 use crate::shared_borrow::SharedBorrow;
 use crate::vexir::{Expr, Stmt, VexIrsb, op_name};
 use crate::vexlift::VEX_IRSB_MAX_SIZE;
-use bnum::cast::CastFrom;
-use bnum::types::U256;
+use clarirs_num::BitVec;
 
 /// One cached propagation: `PropagationModel(("FCP", func), replacements, function_block_count)`.
 pub struct FcpEntry {
@@ -123,7 +125,7 @@ impl ConstantResolver {
 }
 
 /// An FCP table as ordered rows.
-type TableRows = Vec<(CodeLoc, Vec<(Var, U256)>)>;
+type TableRows = Vec<(CodeLoc, Vec<(Var, BitVec)>)>;
 
 /// `{CodeLocation: {VEXTmp | VEXReg: int}}` as rows; None when a location is block-only or a variable or value has
 /// another type.
@@ -155,7 +157,7 @@ fn table_from_py(replacements: &Bound<'_, PyAny>) -> PyResult<Option<TableRows>>
                 ),
                 _ => return Ok(None),
             };
-            let Some(value) = py_int_u256(&v)? else {
+            let Some(value) = py_int(&v)? else {
                 return Ok(None);
             };
             row.push((var, value));
@@ -165,15 +167,15 @@ fn table_from_py(replacements: &Bound<'_, PyAny>) -> PyResult<Option<TableRows>>
     Ok(Some(out))
 }
 
-fn py_int_u256(v: &Bound<'_, PyAny>) -> PyResult<Option<U256>> {
+fn py_int(v: &Bound<'_, PyAny>) -> PyResult<Option<BitVec>> {
     if !v.is_instance_of::<pyo3::types::PyInt>() || v.is_instance_of::<pyo3::types::PyBool>() {
         return Ok(None);
     }
     if let Ok(x) = v.extract::<u64>() {
-        return Ok(Some(U256::cast_from(x)));
+        return Ok(Some(int(x)));
     }
     match v.call_method1(intern!(v.py(), "to_bytes"), (32, "little")) {
-        Ok(b) => Ok(U256::from_le_slice(b.extract::<&[u8]>()?)),
+        Ok(b) => Ok(int_from_le_bytes(b.extract::<&[u8]>()?)),
         Err(_) => Ok(None),
     }
 }
@@ -463,7 +465,7 @@ impl Resolver for ConstantResolver {
             let target = e
                 .table
                 .get(&block_loc, &Var::Tmp(next_tmp))
-                .and_then(|v| u64::try_from(v).ok());
+                .and_then(|v| int_to_u64(&v));
             let valid = match target {
                 Some(t) => cx.is_target_valid(py, t)?,
                 None => false,
@@ -529,7 +531,7 @@ impl Resolver for ConstantResolver {
             self.rust_newer.insert(j.func_addr);
         }
         if let Some(v) = resolved
-            && let Some(t) = u64::try_from(v).ok()
+            && let Some(t) = int_to_u64(&v)
             && cx.is_target_valid(py, t)?
         {
             return Ok(Decision::Done(Outcome::Resolved(vec![t])));

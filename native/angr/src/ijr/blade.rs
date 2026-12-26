@@ -9,15 +9,14 @@ use pyo3::prelude::*;
 use rustc_hash::FxHashSet;
 
 use super::cx::{IrSpec, ResolveCx};
-use super::fcp::{Decline, mask};
+use super::fcp::{Decline, int, int_from_le_bytes, mask, wrapping_add};
 use crate::ailment::vex_ffi::JumpKind;
 use crate::ailment::vex_ffi::{
     ICO_F32, ICO_F32I, ICO_F64, ICO_F64I, ICO_U128, ICO_V128, ICO_V256, ICO_V512,
 };
 use crate::vexir::{Expr, ExprId, Stmt, VexIrsb, op_name};
 use crate::vexlift::{IJK_NODECODE, VEX_IRSB_MAX_SIZE, jumpkind};
-use bnum::cast::CastFrom;
-use bnum::types::U256;
+use clarirs_num::BitVec;
 
 /// `angr.utils.constants.DEFAULT_STATEMENT`.
 pub const DEFAULT_STATEMENT: i64 = -2;
@@ -69,16 +68,16 @@ pub struct BladeParams {
 }
 
 /// A value of the slicer's alias analysis.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Alias {
-    Int(U256),
+    Int(BitVec),
     /// A float constant; using one as a stack offset is not reproduced.
     Float,
 }
 
 pub struct SlicerResult {
     pub final_regs: FxHashSet<i32>,
-    pub final_stack_offsets: FxHashSet<U256>,
+    pub final_stack_offsets: FxHashSet<BitVec>,
 }
 
 /// `SimSlicer(arch, statements, target_tmps, target_regs, target_stack_offsets, inslice_callback, include_imarks)`;
@@ -88,7 +87,7 @@ pub fn sim_slicer(
     ir: &VexIrsb,
     target_tmps: FxHashSet<u32>,
     target_regs: &FxHashSet<i32>,
-    target_stack_offsets: &FxHashSet<U256>,
+    target_stack_offsets: &FxHashSet<BitVec>,
     include_imarks: bool,
     on_stmt: &mut dyn FnMut(i64),
 ) -> Result<SlicerResult, Decline> {
@@ -98,11 +97,11 @@ pub fn sim_slicer(
     }
     let mut regs: FxHashSet<i32> = target_regs.iter().map(|&r| arch.base_register(r)).collect();
     let mut tmps = target_tmps;
-    let mut stack: FxHashSet<U256> = target_stack_offsets.clone();
+    let mut stack: FxHashSet<BitVec> = target_stack_offsets.clone();
 
     // alias analysis: a forward pass with sp and bp mocked
-    let sp = U256::cast_from(arch.initial_sp);
-    let bp = sp.wrapping_add(U256::cast_from(0x2000));
+    let sp = int(arch.initial_sp);
+    let bp = wrapping_add(&sp, &int(0x2000));
     let mut temps: rustc_hash::FxHashMap<u32, Alias> = Default::default();
     let mut aliases: rustc_hash::FxHashMap<u32, Alias> = Default::default();
     fn fwd(
@@ -111,20 +110,20 @@ pub fn sim_slicer(
         temps: &rustc_hash::FxHashMap<u32, Alias>,
         sp_off: i32,
         bp_off: i32,
-        sp: U256,
-        bp: U256,
+        sp: &BitVec,
+        bp: &BitVec,
     ) -> Result<Option<Alias>, Decline> {
         Ok(match ir.expr(e) {
             Some(Expr::Get { offset, .. }) => {
                 if *offset == sp_off {
-                    Some(Alias::Int(sp))
+                    Some(Alias::Int(sp.clone()))
                 } else if *offset == bp_off {
-                    Some(Alias::Int(bp))
+                    Some(Alias::Int(bp.clone()))
                 } else {
                     None
                 }
             }
-            Some(Expr::RdTmp(t)) => temps.get(t).copied(),
+            Some(Expr::RdTmp(t)) => temps.get(t).cloned(),
             Some(Expr::Const(c)) => Some(match c.tag {
                 ICO_F32 | ICO_F32I | ICO_F64 | ICO_F64I => Alias::Float,
                 ICO_V128 | ICO_V256 => {
@@ -132,10 +131,10 @@ pub fn sim_slicer(
                     let bytes: Vec<u8> = (0..n)
                         .map(|i| if (c.raw >> i) & 1 == 1 { 0xff } else { 0 })
                         .collect();
-                    Alias::Int(U256::from_le_slice(&bytes).ok_or("wide_const")?)
+                    Alias::Int(int_from_le_bytes(&bytes).ok_or("wide_const")?)
                 }
                 ICO_V512 | ICO_U128 => return Err("wide_const"),
-                _ => Alias::Int(U256::cast_from(c.raw)),
+                _ => Alias::Int(int(c.raw)),
             }),
             Some(Expr::Binop { op, args }) => {
                 let bits = match op_name(*op) {
@@ -147,7 +146,7 @@ pub fn sim_slicer(
                 let b = fwd(ir, args[1], temps, sp_off, bp_off, sp, bp)?;
                 match (a, b) {
                     (Some(Alias::Int(a)), Some(Alias::Int(b))) => {
-                        Some(Alias::Int(mask(a.wrapping_add(b), bits)))
+                        Some(Alias::Int(mask(&wrapping_add(&a, &b), bits)))
                     }
                     (Some(_), Some(_)) => return Err("float_alias"),
                     _ => None,
@@ -158,9 +157,9 @@ pub fn sim_slicer(
     }
     for s in &ir.stmts {
         if let Stmt::WrTmp { tmp, data } = s
-            && let Some(v) = fwd(ir, *data, &temps, arch.sp_offset, arch.bp_offset, sp, bp)?
+            && let Some(v) = fwd(ir, *data, &temps, arch.sp_offset, arch.bp_offset, &sp, &bp)?
         {
-            temps.insert(*tmp, v);
+            temps.insert(*tmp, v.clone());
             aliases.insert(*tmp, v);
         }
     }
@@ -172,7 +171,7 @@ pub fn sim_slicer(
         aliases: &rustc_hash::FxHashMap<u32, Alias>,
         tmps: &mut FxHashSet<u32>,
         regs: &mut FxHashSet<i32>,
-        stack: &mut FxHashSet<U256>,
+        stack: &mut FxHashSet<BitVec>,
     ) -> Result<(), Decline> {
         let rdtmp = |id: ExprId| match ir.expr(id) {
             Some(Expr::RdTmp(t)) => Some(*t),
@@ -190,7 +189,7 @@ pub fn sim_slicer(
                     tmps.insert(t);
                     match aliases.get(&t) {
                         Some(Alias::Int(v)) => {
-                            stack.insert(*v);
+                            stack.insert(v.clone());
                         }
                         Some(Alias::Float) => return Err("float_alias"),
                         None => {}
@@ -382,7 +381,7 @@ impl Blade<'_> {
         ir: &VexIrsb,
         tmps: FxHashSet<u32>,
         regs: &FxHashSet<i32>,
-        stack: &FxHashSet<U256>,
+        stack: &FxHashSet<BitVec>,
         irsb_addr: u64,
         prev: &mut SliceLoc,
         has_statement: &mut bool,
@@ -482,7 +481,7 @@ impl Blade<'_> {
         run: u64,
         run_addr: u64,
         regs: &FxHashSet<i32>,
-        stack: &FxHashSet<U256>,
+        stack: &FxHashSet<BitVec>,
         prev: SliceLoc,
         exit_stmt_idx: Option<i64>,
     ) -> PyResult<Result<(), Decline>> {

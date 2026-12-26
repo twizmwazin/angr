@@ -42,7 +42,7 @@ impl CvmMapping {
                 &CodeLoc::new(block_addr, stmt_idx, ins_addr),
                 &Var::Reg(offset, size),
             )
-            .map(|v| int_to_py(py, v))
+            .map(|v| int_to_py(py, &v))
             .transpose()
     }
 
