@@ -23,6 +23,25 @@ impl BitVec {
     }
 }
 
+impl BitVec {
+    /// Keeps the low `bits` bits and clears the rest; the width is unchanged.
+    pub fn mask_low(&self, bits: u32) -> Self {
+        let mut words = self.words.clone();
+        for (i, word) in words.iter_mut().enumerate() {
+            let lo = i as u32 * 64;
+            if bits <= lo {
+                *word = 0;
+            } else if bits < lo + 64 {
+                *word &= (1u64 << (bits - lo)) - 1;
+            }
+        }
+        Self {
+            words,
+            length: self.length,
+        }
+    }
+}
+
 impl Not for BitVec {
     type Output = Result<Self, BitVecError>;
 

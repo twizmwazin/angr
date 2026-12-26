@@ -9,7 +9,7 @@ use pyo3::prelude::*;
 use rustc_hash::FxHashSet;
 
 use super::cx::{IrSpec, ResolveCx};
-use super::fcp::{Decline, INT_BITS, SAME_WIDTH, int_from_le_bytes, mask};
+use super::fcp::{Decline, INT_BITS, SAME_WIDTH};
 use crate::ailment::vex_ffi::JumpKind;
 use crate::ailment::vex_ffi::{
     ICO_F32, ICO_F32I, ICO_F64, ICO_F64I, ICO_U128, ICO_V128, ICO_V256, ICO_V512,
@@ -133,7 +133,7 @@ pub fn sim_slicer(
                     let bytes: Vec<u8> = (0..n)
                         .map(|i| if (c.raw >> i) & 1 == 1 { 0xff } else { 0 })
                         .collect();
-                    Alias::Int(int_from_le_bytes(&bytes).ok_or("wide_const")?)
+                    Alias::Int(BitVec::from_le_bytes(&bytes, INT_BITS).ok_or("wide_const")?)
                 }
                 ICO_V512 | ICO_U128 => return Err("wide_const"),
                 _ => Alias::Int(BitVec::from((c.raw, INT_BITS))),
@@ -147,10 +147,9 @@ pub fn sim_slicer(
                 let a = fwd(ir, args[0], temps, sp_off, bp_off, sp, bp)?;
                 let b = fwd(ir, args[1], temps, sp_off, bp_off, sp, bp)?;
                 match (a, b) {
-                    (Some(Alias::Int(a)), Some(Alias::Int(b))) => Some(Alias::Int(mask(
-                        &a.wrapping_add(&b).expect(SAME_WIDTH),
-                        bits,
-                    ))),
+                    (Some(Alias::Int(a)), Some(Alias::Int(b))) => Some(Alias::Int(
+                        a.wrapping_add(&b).expect(SAME_WIDTH).mask_low(bits),
+                    )),
                     (Some(_), Some(_)) => return Err("float_alias"),
                     _ => None,
                 }

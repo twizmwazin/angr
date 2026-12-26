@@ -133,36 +133,6 @@ pub(super) const INT_BITS: u32 = 256;
 
 pub(super) const SAME_WIDTH: &str = "the ints of the propagation are all INT_BITS wide";
 
-/// Little-endian bytes, at most `INT_BITS / 8`.
-pub(super) fn int_from_le_bytes(b: &[u8]) -> Option<BitVec> {
-    (b.len() * 8 <= INT_BITS as usize)
-        .then(|| BitVec::from((num_bigint::BigUint::from_bytes_le(b), INT_BITS)))
-}
-
-pub(super) fn int_to_u64(v: &BitVec) -> Option<u64> {
-    u64::try_from(v.to_biguint()).ok()
-}
-
-/// The low `n` little-endian bytes.
-fn int_to_le_bytes(v: &BitVec, n: usize) -> Vec<u8> {
-    let mut bytes = v.to_biguint().to_bytes_le();
-    bytes.resize(n, 0);
-    bytes
-}
-
-/// `v & ((1 << bits) - 1)`.
-pub(super) fn mask(v: &BitVec, bits: u32) -> BitVec {
-    if bits == 0 {
-        BitVec::zeros(INT_BITS)
-    } else if bits >= INT_BITS {
-        v.clone()
-    } else {
-        v.extract(0, bits - 1)
-            .and_then(|low| low.zero_extend(INT_BITS - bits))
-            .expect(SAME_WIDTH)
-    }
-}
-
 /// A Python value of the propagation.
 #[derive(Clone, Debug, PartialEq)]
 enum Val {
@@ -284,7 +254,7 @@ fn unpack_word(
     size: u32,
     big_endian: bool,
 ) -> Result<Option<BitVec>, Decline> {
-    let Some(addr) = int_to_u64(addr) else {
+    let Some(addr) = u64::try_from(addr).ok() else {
         return Ok(None);
     };
     if size > 8 {
@@ -315,9 +285,9 @@ fn unpack_word(
         else {
             return Ok(None);
         };
-        let mut bytes = int_to_le_bytes(&lo, sub as usize);
-        bytes.extend(int_to_le_bytes(&hi, sub as usize));
-        return Ok(int_from_le_bytes(&bytes));
+        let mut bytes = lo.to_le_bytes()[..sub as usize].to_vec();
+        bytes.extend_from_slice(&hi.to_le_bytes()[..sub as usize]);
+        return Ok(BitVec::from_le_bytes(&bytes, INT_BITS));
     }
     if !matches!(size, 1 | 2 | 4 | 8) {
         return Err("unpack_size");
@@ -330,7 +300,7 @@ fn unpack_word(
 
 /// `PropagatorLoadCallback.propagator_load_callback(addr, size)`.
 fn propagator_may_load(cx: &ResolveCx, addr: &BitVec, size: u32) -> Result<bool, Decline> {
-    let Some(a) = int_to_u64(addr) else {
+    let Some(a) = u64::try_from(addr).ok() else {
         return Ok(false);
     };
     let snap = &cx.snap;
@@ -363,7 +333,7 @@ fn propagator_may_load(cx: &ResolveCx, addr: &BitVec, size: u32) -> Result<bool,
             return Ok(false);
         };
         if target >= BitVec::from((0x1000, INT_BITS))
-            && let Some(t) = int_to_u64(&target)
+            && let Some(t) = u64::try_from(&target).ok()
             && snap.find_object_containing(t, true).is_some()
         {
             return Ok(true);
@@ -404,7 +374,7 @@ impl Engine<'_> {
                 let bytes: Vec<u8> = (0..n)
                     .map(|i| if (c.raw >> i) & 1 == 1 { 0xff } else { 0 })
                     .collect();
-                Val::Int(int_from_le_bytes(&bytes).ok_or("wide_const")?)
+                Val::Int(BitVec::from_le_bytes(&bytes, INT_BITS).ok_or("wide_const")?)
             }
             ICO_V512 => return Err("wide_const"),
             ICO_U128 => return Err("u128_const"),
@@ -478,7 +448,7 @@ impl Engine<'_> {
                 let bits = self.ir.result_bits(id);
                 let sp_add = |bits: u32, off: u64, x: &BitVec, sub: bool| -> u64 {
                     // s2u(off +/- x, bits): the result modulo 2**bits
-                    let x = int_to_u64(&mask(x, bits.min(64))).expect("masked to 64 bits");
+                    let x = u64::try_from(&x.mask_low(bits.min(64))).expect("masked to 64 bits");
                     let r = if sub {
                         off.wrapping_sub(x)
                     } else {
@@ -523,15 +493,15 @@ impl Engine<'_> {
                                 if bits > 256 {
                                     return Err("wide_op");
                                 }
-                                Some(Val::Int(mask(
-                                    &if sub {
+                                Some(Val::Int(
+                                    if sub {
                                         x.wrapping_sub(&y)
                                     } else {
                                         x.wrapping_add(&y)
                                     }
-                                    .expect(SAME_WIDTH),
-                                    bits,
-                                )))
+                                    .expect(SAME_WIDTH)
+                                    .mask_low(bits),
+                                ))
                             }
                             _ => None,
                         }

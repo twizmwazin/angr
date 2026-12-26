@@ -68,6 +68,46 @@ impl TryFrom<(String, u32)> for BitVec {
     }
 }
 
+impl TryFrom<&BitVec> for u64 {
+    type Error = BitVecError;
+
+    /// The value as a `u64`, or an error if it does not fit. Only the value
+    /// counts, not the width.
+    fn try_from(bv: &BitVec) -> Result<Self, Self::Error> {
+        match bv.words.split_first() {
+            None => Ok(0),
+            Some((&low, high)) if high.iter().all(|&w| w == 0) => Ok(low),
+            Some(_) => Err(BitVecError::ConversionError),
+        }
+    }
+}
+
+impl BitVec {
+    /// Builds a `BitVec` of `length` bits from little-endian `bytes`, or
+    /// `None` if there are more than `length.div_ceil(8)` bytes.
+    pub fn from_le_bytes(bytes: &[u8], length: u32) -> Option<Self> {
+        if bytes.len() > length.div_ceil(8) as usize {
+            return None;
+        }
+        let words = bytes
+            .chunks(8)
+            .map(|chunk| {
+                let mut word = [0u8; 8];
+                word[..chunk.len()].copy_from_slice(chunk);
+                u64::from_le_bytes(word)
+            })
+            .collect();
+        BitVec::new(words, length).ok()
+    }
+
+    /// The value as `len().div_ceil(8)` little-endian bytes.
+    pub fn to_le_bytes(&self) -> Vec<u8> {
+        let mut bytes: Vec<u8> = self.words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        bytes.truncate(self.length.div_ceil(8) as usize);
+        bytes
+    }
+}
+
 impl From<BitVec> for BigUint {
     fn from(bv: BitVec) -> Self {
         bv.to_biguint()

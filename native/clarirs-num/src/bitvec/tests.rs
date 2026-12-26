@@ -502,3 +502,35 @@ fn test_wrapping_add_sub() -> Result<(), BitVecError> {
     assert!(one.wrapping_sub(&BitVec::from((1, 8))).is_err());
     Ok(())
 }
+
+#[test]
+fn test_mask_low() {
+    let max = BitVec::ones(256);
+    assert_eq!(max.mask_low(0), BitVec::zeros(256));
+    assert_eq!(max.mask_low(64), BitVec::from((u64::MAX, 256)));
+    assert_eq!(
+        max.mask_low(70),
+        BitVec::from(((BigUint::from(1u8) << 70) - 1u8, 256u32))
+    );
+    assert_eq!(max.mask_low(256), max);
+    assert_eq!(max.mask_low(300), max);
+    assert_eq!(BitVec::from((0xab, 8)).mask_low(4), BitVec::from((0xb, 8)));
+}
+
+#[test]
+fn test_le_bytes_and_u64() {
+    let bytes: Vec<u8> = (1..=20).collect();
+    let bv = BitVec::from_le_bytes(&bytes, 256).unwrap();
+    assert_eq!(bv.to_biguint(), BigUint::from_bytes_le(&bytes));
+    let mut padded = bytes.clone();
+    padded.resize(32, 0);
+    assert_eq!(bv.to_le_bytes(), padded);
+    assert_eq!(BitVec::from_le_bytes(&[], 256), Some(BitVec::zeros(256)));
+    assert_eq!(BitVec::from_le_bytes(&[0; 33], 256), None);
+    assert_eq!(BitVec::from((0x1234, 12)).to_le_bytes(), vec![0x34, 0x02]);
+
+    assert_eq!(u64::try_from(&BitVec::from((7, 256))), Ok(7));
+    assert_eq!(u64::try_from(&BitVec::from((u64::MAX, 256))), Ok(u64::MAX));
+    assert_eq!(u64::try_from(&bv), Err(BitVecError::ConversionError));
+    assert_eq!(u64::try_from(&BitVec::zeros(0)), Ok(0));
+}

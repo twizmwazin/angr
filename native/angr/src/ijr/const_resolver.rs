@@ -15,8 +15,7 @@ use rustc_hash::FxHashMap;
 use super::blade::{BladeParams, DEFAULT_STATEMENT, SliceGraph, SliceLoc, blade};
 use super::cx::IrSpec;
 use super::fcp::{
-    CodeLoc, FcpRequest, FcpTable, INT_BITS, InsAddr, LoadPolicy, Var, int_from_le_bytes,
-    int_to_u64, run_fcp, table_rows,
+    CodeLoc, FcpRequest, FcpTable, INT_BITS, InsAddr, LoadPolicy, Var, run_fcp, table_rows,
 };
 use super::memload::{const_word_load, is_boring_or_call};
 use super::{Decision, Effects, JumpSite, Outcome, ResolveCx, Resolver};
@@ -175,7 +174,7 @@ fn py_int(v: &Bound<'_, PyAny>) -> PyResult<Option<BitVec>> {
         return Ok(Some(BitVec::from((x, INT_BITS))));
     }
     match v.call_method1(intern!(v.py(), "to_bytes"), (32, "little")) {
-        Ok(b) => Ok(int_from_le_bytes(b.extract::<&[u8]>()?)),
+        Ok(b) => Ok(BitVec::from_le_bytes(b.extract::<&[u8]>()?, INT_BITS)),
         Err(_) => Ok(None),
     }
 }
@@ -465,7 +464,7 @@ impl Resolver for ConstantResolver {
             let target = e
                 .table
                 .get(&block_loc, &Var::Tmp(next_tmp))
-                .and_then(|v| int_to_u64(&v));
+                .and_then(|v| u64::try_from(&v).ok());
             let valid = match target {
                 Some(t) => cx.is_target_valid(py, t)?,
                 None => false,
@@ -531,7 +530,7 @@ impl Resolver for ConstantResolver {
             self.rust_newer.insert(j.func_addr);
         }
         if let Some(v) = resolved
-            && let Some(t) = int_to_u64(&v)
+            && let Some(t) = u64::try_from(&v).ok()
             && cx.is_target_valid(py, t)?
         {
             return Ok(Decision::Done(Outcome::Resolved(vec![t])));
