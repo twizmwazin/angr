@@ -27,6 +27,7 @@ use crate::cfg::graph::{CfgGraph, FLAG_SYSCALL, FLAG_THUMB};
 use crate::cfg::mirror::HookMirror;
 use crate::cfg::scan::{LoaderSnapshot, Snapshot};
 use crate::function_graph::{FunctionGraph, NodeKind};
+use crate::ordered_map::OrderedMap;
 use crate::recovery_functions::{NodeSpec, RecoveryFunctions};
 use crate::shared_borrow::SharedBorrow;
 use crate::vexlift::{IJK_INVALID, JUMPKIND_NAMES};
@@ -320,106 +321,6 @@ impl PyIntSet {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Insertion-ordered map with Python dict deletion semantics
-// ---------------------------------------------------------------------------------------------------------------
-
-/// A map that iterates in insertion order; removing a key and inserting it again moves it to the end (Python
-/// `dict` semantics). Removal is O(1) amortized (tombstones, compacted when they outnumber live entries).
-pub struct OrderedMap<K, V> {
-    entries: Vec<Option<(K, V)>>,
-    index: FxHashMap<K, usize>,
-}
-
-impl<K: Copy + Eq + Hash, V> Default for OrderedMap<K, V> {
-    fn default() -> Self {
-        OrderedMap {
-            entries: Vec::new(),
-            index: FxHashMap::default(),
-        }
-    }
-}
-
-impl<K: Copy + Eq + Hash, V> OrderedMap<K, V> {
-    pub fn len(&self) -> usize {
-        self.index.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.index.is_empty()
-    }
-
-    pub fn contains_key(&self, k: &K) -> bool {
-        self.index.contains_key(k)
-    }
-
-    pub fn get(&self, k: &K) -> Option<&V> {
-        self.index
-            .get(k)
-            .map(|&i| &self.entries[i].as_ref().unwrap().1)
-    }
-
-    pub fn get_mut(&mut self, k: &K) -> Option<&mut V> {
-        let i = *self.index.get(k)?;
-        Some(&mut self.entries[i].as_mut().unwrap().1)
-    }
-
-    /// Inserts at the end unless the key exists (then the value is left alone); returns the value.
-    pub fn entry_or_insert_with(&mut self, k: K, f: impl FnOnce() -> V) -> &mut V {
-        let i = match self.index.get(&k) {
-            Some(&i) => i,
-            None => {
-                self.entries.push(Some((k, f())));
-                let i = self.entries.len() - 1;
-                self.index.insert(k, i);
-                i
-            }
-        };
-        &mut self.entries[i].as_mut().unwrap().1
-    }
-
-    pub fn remove(&mut self, k: &K) -> Option<V> {
-        let i = self.index.remove(k)?;
-        let (_, v) = self.entries[i].take().unwrap();
-        while matches!(self.entries.last(), Some(None)) {
-            self.entries.pop();
-        }
-        if self.entries.len() > 32 && self.entries.len() > 2 * self.index.len() {
-            self.compact();
-        }
-        Some(v)
-    }
-
-    fn compact(&mut self) {
-        self.entries.retain(Option::is_some);
-        self.index.clear();
-        for (i, e) in self.entries.iter().enumerate() {
-            self.index.insert(e.as_ref().unwrap().0, i);
-        }
-    }
-
-    pub fn clear(&mut self) {
-        self.entries.clear();
-        self.index.clear();
-    }
-
-    pub fn iter(&self) -> impl DoubleEndedIterator<Item = (&K, &V)> {
-        self.entries.iter().flatten().map(|(k, v)| (k, v))
-    }
-
-    pub fn keys(&self) -> impl DoubleEndedIterator<Item = K> + '_ {
-        self.iter().map(|(k, _)| *k)
-    }
-
-    pub fn last_key(&self) -> Option<K> {
-        self.keys().next_back()
-    }
-
-    pub fn values_mut(&mut self) -> impl Iterator<Item = &mut V> {
-        self.entries.iter_mut().flatten().map(|(_, v)| v)
-    }
-}
-
-// ---------------------------------------------------------------------------------------------------------------
 // Records
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -664,7 +565,7 @@ impl JobAccounting {
     pub fn register(&mut self, func_addr: u64, item: JobItem) {
         let jobs = self.jobs.entry(func_addr).or_default();
         if jobs.is_empty() {
-            self.without_jobs.remove(&func_addr);
+            self.without_jobs.shift_remove(&func_addr);
         }
         jobs.insert(item);
     }
@@ -673,20 +574,20 @@ impl JobAccounting {
         let jobs = self.jobs.entry(func_addr).or_default();
         jobs.remove(item);
         if jobs.is_empty() {
-            self.without_jobs.entry_or_insert_with(func_addr, || ());
+            self.without_jobs.get_or_insert_default(func_addr);
         }
     }
 
     /// `_get_finished_functions`
     pub fn finished(&self) -> Vec<u64> {
-        self.without_jobs.keys().collect()
+        self.without_jobs.keys().copied().collect()
     }
 
     /// `_cleanup_analysis_jobs`
     pub fn cleanup(&mut self, func_addrs: &[u64]) {
         for f in func_addrs {
             self.jobs.remove(f);
-            self.without_jobs.remove(f);
+            self.without_jobs.shift_remove(f);
         }
     }
 
@@ -724,7 +625,7 @@ impl PendingJobs {
         if !self.jobs.contains_key(&key) {
             let order = self.next_order;
             self.next_order += 1;
-            self.jobs.entry_or_insert_with(key, || (order, Vec::new()));
+            self.jobs.get_or_insert_with(key, || (order, Vec::new()));
             if self.returning.contains(&key) {
                 self.returning_queue.push((order, key));
             }
@@ -737,7 +638,7 @@ impl PendingJobs {
         let bucket = &mut self.jobs.get_mut(&key).unwrap().1;
         let j = bucket.pop().unwrap();
         if bucket.is_empty() {
-            self.jobs.remove(&key);
+            self.jobs.shift_remove(&key);
         }
         self.count -= 1;
         j
@@ -752,7 +653,7 @@ impl PendingJobs {
             let key = if self.jobs.contains_key(&None) {
                 None
             } else {
-                self.jobs.last_key()?
+                *self.jobs.last_key()?
             };
             return Some(self.pop_from(key));
         }
@@ -771,11 +672,11 @@ impl PendingJobs {
         {
             self.returning_queue.push((order, func_addr));
         }
-        self.updated.entry_or_insert_with(func_addr, || ());
+        self.updated.get_or_insert_default(func_addr);
     }
 
     pub fn add_nonreturning_function(&mut self, func_addr: Option<u64>) {
-        self.updated.entry_or_insert_with(func_addr, || ());
+        self.updated.get_or_insert_default(func_addr);
     }
 
     pub fn clear_updated_functions(&mut self) {
@@ -784,7 +685,7 @@ impl PendingJobs {
 
     /// `_updated_functions` in the order a Python set iterates it.
     pub fn updated_functions(&self) -> Vec<Option<u64>> {
-        let keys: Vec<Option<u64>> = self.updated.keys().collect();
+        let keys: Vec<Option<u64>> = self.updated.keys().copied().collect();
         let hashes: Vec<i64> = keys.iter().map(|&k| py_hash_opt(k)).collect();
         cpython_set_order(&hashes)
             .into_iter()
@@ -830,7 +731,7 @@ impl PendingJobs {
                 self.count -= 1;
             }
             if bucket.is_empty() {
-                self.jobs.remove(&key);
+                self.jobs.shift_remove(&key);
             }
         }
         self.clear_updated_functions();
@@ -2834,24 +2735,6 @@ mod tests {
         assert_eq!(pending.pop(true).map(|j| j.addr), Some(5));
         assert_eq!(pending.pop(false).map(|j| j.addr), Some(3));
         assert!(pending.is_empty());
-    }
-
-    #[test]
-    fn ordered_map_has_dict_semantics() {
-        let mut m: OrderedMap<u64, ()> = OrderedMap::default();
-        for k in 0..100 {
-            m.entry_or_insert_with(k, || ());
-        }
-        for k in (0..100).step_by(2) {
-            m.remove(&k);
-        }
-        m.entry_or_insert_with(4, || ());
-        m.entry_or_insert_with(5, || ());
-        let keys: Vec<u64> = m.keys().collect();
-        assert_eq!(keys.len(), 51);
-        assert_eq!(keys[0], 1);
-        assert_eq!(*keys.last().unwrap(), 4);
-        assert_eq!(m.last_key(), Some(4));
     }
 
     #[test]

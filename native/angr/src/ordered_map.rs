@@ -88,10 +88,19 @@ impl<K: Copy + Eq + Hash, V> OrderedMap<K, V> {
     pub fn shift_remove(&mut self, k: &K) -> Option<V> {
         let i = self.index.remove(k)?;
         let v = self.slots[i].take().map(|(_, v)| v);
+        // keep the last slot live, so that looking up the last key stays cheap when entries are popped off the end
+        while matches!(self.slots.last(), Some(None)) {
+            self.slots.pop();
+        }
         if self.slots.len() > 32 && self.slots.len() > 2 * self.index.len() {
             self.compact();
         }
         v
+    }
+
+    pub fn clear(&mut self) {
+        self.slots.clear();
+        self.index.clear();
     }
 
     fn compact(&mut self) {
@@ -102,14 +111,18 @@ impl<K: Copy + Eq + Hash, V> OrderedMap<K, V> {
         }
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = (&K, &V)> {
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = (&K, &V)> {
         self.slots
             .iter()
             .filter_map(|s| s.as_ref().map(|(k, v)| (k, v)))
     }
 
-    pub fn keys(&self) -> impl Iterator<Item = &K> {
+    pub fn keys(&self) -> impl DoubleEndedIterator<Item = &K> {
         self.iter().map(|(k, _)| k)
+    }
+
+    pub fn last_key(&self) -> Option<&K> {
+        self.keys().next_back()
     }
 
     pub fn values(&self) -> impl Iterator<Item = &V> {
@@ -171,5 +184,29 @@ mod tests {
         assert_eq!(m[&1], 11);
         assert_eq!(m.len(), expected.len());
         assert_eq!(m.shift_remove(&1000), None);
+    }
+
+    #[test]
+    fn last_key_follows_removals_and_reinsertions() {
+        let mut m: OrderedMap<u64, ()> = OrderedMap::new();
+        for k in 0..100 {
+            m.get_or_insert_default(k);
+        }
+        for k in (0..100).step_by(2) {
+            m.shift_remove(&k);
+        }
+        m.get_or_insert_default(4);
+        m.get_or_insert_default(5);
+        assert_eq!(m.len(), 51);
+        assert_eq!(m.keys().next(), Some(&1));
+        assert_eq!(m.last_key(), Some(&4));
+        m.shift_remove(&97);
+        m.shift_remove(&99);
+        m.shift_remove(&4);
+        assert_eq!(m.last_key(), Some(&95));
+        assert!(m.slots.last().is_some_and(Option::is_some));
+        m.clear();
+        assert!(m.is_empty());
+        assert_eq!(m.last_key(), None);
     }
 }
