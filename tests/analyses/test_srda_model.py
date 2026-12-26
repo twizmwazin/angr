@@ -10,10 +10,11 @@ import unittest
 
 from angr.ailment import Block
 from angr.ailment.expression import BinaryOp, BinaryOpKind, Const, Phi, VirtualVariable, VirtualVariableCategory
-from angr.ailment.statement import Assignment, NoOp, Return
+from angr.ailment.statement import Assignment, NoOp, Return, Statement
 from angr.analyses.s_reaching_definitions.s_rda_model import SRDAModel, populate_model
 from angr.code_location import AILCodeLocation
 from angr.rustylib.ailment import UsesDefs
+from angr.utils.ail import with_statement
 
 
 def _vv(idx: int, varid: int) -> VirtualVariable:
@@ -208,19 +209,20 @@ class TestSRDAModelViews(unittest.TestCase):
         model = self._model(blocks)
         definitions = model.all_vvar_definitions
         phi_sources = model.phivarid_to_varids
-        b0, b1 = blocks[(0x1000, 0)], blocks[(0x1010, 0)]
-        b0.statements[2] = NoOp(3, ins_addr=0x1008)
-        model.update_after_block_edits([b0])
+
+        def edit(addr: int, stmt_idx: int, stmt: Statement) -> None:
+            blocks[(addr, 0)] = with_statement(blocks[(addr, 0)], stmt_idx, stmt)
+            model.update_after_block_edits([blocks[(addr, 0)]])
+
+        edit(0x1000, 2, NoOp(3, ins_addr=0x1008))
         self._check(model, blocks)
         assert 4 not in definitions
         # the definition of vvar 3 goes away while the phis still use it
-        b1.statements[1] = NoOp(5, ins_addr=0x1010)
-        model.update_after_block_edits([b1])
+        edit(0x1010, 1, NoOp(5, ins_addr=0x1010))
         self._check(model, blocks)
         assert definitions[3] == AILCodeLocation.make_extern(3)
         assert phi_sources[5] == {2, 3}
-        b1.statements[0] = NoOp(4)
-        model.update_after_block_edits([b1])
+        edit(0x1010, 0, NoOp(4))
         self._check(model, blocks)
         assert 5 not in phi_sources
         assert 5 not in model.phi_vvar_ids
@@ -243,8 +245,8 @@ class TestSRDAModelViews(unittest.TestCase):
         loc = AILCodeLocation(0x1010, 0, 3, 0x1014)
         model.add_implicit_use(8, loc)
         assert model.all_vvar_uses[8] == [(_vv(29, 8), loc), (None, loc)]
-        b1 = blocks[(0x1010, 0)]
-        b1.statements[3] = Return(7, [_vv(28, 3)], ins_addr=0x1014)
+        b1 = with_statement(blocks[(0x1010, 0)], 3, Return(7, [_vv(28, 3)], ins_addr=0x1014))
+        blocks[(0x1010, 0)] = b1
         model.update_after_block_edits([b1])
         self._check(model, blocks)
         assert 8 not in model.all_vvar_uses

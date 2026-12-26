@@ -8,7 +8,9 @@ import angr
 from angr.ailment.statement import IncompleteSwitchCaseHeadStatement
 from angr.analyses.decompiler.clinic import Clinic
 from angr.analyses.decompiler.decompilation_cache import DecompilationCache
+from angr.utils.ail import with_statement
 from angr.utils.ail_serialization import pack_graph, parse_graph
+from angr.utils.graph import replace_node_in_place
 from tests.common import bin_location, load_project_with_scoped_cfg
 
 test_location = os.path.join(bin_location, "tests")
@@ -122,14 +124,16 @@ class TestSwitchHeadLabelWidth(TestCase):
         *_rest, graph = self._chunker_switch_head()
         block, i, stmt = _heads(graph)[0]
         original = list(stmt.case_addrs)
+        current = block
         try:
             for value in (-(2**63), -2, 0, 1, 2**63 - 1, 2**63, 2**64 - 1):
-                block.statements[i] = stmt.copy_with(
+                new_stmt = stmt.copy_with(
                     case_addrs=[
                         case if isinstance(case[1], str) else (case[0], value, case[2], case[3], case[4])
                         for case in original
                     ]
                 )
+                current = replace_node_in_place(graph, current, with_statement(block, i, new_stmt))
                 msg = pack_graph(graph)
                 back = parse_graph(type(msg).FromString(msg.SerializeToString()))
                 labels = {
@@ -140,7 +144,7 @@ class TestSwitchHeadLabelWidth(TestCase):
                 }
                 assert labels == {value}, f"label {value} came back as {labels}"
         finally:
-            block.statements[i] = stmt
+            replace_node_in_place(graph, current, block)
 
 
 if __name__ == "__main__":

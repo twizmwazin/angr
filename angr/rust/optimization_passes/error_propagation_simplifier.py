@@ -7,10 +7,15 @@ from angr.analyses.decompiler.optimization_passes import OptimizationPassStage
 from angr.analyses.decompiler.optimization_passes.optimization_pass import SequenceOptimizationPass
 from angr.analyses.decompiler.sequence_walker import SequenceWalker
 from angr.analyses.decompiler.structurer_nodes import MultiNode, SequenceNode
-from angr.analyses.decompiler.utils import _flatten_structured_node, copy_expr_with_tags
+from angr.analyses.decompiler.utils import (
+    _flatten_structured_node,
+    copy_expr_with_tags,
+    replace_child_node,
+)
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.rust.sim_type import RustSimTypeResult
 from angr.rust.structuring.structurer_nodes import PatternMatchNode
+from angr.utils.graph import replace_nodes_in_place
 from angr.utils.ssa import VVarUsesCollector
 
 
@@ -192,20 +197,31 @@ class ErrorPropagationSimplifier(SequenceOptimizationPass):
 
         return varid_to_assignment
 
+    def _update_blocks(self, callback):
+        """
+        Replace each block of the structured code and of the graph with what ``callback`` returns for it.
+        """
+
+        def handle_block(block, parent=None, **_kwargs):
+            new_block = callback(block)
+            if new_block is not block:
+                replace_child_node(parent, block, new_block)
+
+        SequenceWalker(handlers={Block: handle_block}).walk(self.seq)
+        replace_nodes_in_place(self._graph, {block: callback(block) for block in self._graph.nodes})
+
     def _apply_assignment_updates(self):
         updates = {id(original): new for original, new in self.assignment_updates.values()}
 
-        def callback(block, **_kwargs):
-            for idx, stmt in enumerate(block.statements):
-                if id(stmt) in updates:
-                    block.statements[idx] = updates[id(stmt)]
+        def callback(block):
+            if any(id(stmt) in updates for stmt in block.statements):
+                return block.copy(statements=[updates.get(id(stmt), stmt) for stmt in block.statements])
+            return block
 
-        SequenceWalker(handlers={Block: callback}).walk(self.seq)
-        for block in self._graph.nodes:
-            callback(block)
+        self._update_blocks(callback)
 
     def _remove_dead_assignments(self, stmts):
-        def callback(block, **_kwargs):
+        def callback(block):
             changed = False
             new_stmts = []
             for stmt in block.statements:
@@ -213,14 +229,9 @@ class ErrorPropagationSimplifier(SequenceOptimizationPass):
                     stmt = stmt.src
                     changed = True
                 new_stmts.append(stmt)
-            if changed:
-                block.statements = new_stmts
+            return block.copy(statements=new_stmts) if changed else block
 
-        walker = SequenceWalker(handlers={Block: callback})
-        walker.walk(self.seq)
-
-        for block in self._graph.nodes:
-            callback(block)
+        self._update_blocks(callback)
 
     def _analyze(self, cache=None):
         walker = ErrorPropagationWalker(self)

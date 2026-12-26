@@ -10,6 +10,7 @@ from angr import ailment
 from angr.analyses.decompiler.stack_item import StackItem, StackItemType
 from angr.calling_conventions import is_stack_probe
 from angr.rustylib.ailment import BinaryOpKind
+from angr.utils.ail import without_statements
 from angr.utils.funcid import is_function_security_check_cookie
 from angr.utils.ssa import stmt_is_simple_call
 
@@ -146,10 +147,7 @@ class WinStackCanarySimplifier(OptimizationPass):
 
         if found_endpoints:
             # Remove the statement that loads the stack canary from fs
-            first_block_copy = first_block.copy()
-            for stmt_idx in sorted(canary_init_stmt_ids, reverse=True):
-                first_block_copy.statements.pop(stmt_idx)
-            self._update_block(first_block, first_block_copy)
+            self._update_block(first_block, without_statements(first_block, canary_init_stmt_ids))
 
             # update stack_items
             self.stack_items[store_offset] = StackItem(

@@ -13,7 +13,8 @@ from angr.analyses.decompiler.mixins.cfg_transformation_mixin import CFGTransfor
 from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.go.sim_type import GoSimTypeFunction
-from angr.go.utils.graph import is_jump_only
+from angr.go.utils.graph import current_block, is_jump_only, replace_block_statements, replace_blocks, rewrite_blocks
+from angr.utils.ail import with_statement, without_statements
 
 from .builtin_rewriter import _VVarCounter
 from .stack_inits import StackClearFolder
@@ -70,8 +71,7 @@ class GoStdlibFolder(OptimizationPass, CFGTransformationMixin):
             changed = True
             self._index()
         rewriter = _ListAccessorRewriter(self)
-        for block in list(self._graph.nodes):
-            rewriter.walk(block)
+        rewrite_blocks(self, rewriter)
         if changed or rewriter.changed:
             self._drop_unused_results()
             self.out_graph = self._graph
@@ -190,7 +190,10 @@ class GoStdlibFolder(OptimizationPass, CFGTransformationMixin):
     def _fold_list_new(self) -> bool:
         changed = False
         for block in list(self._graph.nodes):
-            for i, stmt in enumerate(block.statements):
+            block = current_block(self, block)
+            i = -1
+            while (i := i + 1) < len(block.statements):
+                stmt = block.statements[i]
                 if not (
                     isinstance(stmt, Assignment)
                     and isinstance(stmt.dst, VirtualVariable)
@@ -210,19 +213,26 @@ class GoStdlibFolder(OptimizationPass, CFGTransformationMixin):
                 if len(matched) != 3:
                     continue
                 new_call = self._call(stmt.src.idx, "container/list.New", [], "*" + _LIST, stmt.src.tags)
-                block.statements[i] = Assignment(stmt.idx, stmt.dst, new_call, **stmt.tags)
-                self._remove_stmts(list(matched.values()))
+                new_stmt = Assignment(stmt.idx, stmt.dst, new_call, **stmt.tags)
+                block = self._replace_body(block, i, new_stmt, list(matched.values()))
                 changed = True
         return changed
 
-    @staticmethod
-    def _remove_stmts(matched: list[tuple[Block, Statement]]) -> None:
+    def _replace_body(self, block: Block, i: int, new_stmt: Statement, matched: list[tuple[Block, Statement]]) -> Block:
+        """
+        Put ``new_stmt`` at ``i`` in ``block`` and drop the ``matched`` statements. Returns the block that is now in the
+        graph in place of ``block``.
+        """
         # Rust-backed wrappers are fresh objects: match statements by atom index
         by_block: dict[Block, set[int]] = {}
         for b, st in matched:
             by_block.setdefault(b, set()).add(st.idx)
+        updates = {block: with_statement(block, i, new_stmt)}
         for b, idxs in by_block.items():
-            b.statements = [st for st in b.statements if st.idx not in idxs]
+            new_b = updates.get(b, b)
+            updates[b] = new_b.copy(statements=[st for st in new_b.statements if st.idx not in idxs])
+        replace_blocks(self, updates)
+        return updates[block]
 
     #
     # PushBack / PushFront
@@ -231,6 +241,7 @@ class GoStdlibFolder(OptimizationPass, CFGTransformationMixin):
     def _fold_list_push(self) -> bool:
         changed = False
         for block in list(self._graph.nodes):
+            block = current_block(self, block)
             if block not in self._graph:
                 continue
             for i, stmt in enumerate(block.statements):
@@ -336,18 +347,19 @@ class GoStdlibFolder(OptimizationPass, CFGTransformationMixin):
             return False
         cond_block, init_path, lst = lazy
         call = self._call(alloc.src.idx, name, [lst, value], "*" + _ELEMENT, alloc.src.tags)
-        block.statements[i] = Assignment(alloc.idx, alloc.dst, call, **alloc.tags)
-        self._remove_stmts(list(roles.values()))
+        new_stmt = Assignment(alloc.idx, alloc.dst, call, **alloc.tags)
+        self._replace_body(block, i, new_stmt, list(roles.values()))
         if at_def is not None:
             # at = l.root.prev is read by the call itself now
             self._drop_unused(cast(VirtualVariable, at_def))  # the vvar holding l.root.prev
         # lazyInit: the check always takes the path that skips Init
         first = init_path[0]
-        self.remove_jump_target(cond_block, first.addr, first.idx)
+        self.remove_jump_target(current_block(self, cond_block), first.addr, first.idx)
         for b in init_path:
+            b = current_block(self, b)
             self._graph.remove_node(b)
             self._block_by_addr_and_idx.pop((b.addr, b.idx), None)
-            self._update_phi_variables_after_removing_block(self._graph, [], b)
+            self._update_phi_variables_after_removing_block([], b)
         return True
 
     def _lazy_init(self, block: Block, i: int, lst: Expression) -> tuple[Block, list[Block], Expression] | None:
@@ -423,7 +435,7 @@ class GoStdlibFolder(OptimizationPass, CFGTransformationMixin):
             for k, st in enumerate(b.statements):
                 if isinstance(st, Assignment) and isinstance(st.dst, VirtualVariable) and st.dst.varid == vvar.varid:
                     if isinstance(st.src, (Load, VirtualVariable, Const)):
-                        b.statements = b.statements[:k] + b.statements[k + 1 :]
+                        replace_blocks(self, {b: without_statements(b, {k})})
                     return
 
     def _use_counts(self):
@@ -435,6 +447,7 @@ class GoStdlibFolder(OptimizationPass, CFGTransformationMixin):
     def _drop_unused_results(self) -> None:
         """``e = l.PushBack(v)`` with ``e`` never read is the call statement."""
         counts = self._use_counts()
+        updates: dict[Block, Block] = {}
         for b in self._graph.nodes:
             for k, st in enumerate(b.statements):
                 if (
@@ -447,7 +460,9 @@ class GoStdlibFolder(OptimizationPass, CFGTransformationMixin):
                     and counts[st.dst.varid] <= 1
                 ):
                     tags = {**st.tags, **{t: v for t, v in st.src.tags.items() if t.startswith("go_")}}
-                    b.statements[k] = SideEffectStatement(st.idx, st.src, **tags)
+                    new_st = SideEffectStatement(st.idx, st.src, **tags)
+                    updates[b] = with_statement(updates.get(b, b), k, new_st)
+        replace_blocks(self, updates)
 
     #
     # Element.Next / Element.Prev
@@ -456,6 +471,7 @@ class GoStdlibFolder(OptimizationPass, CFGTransformationMixin):
     def _fold_element_steps(self) -> bool:
         changed = False
         for block in list(self._graph.nodes):
+            block = current_block(self, block)
             if block in self._graph and self._fold_one_step(block):
                 changed = True
                 self._index()
@@ -562,16 +578,18 @@ class GoStdlibFolder(OptimizationPass, CFGTransformationMixin):
             return False
         call = self._call(p_def.src.idx, name, [e], "*" + _ELEMENT, p_def.tags)
         last = x.statements[-1]
-        x.statements = [
+        new_stmts = [
             *x.statements[:-1],
             Assignment(phi.idx, phi.dst, call, **phi.tags),
             Jump(last.idx, Const(self.manager.next_atom(), join.addr, self.project.arch.bits), join.idx, **last.tags),
         ]
-        join.statements = join.statements[:phi_k] + join.statements[phi_k + 1 :]
+        x = replace_block_statements(self, x, new_stmts)
+        join = current_block(self, join)
+        join = self._replace_graph_block(join, without_statements(join, {phi_k}))
         for b in (y, z):
             self._graph.remove_node(b)
             self._block_by_addr_and_idx.pop((b.addr, b.idx), None)
-        self._graph.add_edge(x, join)
+        self._graph.add_edge(current_block(self, x), join)
         return True
 
     #

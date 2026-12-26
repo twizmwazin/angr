@@ -24,7 +24,7 @@ class VecOutliner(OptimizationPass):
         return self.project.is_rust_binary, None
 
     def _analyze(self, cache=None):
-        def callback(stmt_idx, stmt: Assignment, block):
+        def callback(stmt: Assignment):
             if isinstance(stmt.src, Struct) and stmt.src.name.startswith("alloc::vec::Vec"):
                 cap = stmt.src.get_field("buf.cap.__0") or stmt.src.get_field("buf.inner.cap.__0")
                 _len = stmt.src.get_field("len")
@@ -50,9 +50,7 @@ class VecOutliner(OptimizationPass):
                         .with_arch(self.project.arch)
                         .normalize(),
                     )
-                    new_stmt = stmt.copy_with(src=call.copy_with(bits=3 * self.project.arch.bits))
-                    block.statements[stmt_idx] = new_stmt
-                    return new_stmt
+                    return stmt.copy_with(src=call.copy_with(bits=3 * self.project.arch.bits))
             return stmt
 
         class StringStructWalker(AILBlockRewriter):
@@ -61,10 +59,9 @@ class VecOutliner(OptimizationPass):
             def _handle_Assignment(  # pyright: ignore[reportIncompatibleMethodOverride]
                 self, stmt_idx: int, stmt: Assignment, block: Block | None
             ) -> Assignment | None:
-                return callback(stmt_idx, stmt, block)
+                return callback(stmt)
 
         walker = StringStructWalker()
-        for block in self._graph.nodes:
-            walker.walk(block)
+        self._update_blocks({block: walker.walk(block) for block in self._graph.nodes})
 
         self.out_graph = self._graph

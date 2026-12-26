@@ -1,13 +1,57 @@
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
-from angr.ailment.statement import ConditionalJump, Jump, Label
+from angr.ailment.statement import ConditionalJump, Jump, Label, Statement
+from angr.utils.ail import same_statements
+from angr.utils.graph import replace_nodes_in_place
 
 if TYPE_CHECKING:
     import networkx
 
+    from angr.ailment import AILBlockRewriter
     from angr.ailment.block import Block
+    from angr.analyses.decompiler.mixins.cfg_transformation_mixin import CFGTransformationMixin
+    from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass
+
+
+def block_key(block: Block) -> tuple[int, int]:
+    """What identifies a block in the graph no matter how often it is replaced."""
+    return block.addr, block.idx
+
+
+def current_block(pass_: CFGTransformationMixin, block: Block) -> Block:
+    """
+    The block that is now in the graph of ``pass_`` in place of ``block``, which an edit may have replaced; ``block``
+    itself if it was removed.
+    """
+    return pass_._block_by_addr_and_idx.get(block_key(block), block)
+
+
+def replace_blocks(pass_: OptimizationPass, replacements: Mapping[Block, Block]) -> None:
+    """
+    Put new blocks where old ones are in the graph and in the block indexes of ``pass_``. This does not set the output
+    graph of the pass. Any other reference to an old block is stale afterwards.
+    """
+    replacements = {old: new for old, new in replacements.items() if old is not new}
+    replace_nodes_in_place(pass_._graph, replacements)
+    for old, new in replacements.items():
+        pass_._reindex_block(old, new)
+
+
+def replace_block_statements(pass_: OptimizationPass, block: Block, stmts: Sequence[Statement]) -> Block:
+    """Give ``block`` new statements in the graph of ``pass_``. Returns the block that is now in the graph."""
+    if same_statements(stmts, block.statements):
+        return block
+    new_block = block.copy(statements=stmts)
+    replace_blocks(pass_, {block: new_block})
+    return new_block
+
+
+def rewrite_blocks(pass_: OptimizationPass, rewriter: AILBlockRewriter) -> None:
+    """Run ``rewriter`` over every block in the graph of ``pass_``."""
+    replace_blocks(pass_, {block: rewriter.walk(block) for block in pass_._graph.nodes})
 
 
 def is_jump_only(block: Block) -> bool:

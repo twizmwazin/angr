@@ -37,11 +37,13 @@ class TestRedundantLabelRemover(unittest.TestCase):
         jump_copy, cond_copy = _shared_copy(jump), _shared_copy(cond)
         tree = SequenceNode(0x400100, nodes=[labels, jump_copy, cond_copy])
 
-        RedundantLabelRemover(tree, {(0x400104, 0), (0x400108, 0)})
+        result = RedundantLabelRemover(tree, {(0x400104, 0), (0x400108, 0)}).result
 
-        assert jump_copy.statements[-1].target.value == 0x400100
-        assert cond_copy.statements[0].true_target.value == 0x400100
-        assert cond_copy.statements[0].false_target.value == 0x400108
+        assert result is tree
+        _, new_jump, new_cond = tree.nodes
+        assert new_jump.statements[-1].target.value == 0x400100
+        assert new_cond.statements[0].true_target.value == 0x400100
+        assert new_cond.statements[0].false_target.value == 0x400108
         # the blocks the copies were made from still jump to the original label
         assert jump.statements[-1].target.value == 0x400104
         assert cond.statements[0].true_target.value == 0x400104

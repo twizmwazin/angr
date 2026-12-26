@@ -16,7 +16,8 @@ from angr.analyses.decompiler.structurer_nodes import (
 )
 from angr.analyses.decompiler.utils import first_nonlabel_nonphi_statement, remove_last_statement
 from angr.analyses.decompiler.variable_map import variable_map_of
-from angr.utils.graph import GraphUtils, immediate_dominators
+from angr.utils.ail import with_statement
+from angr.utils.graph import GraphUtils, immediate_dominators, replace_nodes_in_place
 from angr.utils.ssa import get_vvar_uselocs
 
 from .optimization_pass import MultipleBlocksException, StructuringOptimizationPass
@@ -355,10 +356,9 @@ class LoweredSwitchSimplifier(StructuringOptimizationPass):
                             self._block_copies[case.original_node] = [case.original_node.copy(statements=statements)]
                         else:
                             self._block_copies[case.original_node].append(
-                                case.original_node.copy(statements=statements).deep_copy(self.manager)
-                            )
-                            self._block_copies[case.original_node][-1].idx = (
-                                len(self._block_copies[case.original_node]) + 1000
+                                case.original_node.copy(statements=statements)
+                                .deep_copy(self.manager)
+                                .copy_with(idx=len(self._block_copies[case.original_node]) + 1 + 1000)
                             )
                         case_node_copy = self._block_copies[case.original_node][-1]
 
@@ -382,9 +382,8 @@ class LoweredSwitchSimplifier(StructuringOptimizationPass):
                     case_addrs,
                     ins_addr=original_head.statements[-1].tags["ins_addr"],
                 )
-                new_head = original_head.copy()
                 # replace the last instruction of the head node with switch_node
-                new_head.statements[-1] = switch_stmt
+                new_head = with_statement(original_head, -1, switch_stmt)
                 # update the block
                 self._update_block(original_head, new_head)
                 modified = True
@@ -436,8 +435,11 @@ class LoweredSwitchSimplifier(StructuringOptimizationPass):
         # note that this only solves cases where *one* node is shared between switch-cases. a more general solution
         # requires jump threading reverter.
         nodes_by_addr_and_idx = {(nn.addr, nn.idx): nn for nn in graph_copy}
-        for shared_node, heads in node_to_heads.items():
-            if len(heads) > 1:
+        # retargeting a head to a copy replaces the head
+        current_heads: dict[Block, Block] = {}
+        for shared_node, old_heads in node_to_heads.items():
+            if len(old_heads) > 1:
+                heads = [current_heads.get(head, head) for head in old_heads]
                 # case_addrs refer to the node by address and index; a later cascade may have replaced the block
                 # object itself (e.g., when the shared node is that cascade's head)
                 succ_node = nodes_by_addr_and_idx.get((shared_node.addr, shared_node.idx))
@@ -451,9 +453,8 @@ class LoweredSwitchSimplifier(StructuringOptimizationPass):
                 node_successors = list(graph_copy.successors(succ_node))
                 next_id = succ_node.idx + 1
                 graph_copy.remove_node(succ_node)
-                for head in heads:
-                    node_copy = succ_node.deep_copy(self.manager)
-                    node_copy.idx = next_id
+                for old_head, head in zip(old_heads, heads):
+                    node_copy = succ_node.deep_copy(self.manager).copy_with(idx=next_id)
                     next_id += 1
 
                     # update the block ID in case_addrs
@@ -464,10 +465,16 @@ class LoweredSwitchSimplifier(StructuringOptimizationPass):
                         if target_addr == succ_node.addr and target_idx == succ_node.idx:
                             # update the block ID
                             case_addrs[idx] = cmp_node, case_value, target_addr, node_copy.idx, next_addr
-                    head.statements[-1] = last_stmt.copy_with(case_addrs=case_addrs)
+                    new_head = with_statement(head, -1, last_stmt.copy_with(case_addrs=case_addrs))
+                    current_heads[old_head] = new_head
+                    if nodes_by_addr_and_idx.get((head.addr, head.idx)) is head:
+                        nodes_by_addr_and_idx[(head.addr, head.idx)] = new_head
+                    node_successors = [new_head if succ is head else succ for succ in node_successors]
 
                     # update the graph
-                    graph_copy.add_edge(head, node_copy)
+                    if head in graph_copy:
+                        replace_nodes_in_place(graph_copy, {head: new_head})
+                    graph_copy.add_edge(new_head, node_copy)
                     for succ in node_successors:
                         if succ is succ_node:
                             graph_copy.add_edge(node_copy, node_copy)
@@ -1309,7 +1316,10 @@ class LoweredSwitchSimplifier(StructuringOptimizationPass):
                 full_graph.remove_edge(node, default_target)
 
         # all good - remove the last statement in node
-        remove_last_statement(node)
+        _, new_node = remove_last_statement(node)
+        for g in (graph, full_graph):
+            if node in g:
+                replace_nodes_in_place(g, {node: new_node})
 
     @staticmethod
     def cases_issubset(cases_0: list[Case], cases_1: list[Case]) -> bool:

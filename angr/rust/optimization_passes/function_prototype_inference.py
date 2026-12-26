@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from angr.ailment.block import Block
 from angr.ailment.expression import BinaryOp, BinaryOpKind, Call, Const, UnaryOp, UnaryOpKind, VirtualVariable
 from angr.ailment.statement import (
     Assignment,
@@ -20,6 +19,7 @@ from angr.knowledge_plugins.functions.function import PrototypeSource
 from angr.rust.analyses.rust_calling_convention import Pathfinder
 from angr.rust.sim_type import RustSimEnum, RustSimTypeFunction, is_composite_type
 from angr.sim_type import SimTypeFunction
+from angr.utils.ail import with_statement
 
 
 class FunctionPrototypeInference(OptimizationPass, CFAMixin, SSAVariableMixin):
@@ -239,9 +239,16 @@ class FunctionPrototypeInference(OptimizationPass, CFAMixin, SSAVariableMixin):
 
     def _analyze(self, cache=None):
         vm = variable_map_of(self.manager)
-        # (block, stmt_idx, original stmt, original call prototype, rewritten stmt)
-        rewrites: list[tuple[Block, int, Statement, SimTypeFunction | None, Assignment]] = []
-        for block in self._graph.nodes:
+        # (block address, block index, stmt_idx, original stmt, original call prototype, rewritten stmt)
+        rewrites: list[tuple[int, int, int, Statement, SimTypeFunction | None, Assignment]] = []
+
+        def replace_stmt(block, stmt_idx, new_stmt):
+            # the inference for the next call reads the graph, so the graph must be up to date after every statement
+            new_block = with_statement(block, stmt_idx, new_stmt)
+            self._update_blocks({block: new_block})
+            return new_block
+
+        for block in list(self._graph.nodes):
             for stmt_idx, stmt in enumerate(block.statements):
                 if isinstance(stmt, SideEffectStatement) and isinstance(stmt.expr, Call):
                     call_expr = stmt.expr
@@ -253,20 +260,20 @@ class FunctionPrototypeInference(OptimizationPass, CFAMixin, SSAVariableMixin):
                 old_prototype = vm.prototype(call_expr)
                 new_stmt = self._rewrite_retbuf_call(call_expr)
                 if new_stmt is not None:
-                    block.statements[stmt_idx] = new_stmt
-                    rewrites.append((block, stmt_idx, stmt, old_prototype, new_stmt))
+                    block = replace_stmt(block, stmt_idx, new_stmt)
+                    rewrites.append((block.addr, block.idx, stmt_idx, stmt, old_prototype, new_stmt))
                 elif isinstance(stmt, Assignment):
                     hinted_stmt = self._apply_return_type_hint(call_expr, stmt)
                     if hinted_stmt is not stmt:
-                        block.statements[stmt_idx] = hinted_stmt
+                        block = replace_stmt(block, stmt_idx, hinted_stmt)
 
         # arg0 is not a pure out-buffer if the slot's earlier value still reaches a use the call also reaches (e.g.,
         # a &mut self method); without a phi no single vvar holds that value, so keep the call writing through &slot
         ambiguous = self.ambiguous_new_stack_vvars()
-        for block, stmt_idx, old_stmt, old_prototype, new_stmt in rewrites:
+        for block_addr, block_idx, stmt_idx, old_stmt, old_prototype, new_stmt in rewrites:
             assert isinstance(new_stmt.dst, VirtualVariable)
             if new_stmt.dst.varid in ambiguous:
-                block.statements[stmt_idx] = old_stmt
+                replace_stmt(self._get_block(block_addr, idx=block_idx), stmt_idx, old_stmt)
                 vm.set_prototype(new_stmt.src, old_prototype)
                 del self._new_stack_vvars[new_stmt.dst.varid]
             else:

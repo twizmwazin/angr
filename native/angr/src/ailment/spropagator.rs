@@ -415,7 +415,7 @@ fn const_equals(value: &ConstValue, addr: i64) -> bool {
 
 struct BlockInfo<'py> {
     du: Arc<BlockDefUse>,
-    list: Bound<'py, PyList>,
+    list: Bound<'py, PyTuple>,
     stmts: OnceCell<Vec<PyRef<'py, Statement>>>,
     /// Indices of the store statements.
     stores: OnceCell<Vec<usize>>,

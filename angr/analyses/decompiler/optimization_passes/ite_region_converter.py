@@ -206,7 +206,6 @@ class ITERegionConverter(OptimizationPass):
         # create a new region_head
         #
 
-        new_region_head = region_head.copy()
         conditional_jump: ConditionalJump = region_head.statements[-1]
 
         true_stmt_src = true_stmt.src if isinstance(true_stmt, Assignment) else true_stmt
@@ -234,7 +233,6 @@ class ITERegionConverter(OptimizationPass):
         self.vvar_id_start += 1
         src = ternary_expr
         new_assignment = Assignment(true_stmt.idx, dst, src, **true_stmt.tags)
-        new_region_head.statements[-1] = new_assignment
 
         # add a goto statement to the region tail so it can be transformed into a break or other types of control-flow
         # transitioning statement in the future
@@ -244,7 +242,7 @@ class ITERegionConverter(OptimizationPass):
             region_tail.idx,
             **conditional_jump.tags,
         )
-        new_region_head.statements.append(goto_stmt)
+        new_region_head = region_head.copy(statements=[*region_head.statements[:-1], new_assignment, goto_stmt])
 
         #
         # destroy all the old region blocks

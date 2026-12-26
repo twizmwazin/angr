@@ -25,6 +25,7 @@ from angr.analyses.decompiler.optimization_passes.optimization_pass import Optim
 from angr.calling_conventions import SimArrayArg, SimComboArg, SimStructArg
 from angr.enums import Flavors
 from angr.go.sim_type import GoSimStruct, GoSimType, GoSimTypeFunction, GoSimTypeString, go_type_repr
+from angr.go.utils.graph import replace_blocks, rewrite_blocks
 from angr.go.utils.multiword import extract_piece, multiword_vvars, vvar_use_counts
 from angr.go.utils.names import call_target_name
 from angr.sim_type import SimType
@@ -96,8 +97,7 @@ class GoValueFuser(OptimizationPass):
                 if isinstance(stmt, Assignment) and isinstance(stmt.dst, VirtualVariable):
                     self._defs[stmt.dst.varid] = stmt.src
         rewriter = _FusingRewriter(self)
-        for block in list(self._graph.nodes):
-            rewriter.walk(block)
+        rewrite_blocks(self, rewriter)
         changed = rewriter.changed
         if self._multiword:
             changed |= self._normalize_multiword_words()
@@ -111,10 +111,9 @@ class GoValueFuser(OptimizationPass):
         fused return no longer reads are dropped.
         """
         rewriter = _ExtractToLoadRewriter(self)
-        for block in list(self._graph.nodes):
-            rewriter.walk(block)
+        rewrite_blocks(self, rewriter)
         counts = vvar_use_counts(self._graph)
-        dropped = False
+        updates = {}
         for block in self._graph.nodes:
             kept = []
             for stmt in block.statements:
@@ -127,12 +126,12 @@ class GoValueFuser(OptimizationPass):
                     and counts.get(stmt.dst.varid, 0) <= 1
                     and not isinstance(stmt.src, Call)
                 ):
-                    dropped = True
                     continue
                 kept.append(stmt)
             if len(kept) != len(block.statements):
-                block.statements = kept
-        return rewriter.changed or dropped
+                updates[block] = block.copy(statements=kept)
+        replace_blocks(self, updates)
+        return rewriter.changed or bool(updates)
 
     def _collect_combo_vvars(self) -> None:
         def note(vvar):

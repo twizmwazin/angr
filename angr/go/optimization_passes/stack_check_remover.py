@@ -54,13 +54,11 @@ class GoStackCheckRemover(OptimizationPass, CFGTransformationMixin):
 
     def _analyze(self, cache=None):
         removed = False
-        for block in list(self._graph.nodes):
+        # removing a block replaces its predecessors, so hold on to keys instead of blocks
+        for key in [(block.addr, block.idx) for block in self._graph.nodes]:
+            block = self._block_by_addr_and_idx.get(key)
             # the runtime.morestackc ABI wrapper is a single block that jumps to runtime.morestackc
-            if (
-                block not in self._graph
-                or (block.addr, block.idx) == self.entry_node_addr
-                or not self._morestack_call_block(block)
-            ):
+            if block is None or key == self.entry_node_addr or not self._morestack_call_block(block):
                 continue
             if self._graph.out_degree(block) != 0:
                 restart = self._restart_block(block)

@@ -53,12 +53,14 @@ class SimplifierAILEngine(
 
     def _process_block_end(self, block, stmt_data, whitelist):
         if whitelist is None:
-            if not same_statements(stmt_data, block.statements):
-                block.statements = stmt_data
+            stmts = stmt_data
         else:
+            stmts = list(block.statements)
             for stmt_idx, stmt in zip(sorted(whitelist), stmt_data):
-                block.statements[stmt_idx] = stmt
-        return block
+                stmts[stmt_idx] = stmt
+        if same_statements(stmts, block.statements):
+            return block
+        return block.copy(statements=stmts)
 
     def _top(self, bits):
         assert False, "This code should be unreachable"

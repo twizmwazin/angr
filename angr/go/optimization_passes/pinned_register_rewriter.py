@@ -6,6 +6,7 @@ from angr.ailment import AILBlockRewriter, AILBlockViewer, BinaryOpKind
 from angr.ailment.expression import BinaryOp, Call, Const, Register, StackBaseOffset
 from angr.ailment.statement import Assignment, Store
 from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.go.utils.graph import replace_blocks, rewrite_blocks
 from angr.go.utils.names import call_target_name
 from angr.utils.ail import find_call
 from angr.utils.go_runtime import normalize_go_func_name
@@ -84,8 +85,7 @@ class GoPinnedRegisterRewriter(OptimizationPass):
                 return
 
         rewriter = _ZeroRegisterRewriter(self.manager, reg_offset, reg_size)
-        for block in list(self._graph.nodes):
-            rewriter.walk(block)
+        rewrite_blocks(self, rewriter)
         if rewriter.changed:
             self.out_graph = self._graph
 
@@ -115,7 +115,7 @@ class GoWideZeroStoreSplitter(OptimizationPass):
         if not self._calls_growslice():
             return
         ws = self.project.arch.bytes
-        changed = False
+        updates = {}
         for block in self._graph.nodes:
             # only a three-word value (a slice header) zeroed as one word plus one wide store: a lone wide store is
             # a two-word value (string, interface) that is better kept whole
@@ -147,9 +147,9 @@ class GoWideZeroStoreSplitter(OptimizationPass):
                     continue
                 new_stmts.append(stmt)
             if hit:
-                block.statements = new_stmts
-                changed = True
-        if changed:
+                updates[block] = block.copy(statements=new_stmts)
+        if updates:
+            replace_blocks(self, updates)
             self.out_graph = self._graph
 
     def _calls_growslice(self) -> bool:

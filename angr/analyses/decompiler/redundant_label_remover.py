@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 from angr import ailment
+from angr.utils.ail import with_statement, without_statements
 
 from .sequence_walker import SequenceWalker
 from .structurer_nodes import SequenceNode
-from .utils import first_nonlabel_nonphi_statement
+from .utils import first_nonlabel_nonphi_statement, replace_statement
 
 
 class RedundantLabelRemover:
@@ -38,8 +39,9 @@ class RedundantLabelRemover:
             ailment.Block: self._handle_Block,
         }
         self._walker1 = SequenceWalker(handlers=handlers1)
-        self._walker1.walk(self.root)
-        self.result = self.root
+        # structured nodes other than sequences are rebuilt when a block in them changes
+        result = self._walker1.walk(self.root)
+        self.result = self.root if result is None else result
         # We drop the walkers, whose handlers reference this object, to avoid reference cycles
         del self._walker0, self._walker1
 
@@ -86,7 +88,8 @@ class RedundantLabelRemover:
 
         return self._walker0._handle_Sequence(node, **kwargs)
 
-    def _handle_Block(self, block: ailment.Block, **kwargs):
+    def _handle_Block(self, block: ailment.Block, **kwargs) -> ailment.Block | None:
+        old_block = block
         if block.statements:
             # fixed point remove all labels with no edges in
             while True:
@@ -99,14 +102,12 @@ class RedundantLabelRemover:
                             or stmt in self._labels_to_remove
                         )
                     ):
-                        # useless label - update the block in-place
-                        block.statements = block.statements[:idx] + block.statements[idx + 1 :]
+                        # useless label
+                        block = without_statements(block, {idx})
                         break
                 else:
                     break
 
-            # statement objects are shared between a block and its copies (and so between a structuring probe and
-            # the graph it probed), so a retargeted jump is a new statement written into this block only
             first_stmt = first_nonlabel_nonphi_statement(block)
             if isinstance(first_stmt, ailment.Stmt.ConditionalJump):
                 new_first_stmt = None
@@ -133,9 +134,7 @@ class RedundantLabelRemover:
                             )
                         )
                 if new_first_stmt is not None:
-                    stmts = list(block.statements)
-                    stmts[next(i for i, stmt in enumerate(stmts) if stmt is first_stmt)] = new_first_stmt
-                    block.statements = stmts
+                    block = replace_statement(block, first_stmt, new_first_stmt)
 
             if block.statements:
                 last_stmt = block.statements[-1]
@@ -151,4 +150,5 @@ class RedundantLabelRemover:
                             ),
                             target_idx=self._new_jump_target[tpl][1],
                         )
-                        block.statements = [*block.statements[:-1], new_last_stmt]
+                        block = with_statement(block, -1, new_last_stmt)
+        return block if block is not old_block else None

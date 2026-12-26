@@ -12,12 +12,13 @@ from angr.analyses.decompiler.optimization_passes.optimization_pass import (
 )
 from angr.analyses.decompiler.sequence_walker import SequenceWalker
 from angr.analyses.decompiler.structurer_nodes import ConditionNode
-from angr.analyses.decompiler.utils import replace_statement
+from angr.analyses.decompiler.utils import replace_child_node, replace_statement
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.rust.optimization_passes.pre_pattern_match_simplifier import PrePatternMatchSimplifier
 from angr.rust.sim_type import EnumVariant, RustSimTypeOption, RustSimTypeResult
 from angr.rust.structuring.structurer_nodes import IfLetNode, PatternMatchNode
 from angr.utils.ail import unwrap_stack_vvar_reference
+from angr.utils.graph import replace_nodes_in_place
 
 
 class PatternMatchWalker(SequenceWalker, DFAMixin):
@@ -32,6 +33,8 @@ class PatternMatchWalker(SequenceWalker, DFAMixin):
 
     @staticmethod
     def _find_first_block(node):
+        """The first block in a structured node, and the structured node that holds it (None if it is ``node``)."""
+
         class BlockFinder(SequenceWalker):
             """Finds the first block in a sequence node."""
 
@@ -40,18 +43,20 @@ class PatternMatchWalker(SequenceWalker, DFAMixin):
                     handlers={ailment.Block: self._handle_Block}, force_forward_scan=True, update_seqnode_in_place=False
                 )
                 self.block = None
+                self.parent = None
 
             def _handle(self, node, **kwargs):
                 if self.block:
                     return None
                 return super()._handle(node, **kwargs)
 
-            def _handle_Block(self, block, **_kwargs):
+            def _handle_Block(self, block, parent=None, **_kwargs):
                 self.block = block
+                self.parent = parent
 
         finder = BlockFinder()
         finder.walk(node)
-        return finder.block
+        return finder.block, finder.parent
 
     @staticmethod
     def _find_first_non_label_stmt(block):
@@ -62,7 +67,10 @@ class PatternMatchWalker(SequenceWalker, DFAMixin):
         return None
 
     def _collect_move_stmts(self, scrutinee: VirtualVariable, variant: EnumVariant, node):
-        """The statements that move the variant's fields out of the scrutinee, hidden in their block."""
+        """
+        The statements that move the variant's fields out of the scrutinee, hidden in their block, and the node that
+        takes the place of ``node``.
+        """
         # if node.addr == 0x416C09:
         #     import ipdb
         #
@@ -70,8 +78,8 @@ class PatternMatchWalker(SequenceWalker, DFAMixin):
         #     ipdb.set_trace()
         # TODO: Support the case when scrutinee.was_combo_reg
         if not scrutinee.was_stack:
-            return (None,) * len(variant.fields)
-        block = self._find_first_block(node)
+            return (None,) * len(variant.fields), node
+        block, parent = self._find_first_block(node)
         if block:
             src_offset_to_stmt = {}
             for stmt in block.statements:
@@ -93,6 +101,7 @@ class PatternMatchWalker(SequenceWalker, DFAMixin):
                         src_offset_to_stmt[src_vvar.stack_offset] = stmt
             field_offsets = variant.field_offsets
             move_stmts = []
+            new_block = block
             for field_offset in sorted(field_offsets.keys()):
                 field_ty = field_offsets[field_offset]
                 field_offset += scrutinee.stack_offset
@@ -102,12 +111,19 @@ class PatternMatchWalker(SequenceWalker, DFAMixin):
                 ):
                     move_stmt = src_offset_to_stmt[field_offset]
                     hidden_stmt = move_stmt.copy_with(tags={**move_stmt.tags, "hidden": True})
-                    replace_statement(block, move_stmt, hidden_stmt)
+                    new_block = replace_statement(new_block, move_stmt, hidden_stmt)
                     move_stmts.append(hidden_stmt)
                 else:
                     move_stmts.append(None)
-            return tuple(move_stmts)
-        return (None,) * len(variant.fields)
+            if new_block is not block:
+                if parent is None:
+                    node = new_block
+                else:
+                    replace_child_node(parent, block, new_block)
+                if self.graph is not None and block in self.graph:
+                    replace_nodes_in_place(self.graph, {block: new_block})
+            return tuple(move_stmts), node
+        return (None,) * len(variant.fields), node
 
     def _build_pattern_match(
         self,
@@ -119,8 +135,8 @@ class PatternMatchWalker(SequenceWalker, DFAMixin):
         addr,
         leftover,
     ):
-        true_move_stmts = self._collect_move_stmts(scrutinee, true_variant, true_node)
-        false_move_stmts = self._collect_move_stmts(scrutinee, false_variant, false_node)
+        true_move_stmts, true_node = self._collect_move_stmts(scrutinee, true_variant, true_node)
+        false_move_stmts, false_node = self._collect_move_stmts(scrutinee, false_variant, false_node)
         if leftover:
             true_node = ConditionNode(addr, None, leftover, true_node, None)
         arms = OrderedDict(
@@ -132,7 +148,7 @@ class PatternMatchWalker(SequenceWalker, DFAMixin):
         return PatternMatchNode(scrutinee, arms, None, addr)  # pyright: ignore[reportArgumentType]
 
     def _build_if_let(self, true_node, true_variant, scrutinee, addr, leftover, false_node=None):
-        true_move_stmts = self._collect_move_stmts(scrutinee, true_variant, true_node)
+        true_move_stmts, true_node = self._collect_move_stmts(scrutinee, true_variant, true_node)
         pattern = (true_variant, true_move_stmts)
         if leftover:
             true_node = ConditionNode(addr, None, leftover, true_node, None)

@@ -415,7 +415,7 @@ class _StatusWordRewriter(AILBlockRewriter):
         graph: networkx.DiGraph[Block],
         blocks: Mapping[_BlockKey, Block],
     ):
-        super().__init__(update_block=False)
+        super().__init__()
         self._manager = manager
         self._graph_defs = graph_defs
         self._graph = graph

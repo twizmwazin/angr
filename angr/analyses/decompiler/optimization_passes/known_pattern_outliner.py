@@ -17,6 +17,8 @@ from angr.analyses.decompiler.known_patterns import (
 )
 from angr.analyses.decompiler.known_patterns.apply import apply_call_info_to_graph
 from angr.analyses.decompiler.known_patterns.finder import _iter_stmt_subexprs
+from angr.utils.ail import with_statement
+from angr.utils.graph import replace_nodes_in_place
 from angr.utils.ssa import is_phi_assignment
 
 from .optimization_pass import OptimizationPass, OptimizationPassStage
@@ -147,7 +149,10 @@ class KnownPatternOutliner(OptimizationPass):
                     if isinstance(expr, VirtualVariable):
                         uses[expr.varid] += 1
 
-        for block in list(graph):
+        blocks = {(block.addr, block.idx): block for block in graph}
+        for loc in list(blocks):
+            # an earlier fold may have replaced this block
+            block = blocks[loc]
             if not block.statements:
                 continue
             stmt = block.statements[-1]
@@ -185,8 +190,11 @@ class KnownPatternOutliner(OptimizationPass):
             replaced, new_user = user.replace(use, stmt.src)
             if not replaced:
                 continue
-            succ.statements[user_idx] = new_user
-            block.statements = block.statements[:-1]
+            new_succ = with_statement(succ, user_idx, new_user)
+            new_block = block.copy(statements=block.statements[:-1])
+            replace_nodes_in_place(graph, {succ: new_succ, block: new_block})
+            blocks[(succ.addr, succ.idx)] = new_succ
+            blocks[loc] = new_block
 
     @staticmethod
     def _drop_pure_calls(graph, pure_calls: set[str], finder) -> None:
@@ -196,6 +204,7 @@ class KnownPatternOutliner(OptimizationPass):
         ``v = __ctype_b_loc()`` into ``__ctype_b_loc()``; a call with no result
         to a callee whose only effect *was* its result is nothing.
         """
+        replacements = {}
         for block in graph.nodes:
             kept = [
                 stmt
@@ -209,4 +218,5 @@ class KnownPatternOutliner(OptimizationPass):
                 )
             ]
             if len(kept) != len(block.statements):
-                block.statements = kept
+                replacements[block] = block.copy(statements=kept)
+        replace_nodes_in_place(graph, replacements)

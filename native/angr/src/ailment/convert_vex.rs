@@ -11,11 +11,11 @@
 //! only the IR-reading layer differs.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyList;
+use pyo3::types::{PyList, PyTuple};
 
 use crate::ailment::ail_expr::{
     AilExpression, CFGTarget, DirtyExpr, ExprHeader, ExprInner, RoundingModeOrExpr,
@@ -2178,15 +2178,13 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
 
         // Wrap each statement into its pyclass exactly once and assemble the
         // Block.
-        let py_stmts = PyList::new(self.py, statements)?;
-        Ok(Block {
+        let py_stmts = PyTuple::new(self.py, statements)?;
+        Ok(Block::from_parts(
             addr,
-            original_size: self.reader.block_size(),
-            statements: crate::ailment::stmt_list::StatementList::of(py_stmts.as_any())?.unbind(),
-            idx: 0,
-            cached_hash: OnceLock::new(),
-            defuse: std::sync::Mutex::new(None),
-        })
+            self.reader.block_size(),
+            py_stmts,
+            0,
+        ))
     }
 
     fn emit_call_tail(&mut self, jk: JumpKind, statements: &mut Vec<AilStatement>) -> PyResult<()> {

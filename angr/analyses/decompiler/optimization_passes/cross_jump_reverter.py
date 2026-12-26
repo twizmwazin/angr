@@ -48,8 +48,7 @@ class CrossJumpReverter(StructuringOptimizationPass):
         return True, None
 
     def _analyze(self, cache=None):
-        # out_graph shares its blocks with the input graph. work on copies: retargeting a predecessor's jump must not
-        # leak into the input graph when the result is discarded
+        # work on a copy: the changes must not leak into the input graph when the result is discarded
         self.out_graph = copy_graph(self.out_graph)
         to_update = defaultdict(list)
         for node in self.out_graph.nodes:
@@ -87,8 +86,12 @@ class CrossJumpReverter(StructuringOptimizationPass):
 
         updates = False
         sorted_targets = sorted(to_update.items(), key=lambda x: x[0].addr)
+        # retargeting a jump replaces the block, which may be a target or a successor as well
+        current = {(node.addr, node.idx): node for node in self.out_graph.nodes}
         for goto_target, pred_to_update in sorted_targets:
-            pred_to_update = sorted(pred_to_update, key=lambda x: x.addr)
+            target_key = goto_target.addr, goto_target.idx
+            goto_target = current[target_key]
+            pred_to_update = [current[pred.addr, pred.idx] for pred in sorted(pred_to_update, key=lambda x: x.addr)]
             # do some sanity checks
             update_edges = [(pred, goto_target) for pred in pred_to_update]
             if not all(self.out_graph.has_edge(*edge) for edge in update_edges):
@@ -101,17 +104,20 @@ class CrossJumpReverter(StructuringOptimizationPass):
             # target's outgoing edge; without it the copy is a dead end and everything past it is lost
             assert self.out_graph is not None
             succs = list(self.out_graph.successors(goto_target))
-            for src, goto_blk in update_edges:
-                cp = goto_blk.deep_copy(self.manager)
-                cp.idx = next(self.node_idx)
+            for src in pred_to_update:
+                goto_blk = current[target_key]
+                cp = goto_blk.deep_copy(self.manager).copy_with(idx=next(self.node_idx))
                 self.out_graph.remove_edge(src, goto_blk)
                 self.out_graph.add_edge(src, cp)
-                update_jump_target_idx(src, goto_blk.addr, goto_blk.idx, cp.idx)
+                new_src = update_jump_target_idx(src, goto_blk.addr, goto_blk.idx, cp.idx)
+                if new_src is not None:
+                    self._update_blocks({src: new_src})
+                    current[src.addr, src.idx] = new_src
                 for succ in succs:
-                    self.out_graph.add_edge(cp, succ)
+                    self.out_graph.add_edge(cp, current.get((succ.addr, succ.idx), succ))
 
             updates = True
             if delete_original:
-                self.out_graph.remove_node(goto_target)
+                self.out_graph.remove_node(current[target_key])
 
         return updates

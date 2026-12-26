@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
+from angr.ailment import Block as AILBlock
 from angr.ailment.expression import ITE, Const, Expression
 from angr.ailment.statement import Assignment, ConditionalJump, Statement
 from angr.analyses.decompiler.ail_simplifier import AILBlockRewriter
@@ -12,12 +13,9 @@ from angr.analyses.decompiler.region_walker import RegionWalker
 from angr.analyses.decompiler.structurer_nodes import EmptyBlockNotice
 from angr.analyses.reaching_definitions import ReachingDefinitionsAnalysis
 from angr.code_location import CodeLocation
+from angr.utils.ail import without_statements
 
 from .optimization_pass import OptimizationPass, OptimizationPassStage
-
-if TYPE_CHECKING:
-    from angr.ailment import Block as AILBlock
-
 
 _l = logging.getLogger(__name__)
 
@@ -30,7 +28,8 @@ class NodeFoundNotification(Exception):
 
 class BlockLocator(RegionWalker):
     """
-    Recursively locate block in a RegionOverlay instance.
+    Recursively locate block in a RegionOverlay instance, by its address and index: the statements of the block in the
+    region may be out of date.
 
     It might be reasonable to move this class into its own file.
     """
@@ -40,10 +39,12 @@ class BlockLocator(RegionWalker):
 
         self._block = block
         self.region = None
+        self.node = None
 
     def walk_node(self, region, node):
-        if node == self._block:
+        if isinstance(node, AILBlock) and (node.addr, node.idx) == (self._block.addr, self._block.idx):
             self.region = region
+            self.node = node
             raise NodeFoundNotification
 
 
@@ -92,12 +93,15 @@ class ITEExprConverter(OptimizationPass):
 
     def _analyze(self, cache=None):
         for ins_addr, expr in self._ite_exprs:
-            for block_addr, blocks in self.blocks_by_addr.items():
+            for block_addr, blocks in list(self.blocks_by_addr.items()):
                 # TODO: Optimize this stupid loop
-                for block in blocks:
+                for block in list(blocks):
                     if block.addr <= ins_addr < block.addr + block.original_size:
                         block_walker = ExpressionReplacer(block_addr, expr, self._convert_expr)
-                        block_walker.walk(block)
+                        new_block = block_walker.walk(block)
+                        if new_block is not block:
+                            # _convert_expr() may have replaced the block during the walk
+                            self._update_block(self._get_block(block.addr, idx=block.idx), new_block)
 
     def _convert_expr(self, block_addr: int, stmt_idx: int, ins_addr: int, atom: Expression) -> Expression | None:
         rda = self.project.analyses[ReachingDefinitionsAnalysis].prep()(subject=self._func, func_graph=self._graph)
@@ -128,10 +132,10 @@ class ITEExprConverter(OptimizationPass):
 
         # find their regions
         block_0 = next(b for b in blocks if b.addr == defs[0].codeloc.block_addr)
-        region_0 = self._locate_block(block_0)
+        region_0, region_node_0 = self._locate_block(block_0)
 
         block_1 = next(b for b in blocks if b.addr == defs[1].codeloc.block_addr)
-        region_1 = self._locate_block(block_1)
+        region_1, region_node_1 = self._locate_block(block_1)
 
         if region_0 is None or region_1 is None or region_0 != region_1:
             return None
@@ -145,7 +149,7 @@ class ITEExprConverter(OptimizationPass):
         if head is None:
             return None
 
-        if not (region_0.graph.has_edge(head, block_0) and region_0.graph.has_edge(head, block_1)):
+        if not (region_0.graph.has_edge(head, region_node_0) and region_0.graph.has_edge(head, region_node_1)):
             return None
 
         #
@@ -153,6 +157,8 @@ class ITEExprConverter(OptimizationPass):
         #
 
         # extract the condition from the head
+        if isinstance(head, AILBlock):
+            head = self._get_block(head.addr, idx=head.idx) or head
         try:
             last_stmt = ConditionProcessor.get_last_statement(head)
         except EmptyBlockNotice:
@@ -210,8 +216,8 @@ class ITEExprConverter(OptimizationPass):
         )
 
         # remove the two assignments
-        block_0.statements = block_0.statements[0:block_0_stmt_idx] + block_0.statements[block_0_stmt_idx + 1 :]
-        block_1.statements = block_1.statements[0:block_1_stmt_idx] + block_1.statements[block_1_stmt_idx + 1 :]
+        self._update_block(block_0, without_statements(block_0, (block_0_stmt_idx,)))
+        self._update_block(block_1, without_statements(block_1, (block_1_stmt_idx,)))
 
         return new_expr
 
@@ -220,5 +226,5 @@ class ITEExprConverter(OptimizationPass):
         try:
             locator.walk(self._ri.region)
         except NodeFoundNotification:
-            return locator.region
-        return None  # not found
+            return locator.region, locator.node
+        return None, None  # not found

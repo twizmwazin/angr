@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import logging
+from collections import defaultdict
 from typing import TYPE_CHECKING
 
 from angr.ailment.expression import VirtualVariable
 from angr.ailment.statement import Assignment
 from angr.analyses.decompiler.stack_item import StackItem, StackItemType
 from angr.analyses.s_reaching_definitions import SReachingDefinitions
-from angr.utils.ail import is_phi_assignment
+from angr.utils.ail import is_phi_assignment, without_statements
 
 from .optimization_pass import OptimizationPass, OptimizationPassStage
 
@@ -53,21 +54,12 @@ class RegisterSaveAreaSimplifierAdvanced(OptimizationPass):
 
         return True, {"info": info}
 
-    @staticmethod
-    def _modify_statement(old_block, stmt_idx_: int, updated_blocks_, stack_offset: int | None = None):  # pylint:disable=unused-argument
-        if old_block not in updated_blocks_:
-            block = old_block.copy()
-            updated_blocks_[old_block] = block
-        else:
-            block = updated_blocks_[old_block]
-        block.statements[stmt_idx_] = None
-
     def _analyze(self, cache=None):
         if cache is None:
             return
 
         info: list[tuple[list[AILCodeLocation], int]] = cache["info"]
-        updated_blocks = {}
+        stmts_to_remove = defaultdict(set)
 
         for locs, _ in info:
             # remove all statements involved in this save (the store plus its matching restore, or the store plus the
@@ -75,15 +67,12 @@ class RegisterSaveAreaSimplifierAdvanced(OptimizationPass):
             for loc in locs:
                 old_block = self._get_block(loc.block_addr, idx=loc.block_idx)
                 assert old_block is not None and loc.stmt_idx is not None
-                self._modify_statement(old_block, loc.stmt_idx, updated_blocks)
+                stmts_to_remove[old_block].add(loc.stmt_idx)
 
-        for old_block, new_block in updated_blocks.items():
-            # remove all statements that are None
-            new_block.statements = [stmt for stmt in new_block.statements if stmt is not None]
-            # update it
-            self._update_block(old_block, new_block)
+        for old_block, stmt_idxs in stmts_to_remove.items():
+            self._update_block(old_block, without_statements(old_block, stmt_idxs))
 
-        if updated_blocks:
+        if stmts_to_remove:
             # update stack_items
             for _, stack_offset in info:
                 self.stack_items[stack_offset] = StackItem(

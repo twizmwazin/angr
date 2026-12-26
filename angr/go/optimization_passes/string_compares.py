@@ -23,7 +23,8 @@ from angr.ailment.expression import (
     VirtualVariable,
 )
 from angr.ailment.statement import Assignment, ConditionalJump, Jump, Label
-from angr.utils.ail import find_call
+from angr.go.utils.graph import current_block, replace_block_statements, replace_blocks
+from angr.utils.ail import find_call, with_statement
 
 if TYPE_CHECKING:
     from angr.ailment.block import Block
@@ -193,7 +194,7 @@ class StringCompareFolder:
         folded = self._fold_word_compares() + self._fold_memequal_branches()
         if self._touched:
             # the loads of the words compared are dead now
-            self._r._drop_dead_defs([b for b in dict.fromkeys(self._touched) if b in self._g])
+            self._r._drop_dead_defs(self._touched)
         return folded
 
     def _fold_memequal_branches(self) -> int:
@@ -201,6 +202,7 @@ class StringCompareFolder:
         counts = self._r._use_counts()
         folded = 0
         for block in list(self._g):
+            block = current_block(self._r, block)
             if not block.statements:
                 continue
             asg_at = len(block.statements) - 1
@@ -248,10 +250,13 @@ class StringCompareFolder:
                 **cj.tags,
             )
             if cj_block is block:
-                block.statements = [*block.statements[:asg_at], new_cj]
+                updates = {block: block.copy(statements=[*block.statements[:asg_at], new_cj])}
             else:
-                block.statements = block.statements[:asg_at]
-                cj_block.statements = [*cj_block.statements[:-1], new_cj]
+                updates = {
+                    block: block.copy(statements=block.statements[:asg_at]),
+                    cj_block: with_statement(cj_block, -1, new_cj),
+                }
+            replace_blocks(self._r, updates)
             folded += 1
         return folded
 
@@ -343,6 +348,9 @@ class StringCompareFolder:
         return _WordCmp(block, self._r.values.resolve(ptr), off, load.size, data, match, mismatch)
 
     def _fold_chain(self, chain: list[_WordCmp]) -> bool:
+        # an earlier fold may have replaced the blocks
+        for wc in chain:
+            wc.block, wc.match, wc.mismatch = (current_block(self._r, b) for b in (wc.block, wc.match, wc.mismatch))
         buf: dict[int, int] = {}
         for wc in chain:
             for i, byte in enumerate(wc.data):
@@ -374,7 +382,7 @@ class StringCompareFolder:
             else BinaryOpKind.CmpNE
         )
         cond = self._r.compare(op, s, lit, None, cj.condition.tags)
-        top.statements[-1] = ConditionalJump(
+        new_cj = ConditionalJump(
             cj.idx,
             cond,
             cj.true_target,
@@ -383,9 +391,10 @@ class StringCompareFolder:
             false_target_idx=cj.false_target_idx,
             **cj.tags,
         )
+        replace_blocks(self._r, {top: with_statement(top, -1, new_cj)})
         self._touched += [top, *(wc.block for wc in jumped)]
         for wc in jumped:
-            self._r.remove_jump_target(wc.block, wc.mismatch.addr, wc.mismatch.idx)
+            self._r.remove_jump_target(current_block(self._r, wc.block), wc.mismatch.addr, wc.mismatch.idx)
             self._drop_phi_sources(wc.mismatch, wc.block)
             self._remove_dead(wc.mismatch)
         self._settle_constant_branches(top_mismatch, target)
@@ -394,8 +403,13 @@ class StringCompareFolder:
     def _settle_constant_branches(self, block: Block, target: Block) -> None:
         """Constant branches on the way from ``block`` to ``target`` become jumps."""
         seen = set()
-        while block is not target and block not in seen and block in self._g:
-            seen.add(block)
+        while True:
+            # the edits below may have replaced either
+            block, target = current_block(self._r, block), current_block(self._r, target)
+            key = (block.addr, block.idx)
+            if block is target or key in seen or block not in self._g:
+                return
+            seen.add(key)
             nxt = self._hop(block)
             if nxt is None:
                 return
@@ -457,7 +471,7 @@ class StringCompareFolder:
         """Drop jump-only blocks nothing reaches any more."""
         work = [block]
         while work:
-            b = work.pop()
+            b = current_block(self._r, work.pop())
             if b not in self._g or self._g.in_degree(b) != 0 or b.addr == self._r._func.addr:
                 continue
             if any(not isinstance(st, (Label, Jump, ConditionalJump)) for st in b.statements):
@@ -496,21 +510,19 @@ class StringCompareFolder:
                     return False
         return True
 
-    @staticmethod
-    def _drop_phi_sources(block: Block, gone: Block) -> None:
+    def _drop_phi_sources(self, block: Block, gone: Block) -> None:
+        block = current_block(self._r, block)
         key = (gone.addr, gone.idx)
         stmts = []
-        changed = False
         for stmt in block.statements:
             if isinstance(stmt, Assignment) and isinstance(stmt.src, Phi):
                 entries = [(k, v) for k, v in stmt.src.src_and_vvars if k != key]
                 if len(entries) != len(stmt.src.src_and_vvars):
                     phi = Phi(stmt.src.idx, stmt.src.bits, entries, **stmt.src.tags)
                     stmt = Assignment(stmt.idx, stmt.dst, phi, **stmt.tags)
-                    changed = True
             stmts.append(stmt)
-        if changed:
-            block.statements = stmts
+        if block in self._g:
+            replace_block_statements(self._r, block, stmts)
 
 
 class _LitTest:
@@ -619,6 +631,9 @@ class StringSwitchFlattener:
         return (not stmts or (len(stmts) == 1 and isinstance(stmts[0], Jump))) and self._g.out_degree(block) == 1
 
     def _flatten_group(self, group: list[_LitTest], base) -> int:
+        # flattening another group may have replaced the blocks
+        for t in group:
+            t.block, t.match, t.mismatch = (current_block(self._r, b) for b in (t.block, t.match, t.mismatch))
         lits = {t.block: t for t in group}
         kinds: dict = dict.fromkeys(lits, "lit")
 
@@ -784,10 +799,8 @@ class StringSwitchFlattener:
             self._g.remove_edge(entry, b)
         first = order[0].block
         last = entry.statements[-1]
-        entry.statements = [
-            *entry.statements[:-1],
-            Jump(last.idx, Const(0, first.addr, bits), first.idx, **last.tags),
-        ]
+        jump = Jump(last.idx, Const(0, first.addr, bits), first.idx, **last.tags)
+        entry = r._replace_graph_block(entry, with_statement(entry, -1, jump))
         self._g.add_edge(entry, first)
         for i, t in enumerate(order):
             nxt = order[i + 1].block if i + 1 < len(order) else default
@@ -798,24 +811,25 @@ class StringSwitchFlattener:
             if lit is None or lit.data != t.text:
                 lit = StringLiteral(r.manager.next_atom(), t.text, r._string_bits, **cj.tags)
             new_cond = r.compare(BinaryOpKind.CmpEQ, t.value, lit, None, cj.condition.tags)
-            t.block.statements = [
-                *t.block.statements[:-1],
-                ConditionalJump(
-                    cj.idx,
-                    new_cond,
-                    Const(0, t.match.addr, bits),
-                    Const(0, nxt.addr, bits),
-                    true_target_idx=t.match.idx,
-                    false_target_idx=nxt.idx,
-                    **cj.tags,
-                ),
-            ]
+            new_cj = ConditionalJump(
+                cj.idx,
+                new_cond,
+                Const(0, t.match.addr, bits),
+                Const(0, nxt.addr, bits),
+                true_target_idx=t.match.idx,
+                false_target_idx=nxt.idx,
+                **cj.tags,
+            )
+            t.block = r._replace_graph_block(t.block, with_statement(t.block, -1, new_cj))
             for b in list(self._g.successors(t.block)):
                 self._g.remove_edge(t.block, b)
             self._g.add_edge(t.block, t.match)
             self._g.add_edge(t.block, nxt)
-        kept = {entry, *(t.block for t in order)}
-        for b in region - kept:
+        # the region holds the kept blocks as they were before the edits above
+        kept = {(b.addr, b.idx) for b in (entry, *(t.block for t in order))}
+        for b in region:
+            if (b.addr, b.idx) in kept:
+                continue
             self._g.remove_node(b)
             r._block_by_addr_and_idx.pop((b.addr, b.idx), None)
         # the default is now entered from the last compare only
@@ -832,7 +846,7 @@ class StringSwitchFlattener:
                     stmt.idx, stmt.dst, Phi(stmt.src.idx, stmt.src.bits, entries, **stmt.src.tags), **stmt.tags
                 )
             stmts.append(stmt)
-        default.statements = stmts
+        replace_block_statements(r, default, stmts)
 
 
 def _signed(v: int, bits: int) -> int:

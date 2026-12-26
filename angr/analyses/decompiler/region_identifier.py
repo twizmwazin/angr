@@ -17,7 +17,15 @@ from angr.errors import AngrRuntimeError
 from angr.knowledge_plugins.cfg import IndirectJump
 from angr.knowledge_plugins.functions.function import Function
 from angr.utils.doms import IncrementalDominators
-from angr.utils.graph import GraphUtils, dfs_back_edges, dominates, immediate_dominators, subgraph_between_nodes
+from angr.utils.graph import (
+    GraphUtils,
+    dfs_back_edges,
+    dominates,
+    immediate_dominators,
+    replace_node_in_place,
+    replace_nodes_in_place,
+    subgraph_between_nodes,
+)
 
 from .condition_processor import ConditionProcessor
 from .region_overlay import OverlayManager, RegionOverlay, Tx
@@ -105,7 +113,25 @@ class RegionIdentifier(Analysis):
         self._node_order: dict[TNode, tuple[int, int]] = {}
         self._jump_tables: dict[int, IndirectJump] | None = None
 
+        # The input graph shares its blocks with the regions. The new version of each block that we edit, by its address
+        # and idx.
+        self._edited_blocks: dict[tuple[int, int], Block] = {}
+
         self._graph = self._analyze(graph)
+        self._update_input_graph(graph)
+
+    def _update_input_graph(self, graph: networkx.DiGraph[Block]) -> None:
+        """
+        Put the edited blocks into the input graph as well, so that it has the same blocks as the regions.
+        """
+        if not self._edited_blocks:
+            return
+        replacements = {
+            block: self._edited_blocks[(block.addr, block.idx)]
+            for block in graph
+            if (block.addr, block.idx) in self._edited_blocks
+        }
+        replace_nodes_in_place(graph, replacements)
 
     def _analyze(self, block_graph: networkx.DiGraph[Block]) -> TGraph:
         shared_graph = cast(TGraph, self._pick_one_connected_component(block_graph, as_copy=True))
@@ -113,7 +139,7 @@ class RegionIdentifier(Analysis):
         # preprocess: make it a super graph
         self._make_supergraph(shared_graph)
 
-        # the complete graph stays intact from here on (except for in-place block-statement rewrites); regions are
+        # the complete graph stays intact from here on (except for blocks being replaced by edited blocks); regions are
         # overlays on it. region identification collapses a separate working graph.
         self.overlay_manager = OverlayManager(shared_graph, expose_loop_head_backedges=self._expose_loop_head_backedges)
         graph = cast(TGraph, networkx.DiGraph(shared_graph))
@@ -698,9 +724,17 @@ class RegionIdentifier(Analysis):
         # make sure there is a jump statement to the outside at the end of each node going to exit nodes.
         # this jump statement will be rewritten to a break statement during structuring.
         for exit_node in refined_exit_nodes:
-            for pred in graph.predecessors(exit_node):
+            for pred in list(graph.predecessors(exit_node)):
                 if pred in refined_loop_nodes:
-                    self._ensure_jump_at_loop_exit_ends(pred)
+                    new_pred = self._ensure_jump_at_loop_exit_ends(pred)
+                    if new_pred is not pred:
+                        self._replace_node(graph, pred, new_pred)
+                        refined_loop_nodes.remove(pred)
+                        refined_loop_nodes.add(new_pred)
+                        if head is pred:
+                            head = new_pred
+                        if original_entry is pred:
+                            original_entry = new_pred
 
         if len(refined_exit_nodes) > 1:
             # self._get_start_node(graph)
@@ -828,7 +862,25 @@ class RegionIdentifier(Analysis):
                     else:
                         l.error("Unexpected last_stmt type %s. Ignore.", type(last_stmt))
                         continue
-                    replace_last_statement(src, last_stmt, new_last_stmt)
+                    new_src = replace_last_statement(src, last_stmt, new_last_stmt)
+                    self._record_edited_block(new_src)
+                    if new_src is not src:
+                        # src is a block
+                        self._replace_node(graph, src, new_src)
+                        if src is succ:
+                            succ = new_src
+                        # src can be one of the successors as well
+                        for i, successor in enumerate(successors):
+                            if successor is src:
+                                successors[i] = new_src
+                        cond_node = cond
+                        while isinstance(cond_node, ConditionNode) and cond_node.addr == condnode_addr:
+                            if cond_node.true_node is src:
+                                cond_node.true_node = new_src
+                            if cond_node.false_node is src:
+                                cond_node.false_node = new_src
+                            cond_node = cond_node.false_node
+                        src = new_src
                     replaced_any_stmt = True
                 if not replaced_any_stmt:
                     l.warning("No statement was replaced. Is there anything wrong?")
@@ -1296,39 +1348,52 @@ class RegionIdentifier(Analysis):
 
         return new_node
 
-    def _ensure_jump_at_loop_exit_ends(self, node: TNode) -> None:
+    def _replace_node(self, graph: TGraph, old_node: TNode, new_node: TNode) -> None:
+        """
+        Replace a node with its edited version in the working graph and in the complete graph.
+        """
+        assert self.overlay_manager is not None
+        if old_node in graph:
+            replace_node_in_place(graph, old_node, new_node)
+        owner = self.overlay_manager.owner_of(old_node)
+        assert owner is not None
+        owner.replace_node_in_place(old_node, new_node)
+        self._node_order[new_node] = self._node_order.pop(old_node)
+        if self._start_node is old_node:
+            self._start_node = new_node
+
+    def _record_edited_block(self, node: TNode) -> None:
+        """
+        Remember the last block of an edited node for _update_input_graph().
+        """
+        while isinstance(node, MultiNode) and node.nodes:
+            node = node.nodes[-1]
+        if isinstance(node, Block):
+            self._edited_blocks[(node.addr, node.idx)] = node
+
+    def _ensure_jump_at_loop_exit_ends(self, node: TNode) -> TNode:
+        """
+        Append a jump to the end address to a block that falls through.
+
+        :return:    The node itself, or a new block if the node is a block without a jump.
+        """
         if isinstance(node, Block):
             assert node.original_size is not None
-            if not node.statements:
-                node.statements.append(
-                    Jump(
-                        self.ail_manager.next_atom(),
-                        Const(self.ail_manager.next_atom(), node.addr + node.original_size, self.project.arch.bits),
-                        ins_addr=node.addr,
-                    )
+            if not node.statements or (
+                not isinstance(first_nonlabel_nonphi_statement(node), ConditionalJump)
+                and not isinstance(node.statements[-1], (Jump, ConditionalJump, IncompleteSwitchCaseHeadStatement))
+            ):
+                jump = Jump(
+                    self.ail_manager.next_atom(),
+                    Const(self.ail_manager.next_atom(), node.addr + node.original_size, self.project.arch.bits),
+                    ins_addr=node.addr,
                 )
-            else:
-                if not isinstance(first_nonlabel_nonphi_statement(node), ConditionalJump) and not isinstance(
-                    node.statements[-1],
-                    (
-                        Jump,
-                        ConditionalJump,
-                        IncompleteSwitchCaseHeadStatement,
-                    ),
-                ):
-                    node.statements.append(
-                        Jump(
-                            self.ail_manager.next_atom(),
-                            Const(
-                                self.ail_manager.next_atom(),
-                                node.addr + node.original_size,
-                                self.project.arch.bits,
-                            ),
-                            ins_addr=node.addr,
-                        )
-                    )
+                new_node = node.copy(statements=[*node.statements, jump])
+                self._record_edited_block(new_node)
+                return new_node
         elif isinstance(node, MultiNode) and node.nodes:
-            self._ensure_jump_at_loop_exit_ends(node.nodes[-1])
+            node.nodes[-1] = self._ensure_jump_at_loop_exit_ends(node.nodes[-1])
+        return node
 
     @staticmethod
     def _dbg_block_list(blocks: Iterable[TNode]) -> list[str]:

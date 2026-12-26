@@ -72,12 +72,16 @@ class DerefCoercionSimplifierUninlined(OptimizationPass, SRDAMixin, CFAMixin, AI
                     self._vvar_replacements[stmt.dst.varid] = stmt.src.args[0]
                     self._stmts_to_remove[block].append(stmt)
 
+        updated_blocks = {}
         for block in self._graph.nodes:
-            self.walk(block)
-
-        for block in self._graph.nodes:
-            for stmt in self._stmts_to_remove[block]:
-                if stmt in block.statements:
-                    block.statements.remove(stmt)
+            new_block = self.walk(block)
+            if block in self._stmts_to_remove:
+                new_stmts = list(new_block.statements)
+                for stmt in self._stmts_to_remove[block]:
+                    if stmt in new_stmts:
+                        new_stmts.remove(stmt)
+                new_block = new_block.copy(statements=new_stmts)
+            updated_blocks[block] = new_block
+        self._update_blocks(updated_blocks)
 
         self.out_graph = self._graph

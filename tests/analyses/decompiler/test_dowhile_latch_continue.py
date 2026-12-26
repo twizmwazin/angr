@@ -34,7 +34,7 @@ def _loop_body_with(stmt):
     inner = SequenceNode(0x110, nodes=[block])
     loop_seq = SequenceNode(0x100, nodes=[inner, Block(0x180, 1, statements=[])])
     loop_node = LoopNode("do-while", Const(m.next_atom(), 1, 8), loop_seq, addr=0x100, continue_addr=LATCH_ADDR)
-    return block, inner, loop_seq, loop_node
+    return inner, loop_seq, loop_node
 
 
 def _continue_nodes(node, out=None):
@@ -86,7 +86,7 @@ class TestDoWhileLatchContinue(unittest.TestCase):
         """
         m = Manager()
         jump = Jump(m.next_atom(), Const(m.next_atom(), LATCH_ADDR, 64), ins_addr=0x110)
-        block, inner, loop_seq, loop_node = _loop_body_with(jump)
+        inner, loop_seq, loop_node = _loop_body_with(jump)
 
         # this path of _rewrite_jumps_to_continues() reads no instance state, so a bare structurer can drive it
         structurer = object.__new__(PhoenixStructurer)
@@ -96,7 +96,7 @@ class TestDoWhileLatchContinue(unittest.TestCase):
         assert len(continues) == 1
         assert continues[0].target == LATCH_ADDR
         # the jump must be consumed, not left behind next to the continue
-        assert not block.statements
+        assert isinstance(inner.nodes[0], Block) and not inner.nodes[0].statements
 
     def test_conditional_jump_to_folded_latch_becomes_continue(self):
         """
@@ -115,7 +115,7 @@ class TestDoWhileLatchContinue(unittest.TestCase):
             Const(m.next_atom(), 0x300, 64),
             ins_addr=0x110,
         )
-        block, inner, loop_seq, loop_node = _loop_body_with(condjump)
+        inner, loop_seq, loop_node = _loop_body_with(condjump)
 
         structurer = object.__new__(PhoenixStructurer)
         structurer.cond_proc = ConditionProcessor(arch, m)
@@ -124,7 +124,7 @@ class TestDoWhileLatchContinue(unittest.TestCase):
         continues = _continue_nodes(inner)
         assert len(continues) == 1
         assert continues[0].target == LATCH_ADDR
-        assert not block.statements
+        assert isinstance(inner.nodes[0], Block) and not inner.nodes[0].statements
 
     def test_folded_latch_address_is_recorded(self):
         """

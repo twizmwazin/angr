@@ -503,12 +503,12 @@ class TestSSEBitwiseSelect(unittest.TestCase):
         int_block = self._select_block(BinaryOp(13, BinaryOpKind.Add, [zero, x], False, bits=64))
 
         for _ in range(2):
-            assert peephole_optimize_exprs(int_block, [opt], walker=walker) is False
+            assert peephole_optimize_exprs(int_block, [opt], walker=walker) == (int_block, False)
             stmt = int_block.statements[1]
             assert isinstance(stmt, Assignment) and isinstance(stmt.src, BinaryOp)
 
-            block = fp_block.copy()
-            assert peephole_optimize_exprs(block, [opt], walker=walker) is True
+            block, updated = peephole_optimize_exprs(fp_block, [opt], walker=walker)
+            assert updated is True
             stmt = block.statements[1]
             assert isinstance(stmt, Assignment)
             ite = stmt.src

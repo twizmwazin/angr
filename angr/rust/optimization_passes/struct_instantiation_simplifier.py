@@ -393,8 +393,7 @@ class StructInstantiationSimplifier(OptimizationPass, SRDAMixin, CFAMixin, DFAMi
             return None
 
         walker = CallRewriter(callback)
-        for block in self._graph.nodes:
-            walker.walk(block)
+        self._update_blocks({block: walker.walk(block) for block in self._graph.nodes})
 
     def _analyze(self, cache=None):
         # First, align callsite arguments with known/recovered prototypes
@@ -444,14 +443,20 @@ class StructInstantiationSimplifier(OptimizationPass, SRDAMixin, CFAMixin, DFAMi
             # Recover other structs
             self._simplify_struct_instantiation(block)
 
-        for block in self._stmts_to_replace:
-            for stmt_idx, replacement in self._stmts_to_replace[block]:
-                block.statements[stmt_idx] = replacement
-
-        for block in self._stmts_to_remove:
-            for stmt in self._stmts_to_remove[block]:
-                if stmt in block.statements:
-                    block.statements.remove(stmt)
+        updated_blocks = {}
+        for block in self._graph.nodes:
+            stmts_to_replace = self._stmts_to_replace.get(block)
+            stmts_to_remove = self._stmts_to_remove.get(block)
+            if not stmts_to_replace and not stmts_to_remove:
+                continue
+            new_stmts = list(block.statements)
+            for stmt_idx, replacement in stmts_to_replace or []:
+                new_stmts[stmt_idx] = replacement
+            for stmt in stmts_to_remove or []:
+                if stmt in new_stmts:
+                    new_stmts.remove(stmt)
+            updated_blocks[block] = block.copy(statements=new_stmts)
+        self._update_blocks(updated_blocks)
 
         self.fix_stack_vvar_uses()
         self.out_graph = self._graph

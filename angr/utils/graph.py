@@ -41,6 +41,51 @@ def shallow_reverse[T](g: networkx.DiGraph[T]) -> networkx.DiGraph[T]:
     return new_g
 
 
+def replace_nodes_in_place[T](graph: networkx.DiGraph[T], replacements: Mapping[T, T]) -> None:
+    """
+    Replace nodes of a directional graph, in place. Unlike networkx.relabel_nodes(), each new node takes the position of
+    the old one in the iteration order of the nodes and of the edges. All edges and all node and edge data are kept.
+
+    One call takes time linear in the number of nodes, so replace many nodes with one call where possible.
+
+    :param graph:           The graph to update.
+    :param replacements:    The new node of each node to replace. Every old node must be in the graph.
+    """
+
+    replacements = {old: new for old, new in replacements.items() if old is not new}
+    if not replacements:
+        return
+    for old in replacements:
+        if old not in graph:
+            raise networkx.NetworkXError(f"The node {old} is not in the digraph.")
+
+    def _rekey(mapping: dict[T, Any]) -> None:
+        items = [(replacements.get(key, key), value) for key, value in mapping.items()]
+        mapping.clear()
+        mapping.update(items)
+
+    new_nodes = {replacements.get(node, node) for node in graph}
+    if len(new_nodes) != len(graph):
+        raise networkx.NetworkXError("A new node is already in the digraph.")
+
+    succ, pred = graph._succ, graph._pred
+    pred_dicts = {id(pred[dst]): pred[dst] for old in replacements for dst in succ[old]}
+    succ_dicts = {id(succ[src]): succ[src] for old in replacements for src in pred[old]}
+    for mapping in (*pred_dicts.values(), *succ_dicts.values(), succ, pred, graph._node):
+        _rekey(mapping)
+    networkx._clear_cache(graph)
+
+
+def replace_node_in_place[T](graph: networkx.DiGraph[T], old_node: T, new_node: T) -> T:
+    """
+    Replace one node with replace_nodes_in_place().
+
+    :return:    The new node.
+    """
+    replace_nodes_in_place(graph, {old_node: new_node})
+    return new_node
+
+
 def inverted_idoms[T](
     graph: networkx.DiGraph[T], end_node: T | None = None
 ) -> tuple[networkx.DiGraph[T], dict[T, T] | None]:

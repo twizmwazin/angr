@@ -76,7 +76,7 @@ class _Substitution(AILBlockRewriter):
     def __init__(
         self, vvars: dict[int, VirtualVariable] | dict[int, Const], patterns: list[tuple[Expression, Expression]]
     ):
-        super().__init__(update_block=False)
+        super().__init__()
         self.vvars = vvars
         self.patterns = patterns
 

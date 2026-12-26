@@ -42,10 +42,12 @@ class TestGotoSimplifier(unittest.TestCase):
 
         simp = GotoSimplifier(seq, function=func, kb=project.kb)
 
-        assert to_removed_block.statements == []
+        # an edited block is replaced in the sequence
+        to_removed_block, to_foreign_block, to_no_block = seq.nodes
+        assert to_removed_block.statements == ()
         assert len(to_foreign_block.statements) == 1
         assert isinstance(to_foreign_block.statements[0], Jump)
-        assert to_no_block.statements == []
+        assert to_no_block.statements == ()
         assert {goto.dst_addr for goto in simp.irreducible_gotos} == {0x400005}
 
 

@@ -51,6 +51,8 @@ from angr.analyses.outliner import Outliner
 from angr.analyses.s_reaching_definitions import SReachingDefinitionsAnalysis
 from angr.knowledge_plugins.functions import Function
 from angr.sim_type import SimTypeFloat, SimTypeInt
+from angr.utils.ail import with_statement
+from angr.utils.graph import replace_nodes_in_place
 from angr.utils.ssa import is_phi_assignment
 
 from .block_split import split_ail_block
@@ -2237,8 +2239,7 @@ class KnownPatternFinder(Analysis):
         if not replaced:
             raise UnsupportedOutlineError("failed to replace the matched expression in the anchor statement")
         stmts[match.anchor_stmt_idx] = new_anchor
-        new_block = block.copy()
-        new_block.statements = stmts
+        new_block = block.copy(statements=stmts)
         networkx.relabel_nodes(g, {block: new_block}, copy=False)
         return OutlineResult(
             graph=g, match=match, call_stmt=new_anchor, child_func=None, child_graph=None, child_funcargs=[]
@@ -2419,8 +2420,7 @@ class KnownPatternFinder(Analysis):
         # single fall-through edge the collapsed region leaves behind
         stmts = [s for s in stmts if not isinstance(s, Jump)]
         stmts.append(call_stmt)
-        new_entry = entry_block.copy()
-        new_entry.statements = stmts
+        new_entry = entry_block.copy(statements=stmts)
         networkx.relabel_nodes(g, {entry_block: new_entry}, copy=False)
         for loc in interior_locs:
             g.remove_node(nodes_dict[loc])
@@ -2443,15 +2443,16 @@ class KnownPatternFinder(Analysis):
         # (The de-phi pass looks every phi source up by block, and a source that
         # is no longer a block is a KeyError there: 16 corpus functions.)
         exit_block = next(iter(g.successors(new_entry)))
-        self._retarget_phi_sources(exit_block, removed_locs, entry_loc)
+        replace_nodes_in_place(g, {exit_block: self._retarget_phi_sources(exit_block, removed_locs, entry_loc)})
 
         return OutlineResult(
             graph=g, match=match, call_stmt=call_stmt, child_func=None, child_graph=None, child_funcargs=[]
         )
 
-    def _retarget_phi_sources(self, block: Block, removed: set[tuple[int, int]], new_src: tuple[int, int]) -> None:
-        """Point ``block``'s phi entries sourced from any of ``removed`` at ``new_src``,
-        or drop them when ``new_src`` already has an entry of its own."""
+    def _retarget_phi_sources(self, block: Block, removed: set[tuple[int, int]], new_src: tuple[int, int]) -> Block:
+        """A copy of ``block`` whose phi entries sourced from any of ``removed`` point at ``new_src``,
+        or are dropped when ``new_src`` already has an entry of its own."""
+        new_stmts = list(block.statements)
         for i, stmt in enumerate(block.statements):
             if not is_phi_assignment(stmt):
                 continue
@@ -2465,7 +2466,8 @@ class KnownPatternFinder(Analysis):
                 stale = [(src, vvar) for src, vvar in phi.src_and_vvars if src in removed]
                 kept.append((new_src, stale[0][1]))
             new_phi = Phi(self._next_idx(), phi.bits, kept, **phi.tags)
-            block.statements[i] = Assignment(self._next_idx(), stmt.dst, new_phi, **stmt.tags)
+            new_stmts[i] = Assignment(self._next_idx(), stmt.dst, new_phi, **stmt.tags)
+        return block.copy(statements=new_stmts)
 
     def _check_gap_statements(self, stmts: list, span: list[int], consumed) -> list[int]:
         """Whether the unmatched statements inside a matched span may be moved
@@ -2576,9 +2578,7 @@ class KnownPatternFinder(Analysis):
                 out.extend(insert[i])
             if i not in drop:
                 out.append(stmt)
-        new_block = block.copy()
-        new_block.statements = out
-        return new_block
+        return block.copy(statements=out)
 
     def _rewrite_stmts_in_place(self, match: KnownPatternMatch, g: networkx.DiGraph, block: Block) -> OutlineResult:
         """Replace a matched statement span by the pattern's call, with no callee.
@@ -2709,7 +2709,10 @@ class KnownPatternFinder(Analysis):
                 blk = nodes_dict.get(loc)
                 if blk is None:
                     raise UnsupportedOutlineError("stale match: a matched block is gone from the graph")
-                blk.statements[:] = self._apply_bases(list(blk.statements), rebases, match.base_aliases)
+                new_blk = blk.copy(statements=self._apply_bases(list(blk.statements), rebases, match.base_aliases))
+                replace_nodes_in_place(g, {blk: new_blk})
+                nodes_dict[loc] = new_blk
+            entry_block = nodes_dict[entry_loc]
 
         src_loc = entry_loc
         if entry_residue or base_stmts:
@@ -2885,7 +2888,7 @@ class KnownPatternFinder(Analysis):
         else:
             assert old_stmt.dst is not None
             new_stmt = Assignment(self._next_idx(), old_stmt.dst, new_call, **old_stmt.tags)
-        call_block.statements[call_stmt_idx] = new_stmt
+        replace_nodes_in_place(g, {call_block: with_statement(call_block, call_stmt_idx, new_stmt)})
         return new_stmt
 
     def _next_idx(self) -> int:

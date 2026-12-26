@@ -53,9 +53,11 @@ class GoCheckRemover(OptimizationPass, CFGTransformationMixin):
 
     def _analyze(self, cache=None):
         removed = False
-        for block in list(self._graph.nodes):
+        # removing a block replaces its neighbors, so hold on to keys instead of blocks
+        for key in [(block.addr, block.idx) for block in self._graph.nodes]:
+            block = self._block_by_addr_and_idx.get(key)
             # runtime.panicBounds is itself one block that spills the registers and calls panicBounds64 or panicBounds32
-            if block not in self._graph or (block.addr, block.idx) == self.entry_node_addr:
+            if block is None or key == self.entry_node_addr:
                 continue
             chain = [block] if self._is_panic_block(block) else self._barrier_chain(block)
             if chain is None:
@@ -181,22 +183,23 @@ class GoCheckRemover(OptimizationPass, CFGTransformationMixin):
     #
 
     def _remove(self, chain: list[Block]) -> bool:
-        preds = list(self._graph.predecessors(chain[0]))
-        for block in chain:
-            if not self.remove_block(block):
+        pred_keys = [(pred.addr, pred.idx) for pred in self._graph.predecessors(chain[0])]
+        for key in [(block.addr, block.idx) for block in chain]:
+            block = self._block_by_addr_and_idx.get(key)
+            if block is None or not self.remove_block(block):
                 return False
-        for pred in preds:
-            self._prune_dead_end(pred)
-            self._collapse_same_target(pred)
+        for key in pred_keys:
+            self._prune_dead_end(self._block_by_addr_and_idx.get(key))
+            self._collapse_same_target(self._block_by_addr_and_idx.get(key))
         return True
 
-    def _collapse_same_target(self, block: Block) -> None:
+    def _collapse_same_target(self, block: Block | None) -> None:
         """
         After the slow path went, the check's two arms both reach the join: through trampolines (the check becomes
         a plain jump), or one through the copy-only fast path (the check falls through to it, keeping the copies
         the join needs).
         """
-        if block not in self._graph or not (block.statements and isinstance(block.statements[-1], ConditionalJump)):
+        if block is None or not (block.statements and isinstance(block.statements[-1], ConditionalJump)):
             return
         succs = list(self._graph.successors(block))
         if len(succs) != 2:
@@ -221,14 +224,14 @@ class GoCheckRemover(OptimizationPass, CFGTransformationMixin):
                     self.remove_block(direct)
                 return
 
-    def _prune_dead_end(self, block: Block) -> None:
+    def _prune_dead_end(self, block: Block | None) -> None:
         # a trampoline whose jump was just removed has nothing left; take its predecessors' branch away too
         while (
-            block in self._graph
+            block is not None
             and self._graph.out_degree(block) == 0
             and all(isinstance(stmt, Label) for stmt in block.statements)
         ):
-            preds = list(self._graph.predecessors(block))
-            if not self.remove_block(block) or len(preds) != 1:
+            pred_keys = [(pred.addr, pred.idx) for pred in self._graph.predecessors(block)]
+            if not self.remove_block(block) or len(pred_keys) != 1:
                 return
-            block = preds[0]
+            block = self._block_by_addr_and_idx.get(pred_keys[0])

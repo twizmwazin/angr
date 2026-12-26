@@ -59,8 +59,7 @@ class SSAVariableMixin:
         rewriter = _StackVVarRewriter(
             self._make_srda(), self._new_stack_vvars, self.context.project, self.context.manager
         )
-        for block in self.context._graph.nodes:
-            rewriter.walk(block)
+        self.context._update_blocks({block: rewriter.walk(block) for block in self.context._graph.nodes})
 
 
 class _AmbiguousStackVVarFinder(AILBlockViewer):

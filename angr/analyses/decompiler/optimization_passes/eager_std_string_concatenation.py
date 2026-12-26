@@ -11,6 +11,7 @@ from angr.ailment.expression import BinaryOp, Const, Load, VirtualVariable
 from angr.ailment.statement import WeakAssignment
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.sim_type import SimType, SimTypeChar, SimTypePointer
+from angr.utils.ail import with_statement, without_statements
 
 from .optimization_pass import OptimizationPass, OptimizationPassStage
 
@@ -145,11 +146,10 @@ class EagerStdStringConcatenationPass(OptimizationPass):
             last_stmt_block_loc, last_stmt_idx = stmt_locs[-1]
             old_block = self._get_block(last_stmt_block_loc[0], idx=last_stmt_block_loc[1])
             assert old_block is not None
-            block = old_block.copy()
-            old_stmt = block.statements[last_stmt_idx]
+            old_stmt = old_block.statements[last_stmt_idx]
             str_const = Const(self.manager.next_atom(), str_id, self.project.arch.bits)
             variable_map_of(self.manager).set_custom_string(str_const)
-            block.statements[last_stmt_idx] = WeakAssignment(
+            new_stmt = WeakAssignment(
                 old_stmt.idx,
                 old_stmt.dst,
                 Load(
@@ -160,15 +160,13 @@ class EagerStdStringConcatenationPass(OptimizationPass):
                 ),
                 **old_stmt.tags,
             )
-            self._update_block(old_block, block)
+            self._update_block(old_block, with_statement(old_block, last_stmt_idx, new_stmt))
 
             # remove all other statements
             for stmt_block_loc, stmt_idx in reversed(stmt_locs[:-1]):
                 old_block = self._get_block(stmt_block_loc[0], idx=stmt_block_loc[1])
                 assert old_block is not None
-                block = old_block.copy()
-                del block.statements[stmt_idx]
-                self._update_block(old_block, block)
+                self._update_block(old_block, without_statements(old_block, (stmt_idx,)))
 
         return traversed, succs
 

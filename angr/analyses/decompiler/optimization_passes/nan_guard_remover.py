@@ -38,7 +38,10 @@ class NaNGuardRemover(OptimizationPass):
 
     def _analyze(self, cache=None):
         removed_edges = False
-        for block in list(self._graph):
+        for old_block in list(self._graph):
+            # its phis may have been updated since
+            block = self._get_block(old_block.addr, idx=old_block.idx)
+            assert block is not None
             if not block.statements or not isinstance(block.statements[-1], ConditionalJump):
                 continue
             jump = block.statements[-1]
@@ -64,7 +67,10 @@ class NaNGuardRemover(OptimizationPass):
             for succ in list(self.out_graph.successors(new_block)):
                 if not self._is_target(succ, target.value, target_idx):
                     self.out_graph.remove_edge(new_block, succ)
-                    remove_phi_sources_of_predecessor(succ, new_block)
+                    new_succ = remove_phi_sources_of_predecessor(succ, new_block)
+                    self._update_blocks({succ: new_succ})
+                    if succ is new_block:
+                        new_block = new_succ
                     removed_edges = True
         if removed_edges:
             self._remove_unreachable_blocks()
@@ -79,11 +85,11 @@ class NaNGuardRemover(OptimizationPass):
         if len(heads) != 1:
             return
         reachable = networkx.descendants(self.out_graph, heads[0]) | {heads[0]}
-        unreachable = [block for block in self.out_graph if block not in reachable]
+        unreachable = {block: None for block in self.out_graph if block not in reachable}
         for block in unreachable:
-            for succ in self.out_graph.successors(block):
-                if succ in reachable:
-                    remove_phi_sources_of_predecessor(succ, block)
+            for succ in list(self.out_graph.successors(block)):
+                if succ not in unreachable:
+                    self._update_blocks({succ: remove_phi_sources_of_predecessor(succ, block)})
         for block in unreachable:
             self._remove_block(block)
 

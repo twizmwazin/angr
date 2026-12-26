@@ -174,8 +174,8 @@ class CodeMotionOptimization(OptimizationPass):
             return False, None
 
         # move the longest common suffix to the parent
-        new_b0_stmts = new_b0.statements
-        new_b1_stmts = new_b1.statements
+        new_b0_stmts = list(new_b0.statements)
+        new_b1_stmts = list(new_b1.statements)
         common_len = 0
         for idx, new_b0_stmt in enumerate(new_b0_stmts):
             if not new_b0_stmt.likes(new_b1_stmts[idx]):
@@ -189,12 +189,16 @@ class CodeMotionOptimization(OptimizationPass):
         for _ in range(common_len):
             new_b1_stmts.pop(0)
 
-        parent_stmts = parent.statements.copy() or []
+        parent_stmts = list(parent.statements)
         if isinstance(parent_stmts[-1], (ConditionalJump, Jump)):
             parent_stmts = parent_stmts[:-1] + common_stmts + [parent_stmts[-1]]
         new_parent = parent.copy(statements=parent_stmts)
 
-        return True, {b0: new_b0, b1: new_b1, parent: new_parent}
+        return True, {
+            b0: new_b0.copy(statements=new_b0_stmts),
+            b1: new_b1.copy(statements=new_b1_stmts),
+            parent: new_parent,
+        }
 
     def _move_common_code_to_child(self, b0: Block, b1: Block, child: Block):
         changed, new_b0, new_b1 = self._make_stmts_end_similar(b0, b1, down=True)
@@ -202,8 +206,8 @@ class CodeMotionOptimization(OptimizationPass):
             return False, None
 
         # move the longest common suffix to the parent
-        new_b0_stmts = new_b0.statements
-        new_b1_stmts = new_b1.statements
+        new_b0_stmts = list(new_b0.statements)
+        new_b1_stmts = list(new_b1.statements)
         common_len = 0
         # start from the -1 index and go backwards
         for idx in range(-1, -(min(len(new_b0_stmts), len(new_b1_stmts))) - 1, -1):
@@ -218,10 +222,13 @@ class CodeMotionOptimization(OptimizationPass):
         for _ in range(common_len):
             new_b1_stmts.pop()
 
-        child_stmts = child.statements.copy() or []
-        new_child = child.copy(statements=common_stmts[::-1] + child_stmts)
+        new_child = child.copy(statements=[*common_stmts[::-1], *child.statements])
 
-        return True, {b0: new_b0, b1: new_b1, child: new_child}
+        return True, {
+            b0: new_b0.copy(statements=new_b0_stmts),
+            b1: new_b1.copy(statements=new_b1_stmts),
+            child: new_child,
+        }
 
     def _make_stmts_end_similar(
         self, b0: Block, b1: Block, up=False, down=False
@@ -239,7 +246,7 @@ class CodeMotionOptimization(OptimizationPass):
         # movement case (up or down)
         curr_stmts = {}
         for blk in (b0, b1):
-            new_stmts = blk.statements.copy()
+            new_stmts = list(blk.statements)
             if down:
                 last_stmt = new_stmts[-1]
                 if isinstance(last_stmt, Jump):

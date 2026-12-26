@@ -49,18 +49,18 @@ class X86GccGetPcSimplifier(OptimizationPass):
             pcreg_offset = self.project.arch.registers[getpc_reg][0]
 
             old_block = self.blocks_by_addr_and_idx[block_key]
-            block = old_block.copy()
-            old_stmt = block.statements[stmt_idx]
-            block.statements[stmt_idx] = ailment.Stmt.Assignment(
+            stmts = list(old_block.statements)
+            old_stmt = stmts[stmt_idx]
+            stmts[stmt_idx] = ailment.Stmt.Assignment(
                 old_stmt.idx,
                 ailment.Expr.Register(self.manager.next_atom(), pcreg_offset, 32, reg_name=getpc_reg),
                 ailment.Expr.Const(self.manager.next_atom(), getpc_reg_value, 32),
                 **old_stmt.tags,
             )
             # remove the statement that pushes return address onto the stack
-            if stmt_idx > 0 and isinstance(block.statements[stmt_idx - 1], ailment.Stmt.Store):
-                block.statements = block.statements[: stmt_idx - 1] + block.statements[stmt_idx:]
-            self._update_block(old_block, block)
+            if stmt_idx > 0 and isinstance(stmts[stmt_idx - 1], ailment.Stmt.Store):
+                del stmts[stmt_idx - 1]
+            self._update_block(old_block, old_block.copy(statements=stmts))
 
     def _find_getpc_calls(self) -> list[tuple[Any, int, str, int]]:
         """

@@ -258,7 +258,8 @@ def materialize(
             src_loc = (mid.addr, mid.idx)
             member = (member - {first_loc}) | {src_loc}
         if tail_split > 0:
-            block = nodes[last_loc]
+            # not from nodes: the split above may have rewritten the phis of this block
+            block = next(b for b in graph if (b.addr, b.idx) == last_loc)
             stmts = list(block.statements)
             split_ail_block(graph, block, [], stmts[:tail_stmt], stmts[tail_stmt:], block_addr_alloc, idx_alloc)
 

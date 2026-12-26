@@ -81,8 +81,8 @@ class CmpFValueLowering(SequenceOptimizationPass):
 
     def _analyze(self, cache=None):
         walker = ExpressionSequenceWalker(handlers={Expression: self._lower_expr, Block: self._lower_block})
-        walker.walk(self.seq)
-        self.out_seq = self.seq
+        new_seq = walker.walk(self.seq)
+        self.out_seq = self.seq if new_seq is None else new_seq
 
     def _lower_expr(self, expr: Expression, **_) -> Expression | None:
         if not _has_cmpf_expr(expr):
@@ -93,5 +93,5 @@ class CmpFValueLowering(SequenceOptimizationPass):
     def _lower_block(self, block: Block, **_) -> Block | None:
         if not _has_cmpf_block(block):
             return None
-        _CmpFValueRewriter(self.manager).walk(block)
-        return None
+        new_block = _CmpFValueRewriter(self.manager).walk(block)
+        return new_block if new_block is not block else None

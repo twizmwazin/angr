@@ -237,12 +237,13 @@ class BlockSimplifier:
             new_block, changed = self._simplify_block_once(
                 block, entry_peephole=ctr == 1, dead_assignments_clean=dead_assignments_clean
             )
+            assert new_block is not None
+            # an expression-only peephole update does not count as a change, but the updated block is still the result
+            block = new_block
             if not changed:
                 break
 
-            assert new_block is not None
             self._clear_cache()
-            block = new_block
             if ctr >= max_ctr:
                 _l.error(
                     "Simplification does not reach a fixed point after %d iterations. "
@@ -386,7 +387,7 @@ class BlockSimplifier:
         """
         The Python implementation of `replace_and_build`, which no longer runs.
         """
-        new_statements = block.statements[::]
+        new_statements = list(block.statements)
         replaced = False
 
         replacements_by_stmt: dict[int, list[tuple[AILCodeLocation, Expression, Expression]]] = defaultdict(list)
@@ -523,9 +524,7 @@ class BlockSimplifier:
         if not replaced:
             return False, block
 
-        new_block = block.copy()
-        new_block.statements = new_statements
-        return True, new_block
+        return True, block.copy(statements=new_statements)
 
     @staticmethod
     def _eliminate_self_assignments(block) -> tuple[Block, bool]:
@@ -643,7 +642,7 @@ class BlockSimplifier:
         :return:    (block, changed, exprs_updated), where ``changed`` is True if any optimization applied and
                     ``exprs_updated`` is True if the expression walker rewrote any expression.
         """
-        exprs_updated = peephole_optimize_exprs(
+        block, exprs_updated = peephole_optimize_exprs(
             block, self._expr_peephole_opts, walker=self._expr_peephole_walker, graph_defs=self._graph_defs
         )
 

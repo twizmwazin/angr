@@ -18,6 +18,7 @@ from angr.analyses.decompiler.structurer_nodes import (
     SequenceNode,
     SwitchCaseNode,
 )
+from angr.analyses.decompiler.utils import replace_child_node
 from angr.utils.ail import is_phi_assignment
 from angr.utils.ssa import VVarUsesCollector
 
@@ -719,9 +720,11 @@ class ExpressionFolder(SequenceWalker):
         self._assignments = assignments
         self._uses = uses
         self._variable_map = variable_map
-        self.walk(node)
+        # structured nodes are updated in place, and a block yields a new block
+        new_node = self.walk(node)
+        self.result = node if new_node is None else new_node
 
-    def _handle_Block(self, node: ailment.Block, **kwargs):
+    def _handle_Block(self, node: ailment.Block, parent=None, **kwargs):
         # Walk the block to remove each assignment and replace uses of each variable
         new_stmts = []
         for stmt in node.statements:
@@ -743,12 +746,17 @@ class ExpressionFolder(SequenceWalker):
                 # remove this statement
                 continue
             new_stmts.append(stmt)
-        if len(new_stmts) != len(node.statements):
-            node.statements = new_stmts
+        new_node = node if len(new_stmts) == len(node.statements) else node.copy(statements=new_stmts)
 
         # Walk the block to replace the use of each variable
         replacer = ExpressionReplacer(self._assignments, self._uses, self._variable_map)
-        replacer.walk(node)
+        new_node = replacer.walk(new_node)
+        if new_node is node:
+            return None
+        if parent is None:
+            return new_node
+        replace_child_node(parent, node, new_node)
+        return None
 
     def _handle_ConditionalBreak(self, node: ConditionalBreakNode, **kwargs):
         replacer = ExpressionReplacer(self._assignments, self._uses, self._variable_map)

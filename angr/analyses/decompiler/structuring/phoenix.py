@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections import OrderedDict, defaultdict, deque
+from collections.abc import Sequence
 from enum import StrEnum
 from types import EllipsisType
 from typing import TYPE_CHECKING, Any, cast
@@ -47,7 +48,7 @@ from angr.analyses.decompiler.utils import (
     is_empty_or_label_only_node,
     last_node,
     remove_last_statement,
-    remove_last_statements,
+    replace_child_node,
     switch_extract_bitwiseand_jumptable_info,
     switch_extract_cmp_bounds,
     switch_extract_cmp_bounds_from_condition,
@@ -55,7 +56,7 @@ from angr.analyses.decompiler.utils import (
     switch_jumptable_first_case,
 )
 from angr.knowledge_plugins.cfg import IndirectJump, IndirectJumpType
-from angr.utils.ail import is_head_controlled_loop_block, is_phi_assignment
+from angr.utils.ail import is_head_controlled_loop_block, is_phi_assignment, without_statements
 from angr.utils.companionset import CompanionSet
 from angr.utils.constants import SWITCH_MISSING_DEFAULT_NODE_ADDR
 from angr.utils.graph import (
@@ -536,7 +537,7 @@ class PhoenixStructurer(StructurerBase):
             if left is node:
                 # self loop
                 # possible candidate
-                head_block_idx, _, head_block = self._find_node_going_to_dst(node, left)
+                head_block_idx, head_parent, head_block = self._find_node_going_to_dst(node, left)
                 if head_block is None:
                     # it happens. for example:
                     # ## Block 4058c8
@@ -549,7 +550,7 @@ class PhoenixStructurer(StructurerBase):
                     # 06 | 0x4058c8 | if ((Conv(64->8, cc_dep1<8>) == Conv(64->8, cc_dep2<8>))) { Goto 0x4058c8<64> }
                     #   else { Goto None }
                     # 07 | 0x4058c8 | Goto(0x4058ca<64>)
-                    head_block_idx, _, head_block = self._find_node_going_to_dst(node, right)
+                    head_block_idx, head_parent, head_block = self._find_node_going_to_dst(node, right)
 
                 if (
                     isinstance(head_block, MultiNode)
@@ -569,10 +570,15 @@ class PhoenixStructurer(StructurerBase):
                         # c = !c
                         edge_cond_left = self.cond_proc.recover_edge_condition(full_graph_raw, head_block, left)
                         if head_block_idx == 0:
-                            self._remove_first_statement_if_jump(head_block)
+                            _, new_head_block = self._remove_first_statement_if_jump(head_block)
                         else:
-                            remove_last_statement(head_block)
-                        seq_node = SequenceNode(node.addr, nodes=[node]) if not isinstance(node, SequenceNode) else node
+                            _, new_head_block = remove_last_statement(head_block)
+                        new_node = self._replace_descendant(node, head_parent, head_block, new_head_block)
+                        seq_node = (
+                            SequenceNode(node.addr, nodes=[new_node])
+                            if not isinstance(new_node, SequenceNode)
+                            else new_node
+                        )
                         loop_node = LoopNode(loop_type, edge_cond_left, seq_node, addr=seq_node.addr)
                         self.replace_nodes_both(node, loop_node, self_loop=False, drop_refinement_marks=True)
 
@@ -588,7 +594,7 @@ class PhoenixStructurer(StructurerBase):
                 and not full_graph_raw.has_edge(right, node)
             ):
                 # possible candidate
-                _, _, head_block = self._find_node_going_to_dst(node, left, condjump_only=True)
+                _, head_parent, head_block = self._find_node_going_to_dst(node, left, condjump_only=True)
                 if head_block is not None:
                     if self.cond_proc.have_opposite_edge_conditions(full_graph_raw, head_block, left, right):
                         # c = !c
@@ -609,8 +615,9 @@ class PhoenixStructurer(StructurerBase):
                             return True, loop_node, right
                         # we generate a while-true loop instead
                         edge_cond_right = self.cond_proc.recover_edge_condition(full_graph_raw, head_block, right)
-                        last_stmt = self._remove_last_statement_if_jump(head_block)
+                        last_stmt, new_head_block = self._remove_last_statement_if_jump(head_block)
                         assert last_stmt is not None
+                        body_node = self._replace_descendant(node, head_parent, head_block, new_head_block)
                         cond_jump = Jump(
                             self.ail_manager.next_atom(),
                             Const(self.ail_manager.next_atom(), right.addr, self.project.arch.bits),
@@ -619,7 +626,7 @@ class PhoenixStructurer(StructurerBase):
                         )
                         jump_node = Block(last_stmt.tags["ins_addr"], None, statements=[cond_jump])
                         cond_jump_node = ConditionNode(last_stmt.tags["ins_addr"], None, edge_cond_right, jump_node)
-                        new_node = SequenceNode(node.addr, nodes=[node, cond_jump_node, left])
+                        new_node = SequenceNode(node.addr, nodes=[body_node, cond_jump_node, left])
                         loop_node = LoopNode("while", claripy.true(), new_node, addr=node.addr)
 
                         self.replace_nodes_both(
@@ -633,14 +640,15 @@ class PhoenixStructurer(StructurerBase):
 
                 if self._improve_algorithm and full_graph.out_degree[node] == 1:
                     # while (true) { ...; if (...) break; }
-                    _, _, head_block = self._find_node_going_to_dst(node, left, condjump_only=True)
+                    _, head_parent, head_block = self._find_node_going_to_dst(node, left, condjump_only=True)
                     if head_block is not None:
                         if self.cond_proc.have_opposite_edge_conditions(full_graph, head_block, left, right):
                             # c = !c
                             edge_cond_right = self.cond_proc.recover_edge_condition(full_graph, head_block, right)
-                            self._remove_last_statement_if_jump(head_block)
+                            _, new_head_block = self._remove_last_statement_if_jump(head_block)
+                            body_node = self._replace_descendant(node, head_parent, head_block, new_head_block)
                             cond_break = ConditionalBreakNode(node.addr, edge_cond_right, right.addr)
-                            new_node = SequenceNode(node.addr, nodes=[node, cond_break, left])
+                            new_node = SequenceNode(node.addr, nodes=[body_node, cond_break, left])
                             loop_node = LoopNode("while", claripy.true(), new_node, addr=node.addr)
 
                             self.replace_nodes_both(
@@ -776,17 +784,17 @@ class PhoenixStructurer(StructurerBase):
                         if self.cond_proc.have_opposite_edge_conditions(full_graph, succ_block, node, out_node):
                             # c = !c
                             edge_cond_succhead = self.cond_proc.recover_edge_condition(full_graph, succ_block, node)
-                            self._remove_last_statement_if_jump(succ)
+                            _, latch = self._remove_last_statement_if_jump(succ)
                             drop_succ = False
-                            succ_ = succ
+                            succ_ = latch
 
                             # absorb the entire succ block if possible
                             if (
                                 self._improve_algorithm
-                                and self._is_sequential_statement_block(succ)
-                                and self._should_use_multistmtexprs(succ)
+                                and self._is_sequential_statement_block(latch)
+                                and self._should_use_multistmtexprs(latch)
                             ):
-                                r = self._build_multistatementexpr_statements(succ)
+                                r = self._build_multistatementexpr_statements(latch)
                                 assert r is not None
                                 stmts, phi_stmts = r
                                 if (
@@ -798,18 +806,18 @@ class PhoenixStructurer(StructurerBase):
                                         self.ail_manager.next_atom(),
                                         stmts,
                                         self.cond_proc.convert_claripy_bool_ast(edge_cond_succhead),
-                                        ins_addr=succ.addr,
+                                        ins_addr=latch.addr,
                                     )
                                 if not phi_stmts:
                                     drop_succ = True
                                 else:
                                     # keep the phi assignments, behind the successor's labels: jumps to the successor
                                     # must still run them, so they stay gotos rather than continues
-                                    phi_stmts = self._collect_labels(succ) + phi_stmts
+                                    phi_stmts = self._collect_labels(latch) + phi_stmts
                                     succ_ = (
-                                        succ.copy(statements=phi_stmts)
-                                        if isinstance(succ, Block)
-                                        else Block(succ.addr, 0, statements=phi_stmts)
+                                        latch.copy(statements=phi_stmts)
+                                        if isinstance(latch, Block)
+                                        else Block(latch.addr, 0, statements=phi_stmts)
                                     )
 
                             if drop_succ:
@@ -847,8 +855,12 @@ class PhoenixStructurer(StructurerBase):
                 if self.cond_proc.have_opposite_edge_conditions(full_graph, node, node, succ):
                     # c = !c
                     edge_cond_head = self.cond_proc.recover_edge_condition(full_graph, node, node)
-                    self._remove_last_statement_if_jump(node)
-                    seq_node = SequenceNode(node.addr, nodes=[node]) if not isinstance(node, SequenceNode) else node
+                    _, body_node = self._remove_last_statement_if_jump(node)
+                    seq_node = (
+                        SequenceNode(node.addr, nodes=[body_node])
+                        if not isinstance(body_node, SequenceNode)
+                        else body_node
+                    )
                     loop_node = LoopNode("do-while", edge_cond_head, seq_node, addr=seq_node.addr)
 
                     self.replace_nodes_both(node, loop_node, self_loop=False, drop_refinement_marks=True)
@@ -2093,7 +2105,7 @@ class PhoenixStructurer(StructurerBase):
             fake_node_default = True
             self._graph_helper.add_node_successor(node, node_default)
 
-        r, switch_end_addr = self._make_switch_cases_core(
+        r, switch_end_addr, new_node = self._make_switch_cases_core(
             node,
             self.cond_proc.claripy_ast_from_ail_condition(last_stmt.switch_variable),
             cases,
@@ -2114,13 +2126,13 @@ class PhoenixStructurer(StructurerBase):
             return False
 
         # special handling of duplicated default nodes
-        if node_default is not None and self._region.graph.out_degree[node] > 1:
-            other_out_nodes = list(self._region.graph.successors(node))
+        if node_default is not None and self._region.graph.out_degree[new_node] > 1:
+            other_out_nodes = list(self._region.graph.successors(new_node))
             for o in other_out_nodes:
                 if o.addr == node_default.addr and o is not node_default:
                     self._region.remove_node(o, absorbed_into=node_default, absorb_out_edges=True)
 
-        self._switch_finalize(node, cases, node_default, switch_end_addr)
+        self._switch_finalize(new_node, cases, node_default, switch_end_addr)
         return True
 
     def _match_acyclic_switch_cases_address_loaded_from_memory(self, node, graph_raw, full_graph_raw) -> bool:
@@ -2379,7 +2391,7 @@ class PhoenixStructurer(StructurerBase):
             return False
 
         to_remove.add(node_a)  # add node_a
-        r, switch_end_addr = self._make_switch_cases_core(
+        r, switch_end_addr, new_node = self._make_switch_cases_core(
             node,
             cmp_expr,
             cases,
@@ -2395,10 +2407,10 @@ class PhoenixStructurer(StructurerBase):
             return False
 
         # fully structured into a switch-case. remove node from switch_case_known_heads
-        self.switch_case_known_heads.remove(node)
+        self.switch_case_known_heads.remove(new_node)
         if node_default is None:
             switch_end_addr = node_b_addr
-        self._switch_finalize(node, cases, node_default, switch_end_addr)
+        self._switch_finalize(new_node, cases, node_default, switch_end_addr)
 
         return True
 
@@ -2479,7 +2491,7 @@ class PhoenixStructurer(StructurerBase):
             graph_raw,
         )
 
-        r, switch_end_addr = self._make_switch_cases_core(
+        r, switch_end_addr, new_node = self._make_switch_cases_core(
             node,
             cmp_expr,
             cases,
@@ -2495,7 +2507,7 @@ class PhoenixStructurer(StructurerBase):
             return False
 
         # fully structured into a switch-case. remove node from switch_case_known_heads
-        self._switch_finalize(node, cases, None, switch_end_addr)
+        self._switch_finalize(new_node, cases, None, switch_end_addr)
 
         return True
 
@@ -2566,7 +2578,7 @@ class PhoenixStructurer(StructurerBase):
         )
 
         assert node_default is None
-        r, switch_end_addr = self._make_switch_cases_core(
+        r, switch_end_addr, new_node = self._make_switch_cases_core(
             node,
             index_expr,
             cases,
@@ -2582,8 +2594,8 @@ class PhoenixStructurer(StructurerBase):
             return False
 
         # fully structured into a switch-case. remove node from switch_case_known_heads
-        self.switch_case_known_heads.remove(node)
-        self._switch_finalize(node, cases, node_default, switch_end_addr)
+        self.switch_case_known_heads.remove(new_node)
+        self._switch_finalize(new_node, cases, node_default, switch_end_addr)
 
         return True
 
@@ -2998,10 +3010,10 @@ class PhoenixStructurer(StructurerBase):
         full_graph: networkx.DiGraph | RegionOverlayGraph,
         node_a=None,
         bail_on_nonhead_outedges: bool = False,
-    ) -> tuple[bool, int | None]:
+    ) -> tuple[bool, int | None, Any]:
         """
         :return: Whether the switch-case node was created, and the address of the end of the switch (where its breaks
-                 go), if any.
+                 go), if any, and the head, which is a new node if its last statement was removed from a block.
         """
         scnode = SwitchCaseNode(cmp_expr, cases, node_default, addr=addr)
         region_node_addrs = {nn.addr for nn in self._region.graph}
@@ -3023,7 +3035,7 @@ class PhoenixStructurer(StructurerBase):
         if head in to_remove:
             # the switch head must never be absorbed into the switch-case node: it would be removed from the graph
             # while remaining the predecessor of the new switch-case node. bail.
-            return False, None
+            return False, None, head
 
         is_edge_marked = full_graph.edge_marked if isinstance(full_graph, RegionOverlayGraph) else None
 
@@ -3060,13 +3072,13 @@ class PhoenixStructurer(StructurerBase):
                         reach.add(succ)
                         stack.append(succ)
                 if head not in reach:
-                    return False, None
+                    return False, None, head
 
         if bail_on_nonhead_outedges:
             nonhead_out_nodes = {edge[1] for edge in out_edges if edge[1] is not head}
             if len(nonhead_out_nodes) > 1:
                 # not ready to be structured yet - do it later
-                return False, None
+                return False, None, head
 
         # check if structuring will create any dangling nodes. a successor whose only predecessors are absorbed
         # case nodes is not dangling when it is the switch's unique successor: the construction below re-attaches
@@ -3087,7 +3099,7 @@ class PhoenixStructurer(StructurerBase):
                         and not is_edge_pending_loop_break(case_node, succ)
                     ):
                         # succ will be dangling - not ready to be structured yet - do it later
-                        return False, None
+                        return False, None, head
         succs = {dst for _, dst in out_edges}
         dangling_succs = set()
         if len(succs) > 1:
@@ -3098,7 +3110,7 @@ class PhoenixStructurer(StructurerBase):
                         dangling_succs.add(succ)
         if len(dangling_succs) > 1:
             # there will definitely be dangling nodes after structuring. it's not ready to be structured yet.
-            return False, None
+            return False, None, head
 
         switch_end_addr: int | None = None
         if out_edges:
@@ -3163,7 +3175,7 @@ class PhoenixStructurer(StructurerBase):
                             out_dst_succ.addr,
                         )
                     else:
-                        return False, None
+                        return False, None, head
                 if len(out_dst_succs_fullgraph) > 1:
                     assert out_dst_succ_fullgraph is not None
                     l.warning(
@@ -3244,11 +3256,8 @@ class PhoenixStructurer(StructurerBase):
                 self._region.add_edge(scnode, t)
 
         # remove the last statement (conditional jump) in the head node
-        self._remove_last_statement_if_jump_or_schead(head)
-
-        if node_a is not None:
-            # remove the last statement in node_a
-            remove_last_statements(node_a)
+        _, new_head = self._remove_last_statement_if_jump_or_schead(head)
+        self._replace_edited_node(head, new_head)
 
         assert self._region.head is not None
         if switch_end_addr is None or switch_end_addr == self._region.head.addr:
@@ -3257,7 +3266,7 @@ class PhoenixStructurer(StructurerBase):
             voted = self._switch_find_switch_end_addr(cases, node_default, region_node_addrs)
             if voted is not None:
                 switch_end_addr = voted
-        return True, switch_end_addr
+        return True, switch_end_addr, new_head
 
     def _jumptable_first_case(
         self, jump_table: IndirectJump, jump_target: Expression | None, cmp_expr, cmp_lb: int, cmp_ub: int | None
@@ -3486,7 +3495,7 @@ class PhoenixStructurer(StructurerBase):
                     if self.cond_proc.have_opposite_edge_conditions(full_graph, start_node, left, right):
                         # c = !c
                         edge_cond_left = self.cond_proc.recover_edge_condition(full_graph, start_node, left)
-                        last_if_jump = self._remove_last_statement_if_jump(start_node)
+                        last_if_jump, new_start_node = self._remove_last_statement_if_jump(start_node)
                         new_cond_node = ConditionNode(
                             last_if_jump.tags["ins_addr"] if last_if_jump is not None else start_node.addr,
                             None,
@@ -3494,7 +3503,7 @@ class PhoenixStructurer(StructurerBase):
                             left,
                             false_node=right,
                         )
-                        new_node = SequenceNode(start_node.addr, nodes=[start_node, new_cond_node])
+                        new_node = SequenceNode(start_node.addr, nodes=[new_start_node, new_cond_node])
 
                         if not left_succs:
                             self.replace_nodes_both(start_node, new_node, old_node_1=right)
@@ -3517,7 +3526,7 @@ class PhoenixStructurer(StructurerBase):
                     if self.cond_proc.have_opposite_edge_conditions(full_graph, start_node, left, right):
                         # c = !c
                         edge_cond_left = self.cond_proc.recover_edge_condition(full_graph, start_node, left)
-                        last_if_jump = self._remove_last_statement_if_jump(start_node)
+                        last_if_jump, new_start_node = self._remove_last_statement_if_jump(start_node)
                         new_cond_node = ConditionNode(
                             last_if_jump.tags["ins_addr"] if last_if_jump is not None else start_node.addr,
                             None,
@@ -3525,7 +3534,7 @@ class PhoenixStructurer(StructurerBase):
                             left,
                             false_node=None,
                         )
-                        new_node = SequenceNode(start_node.addr, nodes=[start_node, new_cond_node])
+                        new_node = SequenceNode(start_node.addr, nodes=[new_start_node, new_cond_node])
 
                         if right == graph_head:
                             # This is a back edge, not a fallthrough. The region may dissolve into its
@@ -3565,7 +3574,7 @@ class PhoenixStructurer(StructurerBase):
                 if self.cond_proc.have_opposite_edge_conditions(full_graph, start_node, left, right):
                     # c = !c
                     edge_cond_left = self.cond_proc.recover_edge_condition(full_graph, start_node, left)
-                    last_if_jump = self._remove_last_statement_if_jump(start_node)
+                    last_if_jump, new_start_node = self._remove_last_statement_if_jump(start_node)
                     new_cond_node = ConditionNode(
                         last_if_jump.tags["ins_addr"] if last_if_jump is not None else start_node.addr,
                         None,
@@ -3573,7 +3582,7 @@ class PhoenixStructurer(StructurerBase):
                         left,
                         false_node=None,
                     )
-                    new_node = SequenceNode(start_node.addr, nodes=[start_node, new_cond_node])
+                    new_node = SequenceNode(start_node.addr, nodes=[new_start_node, new_cond_node])
 
                     self.replace_nodes_both(start_node, new_node, old_node_1=left)
 
@@ -3610,7 +3619,7 @@ class PhoenixStructurer(StructurerBase):
                     new_nodes = [start_node, new_cond_node]
                     if full_graph.in_degree[right] == 1:
                         # only remove the if statement when it will no longer be used later
-                        self._remove_last_statement_if_jump(start_node)
+                        _, new_nodes[0] = self._remove_last_statement_if_jump(start_node)
                         # add a goto node at the end
                         new_jump_node = Block(
                             new_cond_node.addr if new_cond_node.addr is not None else 0x7EFF_FFFF,
@@ -3777,8 +3786,8 @@ class PhoenixStructurer(StructurerBase):
                 stmt_idx=0,
             )
             new_cond_node = Block(start_node.addr, None, statements=[cond_jump])
-            self._remove_last_statement_if_jump(start_node)
-            new_node = SequenceNode(start_node.addr, nodes=[start_node, new_cond_node])
+            _, new_start_node = self._remove_last_statement_if_jump(start_node)
+            new_node = SequenceNode(start_node.addr, nodes=[new_start_node, new_cond_node])
 
             self.replace_nodes_both(start_node, new_node, old_node_1=left)
 
@@ -3821,8 +3830,8 @@ class PhoenixStructurer(StructurerBase):
                 stmt_idx=0,
             )
             new_cond_node = Block(start_node.addr, None, statements=[cond_jump])
-            self._remove_last_statement_if_jump(start_node)
-            new_node = SequenceNode(start_node.addr, nodes=[start_node, new_cond_node])
+            _, new_start_node = self._remove_last_statement_if_jump(start_node)
+            new_node = SequenceNode(start_node.addr, nodes=[new_start_node, new_cond_node])
 
             self.replace_nodes_both(start_node, new_node, old_node_1=right)
 
@@ -3868,8 +3877,8 @@ class PhoenixStructurer(StructurerBase):
                 stmt_idx=0,
             )
             new_cond_node = Block(start_node.addr, None, statements=[cond_jump])
-            self._remove_last_statement_if_jump(start_node)
-            new_node = SequenceNode(start_node.addr, nodes=[start_node, new_cond_node])
+            _, new_start_node = self._remove_last_statement_if_jump(start_node)
+            new_node = SequenceNode(start_node.addr, nodes=[new_start_node, new_cond_node])
 
             self.replace_nodes_both(start_node, new_node, old_node_1=left)
             return True
@@ -3911,8 +3920,8 @@ class PhoenixStructurer(StructurerBase):
                 stmt_idx=0,
             )
             new_cond_node = Block(start_node.addr, None, statements=[cond_jump])
-            self._remove_last_statement_if_jump(start_node)
-            new_node = SequenceNode(start_node.addr, nodes=[start_node, new_cond_node])
+            _, new_start_node = self._remove_last_statement_if_jump(start_node)
+            new_node = SequenceNode(start_node.addr, nodes=[new_start_node, new_cond_node])
 
             self.replace_nodes_both(start_node, new_node, old_node_1=left)
             return True
@@ -4722,12 +4731,12 @@ class PhoenixStructurer(StructurerBase):
         any conditional statements or goto statements before the very last statement of the node.
         """
 
-        def _is_sequential_statement_list(stmts: list[Statement]) -> bool:
+        def _is_sequential_statement_list(stmts: Sequence[Statement]) -> bool:
             if not stmts:
                 return True
             return all(not isinstance(stmt, (ConditionalJump, Jump)) for stmt in stmts[:-1])
 
-        def _to_statement_list(node: Block | MultiNode | SequenceNode | BaseNode) -> list[Statement]:
+        def _to_statement_list(node: Block | MultiNode | SequenceNode | BaseNode) -> Sequence[Statement]:
             if isinstance(node, Block):
                 return node.statements
             if isinstance(node, MultiNode):
@@ -4799,33 +4808,66 @@ class PhoenixStructurer(StructurerBase):
         return []
 
     @staticmethod
-    def _remove_first_statement_if_jump(node: BaseNode | Block | MultiNode) -> Jump | ConditionalJump | None:
-        if isinstance(node, Block):
-            if node.statements:
-                idx = 0
-                first_stmt = node.statements[idx]
-                while isinstance(first_stmt, Label) or is_phi_assignment(first_stmt):
-                    idx += 1
-                    if idx >= len(node.statements):
-                        first_stmt = None
-                        break
-                    first_stmt = node.statements[idx]
+    def _remove_first_statement_if_jump(
+        node: BaseNode | Block | MultiNode,
+    ) -> tuple[Jump | ConditionalJump | None, Any]:
+        """
+        Remove the first statement that is not a label or a phi assignment if it is a jump. Structured nodes are updated
+        in place, and a block yields a new block.
 
-                if isinstance(first_stmt, (Jump, ConditionalJump)):
-                    if idx == 0:
-                        node.statements = node.statements[1:]
-                    else:
-                        node.statements = node.statements[0:idx] + node.statements[idx + 1 :]
-                    return first_stmt
-            return None
-        if isinstance(node, MultiNode):
-            for nn in node.nodes:
+        :return:    The removed statement or None, and the node without it.
+        """
+        if isinstance(node, Block):
+            for idx, stmt in enumerate(node.statements):
+                if isinstance(stmt, Label) or is_phi_assignment(stmt):
+                    continue
+                if isinstance(stmt, (Jump, ConditionalJump)):
+                    return stmt, without_statements(node, {idx})
+                break
+        elif isinstance(node, MultiNode):
+            for i, nn in enumerate(node.nodes):
                 if isinstance(nn, Block):
                     if not has_nonlabel_nonphi_statements(nn):
                         continue
-                    return PhoenixStructurer._remove_first_statement_if_jump(nn)
+                    stmt, node.nodes[i] = PhoenixStructurer._remove_first_statement_if_jump(nn)
+                    return stmt, node
                 break
-        return None
+        return None, node
+
+    @staticmethod
+    def _replace_descendant(root, parent, old_node, new_node):
+        """
+        Replace ``old_node`` with its edited version in the structured node ``root``. ``parent`` holds ``old_node``,
+        unless ``old_node`` is ``root``.
+
+        :return:    The root node after the replacement.
+        """
+        if new_node is old_node:
+            return root
+        if old_node is root:
+            return new_node
+        replace_child_node(parent, old_node, new_node)
+        return root
+
+    def _replace_edited_node(self, old_node, new_node) -> None:
+        """
+        Replace a node of the region with its edited version. Everything known about the old node is true for the new
+        node as well.
+        """
+        if new_node is old_node:
+            return
+        order_was_current = self._graph_helper.node_order_is_current()
+        self._region.replace_node_in_place(old_node, new_node)
+        self._graph_helper.replace_node(old_node, new_node)
+        self._graph_helper.resync_node_order(order_was_current)
+        for nodes in (self.switch_case_known_heads, self.dowhile_known_tail_nodes):
+            if old_node in nodes:
+                nodes.remove(old_node)
+                nodes.add(new_node)
+        flagged_nodes = self._unstructured_switch_case_heads_and_dispatch_nodes
+        if flagged_nodes is not None and old_node in flagged_nodes:
+            flagged_nodes.remove(old_node)
+            flagged_nodes.add(new_node)
 
     # pylint: disable=unused-argument,no-self-use
     def _order_virtualizable_edges(

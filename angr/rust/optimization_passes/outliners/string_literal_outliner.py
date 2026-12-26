@@ -76,10 +76,10 @@ class StringLiteralOutliner(OptimizationPass, DFAMixin, SSAVariableMixin):
                 return callback(expr)
 
         walker = StructWalker()
-        for block in self._graph.nodes:
-            walker.walk(block)
+        self._update_blocks({block: walker.walk(block) for block in self._graph.nodes})
 
         # Simplify string literal assignments
+        updated_blocks = {}
         for block in self._graph.nodes:
             stack_defs = self.collect_stack_defs_at(block)
             stmt_to_stack_def = {}
@@ -115,6 +115,7 @@ class StringLiteralOutliner(OptimizationPass, DFAMixin, SSAVariableMixin):
                     stmts.insert(0, next_stmt)
 
             if changed:
-                block.statements = new_stmts
+                updated_blocks[block] = block.copy(statements=new_stmts)
+        self._update_blocks(updated_blocks)
 
         self.out_graph = self._graph

@@ -60,8 +60,7 @@ class DetermineLoadSizes(OptimizationPass):
 
     def _analyze(self, cache=None):
         rewriter = LoadSizeRewriter(self.project)
-        for block in self._graph.nodes:
-            rewriter.walk(block)
+        self._update_blocks({block: rewriter.walk(block) for block in self._graph.nodes})
 
         if rewriter.changed:
             self.out_graph = self._graph

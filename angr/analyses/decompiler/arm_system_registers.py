@@ -31,6 +31,7 @@ from angr.ailment.statement import (
     Statement,
 )
 from angr.analyses.decompiler.variable_map import variable_map_of
+from angr.utils.graph import replace_nodes_in_place
 from angr.utils.ssa.tmp_user_finder import TmpUserFinder
 
 if TYPE_CHECKING:
@@ -70,7 +71,7 @@ class _SystemRegisterRewriter(AILBlockRewriter):
     """
 
     def __init__(self, project: Project, manager: Manager, reg_names: dict[int, str]):
-        super().__init__(update_block=False)
+        super().__init__()
         self._project = project
         self._manager = manager
         self._reg_names = reg_names
@@ -116,6 +117,7 @@ def rewrite_system_register_accesses(
 
     cps_insns, barrier_insns = _special_instructions(func, cortex_m)
     rewriter = _SystemRegisterRewriter(project, manager, reg_names)
+    updates: dict[Block, Block] = {}
     for block in ail_graph:
         statements: list[Statement] = []
         changed = False
@@ -160,7 +162,8 @@ def rewrite_system_register_accesses(
             changed = True
         if changed:
             _fold_getter_tmps(statements)
-            block.statements = statements
+            updates[block] = block.copy(statements=statements)
+    replace_nodes_in_place(ail_graph, updates)
 
 
 def _fold_getter_tmps(statements: list[Statement]) -> None:

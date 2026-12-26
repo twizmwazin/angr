@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from angr.ailment.block import Block
 from angr.ailment.expression import VirtualVariable
-from angr.ailment.statement import Statement
 from angr.code_location import AILCodeLocation
 from angr.utils.cow_interval_map import IntervalMapCOW
 
@@ -30,7 +29,6 @@ class RewritingState:
         self.stackvars: IntervalMapCOW[VirtualVariable] = stackvars if stackvars is not None else IntervalMapCOW()
         self.tmps: dict[int, VirtualVariable] = {}
         self.original_block = original_block
-        self.out_block = None
 
     def copy(self) -> RewritingState:
         copy_regs = dict(self.registers)
@@ -43,8 +41,3 @@ class RewritingState:
             registers=copy_regs,
             stackvars=self.stackvars.copy(),
         )
-
-    def append_statement(self, stmt: Statement):
-        if self.out_block is None:
-            self.out_block = Block(self.loc.block_addr, self.original_block.original_size, idx=self.loc.block_idx)
-        self.out_block.statements.append(stmt)

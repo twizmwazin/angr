@@ -34,6 +34,8 @@ class SecurityCheckRemover(OptimizationPass, CFAMixin, CFGTransformationMixin):
         return self.project.is_rust_binary, None
 
     def _analyze(self, cache=None):
-        for block in list(self._graph.nodes):
-            if self.match_call(block, SECURITY_CHECK_FUNCTIONS):
+        for old_block in list(self._graph.nodes):
+            # removing a block updates or removes the blocks around it
+            block = self._block_by_addr_and_idx.get((old_block.addr, old_block.idx))
+            if block is not None and self.match_call(block, SECURITY_CHECK_FUNCTIONS):
                 self.remove_block(block)

@@ -187,7 +187,7 @@ class _PairRewriter(AILBlockRewriter):
     """Replace Concat(hi, lo) of coalesced pairs with their binary128 vvar and fold Concat constants."""
 
     def __init__(self, pair_vvars: dict[tuple[int, int], VirtualVariable], manager):
-        super().__init__(update_block=False)
+        super().__init__()
         self._pair_vvars = pair_vvars
         self._manager = manager
         self.changed = False
@@ -605,7 +605,7 @@ class _AddressUseFinder(AILBlockViewer):
 
 class _VVarWidener(AILBlockRewriter):
     def __init__(self, widened: dict[int, VirtualVariable], manager):
-        super().__init__(update_block=False)
+        super().__init__()
         self._widened = widened
         self._manager = manager
         self.changed = False

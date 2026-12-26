@@ -7,10 +7,11 @@ from typing import TYPE_CHECKING
 from angr.ailment import Address, AILBlockRewriter
 from angr.ailment.block import Block
 from angr.ailment.expression import Phi, VirtualVariable
-from angr.ailment.statement import Assignment, ConditionalJump, Jump, Label
+from angr.ailment.statement import Assignment, ConditionalJump, Jump, Label, Statement
 from angr.analyses.analysis import Analysis, register_analysis
 from angr.analyses.s_reaching_definitions import SRDAModel, SReachingDefinitions
 from angr.knowledge_plugins.functions import Function
+from angr.utils.graph import replace_nodes_in_place
 from angr.utils.ssa import is_phi_assignment
 
 if TYPE_CHECKING:
@@ -62,11 +63,25 @@ class GraphDephicationVVarMapping(Analysis):  # pylint:disable=abstract-method
         self.copied_vvar_ids: set[int] = set()
         self._rd: SRDAModel = SReachingDefinitions(self.project, subject=self._function, func_graph=self._graph).model
         self._blocks: dict[tuple[int, int], Block] = {(block.addr, block.idx): block for block in self._graph}
+        # The new statements of the blocks to change. The blocks in the graph are replaced at the end.
+        self._new_stmts: dict[tuple[int, int], list[Statement]] = {}
 
         self._analyze()
 
     def _analyze(self):
         self.vvar_to_vvar_mapping = self._collect_and_remap()
+        replace_nodes_in_place(
+            self._graph, {(block := self._blocks[loc]): block.copy(stmts) for loc, stmts in self._new_stmts.items()}
+        )
+
+    def _block_stmts(self, block: Block) -> list[Statement]:
+        """
+        The statements that ``block`` will have at the end. Edit the list to change the block.
+        """
+        loc = block.addr, block.idx
+        if loc not in self._new_stmts:
+            self._new_stmts[loc] = list(block.statements)
+        return self._new_stmts[loc]
 
     def _collect_and_remap(self) -> dict[int, int]:
         # collect phi assignments
@@ -249,7 +264,7 @@ class GraphDephicationVVarMapping(Analysis):  # pylint:disable=abstract-method
             (phidef_block_addr, phidef_block_idx), phidef_stmt_idx = self._vvar_defloc[phi_id]
             phi_block = self._blocks[(phidef_block_addr, phidef_block_idx)]
             # phi_stmt is the newly created phi statement with variables replaced
-            phi_stmt = phi_block.statements[phidef_stmt_idx]
+            phi_stmt = self._block_stmts(phi_block)[phidef_stmt_idx]
             assert isinstance(phi_stmt, Assignment)
             assert isinstance(phi_stmt.src, Phi)
             assert isinstance(phi_stmt.dst, VirtualVariable)
@@ -289,7 +304,7 @@ class GraphDephicationVVarMapping(Analysis):  # pylint:disable=abstract-method
             for phi_varid in phi_varids:
                 (phidef_block_addr, phidef_block_idx), phidef_stmt_idx = self._vvar_defloc[phi_varid]
                 phi_block = self._blocks[(phidef_block_addr, phidef_block_idx)]
-                phi_stmt = phi_block.statements[phidef_stmt_idx]
+                phi_stmt = self._block_stmts(phi_block)[phidef_stmt_idx]
                 assert isinstance(phi_stmt, Assignment)
                 assert isinstance(phi_stmt.src, Phi)
                 assert isinstance(phi_stmt.dst, VirtualVariable)
@@ -337,7 +352,7 @@ class GraphDephicationVVarMapping(Analysis):  # pylint:disable=abstract-method
                             assert isinstance(phi_stmt.dst, VirtualVariable)
                             assert replaced
                             replaced_vvars.add(varid)
-                    phi_block.statements[phidef_stmt_idx] = phi_stmt
+                    self._block_stmts(phi_block)[phidef_stmt_idx] = phi_stmt
 
                     new_vvar_info.add((src, varid, new_vvar_id))
 
@@ -367,9 +382,9 @@ class GraphDephicationVVarMapping(Analysis):  # pylint:disable=abstract-method
             )
             assignment = Assignment(self.ail_manager.next_atom(), phi_vvar, new_vvar, ins_addr=ins_addr, dephi=True)
 
-            phi_stmt = the_block.statements[phidef_stmt_idx]
+            phi_stmt = self._block_stmts(the_block)[phidef_stmt_idx]
             replaced, phi_stmt = phi_stmt.replace(phi_vvar, new_vvar)
-            the_block.statements[phidef_stmt_idx] = phi_stmt
+            self._block_stmts(the_block)[phidef_stmt_idx] = phi_stmt
 
             self._record_stmt_for_prepending(the_block, assignment)
 
@@ -396,36 +411,36 @@ class GraphDephicationVVarMapping(Analysis):  # pylint:disable=abstract-method
                 )
             )
 
-        if block.statements and isinstance(block.statements[-1], (Jump, ConditionalJump)):
-            block.statements.insert(len(block.statements) - 1, stmt)
+        stmts = self._block_stmts(block)
+        if stmts and isinstance(stmts[-1], (Jump, ConditionalJump)):
+            stmts.insert(len(stmts) - 1, stmt)
 
             # replace the vvar usage in the last statement if it's used there
             if old_vvarid is not None and new_vvarid is not None:
                 replacer = AILBlockRewriter()
                 replacer.expr_handlers[VirtualVariable] = _handle_VirtualVariable
-                new_stmt = replacer.walk_statement(block.statements[-1])
-                if new_stmt is not None and new_stmt is not block.statements[-1]:
-                    block.statements[-1] = new_stmt
+                new_stmt = replacer.walk_statement(stmts[-1])
+                if new_stmt is not None:
+                    stmts[-1] = new_stmt
 
         else:
-            block.statements.append(stmt)
+            stmts.append(stmt)
 
     def _record_stmt_for_prepending(self, block, stmt):
         self._stmts_to_prepend[block].append(stmt)
 
-    @staticmethod
-    def _prepend_stmt(block, stmt):
-        first_nonlabel_nonphi_idx = len(block.statements)
-        for i, s in enumerate(block.statements):
+    def _prepend_stmt(self, block, stmt):
+        stmts = self._block_stmts(block)
+        first_nonlabel_nonphi_idx = len(stmts)
+        for i, s in enumerate(stmts):
             if not isinstance(s, Label) and not is_phi_assignment(s):
                 first_nonlabel_nonphi_idx = i
                 break
-        block.statements.insert(first_nonlabel_nonphi_idx, stmt)
+        stmts.insert(first_nonlabel_nonphi_idx, stmt)
 
-    @staticmethod
-    def _used_in_phi(dst_block, src_block, vvar_id: int) -> bool:
+    def _used_in_phi(self, dst_block, src_block, vvar_id: int) -> bool:
         src = src_block.addr, src_block.idx
-        for stmt in dst_block.statements:
+        for stmt in self._new_stmts.get((dst_block.addr, dst_block.idx), dst_block.statements):
             if isinstance(stmt, Label):
                 continue
             if is_phi_assignment(stmt):

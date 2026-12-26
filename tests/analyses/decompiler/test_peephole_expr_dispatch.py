@@ -97,7 +97,7 @@ class TestPeepholeExprDispatch(unittest.TestCase):
         neg = UnaryOp(15, UnaryOpKind.Neg, not_, bits=32)
         block = Block(0x400000, 4, statements=[Assignment(16, vvar(4), neg, ins_addr=0x400000)])
 
-        assert peephole_optimize_exprs(block, opts) is False
+        assert peephole_optimize_exprs(block, opts) == (block, False)
         assert calls == [
             ("_AnyOperator", BinaryOpKind.Add),
             ("_AddAndNot", BinaryOpKind.Add),

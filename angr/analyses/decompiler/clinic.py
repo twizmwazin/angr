@@ -9,7 +9,7 @@ import itertools
 import logging
 import math
 from collections import defaultdict, namedtuple
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple, TypeGuard, cast
 
@@ -110,7 +110,13 @@ from angr.sim_variable import (
     SimVariable,
 )
 from angr.utils import timethis
-from angr.utils.ail import BlockDefs, GraphVVarDefs, is_head_controlled_loop_jump, same_statements
+from angr.utils.ail import (
+    BlockDefs,
+    GraphVVarDefs,
+    is_head_controlled_loop_jump,
+    with_inserted_statement,
+    with_statement,
+)
 from angr.utils.ail_serialization import (
     BlockPool,
     pack_arg_vvars,
@@ -122,14 +128,14 @@ from angr.utils.ail_serialization import (
 )
 from angr.utils.constants import DEFAULT_STATEMENT
 from angr.utils.go_runtime import is_go_stack_growth_function
-from angr.utils.graph import GraphUtils
+from angr.utils.graph import GraphUtils, replace_node_in_place, replace_nodes_in_place
 from angr.utils.ssa import is_phi_assignment
 from angr.utils.ssa.tmp_uses_collector import TmpUsesCollector
 from angr.utils.types import dereference_simtype_by_lib, unpack_typeref
 from angr.utils.vex import block_branch_ins_addr, block_ends_with_branch
 
 from .ail_simplifier import AILSimplifier
-from .ailgraph_walker import AILGraphWalker, RemoveNodeNotice
+from .ailgraph_walker import AILGraphWalker
 from .arm_system_registers import rewrite_system_register_accesses
 from .cross_function_type_inference import CrossFunctionTypeInference
 from .decompilation_options import DEFAULT_MAX_AIL_STATEMENTS
@@ -286,7 +292,7 @@ class OuterTmpInliner(AILBlockRewriter):
     whose registers are not overwritten before the use. `failed` is True if a tmp could not be replaced.
     """
 
-    def __init__(self, statements: list[Statement], first: int):
+    def __init__(self, statements: Sequence[Statement], first: int):
         super().__init__()
         self._defs: dict[int, tuple[int, Expression]] = {}
         self._reg_writes: list[tuple[int, int, int]] = []
@@ -379,8 +385,8 @@ class _ITStateDependencyWalker(AILBlockViewer):
 
 
 def _remove_thumb_entry_itstate_guard(
-    block: VEXBlock, statements: list[Statement], itstate_offset: int
-) -> list[Statement]:
+    block: VEXBlock, statements: Sequence[Statement], itstate_offset: int
+) -> Sequence[Statement]:
     """Remove LibVEX's synthetic per-instruction guards that derive from the ITSTATE read at the entry of a Thumb
     block whose entry ITSTATE is known to be clear."""
 
@@ -864,8 +870,7 @@ class Clinic(Analysis, Serializable):
         self._update_progress(22.0, text="Optimizing fresh ailment graph")
         _, ail_graph = self._run_simplification_passes(ail_graph, OptimizationPassStage.AFTER_AIL_GRAPH_CREATION)
 
-        for block in ail_graph:
-            self._lower_guarded_memory_accesses(block)
+        replace_nodes_in_place(ail_graph, {block: self._lower_guarded_memory_accesses(block) for block in ail_graph})
         if is_arm_arch(self.project.arch):
             self._rewrite_thumb_skip_exits(ail_graph)
         if self._rewrite_ites_to_diamonds:
@@ -920,7 +925,7 @@ class Clinic(Analysis, Serializable):
         return ail_graph
 
     def _inline_child_functions(self, ail_graph):
-        for blk in ail_graph.nodes():
+        for blk in list(ail_graph.nodes()):
             for idx, stmt in enumerate(blk.statements):
                 if (
                     isinstance(stmt, ailment.Stmt.SideEffectStatement)
@@ -940,12 +945,15 @@ class Clinic(Analysis, Serializable):
                         continue
 
                     ail_graph = self._inline_call(ail_graph, blk, idx, callee)
+                    # blk is no longer in the graph. A call ends its block, so there is nothing left to inline in it
+                    break
         return ail_graph
 
     @staticmethod
-    def _inline_fix_block_phi_stmts(block: ailment.Block, new_block_idx: int) -> None:
-        # update the source block ID of all phi variables
-        for idx, stmt in enumerate(block.statements):
+    def _inline_reindex_block(block: ailment.Block, new_block_idx: int) -> ailment.Block:
+        # update the block ID, and update the source block ID of all phi variables
+        stmts = list(block.statements)
+        for idx, stmt in enumerate(stmts):
             if is_phi_assignment(stmt):
                 assert isinstance(stmt, ailment.Stmt.Assignment) and isinstance(stmt.src, ailment.Expr.Phi)
                 new_src_and_vvars: list[tuple[ailment.Address | None, ailment.expression.VirtualVariable | None]] = [
@@ -953,8 +961,8 @@ class Clinic(Analysis, Serializable):
                     for src_block_addr, vvar in stmt.src.src_and_vvars
                 ]
                 new_src = ailment.Expr.Phi(stmt.src.idx, stmt.src.bits, new_src_and_vvars, **stmt.src.tags)
-                new_stmt = ailment.Stmt.Assignment(stmt.idx, stmt.dst, new_src, **stmt.tags)
-                block.statements[idx] = new_stmt
+                stmts[idx] = ailment.Stmt.Assignment(stmt.idx, stmt.dst, new_src, **stmt.tags)
+        return block.copy_with(idx=new_block_idx, statements=stmts)
 
     def _inline_call(self, ail_graph: networkx.DiGraph, caller_block: ailment.Block, call_idx: int, callee: Function):
         callee_clinic = self.project.analyses[Clinic].prep(
@@ -976,25 +984,25 @@ class Clinic(Analysis, Serializable):
         # uniquely mark all the blocks in case of duplicates (e.g., foo(); foo();)
         self._inlined_counts.setdefault(callee.addr, 1)
         block_idx = self._inlined_counts[callee.addr]
-        for blk in callee_graph.nodes():
-            blk.idx = block_idx
-            self._inline_fix_block_phi_stmts(blk, block_idx)
+        callee_graph = networkx.relabel_nodes(
+            callee_graph, {blk: self._inline_reindex_block(blk, block_idx) for blk in callee_graph}, copy=True
+        )
         self._inlined_counts[callee.addr] += 1
 
-        # figure out where the callee should start at and return to
-        callee_start = next(n for n in callee_graph if n.addr == callee.addr)
+        # figure out where the callee should return to
         caller_successors = list(ail_graph.out_edges(caller_block, data=True))
         assert len(caller_successors) == 1
         caller_successor = caller_successors[0][1]
         ail_graph.remove_edge(caller_block, caller_successor)
 
         # update all callee return nodes with caller successor
-        ail_graph = networkx.union(ail_graph, callee_graph)
+        return_blocks: dict[ailment.Block, ailment.Block] = {}
         for blk in callee_graph.nodes():
-            for idx, stmt in enumerate(list(blk.statements)):
+            for idx, stmt in enumerate(blk.statements):
                 if isinstance(stmt, ailment.Stmt.Return):
                     # replace the return statement with an assignment to the return register
-                    blk.statements.pop(idx)
+                    new_stmts = list(blk.statements)
+                    new_stmts.pop(idx)
 
                     if stmt.ret_exprs and self.project.arch.ret_offset is not None:
                         assign_to_retreg = ailment.Stmt.Assignment(
@@ -1007,29 +1015,32 @@ class Clinic(Analysis, Serializable):
                             stmt.ret_exprs[0],
                             **stmt.tags,
                         )
-                        blk.statements.insert(idx, assign_to_retreg)
-                        idx += 1
-                    ail_graph.add_edge(blk, caller_successor)
+                        new_stmts.insert(idx, assign_to_retreg)
+                    return_blocks[blk] = blk.copy(statements=new_stmts)
                     break
+        replace_nodes_in_place(callee_graph, return_blocks)
+        callee_start = next(n for n in callee_graph if n.addr == callee.addr)
+        ail_graph = networkx.union(ail_graph, callee_graph)
+        for blk in return_blocks.values():
+            ail_graph.add_edge(blk, caller_successor)
 
         # update the call edge
-        # first, remove the call statement. this is a type error but will be resolved later
-        caller_block.statements[call_idx] = None  # type: ignore
-        retaddr_saving_stmt_2 = caller_block.statements[call_idx - 2] if call_idx - 2 >= 0 else None
-        retaddr_saving_stmt_1 = caller_block.statements[call_idx - 1] if call_idx - 1 >= 0 else None
+        # first, remove the call statement
+        stmts: list[Statement | None] = list(caller_block.statements)
+        stmts[call_idx] = None
+        retaddr_saving_stmt_2 = stmts[call_idx - 2] if call_idx - 2 >= 0 else None
+        retaddr_saving_stmt_1 = stmts[call_idx - 1] if call_idx - 1 >= 0 else None
         if (
             isinstance(retaddr_saving_stmt_2, ailment.Stmt.Store)
             and isinstance(retaddr_saving_stmt_2.data, ailment.Expr.Const)
             and retaddr_saving_stmt_2.data.value == caller_successor.addr
         ):
             # don't push the return address
-            caller_block.statements.pop(call_idx - 5)  # t6 = rsp<8>
-            caller_block.statements.pop(call_idx - 5)  # t5 = (t6 - 0x8<64>)
-            caller_block.statements.pop(call_idx - 5)  # rsp<8> = t5
-            caller_block.statements.pop(
-                call_idx - 5
-            )  # STORE(addr=t5, data=0x40121b<64>, size=8, endness=Iend_LE, guard=None)
-            caller_block.statements.pop(call_idx - 5)  # t7 = (t5 - 0x80<64>) <- wtf is this??
+            stmts.pop(call_idx - 5)  # t6 = rsp<8>
+            stmts.pop(call_idx - 5)  # t5 = (t6 - 0x8<64>)
+            stmts.pop(call_idx - 5)  # rsp<8> = t5
+            stmts.pop(call_idx - 5)  # STORE(addr=t5, data=0x40121b<64>, size=8, endness=Iend_LE, guard=None)
+            stmts.pop(call_idx - 5)  # t7 = (t5 - 0x80<64>) <- wtf is this??
         elif (
             isinstance(retaddr_saving_stmt_1, ailment.Stmt.Store)
             and isinstance(retaddr_saving_stmt_1.addr, ailment.Expr.StackBaseOffset)
@@ -1037,7 +1048,7 @@ class Clinic(Analysis, Serializable):
             and isinstance(retaddr_saving_stmt_1.data, ailment.Expr.Const)
             and retaddr_saving_stmt_1.data.value == caller_successor.addr
         ):
-            caller_block.statements.pop(call_idx - 1)  # s_10 =L 0x401225<64><8>
+            stmts.pop(call_idx - 1)  # s_10 =L 0x401225<64><8>
 
         # update caller_block to setup parameters
         if callee_clinic.arg_vvars:
@@ -1045,7 +1056,7 @@ class Clinic(Analysis, Serializable):
                 param_vvar, reg_arg = callee_clinic.arg_vvars[arg_idx]
                 if isinstance(reg_arg, SimRegisterVariable):
                     reg_offset = reg_arg.reg
-                    stmt = ailment.Stmt.Assignment(
+                    param_stmt = ailment.Stmt.Assignment(
                         self._ail_manager.next_atom(),
                         param_vvar,
                         ailment.Expr.Register(
@@ -1058,11 +1069,13 @@ class Clinic(Analysis, Serializable):
                         ins_addr=caller_block.addr
                         + (caller_block.original_size if caller_block.original_size is not None else 0),
                     )
-                    caller_block.statements.append(stmt)
+                    stmts.append(param_stmt)
                 else:
                     raise NotImplementedError("Unsupported parameter type")
 
-        caller_block.statements = [s for s in caller_block.statements if s is not None]
+        caller_block = replace_node_in_place(
+            ail_graph, caller_block, caller_block.copy(statements=[s for s in stmts if s is not None])
+        )
 
         ail_graph.add_edge(caller_block, callee_start)
 
@@ -1090,8 +1103,10 @@ class Clinic(Analysis, Serializable):
         """
 
         walker = ComboRegReferenceWalker(self.project, self._ail_manager)
-        for block in GraphUtils.quasi_topological_sort_nodes(ail_graph):
-            walker.walk(block)
+        replace_nodes_in_place(
+            ail_graph,
+            {block: walker.walk(block) for block in GraphUtils.quasi_topological_sort_nodes(ail_graph)},
+        )
         return ail_graph
 
     def _split_combo_phi_operands(self, ail_graph) -> networkx.DiGraph:
@@ -1122,20 +1137,20 @@ class Clinic(Analysis, Serializable):
         if not varid_to_combo:
             return ail_graph
 
-        blocks = {(b.addr, b.idx): b for b in ail_graph.nodes}
+        new_stmts = {(b.addr, b.idx): list(b.statements) for b in ail_graph.nodes}
         walker = ComboRegReferenceWalker(self.project, self._ail_manager)
         walker.varid_to_combo_reg = varid_to_combo
-        for block in list(ail_graph.nodes):
-            for i, stmt in enumerate(block.statements):
+        for block_stmts in new_stmts.values():
+            for i, stmt in enumerate(block_stmts):
                 if not (isinstance(stmt, ailment.Stmt.Assignment) and isinstance(stmt.src, ailment.Expr.Phi)):
                     continue
                 new_sources = []
                 changed = False
                 for src, vvar in stmt.src.src_and_vvars:
-                    if vvar is None or vvar.varid not in varid_to_combo or src not in blocks:
+                    if vvar is None or vvar.varid not in varid_to_combo or src not in new_stmts:
                         new_sources.append((src, vvar))
                         continue
-                    pred = blocks[src]
+                    pred_stmts = new_stmts[src]
                     load = walker._handle_VirtualVariable(0, vvar, 0, None, None)
                     fresh = ailment.Expr.VirtualVariable(
                         self._ail_manager.next_atom(),
@@ -1147,20 +1162,23 @@ class Clinic(Analysis, Serializable):
                     )
                     self.vvar_id_start += 1
                     copy_stmt = ailment.Stmt.Assignment(self._ail_manager.next_atom(), fresh, load, **stmt.tags)
-                    last = pred.statements[-1] if pred.statements else None
+                    last = pred_stmts[-1] if pred_stmts else None
                     if isinstance(last, (ailment.Stmt.Jump, ailment.Stmt.ConditionalJump)):
-                        pred.statements.insert(len(pred.statements) - 1, copy_stmt)
+                        pred_stmts.insert(len(pred_stmts) - 1, copy_stmt)
                     else:
-                        pred.statements.append(copy_stmt)
+                        pred_stmts.append(copy_stmt)
                     new_sources.append((src, fresh))
                     changed = True
                 if changed:
-                    block.statements[i] = ailment.Stmt.Assignment(
+                    block_stmts[i] = ailment.Stmt.Assignment(
                         stmt.idx,
                         stmt.dst,
                         ailment.Expr.Phi(stmt.src.idx, stmt.src.bits, new_sources, **stmt.src.tags),
                         **stmt.tags,
                     )
+        replace_nodes_in_place(
+            ail_graph, {block: block.copy(statements=new_stmts[(block.addr, block.idx)]) for block in ail_graph}
+        )
         return ail_graph
 
     def _rewrite_combo_reg_param_references(self, ail_graph) -> networkx.DiGraph:
@@ -1188,8 +1206,10 @@ class Clinic(Analysis, Serializable):
             assert arg_vvar.reg_vvars is not None
             for reg_vvar in arg_vvar.reg_vvars:
                 walker.varid_to_combo_reg[reg_vvar.varid] = arg_vvar
-        for block in GraphUtils.quasi_topological_sort_nodes(ail_graph):
-            walker.walk(block)
+        replace_nodes_in_place(
+            ail_graph,
+            {block: walker.walk(block) for block in GraphUtils.quasi_topological_sort_nodes(ail_graph)},
+        )
         return ail_graph
 
     def _decompilation_simplifications(self, ail_graph):
@@ -2116,7 +2136,7 @@ class Clinic(Analysis, Serializable):
                     )
                 ]
                 if len(stmts) != len(ail_block.statements):
-                    ail_block.statements = stmts
+                    ail_block = ail_block.copy(statements=stmts)
 
                 self._blocks_by_addr_and_size[(block_node.addr, block_node.size)] = ail_block
 
@@ -2166,7 +2186,7 @@ class Clinic(Analysis, Serializable):
             dflag_assignment = ailment.Stmt.Assignment(
                 self._ail_manager.next_atom(), dflag, forward, ins_addr=block.addr
             )
-            converted.statements.insert(0, dflag_assignment)
+            converted = with_inserted_statement(converted, 0, dflag_assignment)
         elif (
             block.thumb is True
             and "itstate" in self.project.arch.registers
@@ -2180,8 +2200,6 @@ class Clinic(Analysis, Serializable):
             # LibVEX may infer stale ITSTATE from bytes before context-free lifts of the function's initial blocks.
             # Remove only guards that skip their first instruction; genuine IT blocks later in the function remain.
             stmts = _remove_thumb_entry_itstate_guard(block, converted.statements, itstate_offset)
-            if not same_statements(stmts, converted.statements):
-                converted.statements = stmts
 
             itstate = ailment.Expr.Register(
                 self._ail_manager.next_atom(),
@@ -2195,7 +2213,7 @@ class Clinic(Analysis, Serializable):
             itstate_assignment = ailment.Stmt.Assignment(
                 self._ail_manager.next_atom(), itstate, cleared, ins_addr=block.addr
             )
-            converted.statements.insert(0, itstate_assignment)
+            converted = converted.copy(statements=[itstate_assignment, *stmts])
 
         return converted
 
@@ -2278,6 +2296,7 @@ class Clinic(Analysis, Serializable):
         if self._cfg is None:
             return
 
+        updates: dict[ailment.Block, ailment.Block] = {}
         for block in ail_graph:
             jump_table = self._cfg.jump_tables.get(block.addr)
             if jump_table is None or jump_table.type != IndirectJumpType.Jumptable_AddressLoadedFromMemory:
@@ -2296,13 +2315,15 @@ class Clinic(Analysis, Serializable):
             if cond is None:
                 continue
             bits = last_stmt.target.bits
-            block.statements[-1] = ailment.Stmt.ConditionalJump(
+            new_last_stmt = ailment.Stmt.ConditionalJump(
                 last_stmt.idx,
                 cond,
                 ailment.Expr.Const(self._ail_manager.next_atom(), entries[1], bits, **last_stmt.tags),
                 ailment.Expr.Const(self._ail_manager.next_atom(), entries[0], bits, **last_stmt.tags),
                 **last_stmt.tags,
             )
+            updates[block] = with_statement(block, -1, new_last_stmt)
+        replace_nodes_in_place(ail_graph, updates)
 
     def _boolean_jump_table_index(self, block: ailment.Block, table_addr: int, entry_size: int) -> Tmp | None:
         """
@@ -2405,6 +2426,7 @@ class Clinic(Analysis, Serializable):
         if self._cfg is None:
             return ail_graph
 
+        updates: dict[ailment.Block, ailment.Block] = {}
         for block in ail_graph.nodes():
             if not block.statements:
                 continue
@@ -2453,7 +2475,7 @@ class Clinic(Analysis, Serializable):
                             self.variable_map.set_calling_convention(new_call, old_cc)
                         if old_proto is not None:
                             self.variable_map.set_prototype(new_call, old_proto)
-                        block.statements[-1] = new_last_stmt
+                        updates[block] = with_statement(block, -1, new_last_stmt)
 
             elif isinstance(last_stmt, ailment.Stmt.Jump) and not isinstance(last_stmt.target, ailment.Expr.Const):
                 # indirect jump
@@ -2467,12 +2489,14 @@ class Clinic(Analysis, Serializable):
                 ):
                     # found a single successor - replace the last statement
                     assert isinstance(successors[0].addr, int)
-                    block.statements[-1] = last_stmt.copy_with(
+                    new_last_stmt = last_stmt.copy_with(
                         target=ailment.Expr.Const(
                             self._ail_manager.next_atom(), successors[0].addr, last_stmt.target.bits
                         )
                     )
+                    updates[block] = with_statement(block, -1, new_last_stmt)
 
+        replace_nodes_in_place(ail_graph, updates)
         return ail_graph
 
     @timethis
@@ -2533,15 +2557,15 @@ class Clinic(Analysis, Serializable):
                 )
 
                 if replace_last_stmt:
+                    block = replace_node_in_place(ail_graph, block, with_statement(block, -1, call_stmt))
                     call_block = block
-                    block.statements[-1] = call_stmt
                 else:
                     call_block = ailment.Block(self.new_block_addr(), 1, statements=[call_stmt])
                     ail_graph.add_edge(block, call_block)
                     last_stmt = last_stmt.copy_with(
                         **{slot_name: ailment.Expr.Const(target.idx, call_block.addr, target.bits, **target.tags)}
                     )
-                    block.statements[-1] = last_stmt
+                    block = replace_node_in_place(ail_graph, block, with_statement(block, -1, last_stmt))
 
                 if target_func.returning:
                     ret_stmt = ailment.Stmt.Return(self._ail_manager.next_atom(), [], **last_stmt.tags)
@@ -2646,16 +2670,15 @@ class Clinic(Analysis, Serializable):
                     )
 
                 if isinstance(last_stmt, ailment.Stmt.Jump):
+                    block = replace_node_in_place(ail_graph, block, with_statement(block, -1, call_stmt))
                     call_block = block
-                    block.statements[-1] = call_stmt
                 else:
                     call_block = ailment.Block(self.new_block_addr(), 1, statements=[call_stmt])
                     ail_graph.add_edge(block, call_block)
-                    setattr(
-                        last_stmt,
-                        slot_name,
-                        ailment.Expr.Const(target.idx, call_block.addr, target.bits, **target.tags),
+                    last_stmt = last_stmt.copy_with(
+                        **{slot_name: ailment.Expr.Const(target.idx, call_block.addr, target.bits, **target.tags)}
                     )
+                    block = replace_node_in_place(ail_graph, block, with_statement(block, -1, last_stmt))
 
                 call_blocks.add((call_block.addr, call_block.idx))
                 if target_func.returning:
@@ -2747,7 +2770,8 @@ class Clinic(Analysis, Serializable):
         Fix the calling convention for special function calls.
         """
         guard_check_slots = self._guard_check_icall_slots()
-        for block in list(ail_graph.nodes()):
+        updates: dict[ailment.Block, ailment.Block] = {}
+        for block in ail_graph.nodes():
             last_stmt = block.statements[-1]
             if (
                 guard_check_slots
@@ -2756,7 +2780,7 @@ class Clinic(Analysis, Serializable):
                 and self._is_call_through_pointer_slot(block, last_stmt.tags["ins_addr"], guard_check_slots)
             ):
                 # the Control-Flow-Guard check takes the target of the checked indirect call as its only argument
-                block.statements[-1] = self._make_single_reg_arg_call(last_stmt)
+                updates[block] = with_statement(block, -1, self._make_single_reg_arg_call(last_stmt))
                 self._guard_check_icall_ins_addrs.add(last_stmt.tags["ins_addr"])
                 continue
 
@@ -2773,8 +2797,9 @@ class Clinic(Analysis, Serializable):
                 continue
             target_func = self.kb.functions.get_by_addr(target)
             if target_func.name == "_security_check_cookie" and self.project.arch.name in {"X86", "AMD64"}:
-                block.statements[-1] = self._make_single_reg_arg_call(last_stmt)
+                updates[block] = with_statement(block, -1, self._make_single_reg_arg_call(last_stmt))
 
+        replace_nodes_in_place(ail_graph, updates)
         return ail_graph
 
     def _make_single_reg_arg_call(
@@ -2813,6 +2838,7 @@ class Clinic(Analysis, Serializable):
         )
 
     def _apply_callsite_prototype_and_calling_convention(self, ail_graph: networkx.DiGraph) -> networkx.DiGraph:
+        updates: dict[ailment.Block, ailment.Block] = {}
         for block in ail_graph.nodes():
             if not block.statements:
                 continue
@@ -2872,11 +2898,13 @@ class Clinic(Analysis, Serializable):
             self.variable_map.set_calling_convention(last_stmt.expr, cc)
             self.variable_map.set_prototype(last_stmt.expr, prototype)
             is_proto_guessed = True if func is None else not func.is_prototype_groundtruth_for(self.flavor)
-            block.statements[-1] = last_stmt.copy_with(
+            new_last_stmt = last_stmt.copy_with(
                 tags={**last_stmt.tags, "is_prototype_guessed": is_proto_guessed},
                 expr=copy_expr_with_tags(last_stmt.expr, is_prototype_guessed=is_proto_guessed),
             )
+            updates[block] = with_statement(block, -1, new_last_stmt)
 
+        replace_nodes_in_place(ail_graph, updates)
         return ail_graph
 
     @timethis
@@ -3217,10 +3245,11 @@ class Clinic(Analysis, Serializable):
                             type_hints=self._type_hints,
                             only_blocks=changed_blocks,
                         )
-                        addr_and_idx_to_blocks.clear()
-                        addr_to_blocks.clear()
-                        AILGraphWalker(ail_graph, _updatedict_handler).walk()
                     stmts_before = {(block.addr, block.idx): list(block.statements) for block in ail_graph}
+            # the pass may have replaced blocks
+            addr_and_idx_to_blocks.clear()
+            addr_to_blocks.clear()
+            AILGraphWalker(ail_graph, _updatedict_handler).walk()
             if stack_items is not None and a.stack_items:
                 stack_items.update(a.stack_items)
 
@@ -3574,7 +3603,8 @@ class Clinic(Analysis, Serializable):
             return
         fpreg_offset, fpreg_size = fpreg_info
 
-        for block in list(ail_graph.nodes()):
+        updates: dict[ailment.Block, ailment.Block] = {}
+        for block in ail_graph.nodes():
             if not block.statements:
                 continue
             last_stmt = block.statements[-1]
@@ -3612,7 +3642,8 @@ class Clinic(Analysis, Serializable):
                 reg_name=self.project.arch.translate_register_name(fp_reg_offset, size=ret_bytes),
                 ins_addr=last_stmt.tags.get("ins_addr"),
             )
-            block.statements[-1] = last_stmt.copy_with(fp_ret_expr=fp_ret_expr, ret_expr=None)
+            updates[block] = with_statement(block, -1, last_stmt.copy_with(fp_ret_expr=fp_ret_expr, ret_expr=None))
+        replace_nodes_in_place(ail_graph, updates)
 
     @staticmethod
     def _find_fp_ret_in_successors(
@@ -4813,8 +4844,7 @@ class Clinic(Analysis, Serializable):
                         block_idx_start = block.idx + 1
                         for pred in preds[1:]:
                             ail_graph.remove_edge(pred, block)
-                            new_block = block.deep_copy(self._ail_manager)
-                            new_block.idx = block_idx_start
+                            new_block = block.deep_copy(self._ail_manager).copy_with(idx=block_idx_start)
                             block_idx_start += 1
                             ail_graph.add_edge(pred, new_block)
                             for succ in succs:
@@ -4921,10 +4951,13 @@ class Clinic(Analysis, Serializable):
             block_addrs.add(body_addr)
 
             body = block.deep_copy(self._ail_manager)
-            body.addr = body_addr
-            body.statements = [
-                stmt for stmt in body.statements[:cond_stmt_idx] if not isinstance(stmt, ailment.Stmt.Label)
-            ] + body.statements[cond_stmt_idx + 1 :]
+            body = body.copy_with(
+                addr=body_addr,
+                statements=[
+                    *(stmt for stmt in body.statements[:cond_stmt_idx] if not isinstance(stmt, ailment.Stmt.Label)),
+                    *body.statements[cond_stmt_idx + 1 :],
+                ],
+            )
 
             body_target = ailment.Expr.Const(
                 self._ail_manager.next_atom(), body_addr, exit_target.bits, **exit_target.tags
@@ -5064,12 +5097,13 @@ class Clinic(Analysis, Serializable):
                 ],
             )
             if self._insert_labels:
-                self._insert_block_label(tail)
+                tail = self._insert_block_label(tail)
 
             tail_target = ailment.Expr.Const(
                 self._ail_manager.next_atom(), tail_addr, cond_stmt.false_target.bits, **cond_stmt.false_target.tags
             )
-            head = block.copy(
+            head = block.copy_with(
+                original_size=tail_addr - block.addr,
                 statements=[
                     *block.statements[:cond_stmt_idx],
                     ailment.Stmt.ConditionalJump(
@@ -5080,9 +5114,8 @@ class Clinic(Analysis, Serializable):
                         true_target_idx=cond_stmt.true_target_idx,
                         **cond_stmt.tags,
                     ),
-                ]
+                ],
             )
-            head.original_size = tail_addr - block.addr
 
             in_edges = list(ail_graph.in_edges(block, data=True))
             out_edges = list(ail_graph.out_edges(block, data=True))
@@ -5109,6 +5142,7 @@ class Clinic(Analysis, Serializable):
         if self._cfg is None:
             return ail_graph
 
+        updates: dict[ailment.Block, ailment.Block] = {}
         for block in ail_graph:
             if not block.statements:
                 continue
@@ -5152,8 +5186,9 @@ class Clinic(Analysis, Serializable):
                             self.variable_map.set_calling_convention(call_stmt.expr, old_cc)
                         if old_proto is not None:
                             self.variable_map.set_prototype(call_stmt.expr, old_proto)
-                        block.statements[-1] = call_stmt
+                        updates[block] = with_statement(block, -1, call_stmt)
 
+        replace_nodes_in_place(ail_graph, updates)
         return ail_graph
 
     @staticmethod
@@ -5229,6 +5264,7 @@ class Clinic(Analysis, Serializable):
         ``x = c ? 1 : 0`` (arm64 cset, csinc) is the condition itself: rewrite it to a conversion of the condition
         instead of a diamond, so the propagator can fold it into the branch that tests x.
         """
+        updates: dict[ailment.Block, ailment.Block] = {}
         for block in ail_graph:
             changed = False
             stmts = list(block.statements)
@@ -5251,22 +5287,22 @@ class Clinic(Analysis, Serializable):
                 stmts[i] = ailment.Stmt.Assignment(stmt.idx, stmt.dst, conv, **stmt.tags)
                 changed = True
             if changed:
-                block.statements = stmts
+                updates[block] = block.copy(statements=stmts)
+        replace_nodes_in_place(ail_graph, updates)
 
-    def _lower_guarded_memory_accesses(self, block: ailment.Block) -> None:
+    def _lower_guarded_memory_accesses(self, block: ailment.Block) -> ailment.Block:
         """
         Rewrite guarded loads and guarded stores into ITE expressions. VEX lifts conditional load and store
         instructions of ARM into guarded loads and stores, and the rest of the decompiler does not read the guards.
         """
+        stmts = list(block.statements)
         for idx, stmt in enumerate(block.statements):
             if isinstance(stmt, ailment.Stmt.Store) and stmt.guard is not None:
                 old_value = ailment.Expr.Load(
                     self._ail_manager.next_atom(), stmt.addr, stmt.size, stmt.endness, **stmt.tags
                 )
                 data = ailment.Expr.ITE(self._ail_manager.next_atom(), stmt.guard, stmt.data, old_value, **stmt.tags)
-                block.statements[idx] = ailment.Stmt.Store(
-                    stmt.idx, stmt.addr, data, stmt.size, stmt.endness, **stmt.tags
-                )
+                stmts[idx] = ailment.Stmt.Store(stmt.idx, stmt.addr, data, stmt.size, stmt.endness, **stmt.tags)
             elif isinstance(stmt, Assignment):
                 src = stmt.src
                 load = src.operand if isinstance(src, ailment.Expr.Convert) else src
@@ -5276,7 +5312,8 @@ class Clinic(Analysis, Serializable):
                 if isinstance(src, ailment.Expr.Convert):
                     value = ailment.Expr.Convert(src.idx, src.from_bits, src.to_bits, src.is_signed, value, **stmt.tags)
                 ite = ailment.Expr.ITE(self._ail_manager.next_atom(), load.guard, value, load.alt, **stmt.tags)
-                block.statements[idx] = Assignment(stmt.idx, stmt.dst, ite, **stmt.tags)
+                stmts[idx] = Assignment(stmt.idx, stmt.dst, ite, **stmt.tags)
+        return block.copy(statements=stmts)
 
     def _rewrite_thumb_skip_exits(self, ail_graph) -> None:
         """
@@ -5285,11 +5322,13 @@ class Clinic(Analysis, Serializable):
         not split the block there, and then the exit has no target block. We rewrite the register writes that the exit
         skips into ITE expressions and remove the exit.
         """
+        updates: dict[ailment.Block, ailment.Block] = {}
         for block in ail_graph:
             block_end = block.addr + block.original_size
+            stmts = list(block.statements)
             idx = 0
-            while idx < len(block.statements) - 1:
-                stmt = block.statements[idx]
+            while idx < len(stmts) - 1:
+                stmt = stmts[idx]
                 idx += 1
                 if not (
                     isinstance(stmt, ailment.Stmt.ConditionalJump)
@@ -5303,11 +5342,11 @@ class Clinic(Analysis, Serializable):
                     continue
                 # the skipped statements are the remaining statements of this instruction
                 end = idx
-                while end < len(block.statements) and block.statements[end].tags["ins_addr"] == ins_addr:
+                while end < len(stmts) and stmts[end].tags["ins_addr"] == ins_addr:
                     end += 1
-                if end == len(block.statements) or block.statements[end].tags["ins_addr"] != target:
+                if end == len(stmts) or stmts[end].tags["ins_addr"] != target:
                     continue
-                skipped = block.statements[idx:end]
+                skipped = stmts[idx:end]
                 if not all(
                     isinstance(s, Assignment) and isinstance(s.dst, (Tmp, ailment.Expr.Register)) for s in skipped
                 ):
@@ -5324,8 +5363,10 @@ class Clinic(Analysis, Serializable):
                         )
                         s = Assignment(s.idx, s.dst, ite, **s.tags)
                     new_stmts.append(s)
-                block.statements = block.statements[: idx - 1] + new_stmts + block.statements[end:]
+                stmts[idx - 1 : end] = new_stmts
                 idx -= 1
+            updates[block] = block.copy(statements=stmts)
+        replace_nodes_in_place(ail_graph, updates)
 
     def _rewrite_ite_expressions(self, ail_graph):
         cfg = self._cfg
@@ -5370,6 +5411,9 @@ class Clinic(Analysis, Serializable):
         for block, ite_ins_addrs in block_and_ite_ins_addrs:
             if ite_ins_addrs:
                 curr_block = block
+                if curr_block not in ail_graph:
+                    # it is the end block of a previous triangle, which patched its last statement
+                    curr_block = next(b for b in ail_graph if (b.addr, b.idx) == (block.addr, block.idx))
                 for ite_ins_addr in ite_ins_addrs:
                     if ite_ins_addr < curr_block.addr:
                         # already part of the arms of the previous triangle
@@ -5400,8 +5444,7 @@ class Clinic(Analysis, Serializable):
         if vex_block.size != end - ctx_addr:
             return None
         full = ailment.IRSBConverter.convert(vex_block.vex, self._ail_manager)
-        self._lower_guarded_memory_accesses(full)
-        return full
+        return self._lower_guarded_memory_accesses(full)
 
     def _relift_range(
         self, ctx_addr: int, start: int, end: int, take_true: bool | None = None, all_related: bool = False
@@ -5414,9 +5457,9 @@ class Clinic(Analysis, Serializable):
         if not (is_arm_arch(self.project.arch) and start & 1):
             vex_block = self.project.factory.block(start, size=end - start, cross_insn_opt=False)
             block = ailment.IRSBConverter.convert(vex_block.vex, self._ail_manager)
-            self._lower_guarded_memory_accesses(block)
-            if take_true is not None and not self._select_ite_arms(block, take_true, all_related):
-                return None
+            block = self._lower_guarded_memory_accesses(block)
+            if take_true is not None:
+                return self._select_ite_arms(block, take_true, all_related)
             return block
 
         full = self._lift_with_context(ctx_addr, end)
@@ -5428,9 +5471,10 @@ class Clinic(Analysis, Serializable):
         if take_true is not None:
             # select before inlining: the conditions of later IT instructions read registers that the earlier ones
             # overwrite, so they cannot be moved into a block of their own
-            if not self._select_ite_arms(full, take_true, all_related, start_idx=first):
+            full = self._select_ite_arms(full, take_true, all_related, start_idx=first)
+            if full is None:
                 return None
-            self._remove_unused_tmp_defs(full, first)
+            full = self._remove_unused_tmp_defs(full, first)
         inliner = OuterTmpInliner(full.statements, first)
         stmts = [
             inliner.walk_statement(stmt, None, first + i)
@@ -5442,7 +5486,7 @@ class Clinic(Analysis, Serializable):
         return ailment.Block(start, end - start, statements=stmts)
 
     @staticmethod
-    def _remove_unused_tmp_defs(block: ailment.Block, first: int) -> None:
+    def _remove_unused_tmp_defs(block: ailment.Block, first: int) -> ailment.Block:
         """
         Remove the tmp definitions from index `first` on that no statement uses, such as the conditions of the ITEs
         that _select_ite_arms resolved.
@@ -5471,10 +5515,10 @@ class Clinic(Analysis, Serializable):
             if len(kept) == len(stmts):
                 break
             stmts = kept
-        block.statements = stmts
+        return block.copy(statements=stmts)
 
     @staticmethod
-    def _is_repeated_register_write(statements: list[Statement], idx: int) -> bool:
+    def _is_repeated_register_write(statements: Sequence[Statement], idx: int) -> bool:
         """
         Whether statements[idx] writes a register with the tmp that the previous write to the register used. VEX
         repeats the flag thunk of the last flag-setting instruction in every IT-predicated instruction.
@@ -5540,13 +5584,18 @@ class Clinic(Analysis, Serializable):
                 return ins_addr
         return block_end
 
-    def _select_ite_arms(self, block: ailment.Block, take_true: bool, all_related: bool, start_idx: int = 0) -> bool:
+    def _select_ite_arms(
+        self, block: ailment.Block, take_true: bool, all_related: bool, start_idx: int = 0
+    ) -> ailment.Block | None:
         """
         Replace the first ITE of the block with its true or false value. With all_related, do the same for the later
         ITEs on the same or the negated condition.
+
+        :return:    The new block, or None if the block has no ITE.
         """
         tmp_defs = BlockDefs(block.statements).tmps
         ref = None
+        new_stmts = list(block.statements)
         dropped: set[int] = set()
         for idx, stmt in enumerate(block.statements):
             if idx < start_idx:
@@ -5570,17 +5619,15 @@ class Clinic(Analysis, Serializable):
                     continue
             value = ite.iftrue if same == take_true else ite.iffalse
             if isinstance(stmt, Assignment):
-                block.statements[idx] = Assignment(stmt.idx, stmt.dst, value, **stmt.tags)
+                new_stmts[idx] = Assignment(stmt.idx, stmt.dst, value, **stmt.tags)
             elif isinstance(value, ailment.Expr.Load) and value.addr.likes(stmt.addr):
                 # the store writes the old value back in this arm
                 dropped.add(idx)
             else:
-                block.statements[idx] = ailment.Stmt.Store(
-                    stmt.idx, stmt.addr, value, stmt.size, stmt.endness, **stmt.tags
-                )
-        if dropped:
-            block.statements = [stmt for idx, stmt in enumerate(block.statements) if idx not in dropped]
-        return ref is not None
+                new_stmts[idx] = ailment.Stmt.Store(stmt.idx, stmt.addr, value, stmt.size, stmt.endness, **stmt.tags)
+        if ref is None:
+            return None
+        return block.copy(statements=[stmt for idx, stmt in enumerate(new_stmts) if idx not in dropped])
 
     def _create_triangle_for_ite_expression(
         self, ail_graph, original_block: ailment.Block, ite_ins_addr: int, ctx_addr: int
@@ -5627,7 +5674,7 @@ class Clinic(Analysis, Serializable):
         assert ite_expr_stmt is not None
 
         ite_expr: ailment.Expr.ITE = ite_expr_stmt.src  # type: ignore
-        new_head_ail.statements = new_head_ail.statements[:ite_expr_stmt_idx]
+        new_head_stmts = list(new_head_ail.statements[:ite_expr_stmt_idx])
         true_block_addr = ite_ins_addr + 1
         false_block_addr = ite_ins_addr + 2
         if ite_insn_size == 2:
@@ -5662,16 +5709,13 @@ class Clinic(Analysis, Serializable):
             # register writes alone are better left as ITEs, which later become ternary or boolean expressions
             return None
 
-        original_block_in_edges = list(ail_graph.in_edges(original_block, data=True))
-        original_block_out_edges = list(ail_graph.out_edges(original_block, data=True))
-
         # build the target block if the target block does not exist in the current function
         end_block_addr = arms_end
         if block_addr < end_block_addr < original_block_end:
             end_block_ail = self._relift_range(ctx_addr, end_block_addr, original_block_end)
             if end_block_ail is None:
                 return None
-            end_block_ail.idx = block_idx
+            end_block_ail = end_block_ail.copy_with(idx=block_idx)
         else:
             # We prefer a successor of the original block because the end block may have copies
             end_block_ail = next(
@@ -5694,21 +5738,27 @@ class Clinic(Analysis, Serializable):
 
         # corner-case: the last statement of original_block might have been patched by _remove_redundant_jump_blocks.
         # we detect such case and fix it in new_head_ail
-        if not self._remove_redundant_jump_blocks_repatch_relifted_block(original_block, end_block_ail):
+        patched_end_block = self._remove_redundant_jump_blocks_repatch_relifted_block(original_block, end_block_ail)
+        if patched_end_block is None:
             return None
+        if end_block_ail in ail_graph:
+            replace_node_in_place(ail_graph, end_block_ail, patched_end_block)
+        end_block_ail = patched_end_block
+
+        original_block_in_edges = list(ail_graph.in_edges(original_block, data=True))
+        original_block_out_edges = list(ail_graph.out_edges(original_block, data=True))
 
         false_block_idx = block_idx
         if false_block_addr == true_block_addr:
             # The false arm takes a new index from the counter that optimization passes use for block copies
             false_block_idx = self.optimization_scratch.get("node_idx", 1)
             self.optimization_scratch["node_idx"] = false_block_idx + 1
-        new_head_ail.idx = block_idx
-        true_block_ail.addr = true_block_addr
-        true_block_ail.idx = block_idx
-        false_block_ail.addr = false_block_addr
-        false_block_ail.idx = false_block_idx
-        for arm in (true_block_ail, false_block_ail):
-            update_jump_target_idx(arm, end_block_ail.addr, None, end_block_ail.idx)
+        true_block_ail = true_block_ail.copy_with(addr=true_block_addr, idx=block_idx)
+        false_block_ail = false_block_ail.copy_with(addr=false_block_addr, idx=false_block_idx)
+        true_block_ail, false_block_ail = (
+            update_jump_target_idx(arm, end_block_ail.addr, None, end_block_ail.idx) or arm
+            for arm in (true_block_ail, false_block_ail)
+        )
 
         # build the conditional jump
         cond_jump_stmt = ailment.Stmt.ConditionalJump(
@@ -5724,18 +5774,19 @@ class Clinic(Analysis, Serializable):
             false_target_idx=false_block_idx,
             **ite_expr_stmt.tags,
         )
-        new_head_ail.statements.append(cond_jump_stmt)
+        new_head_stmts.append(cond_jump_stmt)
+        new_head_ail = new_head_ail.copy_with(idx=block_idx, statements=new_head_stmts)
 
         if self._insert_labels:
             # labels are inserted before ITEs are rewritten; relifted blocks need their own
             if original_block.statements and isinstance(original_block.statements[0], ailment.Stmt.Label):
-                new_head_ail.statements.insert(0, original_block.statements[0])
+                new_head_ail = with_inserted_statement(new_head_ail, 0, original_block.statements[0])
             else:
-                self._insert_block_label(new_head_ail)
-            self._insert_block_label(true_block_ail)
-            self._insert_block_label(false_block_ail)
+                new_head_ail = self._insert_block_label(new_head_ail)
+            true_block_ail = self._insert_block_label(true_block_ail)
+            false_block_ail = self._insert_block_label(false_block_ail)
             if end_block_ail not in ail_graph:
-                self._insert_block_label(end_block_ail)
+                end_block_ail = self._insert_block_label(end_block_ail)
 
         ail_graph.remove_node(original_block)
 
@@ -6030,7 +6081,9 @@ class Clinic(Analysis, Serializable):
 
         # corner-case: the last statement of intended_head might have been patched by _remove_redundant_jump_blocks. we
         # detect such case and fix it in intended_head_1
-        self._remove_redundant_jump_blocks_repatch_relifted_block(intended_head, intended_head_1)
+        intended_head_1 = (
+            self._remove_redundant_jump_blocks_repatch_relifted_block(intended_head, intended_head_1) or intended_head_1
+        )
 
         # adjust the graph accordingly
         preds = list(ail_graph.predecessors(intended_head))
@@ -6092,12 +6145,13 @@ class Clinic(Analysis, Serializable):
                     and isinstance(new_head.statements[-1].target, ailment.Expr.Const)
                 ):
                     # update the jump target
-                    new_head.statements[-1] = ailment.Stmt.Jump(
+                    new_jump = ailment.Stmt.Jump(
                         new_head.statements[-1].idx,
                         ailment.Expr.Const(self._ail_manager.next_atom(), intended_head_1.addr, self.project.arch.bits),
                         target_idx=intended_head_1.idx,
                         **new_head.statements[-1].tags,
                     )
+                    new_head = with_statement(new_head, -1, new_jump)
 
             # adjust the graph accordingly
             preds = list(ail_graph.predecessors(o))
@@ -6157,10 +6211,12 @@ class Clinic(Analysis, Serializable):
             return last_stmt.target.value
 
         # note that blocks don't have labels inserted at this point
-        for node in list(ail_graph.nodes):
+        blocks = {(node.addr, node.idx): node for node in ail_graph.nodes}
+        for node_addr in list(blocks):
             # the entry block stays even when it only jumps: later stages look it up by entry_node_addr
-            if (node.addr, node.idx) == entry_node_addr:
+            if node_addr == entry_node_addr:
                 continue
+            node = blocks[node_addr]
             jump_target = jump_only_target(node)
             if jump_target is not None:
                 succs = list(ail_graph.successors(node))
@@ -6170,17 +6226,18 @@ class Clinic(Analysis, Serializable):
                         # remove this node
                         for pred in preds:
                             if pred.statements:
+                                old_pred = pred
                                 last_stmt = pred.statements[-1]
                                 if isinstance(last_stmt, ailment.Stmt.Jump):
                                     new_stmt = update_jump_target(last_stmt, node.addr, succs[0].addr)
                                     if new_stmt is not None:
                                         last_stmt = new_stmt
-                                        pred.statements[-1] = last_stmt
+                                        pred = with_statement(pred, -1, last_stmt)
                                 elif isinstance(last_stmt, ailment.Stmt.ConditionalJump):
                                     new_stmt = update_conditional_jump_target(last_stmt, node.addr, succs[0].addr)
                                     if new_stmt is not None:
                                         last_stmt = new_stmt
-                                        pred.statements[-1] = last_stmt
+                                        pred = with_statement(pred, -1, last_stmt)
                                     # if both branches jump to the same location, we replace it with a jump
                                     if (
                                         isinstance(last_stmt.true_target, ailment.Expr.Const)
@@ -6193,19 +6250,21 @@ class Clinic(Analysis, Serializable):
                                             target_idx=last_stmt.true_target.idx,
                                             ins_addr=last_stmt.tags["ins_addr"],
                                         )
-                                        pred.statements[-1] = last_stmt
+                                        pred = with_statement(pred, -1, last_stmt)
                                 first_cond_jump = first_conditional_jump(pred)
                                 if first_cond_jump is not None and first_cond_jump is not last_stmt:
                                     new_stmt = update_conditional_jump_target(first_cond_jump, node.addr, succs[0].addr)
                                     if new_stmt is not None:
-                                        replace_statement(pred, first_cond_jump, new_stmt)
-                            ail_graph.add_edge(pred, succs[0])
+                                        pred = replace_statement(pred, first_cond_jump, new_stmt)
+                                blocks[(pred.addr, pred.idx)] = replace_node_in_place(ail_graph, old_pred, pred)
+                            # pred may be the successor as well
+                            ail_graph.add_edge(pred, blocks[(succs[0].addr, succs[0].idx)])
                         ail_graph.remove_node(node)
 
     @staticmethod
     def _remove_redundant_jump_blocks_repatch_relifted_block(
         patched_block: ailment.Block, new_block: ailment.Block
-    ) -> bool:
+    ) -> ailment.Block | None:
         """
         The last statement of patched_block might have been patched by _remove_redundant_jump_blocks. In this case, we
         fix the last instruction for new_block, which is a newly lifted (from VEX) block that ends at the same address
@@ -6213,14 +6272,14 @@ class Clinic(Analysis, Serializable):
 
         :param patched_block:   Previously patched block.
         :param new_block:       Newly lifted block.
-        :return:                False if new_block cannot stand in for patched_block, in which case the caller must
-                                not rewrite the graph; True otherwise.
+        :return:                The fixed block, or None if new_block cannot stand in for patched_block, in which case
+                                the caller must not rewrite the graph.
         """
 
         if not patched_block.statements or not new_block.statements:
             # graph recovery emits a zero-size block for a fall-through that no instruction backs. Such a block
             # has no last statement to repatch, so it cannot carry the transfer patched_block ends with.
-            return False
+            return None
 
         if (
             isinstance(patched_block.statements[-1], ailment.Stmt.Jump)
@@ -6229,7 +6288,9 @@ class Clinic(Analysis, Serializable):
             and isinstance(new_block.statements[-1].target, ailment.Expr.Const)
             and not patched_block.statements[-1].likes(new_block.statements[-1])
         ):
-            new_block.statements[-1] = new_block.statements[-1].copy_with(target=patched_block.statements[-1].target)
+            new_block = with_statement(
+                new_block, -1, new_block.statements[-1].copy_with(target=patched_block.statements[-1].target)
+            )
         if (
             isinstance(patched_block.statements[-1], ailment.Stmt.ConditionalJump)
             and isinstance(patched_block.statements[-1].true_target, ailment.Expr.Const)
@@ -6239,22 +6300,22 @@ class Clinic(Analysis, Serializable):
             and isinstance(new_block.statements[-1].false_target, ailment.Expr.Const)
             and not patched_block.statements[-1].likes(new_block.statements[-1])
         ):
-            new_block.statements[-1] = new_block.statements[-1].copy_with(
+            new_last_stmt = new_block.statements[-1].copy_with(
                 true_target=patched_block.statements[-1].true_target,
                 false_target=patched_block.statements[-1].false_target,
             )
+            new_block = with_statement(new_block, -1, new_last_stmt)
 
-        return True
+        return new_block
 
     def _insert_block_labels(self, ail_graph):
-        for node in ail_graph.nodes:
-            self._insert_block_label(node)
+        replace_nodes_in_place(ail_graph, {node: self._insert_block_label(node) for node in ail_graph.nodes})
 
-    def _insert_block_label(self, node: ailment.Block) -> None:
+    def _insert_block_label(self, node: ailment.Block) -> ailment.Block:
         lbl = ailment.Stmt.Label(
             self._ail_manager.next_atom(), f"LABEL_{node.addr:x}", ins_addr=node.addr, block_idx=node.idx
         )
-        node.statements.insert(0, lbl)
+        return with_inserted_statement(node, 0, lbl)
 
     @staticmethod
     def _collect_externs(ail_graph, kb, variable_map: VariableMap, flavor: str | None):
@@ -6445,24 +6506,33 @@ class Clinic(Analysis, Serializable):
     @staticmethod
     @timethis
     def remove_empty_nodes(graph: networkx.DiGraph) -> networkx.DiGraph:
-        def handle_node(node: ailment.Block):
+        blocks = {(node.addr, node.idx): node for node in graph}
+        to_remove = []
+
+        def redirect(pred: ailment.Block, node: ailment.Block, succ: ailment.Block) -> bool:
+            """
+            Make the conditional jump at the end of pred go to succ instead of node.
+            """
+            if pred.statements and isinstance(pred.statements[-1], ailment.Stmt.ConditionalJump):
+                new_stmt = update_conditional_jump_target(pred.statements[-1], node.addr, succ.addr)
+                if new_stmt is not None:
+                    new_pred = with_statement(pred, -1, new_stmt)
+                    blocks[(pred.addr, pred.idx)] = replace_node_in_place(graph, pred, new_pred)
+                    return True
+            return False
+
+        for node_addr in list(blocks):
+            node = blocks[node_addr]
             if not node.statements:
                 preds = [pred for pred in graph.predecessors(node) if pred is not node]
                 succs = [succ for succ in graph.successors(node) if succ is not node]
                 if len(preds) == 1 and len(succs) == 1:
                     pred = preds[0]
                     succ = succs[0]
-                    value_updated = False
                     # update the last statement of pred
-                    if pred.statements and isinstance(pred.statements[-1], ailment.Stmt.ConditionalJump):
-                        new_stmt = update_conditional_jump_target(pred.statements[-1], node.addr, succ.addr)
-                        if new_stmt is not None:
-                            pred.statements[-1] = new_stmt
-                            value_updated = True
-
-                    if value_updated:
-                        graph.add_edge(pred, succ)
-                        raise RemoveNodeNotice
+                    if redirect(pred, node, succ):
+                        graph.add_edge(blocks[(pred.addr, pred.idx)], blocks[(succ.addr, succ.idx)])
+                        to_remove.append(node_addr)
                 elif len(preds) >= 1 and len(succs) == 1:
                     succ = succs[0]
                     branch_updates = 0
@@ -6484,16 +6554,14 @@ class Clinic(Analysis, Serializable):
                     if branch_updates == len(preds):
                         # actually do the update
                         for pred in preds:
-                            graph.add_edge(pred, succ)
-                            if pred.statements and isinstance(pred.statements[-1], ailment.Stmt.ConditionalJump):
-                                new_stmt = update_conditional_jump_target(pred.statements[-1], node.addr, succ.addr)
-                                if new_stmt is not None:
-                                    pred.statements[-1] = new_stmt
-                        raise RemoveNodeNotice
+                            graph.add_edge(pred, blocks[(succ.addr, succ.idx)])
+                            redirect(pred, node, succ)
+                        to_remove.append(node_addr)
                 elif not preds or not succs:
-                    raise RemoveNodeNotice
+                    to_remove.append(node_addr)
 
-        AILGraphWalker(graph, handle_node, replace_nodes=True).walk()
+        for node_addr in to_remove:
+            graph.remove_node(blocks[node_addr])
         return graph
 
     def _find_regs_compared_against_sp(self, func_graph):
@@ -6572,27 +6640,7 @@ class Clinic(Analysis, Serializable):
                 )
                 if func is not None and func.info.get("is_rust_probestack", False) is True:
                     # get rid of this call
-                    node.statements = node.statements[:-1]
-                    if self.project.arch.call_pushes_ret and node.statements:
-                        last_stmt = node.statements[-1]
-                        succ = next(iter(ail_graph.successors(node)))
-                        if (
-                            isinstance(last_stmt, ailment.Stmt.Store)
-                            and isinstance(last_stmt.addr, ailment.Expr.StackBaseOffset)
-                            and isinstance(last_stmt.addr.offset, int)
-                            and last_stmt.addr.offset < 0
-                            and isinstance(last_stmt.data, ailment.Expr.Const)
-                            and last_stmt.data.value == succ.addr
-                        ) or (
-                            isinstance(last_stmt, ailment.Stmt.Assignment)
-                            and isinstance(last_stmt.dst, ailment.Expr.VirtualVariable)
-                            and last_stmt.dst.was_stack
-                            and last_stmt.dst.stack_offset < 0
-                            and isinstance(last_stmt.src, ailment.Expr.Const)
-                            and last_stmt.src.value == succ.addr
-                        ):
-                            # remove the statement that pushes the return address
-                            node.statements = node.statements[:-1]
+                    self._remove_trailing_call(ail_graph, node)
                     break
         return ail_graph
 
@@ -6624,9 +6672,9 @@ class Clinic(Analysis, Serializable):
         """
         Remove the call statement at the end of a block, together with the push of its return address.
         """
-        node.statements = node.statements[:-1]
-        if self.project.arch.call_pushes_ret and node.statements:
-            last_stmt = node.statements[-1]
+        stmts = node.statements[:-1]
+        if self.project.arch.call_pushes_ret and stmts:
+            last_stmt = stmts[-1]
             succ = next(iter(ail_graph.successors(node)))
             if (
                 isinstance(last_stmt, ailment.Stmt.Store)
@@ -6644,7 +6692,8 @@ class Clinic(Analysis, Serializable):
                 and last_stmt.src.value == succ.addr
             ):
                 # remove the statement that pushes the return address
-                node.statements = node.statements[:-1]
+                stmts = stmts[:-1]
+        replace_node_in_place(ail_graph, node, node.copy(statements=stmts))
 
     def _guard_check_icall_slots(self) -> set[int]:
         """
@@ -6674,7 +6723,7 @@ class Clinic(Analysis, Serializable):
         if not self._guard_check_icall_ins_addrs:
             return ail_graph
 
-        for node in ail_graph:
+        for node in list(ail_graph):
             if not node.statements or ail_graph.out_degree[node] != 1:
                 continue
             last_stmt = node.statements[-1]
@@ -6946,20 +6995,23 @@ class Clinic(Analysis, Serializable):
                         changed = True
 
         # 4. remove every no-op page touch (the probe loop's and the remainder's)
-        for node in ail_graph:
-            stmts = [s for s in node.statements if not self._vla_is_noop_touch(s)]
-            if len(stmts) != len(node.statements):
-                node.statements = stmts
+        updates = {
+            node: node.copy(statements=[s for s in node.statements if not self._vla_is_noop_touch(s)])
+            for node in ail_graph
+        }
 
         # 5. remove the (now no-op) probe self-loop: drop its self-edge, empty it, and let
         #    remove_empty_nodes splice it out and repair the guard's conditional jump
-        probe_node.statements = []
+        updates[probe_node] = probe_node.copy(statements=[])
+        replace_nodes_in_place(ail_graph, updates)
+        probe_node = updates[probe_node]
         if ail_graph.has_edge(probe_node, probe_node):
             ail_graph.remove_edge(probe_node, probe_node)
         self.remove_empty_nodes(ail_graph)
 
         # splicing the loop out collapses the entry guard into ``if (c) goto X else goto X``; turn any such
         # redundant conditional jump into a plain goto so structuring does not choke on it
+        updates = {}
         for node in ail_graph:
             if node.statements and isinstance(node.statements[-1], ailment.Stmt.ConditionalJump):
                 cj = node.statements[-1]
@@ -6968,9 +7020,9 @@ class Clinic(Analysis, Serializable):
                     and isinstance(cj.false_target, ailment.Expr.Const)
                     and cj.true_target.value == cj.false_target.value
                 ):
-                    node.statements[-1] = ailment.Stmt.Jump(
-                        cj.idx, cj.true_target, target_idx=cj.true_target_idx, **cj.tags
-                    )
+                    new_jump = ailment.Stmt.Jump(cj.idx, cj.true_target, target_idx=cj.true_target_idx, **cj.tags)
+                    updates[node] = with_statement(node, -1, new_jump)
+        replace_nodes_in_place(ail_graph, updates)
 
         # record for _bind_vla (post variable-recovery). The size Load is stored as-is: codegen resolves its
         # inner pointer through the varid-keyed variable map, so the snapshot renders correctly (e.g. e->bs)
@@ -7009,6 +7061,7 @@ class Clinic(Analysis, Serializable):
             varman.array_length_exprs[buf] = size_load
 
             # delete the leftover buffer-pointer address arithmetic (buf = <align>; buf -= 16; ...)
+            updates = {}
             for node in ail_graph:
                 stmts = [
                     s
@@ -7020,7 +7073,8 @@ class Clinic(Analysis, Serializable):
                     )
                 ]
                 if len(stmts) != len(node.statements):
-                    node.statements = stmts
+                    updates[node] = node.copy(statements=stmts)
+            replace_nodes_in_place(ail_graph, updates)
 
             # map every surviving buffer-vvar use to the array variable so codegen renders it as the array
             binder = _VLABufferBinder(buffer_ids, buf, self.variable_map)

@@ -9,12 +9,12 @@ from angr.ailment import Address, Block
 from angr.ailment.expression import BinaryOp, BinaryOpKind, Call, Const, Phi, VirtualVariable, VirtualVariableCategory
 from angr.ailment.statement import Assignment, ConditionalJump, Jump, Return
 from angr.analyses.analysis import AnalysesHub, Analysis
-from angr.analyses.decompiler.utils import replace_statement
 from angr.analyses.s_liveness import SLivenessAnalysis
 from angr.analyses.s_reaching_definitions import SReachingDefinitions
 from angr.errors import AngrRuntimeError
 from angr.knowledge_plugins.functions import Function
-from angr.utils.graph import Dominators, compute_dominance_frontier
+from angr.utils.ail import same_statements, with_statement, without_statements
+from angr.utils.graph import Dominators, compute_dominance_frontier, replace_nodes_in_place
 from angr.utils.ssa import is_phi_assignment
 
 _l = logging.getLogger(__name__)
@@ -98,6 +98,16 @@ class Outliner(Analysis):
         self.block_addr_start += 1
         return block_addr
 
+    def _replace_node(self, node: Block, new_node: Block, *graphs: networkx.DiGraph[Block]) -> Block:
+        """
+        Put ``new_node`` where ``node`` is in the node index and in each of ``graphs`` that holds it.
+        """
+        for g in graphs:
+            if node in g:
+                replace_nodes_in_place(g, {node: new_node})
+        self.nodes_dict[(node.addr, node.idx)] = new_node
+        return new_node
+
     def cleanup_callee_graph(self, g: networkx.DiGraph, func: Function, entry_loc: Address | None = None):
         """
         Remove all phi assignments whose all source variables are undefined in the graph, except those with a
@@ -125,7 +135,7 @@ class Outliner(Analysis):
                 to_kill[phi_def_node].add(phi_def_loc.stmt_idx)
 
         for node, kills in to_kill.items():
-            node.statements = [stmt for i, stmt in enumerate(node.statements) if i not in kills]
+            self._replace_node(node, without_statements(node, kills), g, self.parent_graph)
 
     def get_interface(
         self, g: networkx.DiGraph[Block], func: Function, entry_loc: Address | None = None
@@ -163,9 +173,8 @@ class Outliner(Analysis):
         return undef_vvars
 
     def _analyze(self):
-        node_dict: dict[tuple[int, int], Block] = {(node.addr, node.idx): node for node in self.parent_graph.nodes}
         try:
-            src_node = node_dict[self.src_loc]
+            src_node = self.nodes_dict[self.src_loc]
         except KeyError as e:
             raise KeyError(f"Source location {self.src_loc} is not valid in the given graph.") from e
 
@@ -173,7 +182,7 @@ class Outliner(Analysis):
         # ensure locs is valid
         for loc in self.frontier_locs:
             try:
-                frontier.append(node_dict[loc])
+                frontier.append(self.nodes_dict[loc])
             except KeyError as e:
                 raise KeyError(f"Frontier location {loc} is not valid in the given graph.") from e
 
@@ -213,10 +222,9 @@ class Outliner(Analysis):
         if not back_preds:
             # the source's phis merge values from outside the region; they stay in the caller
             head_phis = [stmt for stmt in src_node.statements if is_phi_assignment(stmt)]
-            if head_phis:
-                src_node.statements = [stmt for stmt in src_node.statements if not is_phi_assignment(stmt)]
+        # blocks of the region are replaced below, so the edges name them by location
         out_edges = [
-            (node, frontier_node)
+            ((node.addr, node.idx), frontier_node.addr)
             for frontier_node in frontier
             for node in self.parent_graph.pred[frontier_node]
             if node in subgraph and node not in frontier
@@ -225,6 +233,13 @@ class Outliner(Analysis):
         # remove the subgraph from the original graph
         for node in subgraph:
             self.parent_graph.remove_node(node)
+
+        if head_phis:
+            src_node = self._replace_node(
+                src_node,
+                src_node.copy(statements=[stmt for stmt in src_node.statements if not is_phi_assignment(stmt)]),
+                subgraph,
+            )
 
         callee_entry_loc = None
         if back_preds:
@@ -288,9 +303,10 @@ class Outliner(Analysis):
                 retval_to_target[succ.addr] = succ.addr, succ.idx
             ret_exprs.append(switch_vvar)
 
-        for ret_node, frontier_node in out_edges:
+        for ret_node_loc, frontier_addr in out_edges:
+            ret_node = self.nodes_dict[ret_node_loc]
             if retval_to_target:
-                new_ret_exprs = [*ret_exprs[:-1], Const(None, frontier_node.addr, self.project.arch.bits)]
+                new_ret_exprs = [*ret_exprs[:-1], Const(None, frontier_addr, self.project.arch.bits)]
             else:
                 new_ret_exprs = ret_exprs
             ret_stmt = Return(None, new_ret_exprs, ins_addr=max(stmt.tags["ins_addr"] for stmt in ret_node.statements))
@@ -298,24 +314,27 @@ class Outliner(Analysis):
             ret_node_succs = list(subgraph.successors(ret_node))
             if len(ret_node_succs) == 0:
                 # we can modify the ret_node directly
-                if ret_node.statements and isinstance(ret_node.statements[-1], (ConditionalJump, Jump)):
-                    del ret_node.statements[-1]
-                ret_node.statements.append(ret_stmt)
+                stmts = ret_node.statements
+                if stmts and isinstance(stmts[-1], (ConditionalJump, Jump)):
+                    stmts = stmts[:-1]
+                self._replace_node(ret_node, ret_node.copy(statements=[*stmts, ret_stmt]), subgraph, self.parent_graph)
             else:
                 # we will have to create a new node and act as the successor of ret_node
                 new_ret_node = Block(self._next_block_addr(), 0, statements=[ret_stmt])
                 if ret_node.statements and isinstance(ret_node.statements[-1], ConditionalJump):
                     cond_jump = ret_node.statements[-1]
-                    if isinstance(cond_jump.true_target, Const) and cond_jump.true_target.value == frontier_node.addr:
+                    if isinstance(cond_jump.true_target, Const) and cond_jump.true_target.value == frontier_addr:
                         _, cond_jump = cond_jump.replace(
                             cond_jump.true_target, Const(None, new_ret_node.addr, self.project.arch.bits)
                         )
                     assert isinstance(cond_jump, ConditionalJump)
-                    if isinstance(cond_jump.false_target, Const) and cond_jump.false_target.value == frontier_node.addr:
+                    if isinstance(cond_jump.false_target, Const) and cond_jump.false_target.value == frontier_addr:
                         _, cond_jump = cond_jump.replace(
                             cond_jump.false_target, Const(None, new_ret_node.addr, self.project.arch.bits)
                         )
-                    ret_node.statements[-1] = cond_jump
+                    ret_node = self._replace_node(
+                        ret_node, with_statement(ret_node, -1, cond_jump), subgraph, self.parent_graph
+                    )
                     subgraph.add_edge(ret_node, new_ret_node)
 
         if frontier:
@@ -342,37 +361,41 @@ class Outliner(Analysis):
                     )
                     dispatcher_node = Block(dispatcher_node_addr[0], 0, statements=[stmt], idx=dispatcher_node_addr[1])
                     self.parent_graph.add_edge(parent, dispatcher_node)
-                    self.parent_graph.add_edge(dispatcher_node, node_dict[jump_target])
+                    self.parent_graph.add_edge(dispatcher_node, self.nodes_dict[jump_target])
 
                     self._update_phi_stmts(
-                        node_dict[jump_target],
+                        self.nodes_dict[jump_target],
+                        subgraph,
                         collapsed_loc=(dispatcher_node.addr, dispatcher_node.idx),
                         ret_vvar=ret_exprs[0] if ret_exprs else None,
                     )
 
                     parent = dispatcher_node
 
-                self.parent_graph.add_edge(parent, node_dict[last_retval_to_target_item[1]])
+                self.parent_graph.add_edge(parent, self.nodes_dict[last_retval_to_target_item[1]])
                 self._update_phi_stmts(
-                    node_dict[last_retval_to_target_item[1]],
+                    self.nodes_dict[last_retval_to_target_item[1]],
+                    subgraph,
                     collapsed_loc=(parent.addr, parent.idx),
                     ret_vvar=ret_exprs[0] if ret_exprs else None,
                 )
 
             else:
-                (frontier_node,) = frontier
+                frontier_node = self.nodes_dict[(frontier[0].addr, frontier[0].idx)]
                 self.parent_graph.add_edge(new_src_node, frontier_node)
                 self._update_phi_stmts(
                     frontier_node,
+                    subgraph,
                     collapsed_loc=(new_src_node.addr, new_src_node.idx),
                     ret_vvar=ret_exprs[0] if ret_exprs else None,
                 )
 
+        src_stmts = [*head_phis, call_stmt]
         if ret_exprs:
             if len(ret_exprs) > 1:
                 self.dropped_return_values = len(ret_exprs) - 1
                 _l.error("Outlined region seems to have multiple return values. Can't represent this correctly.")
-            replace_statement(new_src_node, call_stmt, call_stmt.copy_with(dst=ret_exprs[0]))
+            src_stmts[-1] = call_stmt.copy_with(dst=ret_exprs[0])
 
         if self.closed:
             # the callee kept the region's returns; the caller returns what it returned,
@@ -388,9 +411,12 @@ class Outliner(Analysis):
             )
             if ret_bits is not None:
                 call_expr = Call(None, call_expr.target, args=call_expr.args, bits=ret_bits, ins_addr=src_node.addr)
-                new_src_node.statements = [*head_phis, Return(None, [call_expr], ins_addr=src_node.addr)]
+                src_stmts = [*head_phis, Return(None, [call_expr], ins_addr=src_node.addr)]
             else:
-                new_src_node.statements.append(Return(None, [], ins_addr=src_node.addr))
+                src_stmts.append(Return(None, [], ins_addr=src_node.addr))
+        # the node is not in the graph if the region is closed and has no predecessor
+        if new_src_node in self.parent_graph:
+            replace_nodes_in_place(self.parent_graph, {new_src_node: new_src_node.copy(statements=src_stmts)})
 
         return callee_func, subgraph, callee_arg_vvars
 
@@ -411,6 +437,7 @@ class Outliner(Analysis):
         subgraph.add_edge(entry_block, head)
         entry_loc = entry_block.addr, entry_block.idx
         inside = {(node.addr, node.idx) for node in back_preds}
+        new_stmts = list(head.statements)
         for i, stmt in enumerate(head.statements):
             if not is_phi_assignment(stmt):
                 continue
@@ -437,10 +464,12 @@ class Outliner(Analysis):
                 )
                 caller_phis.append(Assignment(None, value, Phi(None, stmt.src.bits, out_pairs), ins_addr=head.addr))
             new_phi = Phi(stmt.src.idx, stmt.src.bits, [*in_pairs, (entry_loc, value)], **stmt.src.tags)
-            head.statements[i] = Assignment(stmt.idx, stmt.dst, new_phi, **stmt.tags)
+            new_stmts[i] = Assignment(stmt.idx, stmt.dst, new_phi, **stmt.tags)
+        self._replace_node(head, head.copy(statements=new_stmts), subgraph)
         return entry_block
 
-    def _update_phi_stmts(self, block: Block, collapsed_loc=None, ret_vvar=None):
+    def _update_phi_stmts(self, block: Block, subgraph: networkx.DiGraph, collapsed_loc=None, ret_vvar=None):
+        new_stmts = list(block.statements)
         srcs = list(self.parent_graph.predecessors(block))
         src_addrs = [(src.addr, src.idx) for src in srcs]
         for i, stmt in enumerate(block.statements):
@@ -473,7 +502,9 @@ class Outliner(Analysis):
             # else:  several new predecessors at once; nothing here knows which arm reaches which
             if new_src_and_vvars is not None:
                 new_phi = Phi(stmt.src.idx, stmt.src.bits, new_src_and_vvars, **stmt.src.tags)
-                block.statements[i] = Assignment(stmt.idx, stmt.dst, new_phi, **stmt.tags)
+                new_stmts[i] = Assignment(stmt.idx, stmt.dst, new_phi, **stmt.tags)
+        if not same_statements(new_stmts, block.statements):
+            self._replace_node(block, block.copy(statements=new_stmts), self.parent_graph, subgraph)
 
     @staticmethod
     def _node_addr_to_str(addr: tuple[int, int]) -> str:

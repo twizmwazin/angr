@@ -114,5 +114,4 @@ class StrArgumentSimplifier(OptimizationPass, SRDAMixin):
 
     def _analyze(self, cache=None):
         walker = CallRewriter(self.replace_call)
-        for block in self._graph.nodes:
-            walker.walk(block)
+        self._update_blocks({block: walker.walk(block) for block in self._graph.nodes})

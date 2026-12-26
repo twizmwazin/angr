@@ -434,8 +434,9 @@ fn run<'py>(
             Current::Rebuilt(s) => new_statements.append(Bound::new(py, s)?)?,
         }
     }
-    let new_block = block.call_method0(intern!(py, "copy"))?;
-    new_block.setattr(intern!(py, "statements"), new_statements)?;
+    let kwargs = PyDict::new(py);
+    kwargs.set_item(intern!(py, "statements"), new_statements)?;
+    let new_block = block.call_method(intern!(py, "copy"), (), Some(&kwargs))?;
     Ok(PyTuple::new(
         py,
         [PyBool::new(py, true).to_owned().into_any(), new_block],

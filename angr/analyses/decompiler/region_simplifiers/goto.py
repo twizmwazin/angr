@@ -14,6 +14,7 @@ from angr.analyses.decompiler.structurer_nodes import (
     MultiNode,
     SequenceNode,
 )
+from angr.analyses.decompiler.utils import replace_child_node
 
 from .node_address_finder import NodeAddressFinder
 
@@ -75,7 +76,7 @@ class GotoSimplifier(SequenceWalker):
         """
 
         for n0, n1 in zip(node.nodes, [*node.nodes[1:], successor]):
-            self._handle(n0, successor=n1)
+            self._handle(n0, parent=node, successor=n1)
 
     def _handle_codenode(self, node, successor=None, **kwargs):
         """
@@ -84,7 +85,7 @@ class GotoSimplifier(SequenceWalker):
         :return:
         """
 
-        self._handle(node.node, successor=successor)
+        self._handle(node.node, parent=node, successor=successor)
 
     def _handle_conditionnode(self, node, successor=None, **kwargs):
         """
@@ -95,15 +96,15 @@ class GotoSimplifier(SequenceWalker):
         """
 
         if node.true_node is not None:
-            self._handle(node.true_node, successor=successor)
+            self._handle(node.true_node, parent=node, successor=successor)
         if node.false_node is not None:
-            self._handle(node.false_node, successor=successor)
+            self._handle(node.false_node, parent=node, successor=successor)
 
     def _handle_cascadingconditionnode(self, node: CascadingConditionNode, successor=None, **kwargs):
         for _, child_node in node.condition_and_nodes:
-            self._handle(child_node, successor=successor)
+            self._handle(child_node, parent=node, successor=successor)
         if node.else_node is not None:
-            self._handle(node.else_node, successor=successor)
+            self._handle(node.else_node, parent=node, successor=successor)
 
     def _handle_loopnode(self, node, successor=None, **kwargs):
         """
@@ -115,6 +116,7 @@ class GotoSimplifier(SequenceWalker):
 
         self._handle(
             node.sequence_node,
+            parent=node,
             successor=node,  # the end of a loop always jumps to the beginning of its body
         )
 
@@ -126,9 +128,9 @@ class GotoSimplifier(SequenceWalker):
         """
 
         for n0, n1 in zip(node.nodes, [*node.nodes[1:], successor]):
-            self._handle(n0, successor=n1)
+            self._handle(n0, parent=node, successor=n1)
 
-    def _handle_block(self, block, successor=None, **kwargs):  # pylint:disable=no-self-use
+    def _handle_block(self, block, parent=None, successor=None, **kwargs):  # pylint:disable=no-self-use
         """
         This will also record irreducible gotos into the kb if found.
 
@@ -155,7 +157,7 @@ class GotoSimplifier(SequenceWalker):
 
                 if can_remove:
                     # we can remove this statement
-                    block.statements = block.statements[:-1]
+                    replace_child_node(parent, block, block.copy(statements=block.statements[:-1]))
         # if {goto label_1;} else {goto label_2;}
         elif isinstance(last_stmt, ailment.Stmt.ConditionalJump):
             if (

@@ -29,16 +29,18 @@ class CallStatementRewriter(OptimizationPass):
         return True, None
 
     def _analyze(self, cache=None):
-        changed = False
+        updates = {}
 
         for block in self._graph.nodes:
-            for idx in range(len(block.statements)):  # pylint:disable=consider-using-enumerate
-                stmt = block.statements[idx]
+            new_stmts = list(block.statements)
+            changed = False
+            for idx, stmt in enumerate(block.statements):
                 if isinstance(stmt, SideEffectStatement) and stmt.ret_expr is not None and stmt.fp_ret_expr is None:
                     src = stmt.expr.copy()
-                    new_stmt = Assignment(stmt.idx, stmt.ret_expr, src, **stmt.tags)
-                    block.statements[idx] = new_stmt
+                    new_stmts[idx] = Assignment(stmt.idx, stmt.ret_expr, src, **stmt.tags)
                     changed = True
+            if changed:
+                updates[block] = block.copy(statements=new_stmts)
 
-        if changed:
+        if self._update_blocks(updates):
             self.out_graph = self._graph

@@ -105,6 +105,11 @@ class SwitchReusedEntryRewriter(OptimizationPass):
             sorted_pred_nodes = sorted(pred_nodes, key=lambda x: (x.addr, x.idx))
 
             for head_node in sorted_pred_nodes[1:]:
+                # an earlier iteration may have replaced the blocks
+                head_node = self._get_block(head_node.addr, idx=head_node.idx)
+                entry_node = self._get_block(entry_node.addr, idx=entry_node.idx)
+                assert head_node is not None and entry_node is not None
+
                 # create the new goto node
                 goto_stmt = Jump(
                     self.manager.next_atom(),
@@ -128,7 +133,9 @@ class SwitchReusedEntryRewriter(OptimizationPass):
                     out_graph = self._graph
                 out_graph.remove_edge(head_node, entry_node)
                 out_graph.add_edge(head_node, goto_node)
-                update_jump_target_idx(head_node, entry_node.addr, entry_node.idx, goto_node.idx)
+                new_head_node = update_jump_target_idx(head_node, entry_node.addr, entry_node.idx, goto_node.idx)
+                if new_head_node is not None:
+                    self._update_blocks({head_node: new_head_node})
                 # we are virtualizing these edges, so we don't need to add the edge from goto_node to the entry_node
 
         self.out_graph = out_graph

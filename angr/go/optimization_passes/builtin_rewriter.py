@@ -51,12 +51,21 @@ from angr.go.sim_type import (
     GoSimTypeTuple,
 )
 from angr.go.utils.copies import copy_roots
-from angr.go.utils.graph import conditional_pred, is_jump_only, leads_to, skip_jumps
+from angr.go.utils.graph import (
+    conditional_pred,
+    current_block,
+    is_jump_only,
+    leads_to,
+    replace_block_statements,
+    replace_blocks,
+    rewrite_blocks,
+    skip_jumps,
+)
 from angr.go.utils.multiword import extract_piece, multiword_vvars
 from angr.go.utils.names import call_target_name
 from angr.go.utils.types import go_type_at, go_type_name_at
 from angr.sim_type import SimStruct, SimType, SimTypeFunction, SimTypePointer
-from angr.utils.ail import find_call
+from angr.utils.ail import find_call, same_statements, with_statement
 from angr.utils.go_runtime import normalize_go_func_name
 
 from .errors_folder import ErrorsFolder
@@ -471,7 +480,8 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             cmps += StringSwitchFlattener(self).flatten()
         rewriter = _BuiltinRewriter(self)
         for block in list(self._graph.nodes):
-            rewriter.walk(block)
+            # one at a time: rewriting a call reads other blocks, which must be rewritten already
+            replace_blocks(self, {block: rewriter.walk(block)})
         folded = self._fold_returns()
         dropped = self._drop_unused_call_results()
         if errors_folded or touched or cmps or rewriter.changed or folded or dropped:
@@ -494,11 +504,14 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         return counter.counts
 
     def _drop_dead_defs(self, blocks: list[Block]) -> None:
-        """Drop side-effect-free assignments in ``blocks`` whose variable is no longer used anywhere."""
+        """Drop side-effect-free assignments in ``blocks`` whose variable is no longer used anywhere.
+        ``blocks`` may name blocks that were replaced or removed since."""
         while True:
             counts = self._use_counts()
-            dropped = False
-            for block in blocks:
+            updates: dict[Block, Block] = {}
+            for block in dict.fromkeys(current_block(self, b) for b in blocks):
+                if block not in self._graph:
+                    continue
                 kept = []
                 for stmt in block.statements:
                     if (
@@ -513,18 +526,18 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                         and not isinstance(stmt.src, (Call, Phi))
                         and counts[stmt.dst.varid] <= 1
                     ):
-                        dropped = True
                         continue
                     kept.append(stmt)
                 if len(kept) != len(block.statements):
-                    block.statements = kept
-            if not dropped:
+                    updates[block] = block.copy(statements=kept)
+            if not updates:
                 return
+            replace_blocks(self, updates)
 
     def _drop_unused_call_results(self) -> bool:
         """``v = f(...)`` with ``v`` never read becomes the call statement ``f(...)``."""
         counts = self._use_counts()
-        changed = False
+        updates: dict[Block, Block] = {}
         for block in self._graph.nodes:
             for i, stmt in enumerate(block.statements):
                 if not (
@@ -541,15 +554,17 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                 if uses <= 0:
                     # the code generator reads render tags off the statement
                     tags = {**stmt.tags, **{k: v for k, v in stmt.src.tags.items() if k.startswith("go_")}}
-                    block.statements[i] = SideEffectStatement(stmt.idx, stmt.src, **tags)
-                    changed = True
-        return changed
+                    new_stmt = SideEffectStatement(stmt.idx, stmt.src, **tags)
+                    updates[block] = with_statement(updates.get(block, block), i, new_stmt)
+        replace_blocks(self, updates)
+        return bool(updates)
 
     def _fold_returns(self) -> bool:
         """``v = f(...)`` followed only by ``return v`` becomes ``return f(...)``."""
         counts = None
         folded = False
         for block in list(self._graph.nodes):
+            block = current_block(self, block)
             if not block.statements or block not in self._graph:
                 continue
             last = block.statements[-1]
@@ -578,7 +593,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             counts = counts if counts is not None else self._use_counts()
             if counts[last.dst.varid] != 2:
                 continue
-            block.statements = [*block.statements[:-1], Return(ret.idx, [src], **ret.tags)]
+            replace_blocks(self, {block: with_statement(block, -1, Return(ret.idx, [src], **ret.tags))})
             for dead in [*chain, ret_block]:
                 self._graph.remove_node(dead)
                 self._block_by_addr_and_idx.pop((dead.addr, dead.idx), None)
@@ -638,8 +653,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                             stmts[j] = None
                         break
             if changed:
-                block.statements = [st for st in stmts if st is not None]
-                touched.append(block)
+                touched.append(replace_block_statements(self, block, [st for st in stmts if st is not None]))
         return touched
 
     def _log_call(self, call: Call) -> Call | None:
@@ -1556,6 +1570,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
     def _fold_growslice(self) -> list[Block]:
         touched: list[Block] = []
         for block in list(self._graph.nodes):
+            block = current_block(self, block)
             if block not in self._graph:
                 continue
             growth = self._match_growslice(block)
@@ -1571,9 +1586,10 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                 and isinstance(stmt.expr, Call)
                 and self.callee_name(stmt.expr) in _GROWSLICE_NAMES
             ):
-                stmt = self._bind_stack_result(block, stmt)
-                if stmt is None:
+                bound = self._bind_stack_result(block, stmt)
+                if bound is None:
                     return None
+                block, stmt = bound
             inserted = _inserted_call(stmt)
             if inserted is not None and self.callee_name(inserted[0]) in _GROWSLICE_NAMES:
                 # ABI0: the result lands inside a larger stack region
@@ -1650,10 +1666,11 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                 self.values.aliases.pop(dst.varid, None)
         return g
 
-    def _bind_stack_result(self, block: Block, stmt: SideEffectStatement) -> Assignment | None:
+    def _bind_stack_result(self, block: Block, stmt: SideEffectStatement) -> tuple[Block, Assignment] | None:
         """
         ABI0: a growslice whose result SSA left unbound (the callee writes it into the caller's frame) is read back
         right after the call from a stack variable nothing defines; that variable is the call's result.
+        Returns the block now in the graph in place of ``block``, and the statement binding the variable.
         """
         size = self._slice_bits // 8
         succs = list(self._graph.successors(block))
@@ -1686,9 +1703,9 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         if found is None:
             return None
         bound = Assignment(stmt.idx, found, stmt.expr, **stmt.tags)
-        block.statements = [bound if st is stmt else st for st in block.statements]
+        block = replace_block_statements(self, block, [bound if st is stmt else st for st in block.statements])
         self.values.defs[found.varid] = stmt.expr
-        return bound
+        return block, bound
 
     def _result_words(self, dst: VirtualVariable, roff: int = 0) -> dict[int, list[Expression]]:
         """
@@ -2434,7 +2451,18 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                 phis[stmt.dst.varid] = (stmt.dst, stmt.src)
         return phis
 
+    def _refresh_growth(self, g: _Growth) -> None:
+        """Point ``g`` at the blocks that are in the graph after an edit."""
+        g.block, g.post_grow = current_block(self, g.block), current_block(self, g.post_grow)
+        if g.join is not None:
+            g.join = current_block(self, g.join)
+        g.arms = [
+            (current_block(self, cond), current_block(self, other), current_block(self, pre_join))
+            for cond, other, pre_join in g.arms
+        ]
+
     def _apply_append(self, g: _Growth) -> list[Block]:
+        """Returns the blocks involved, as keys for ``_drop_dead_defs``: later edits may have replaced them."""
         call = g.call
         s = g.base.value(self.manager, self.project.arch, self._slice_bits // 8, call.tags)
         if s is None:
@@ -2462,10 +2490,11 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         if isinstance(g.call_stmt.src, Insert):
             ins = g.call_stmt.src
             src = Insert(ins.idx, ins.base, ins.offset, new_call, ins.endness, **ins.tags)
-        g.block.statements = [
+        new_stmts = [
             Assignment(stmt.idx, g.call_stmt.dst, src, **stmt.tags) if stmt is g.call_stmt else stmt
             for stmt in g.block.statements
         ]
+        g.block = replace_block_statements(self, g.block, new_stmts)
         touched = [g.block]
         # the copies on the grow path feed phis whose users (the element stores) go away
         blk = g.block
@@ -2477,12 +2506,17 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             touched.append(blk)
         self._len_word_copies(g, touched)
         store_ids = {id(st) for st in g.stores}
-        for other_block in list(self._graph.nodes):
-            if any(id(st) in store_ids for st in other_block.statements):
-                other_block.statements = [st for st in other_block.statements if id(st) not in store_ids]
+        updates: dict[Block, Block] = {}
+        for other_block in self._graph.nodes:
+            kept = [st for st in other_block.statements if id(st) not in store_ids]
+            if len(kept) != len(other_block.statements):
+                updates[other_block] = other_block.copy(statements=kept)
                 touched.append(other_block)
+        replace_blocks(self, updates)
+        self._refresh_growth(g)
         if g.join is not None:
             touched += self._collapse_diamond(g)
+            self._refresh_growth(g)
         if g.base.addr is not None:
             touched += self._fold_header_writeback(g)
         l.debug("Folded growslice at %#x of %s into append", g.block.addr, self._func.name)
@@ -2519,6 +2553,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             len_word = Extract(self.manager.next_atom(), ws * 8, dst, at, self.project.arch.memory_endness, **dst.tags)
         else:
             return
+        updates: dict[Block, Block] = {}
         for block in blocks:
             new_stmts = []
             for stmt in block.statements:
@@ -2532,7 +2567,9 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                 ):
                     stmt = Assignment(stmt.idx, stmt.dst, len_word, **stmt.tags)
                 new_stmts.append(stmt)
-            block.statements = new_stmts
+            if not same_statements(new_stmts, block.statements):
+                updates[block] = block.copy(statements=new_stmts)
+        replace_blocks(self, updates)
 
     def _array_slice(self, g: _Growth, s: Expression) -> Expression:
         """A constant header over an array (``&arr``/``new([N]T)``, len, cap) is the slicing ``arr[:len]``."""
@@ -2553,7 +2590,8 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         """The grow path is now the only path: append itself decides whether to grow."""
         gone = set()
         for cond, other, pre_join in g.arms:
-            self.remove_jump_target(cond, other.addr, other.idx)
+            # an earlier arm may have the same condition block
+            self.remove_jump_target(current_block(self, cond), other.addr, other.idx)
             gone.add((pre_join.addr, pre_join.idx))
             dead = other
             while dead is not g.join and dead in self._graph and self._graph.in_degree(dead) == 0:
@@ -2584,11 +2622,9 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                     phi = Phi(stmt.src.idx, stmt.src.bits, entries, **stmt.src.tags)
                     stmt = Assignment(stmt.idx, stmt.dst, phi, **stmt.tags)
             new_stmts.append(stmt)
-        join.statements = new_stmts
+        replace_block_statements(self, join, new_stmts)
         if replacements:
-            subst = _VVarSubstituter(replacements)
-            for blk in self._graph.nodes:
-                subst.walk(blk)
+            rewrite_blocks(self, _VVarSubstituter(replacements))
         return [cond for cond, _, _ in g.arms] + [g.join]
 
     def _fold_header_writeback(self, g: _Growth) -> list[Block]:
@@ -2633,13 +2669,16 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             **last.tags,
         )
         dropped = {id(st) for _, st in found.values()}
-        touched = []
-        for block, _ in found.values():
-            block.statements = [
-                wide if st is last else st for st in block.statements if st is last or id(st) not in dropped
-            ]
-            touched.append(block)
-        return touched
+        updates = {
+            block: block.copy(
+                statements=[
+                    wide if st is last else st for st in block.statements if st is last or id(st) not in dropped
+                ]
+            )
+            for block, _ in found.values()
+        }
+        replace_blocks(self, updates)
+        return list(updates)
 
     def _chain(self, g: _Growth) -> list[Block]:
         """The call block, its straight-line successors up to the join, the join and its straight-line successors."""
@@ -2670,6 +2709,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
     def _fold_move_slice(self) -> list[Block]:
         touched: list[Block] = []
         for block in list(self._graph.nodes):
+            block = current_block(self, block)
             if block not in self._graph:
                 continue
             calls = [st for st in block.statements if find_call(st) is not None]
@@ -2751,11 +2791,9 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                             stmt.idx, stmt.dst, Phi(stmt.src.idx, stmt.src.bits, entries, **stmt.src.tags), **stmt.tags
                         )
                 new_stmts.append(stmt)
-            join.statements = new_stmts
+            replace_block_statements(self, join, new_stmts)
             if replacements:
-                subst = _VVarSubstituter(replacements)
-                for blk in self._graph.nodes:
-                    subst.walk(blk)
+                rewrite_blocks(self, _VVarSubstituter(replacements))
             touched += [cond_block, join]
             l.debug("Dropped %s at %#x of %s", name, block.addr, self._func.name)
         return touched
@@ -2774,6 +2812,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             if isinstance(stmt, (Assignment, SideEffectStatement)) and find_call(stmt) is not None
         ]
         for block, stmt in candidates:
+            block = current_block(self, block)
             call = stmt.src if isinstance(stmt, Assignment) else stmt.expr
             if not isinstance(call, Call) or block not in self._graph or stmt not in block.statements:
                 continue
@@ -2939,14 +2978,13 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         tags = {k: v for k, v in stmt.tags.items() if not k.startswith("go_")}
         assign = Call(self.manager.next_atom(), "mapassign", [m, key, value], bits=None, go_render="assign", **tags)
         new_stmt = SideEffectStatement(stmt.idx, assign, **dict(assign.tags))
-        block.statements = [new_stmt if st is stmt else st for st in block.statements]
         dropped = {id(st) for _, st, _ in stores}
-        touched = [block]
-        for blk, _, _ in stores:
-            blk.statements = [st for st in blk.statements if id(st) not in dropped]
-            if blk not in touched:
-                touched.append(blk)
-        return touched
+        updates = {
+            blk: blk.copy(statements=[new_stmt if st is stmt else st for st in blk.statements if id(st) not in dropped])
+            for blk in (block, *(blk for blk, _, _ in stores))
+        }
+        replace_blocks(self, updates)
+        return list(updates)
 
     def _map_value(self, elem_name: str, size: int, pieces: list[tuple[int, Expression]]) -> Expression:
         ws = self.project.arch.bytes
@@ -3016,18 +3054,16 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             )
         else:
             result = val
-        block.statements = [
-            SideEffectStatement(stmt.idx, index, ret_expr=result, **dict(index.tags)) if st is stmt else st
-            for st in block.statements
-        ]
+        new_stmt = SideEffectStatement(stmt.idx, index, ret_expr=result, **dict(index.tags))
+        block = replace_block_statements(self, block, [new_stmt if st is stmt else st for st in block.statements])
         rewriter = _SlotLoadRewriter(self, slot, val, elem_size)
-        touched = [block]
+        updates: dict[Block, Block] = {}
         for blk in self._graph.nodes:
-            rewriter.walk(blk)
-            if rewriter.changed and blk not in touched:
-                touched.append(blk)
-            rewriter.changed = False
-        return touched
+            new_blk = rewriter.walk(blk)
+            if new_blk is not blk:
+                updates[blk] = new_blk
+        replace_blocks(self, updates)
+        return [block, *updates]
 
     def _count_slot_loads(self, slot: VirtualVariable, elem_size: int) -> int:
         counter = _SlotLoadCounter(self, slot, elem_size)

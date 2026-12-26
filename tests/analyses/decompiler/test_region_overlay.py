@@ -261,6 +261,36 @@ class TestRegionOverlayLifecycle(unittest.TestCase):
         assert (n[3], n[5]) not in edge_set(mgr.root.view())
         assert g.has_edge(n[3], n[5])
 
+    def test_replace_node_in_place(self):
+        g, n = diamond()
+        g.add_edge(n[2], n[2])
+        mgr = OverlayManager(g)
+        mgr.root.head = n[1]
+        sub = mgr.root.create_subregion(n[2], [n[2], n[3], n[4], n[5]], cyclic=False)
+        nodes, edges = list(g.nodes), list(g.edges(data=True))
+        sub.view()  # fill the view cache
+
+        chk = mgr.checkpoint()
+        new = Node(2)
+        sub.replace_node_in_place(n[2], new)
+
+        # the new node has the position, the edges (with the self loop), and the owner of the old node
+        renamed = {n[2]: new}
+        assert list(g.nodes) == [renamed.get(x, x) for x in nodes]
+        assert list(g.edges(data=True)) == [(renamed.get(u, u), renamed.get(v, v), d) for u, v, d in edges]
+        assert sub.head is new
+        assert new in sub.members and n[2] not in sub.members
+        assert mgr.owner_of(new) is sub and mgr.owner_of(n[2]) is None
+        assert set(sub.view().nodes) == {new, n[3], n[4], n[5]}
+        assert (n[1], sub) in edge_set(mgr.root.view())
+
+        mgr.rollback(chk)
+        assert list(g.nodes) == nodes
+        assert list(g.edges(data=True)) == edges
+        assert sub.head is n[2]
+        assert mgr.owner_of(n[2]) is sub and mgr.owner_of(new) is None
+        assert set(sub.view().nodes) == {n[2], n[3], n[4], n[5]}
+
     def test_undo_rollback(self):
         g, n = diamond()
         mgr = OverlayManager(g)

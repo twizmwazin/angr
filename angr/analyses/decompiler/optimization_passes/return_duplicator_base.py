@@ -14,6 +14,7 @@ from angr.analyses.decompiler.region_overlay import RegionOverlay
 from angr.analyses.decompiler.structurer_nodes import ConditionNode, MultiNode
 from angr.analyses.decompiler.utils import calls_in_graph, remove_labels, to_ail_supergraph, update_jump_target_idx
 from angr.utils.ail import has_call, is_phi_assignment
+from angr.utils.graph import replace_nodes_in_place
 from angr.utils.ssa import remove_phi_sources_of_predecessor
 
 _l = logging.getLogger(name=__name__)
@@ -28,7 +29,6 @@ class FreshVirtualVariableRewriter(AILBlockRewriter):
         super().__init__()
         self.vvar_idx = vvar_id_start
         self.vvar_mapping = vvar_mapping
-        self.new_block = None
 
     def _handle_Assignment(self, stmt_idx: int, stmt: Assignment, block: Block | None):
         new_stmt = super()._handle_Assignment(stmt_idx, stmt, block)
@@ -97,6 +97,8 @@ class ReturnDuplicatorBase:
         self._ri: RegionIdentifier | None = ri
         self.vvar_id_start = vvar_id_start
         self._max_func_blocks = max_func_blocks
+        # the current version of each block that was replaced in the graph, by block address and index
+        self._replaced_blocks: dict[tuple[int, int | None], Block] = {}
 
     def next_node_idx(self, addr: int, graph: networkx.DiGraph) -> int:
         # skip indices that other passes (e.g. SSA edge splitting) already gave to blocks at this address: a copy with
@@ -136,6 +138,7 @@ class ReturnDuplicatorBase:
         The return value is True if the graph was changed.
         """
         graph_changed = False
+        self._replaced_blocks = {}
         endnode_regions = self._find_endnode_regions(graph)
 
         if self._minimize_copies_for_regions:
@@ -144,6 +147,7 @@ class ReturnDuplicatorBase:
             endnode_regions = self._copy_connected_edge_components(endnode_regions, graph)
 
         for region_head, (in_edges, region) in endnode_regions.items():
+            region_head, in_edges = self._refresh_region(region_head, in_edges, region)
             is_single_const_ret_region = self._is_simple_return_graph(region)
             dup_pred_nodes = []
             # duplicate the entire region if at least (N-2) in-edges for the region head is deemed should be duplicated.
@@ -167,6 +171,7 @@ class ReturnDuplicatorBase:
                     self._copy_region([pred_node], region_head, region, graph)
                     graph_changed = True
 
+            region_head, _ = self._refresh_region(region_head, [], region)
             if region_head in graph and graph.in_degree(region_head) == 0:
                 graph.remove_nodes_from(region)
                 graph_changed = True
@@ -226,36 +231,62 @@ class ReturnDuplicatorBase:
 
         return end_node_regions
 
+    def _replace_block(self, graph: networkx.DiGraph, old_block: Block, new_block: Block) -> None:
+        if new_block is not old_block:
+            replace_nodes_in_place(graph, {old_block: new_block})
+            self._replaced_blocks[(old_block.addr, old_block.idx)] = new_block
+
+    def _current_block(self, block: Block) -> Block:
+        return self._replaced_blocks.get((block.addr, block.idx), block)
+
+    def _refresh_region(
+        self, region_head: Block, in_edges: list[tuple[Block, Block]], region: networkx.DiGraph
+    ) -> tuple[Block, list[tuple[Block, Block]]]:
+        """
+        Copying a region replaces blocks in the graph. Update ``region`` to the blocks that are in the graph now, and
+        return the current region head and in-edges.
+        """
+        replace_nodes_in_place(region, {node: self._current_block(node) for node in region})
+        return self._current_block(region_head), [
+            (self._current_block(src), self._current_block(dst)) for src, dst in in_edges
+        ]
+
     def _copy_region(self, pred_nodes: list[Block], region_head, region, graph):
+        region_head, _ = self._refresh_region(region_head, [], region)
         # copy the entire return region
         copies: dict[Block, Block] = {}
         queue: list[tuple[Block, Block]] = [(pred_node, region_head) for pred_node in pred_nodes]
         vvar_mapping: dict[int, int] = {}
         while queue:
             pred, node = queue.pop(0)
+            pred = self._current_block(pred)
             if node in copies:
-                node_copy = copies[node]
+                node_copy = self._current_block(copies[node])
             else:
                 node_copy = node.deep_copy(self._manager)
                 if node is region_head:
                     node_copy = self._copy_node_and_update_phi_variables(node_copy, pred)
                 node_copy = self._use_fresh_virtual_variables(node_copy, vvar_mapping)
-                node_copy.idx = self.next_node_idx(node.addr, graph)
-                self._fix_copied_node_labels(node_copy)
+                node_copy = node_copy.copy_with(idx=self.next_node_idx(node.addr, graph))
+                node_copy = self._fix_copied_node_labels(node_copy)
                 copies[node] = node_copy
 
             # modify Jump.target_idx and ConditionalJump.{true,false}_target_idx accordingly
             graph.add_edge(pred, node_copy)
-            update_jump_target_idx(pred, node_copy.addr, None, node_copy.idx)
+            new_pred = update_jump_target_idx(pred, node_copy.addr, None, node_copy.idx)
+            if new_pred is not None:
+                self._replace_block(graph, pred, new_pred)
 
             for succ in region.successors(node):
                 queue.append((node_copy, succ))
 
         for pred_node in pred_nodes:
             # delete the old edge to the return node
-            graph.remove_edge(pred_node, region_head)
+            graph.remove_edge(self._current_block(pred_node), region_head)
             # update phi variables at the beginning of region_head
-            self._update_phi_variables_after_removing_predecessor(region_head, pred_node)
+            new_region_head = remove_phi_sources_of_predecessor(region_head, pred_node)
+            self._replace_block(graph, region_head, new_region_head)
+            region_head = new_region_head
 
     @staticmethod
     def _copy_node_and_update_phi_variables(node: Block, pred: Block) -> Block:
@@ -282,22 +313,19 @@ class ReturnDuplicatorBase:
 
         return Block(node.addr, node.original_size, statements=stmts, idx=node.idx)
 
-    @staticmethod
-    def _update_phi_variables_after_removing_predecessor(node: Block, pred: Block) -> None:
-        remove_phi_sources_of_predecessor(node, pred)
-
     def _use_fresh_virtual_variables(self, node: Block, vvar_map: dict[int, int]) -> Block:
         rewriter = FreshVirtualVariableRewriter(self.vvar_id_start, vvar_map)
-        rewriter.walk(node)
+        new_node = rewriter.walk(node)
         self.vvar_id_start = rewriter.vvar_idx + 1
-        return rewriter.new_block if rewriter.new_block is not None else node
+        return new_node
 
     def _copy_connected_edge_components(
         self, endnode_regions: dict[Any, tuple[list[tuple[Any, Any]], networkx.DiGraph]], graph: networkx.DiGraph
     ):
         updated_regions = endnode_regions.copy()
         all_region_block_addrs: list[set[int]] | None = None
-        for region_head, (in_edges, region) in endnode_regions.items():
+        for old_region_head, (in_edges, region) in endnode_regions.items():
+            region_head, in_edges = self._refresh_region(old_region_head, in_edges, region)
             is_single_const_ret_region = self._is_simple_return_graph(region)
             pred_nodes = [src for src, _ in in_edges]
             pred_subgraph = networkx.subgraph(graph, pred_nodes)
@@ -338,6 +366,7 @@ class ReturnDuplicatorBase:
             new_in_edges = in_edges
             for nodes in duplicatable_components:
                 self._copy_region(nodes, region_head, region, graph)
+                region_head, _ = self._refresh_region(region_head, [], region)
                 if region_head in graph and graph.in_degree(region_head) == 0:
                     graph.remove_nodes_from(region)
 
@@ -345,9 +374,9 @@ class ReturnDuplicatorBase:
                 new_in_edges = [edge for edge in new_in_edges if edge[0] not in nodes]
 
             if not new_in_edges:
-                del updated_regions[region_head]
+                del updated_regions[old_region_head]
             else:
-                updated_regions[region_head] = new_in_edges, region
+                updated_regions[old_region_head] = new_in_edges, region
 
         return updated_regions
 
@@ -591,9 +620,9 @@ class ReturnDuplicatorBase:
         return all_region_block_sets
 
     @staticmethod
-    def _fix_copied_node_labels(block: Block):
-        for i in range(len(block.statements)):  # pylint:disable=consider-using-enumerate
-            stmt = block.statements[i]
+    def _fix_copied_node_labels(block: Block) -> Block:
+        stmts = list(block.statements)
+        for i, stmt in enumerate(block.statements):
             if isinstance(stmt, Label):
                 # fix the default name by suffixing it with the new block ID
                 new_name = stmt.name or f"Label_{stmt.tags['ins_addr']:x}"
@@ -604,7 +633,8 @@ class ReturnDuplicatorBase:
                     new_name = stmt.name
                 new_name += f"__{block.idx}"
 
-                block.statements[i] = Label(stmt.idx, new_name, **(stmt.tags | {"block_idx": block.idx}))
+                stmts[i] = Label(stmt.idx, new_name, **(stmt.tags | {"block_idx": block.idx}))
+        return block.copy(statements=stmts)
 
     @staticmethod
     def unwrap_conv(expr):

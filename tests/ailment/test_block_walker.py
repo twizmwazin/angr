@@ -86,7 +86,7 @@ def test_block_rewriter_rebuilds_rust_ail_expression_containers():
     dst = VirtualVariable(5, 2, 32, VirtualVariableCategory.REGISTER, 16)
     block = Block(0x400010, 0, statements=[Assignment(6, dst, macro)])
 
-    new_block = ConstIncrementingRewriter(update_block=False).walk(block)
+    new_block = ConstIncrementingRewriter().walk(block)
     old_stmt = block.statements[0]
     new_stmt = new_block.statements[0]
     assert isinstance(old_stmt, Assignment)
@@ -128,7 +128,7 @@ def test_block_viewer_visits_the_variable_of_a_switch_head():
 
 def test_block_rewriter_rebuilds_a_switch_head():
     _, head = _switch_head()
-    new_block = ConstIncrementingRewriter(update_block=False).walk(Block(0x400020, 0, statements=[head]))
+    new_block = ConstIncrementingRewriter().walk(Block(0x400020, 0, statements=[head]))
     new_head = new_block.statements[0]
     assert isinstance(new_head, IncompleteSwitchCaseHeadStatement)
     assert new_head.switch_variable.operands[1].value == 2

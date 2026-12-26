@@ -54,9 +54,11 @@ from angr.go.sim_type import (
     GoSimTypeTuple,
 )
 from angr.go.utils.copies import copy_roots
+from angr.go.utils.graph import block_key, replace_blocks
 from angr.go.utils.names import call_target_name
 from angr.go.utils.types import go_type_at, go_type_name_at
 from angr.sim_type import SimType
+from angr.utils.ail import same_statements
 from angr.utils.go_runtime import normalize_go_func_name
 
 l = logging.getLogger(__name__)
@@ -151,29 +153,39 @@ def _call_def(stmt) -> tuple[VirtualVariable, Call] | None:
 
 
 class _UseIndex(AILBlockViewer):
-    """Per-vvar definition sites and use shapes (loads through it, stores through it, references to it)."""
+    """Per-vvar definition sites and use shapes (loads through it, stores through it, references to it).
+    Sites are (block key, statement index): ``blocks`` maps the keys to the blocks, which rewriting replaces."""
 
     def __init__(self):
         super().__init__()
-        self.defs: dict[int, tuple[Block, int]] = {}
+        self.blocks: dict[tuple[int, int], Block] = {}
+        self.defs: dict[int, tuple[tuple[int, int], int]] = {}
         self.total: Counter = Counter()
         self.loads: dict[int, Counter] = defaultdict(Counter)
         self.stores: Counter = Counter()
         self.refs: Counter = Counter()
-        self.sites: dict[int, list[tuple[Block, int]]] = defaultdict(list)
+        self.sites: dict[int, list[tuple[tuple[int, int], int]]] = defaultdict(list)
+
+    def walk(self, block):
+        self.blocks[block_key(block)] = block
+        return super().walk(block)
+
+    def stmt_at(self, site: tuple[tuple[int, int], int]) -> Statement:
+        key, stmt_idx = site
+        return self.blocks[key].statements[stmt_idx]
 
     # walked block by block, so ``block`` is never None here
 
     def _handle_Assignment(self, stmt_idx, stmt, block):
         if isinstance(stmt.dst, VirtualVariable):
-            self.defs[stmt.dst.varid] = (cast(Block, block), stmt_idx)
+            self.defs[stmt.dst.varid] = (block_key(cast(Block, block)), stmt_idx)
         else:
             self._handle_expr(0, stmt.dst, stmt_idx, stmt, block)
         self._handle_expr(1, stmt.src, stmt_idx, stmt, block)
 
     def _handle_SideEffectStatement(self, stmt_idx, stmt, block):
         if isinstance(stmt.ret_expr, VirtualVariable):
-            self.defs[stmt.ret_expr.varid] = (cast(Block, block), stmt_idx)
+            self.defs[stmt.ret_expr.varid] = (block_key(cast(Block, block)), stmt_idx)
         self._handle_expr(0, stmt.expr, stmt_idx, stmt, block)
 
     def _handle_Store(self, stmt_idx, stmt, block):
@@ -193,7 +205,7 @@ class _UseIndex(AILBlockViewer):
 
     def _handle_VirtualVariable(self, expr_idx, expr, stmt_idx, stmt, block):
         self.total[expr.varid] += 1
-        self.sites[expr.varid].append((cast(Block, block), stmt_idx))
+        self.sites[expr.varid].append((block_key(cast(Block, block)), stmt_idx))
 
 
 class _CallFinder(AILBlockViewer):
@@ -274,7 +286,7 @@ class GoRuntimeRewriter(OptimizationPass):
         self._drop_closure_slots()
         rewriter = _ExprRewriter(self)
         for block in list(self._graph.nodes):
-            rewriter.walk(block)
+            self._replace_block(block, rewriter.walk(block))
         if self._changed or rewriter.changed:
             self.out_graph = self._graph
 
@@ -289,6 +301,12 @@ class GoRuntimeRewriter(OptimizationPass):
         self._index = _UseIndex()
         for block in self._graph.nodes:
             self._index.walk(block)
+
+    def _replace_block(self, block: Block, new_block: Block) -> None:
+        # one at a time, not in a batch: rewriting a block reads the blocks rewritten before it
+        assert self._index is not None
+        replace_blocks(self, {block: new_block})
+        self._index.blocks[block_key(new_block)] = new_block
 
     def _new_varid(self) -> int:
         varid = self.vvar_id_start
@@ -337,30 +355,34 @@ class GoRuntimeRewriter(OptimizationPass):
         section = self.project.loader.find_section_containing(addr)
         return section is not None and section.is_readable and not section.is_writable
 
-    def _dominates(self, a: Block, b: Block) -> bool:
+    def _dominates(self, a: tuple[int, int], b: tuple[int, int]) -> bool:
+        """Whether the block with key ``a`` dominates the one with key ``b``."""
         idoms = self._idoms
         if idoms is None:
             entry = next((n for n in self._graph.nodes if (n.addr, n.idx) == self.entry_node_addr), None)
             if entry is None:
                 entry = next(iter(self._graph.nodes))
-            idoms = self._idoms = networkx.immediate_dominators(self._graph, entry)
+            idoms = networkx.immediate_dominators(self._graph, entry)
+            # by key: the blocks are replaced while this is in use
+            idoms = self._idoms = {block_key(n): None if d is None else block_key(d) for n, d in idoms.items()}
         node = b
         while True:
-            if node is a:
+            if node == a:
                 return True
             parent = idoms.get(node)
-            if parent is None or parent is node:
+            if parent is None or parent == node:
                 return False
             node = parent
 
     def _uses_dominated_by(self, varid: int, block: Block, stmt_idx: int) -> bool:
         """Every use of the vvar is reached only after the statement at (block, stmt_idx)."""
         assert self._index is not None
-        for use_block, use_idx in self._index.sites.get(varid, []):
-            if use_block is block:
+        key = block_key(block)
+        for use_key, use_idx in self._index.sites.get(varid, []):
+            if use_key == key:
                 if use_idx <= stmt_idx:
                     return False
-            elif not self._dominates(block, use_block):
+            elif not self._dominates(key, use_key):
                 return False
         return True
 
@@ -551,7 +573,7 @@ class GoRuntimeRewriter(OptimizationPass):
         if isinstance(expr, VirtualVariable):
             assert self._index is not None
             site = self._index.defs.get(expr.varid)
-            call_def = _call_def(site[0].statements[site[1]]) if site is not None else None
+            call_def = _call_def(self._index.stmt_at(site)) if site is not None else None
             if call_def is None or self._kind(call_def[1]) != "makemap":
                 return
         self._note_map_value(expr, name)
@@ -700,7 +722,7 @@ class GoRuntimeRewriter(OptimizationPass):
                 # a call is only handed back unchanged, and that was mapped to its statement
                 new_stmts.append(cast(Statement, result))
         if changed:
-            block.statements = new_stmts
+            self._replace_block(block, block.copy(statements=new_stmts))
             self._changed = True
 
     def _rewrite_statement(self, block: Block, stmt_idx: int, stmt: Statement, emitted: list[Statement]):
@@ -1181,8 +1203,9 @@ class GoRuntimeRewriter(OptimizationPass):
         return call
 
     def _rewrite_closures(self) -> None:
+        assert self._index is not None
         for block in list(self._graph.nodes):
-            for stmt in list(block.statements):
+            for stmt in self._index.blocks[block_key(block)].statements:
                 call_def = _call_def(stmt)
                 if call_def is None:
                     continue
@@ -1194,8 +1217,8 @@ class GoRuntimeRewriter(OptimizationPass):
                     and self._fold_heap_closure(call_def[0], stmt, type_name)
                 ):
                     self._reindex()
-        for block in list(self._graph.nodes):
-            for stmt in list(block.statements):
+        for block in self._graph.nodes:
+            for stmt in block.statements:
                 self._fold_stack_closure(block, stmt)
         self._reindex()
 
@@ -1208,7 +1231,7 @@ class GoRuntimeRewriter(OptimizationPass):
         record = self._go_type(type_name)
         if not isinstance(record, GoSimStruct) or not record.offsets:
             return False
-        stores: dict[int, tuple[Block, int, Store]] = {}
+        stores: dict[int, tuple[tuple[int, int], int, Store]] = {}  # by offset: (block key, statement index, store)
         for block in self._graph.nodes:
             for i, stmt in enumerate(block.statements):
                 if not isinstance(stmt, Store):
@@ -1217,7 +1240,7 @@ class GoRuntimeRewriter(OptimizationPass):
                 if isinstance(base, VirtualVariable) and base.varid == rec.varid:
                     if off in stores:
                         return False
-                    stores[off] = (block, i, stmt)
+                    stores[off] = (block_key(block), i, stmt)
         if 0 not in stores:
             return False
         values = self._closure_field_values(record, stores)
@@ -1229,17 +1252,17 @@ class GoRuntimeRewriter(OptimizationPass):
         code = code_expr.value_int
         self.kb.go_signatures.set_closure_context(code, type_name)
         # the fold sits at the store every other store dominates; every remaining use must come after it
-        store_blocks = {block for block, _, _ in stores.values()}
+        store_blocks = {key for key, _, _ in stores.values()}
         last_block = next((b for b in store_blocks if all(self._dominates(o, b) for o in store_blocks)), None)
         if last_block is None:
             return False
-        last_idx = max(i for block, i, _ in stores.values() if block is last_block)
+        last_idx = max(i for key, i, _ in stores.values() if key == last_block)
         dropped = {stmt.idx for _, _, stmt in stores.values()} | {def_stmt.idx}
         # a spill of the record pointer before the fold point is an alias of the record; it is re-issued after it
         aliases: list[Assignment] = []
         uses = []
-        for block, i in self._index.sites.get(rec.varid, []):
-            stmt = block.statements[i]
+        for site in self._index.sites.get(rec.varid, []):
+            stmt = self._index.stmt_at(site)
             if stmt.idx in dropped:
                 continue
             if (
@@ -1252,21 +1275,21 @@ class GoRuntimeRewriter(OptimizationPass):
                 dropped.add(stmt.idx)
                 uses.extend(self._index.sites.get(stmt.dst.varid, []))
                 continue
-            uses.append((block, i))
-        for block, i in uses:
-            stmt = block.statements[i]
+            uses.append(site)
+        for key, i in uses:
+            stmt = self._index.stmt_at((key, i))
             if isinstance(stmt, Assignment) and stmt.is_phi_assignment:
                 return False
-            if block is last_block:
+            if key == last_block:
                 if i <= last_idx:
                     return False
-            elif not self._dominates(last_block, block):
+            elif not self._dominates(last_block, key):
                 return False
         names = [name for name, off in sorted(record.offsets.items(), key=lambda kv: kv[1]) if off != 0]
         captures = [values[name] for name in names]
         func_ty, _ = self._func_type_at(code)
         closure = self._closure_expr(code, captures, names, func_ty)
-        if len(uses) == 1 and uses[0][0] is last_block and not aliases:
+        if len(uses) == 1 and uses[0][0] == last_block and not aliases:
             value: Expression = closure
             replacement: list[Statement] = []
         else:
@@ -1276,17 +1299,20 @@ class GoRuntimeRewriter(OptimizationPass):
             replacement = [Assignment(self._new_idx(), value, closure, **stores[0][2].tags)]
             replacement += [Assignment(self._new_idx(), a.dst, value.copy(), **a.tags) for a in aliases]
         self._replace[rec.varid] = value
-        last_stmt_idx = last_block.statements[last_idx].idx
+        last_stmt_idx = self._index.stmt_at((last_block, last_idx)).idx
         alias_ids = [cast(VirtualVariable, a.dst).varid for a in aliases]  # aliases assign vvars
         alias_blocks = {self._index.defs[varid][0] for varid in alias_ids if varid in self._index.defs}
-        for block in store_blocks | {self._index.defs[rec.varid][0]} | alias_blocks:
+        updates: dict[Block, Block] = {}
+        for key in store_blocks | {self._index.defs[rec.varid][0]} | alias_blocks:
+            block = self._index.blocks[key]
             new_stmts = []
             for stmt in block.statements:
                 if stmt.idx == last_stmt_idx:
                     new_stmts.extend(replacement)
                 elif stmt.idx not in dropped:
                     new_stmts.append(stmt)
-            block.statements = new_stmts
+            updates[block] = block.copy(statements=new_stmts)
+        replace_blocks(self, updates)
         self._changed = True
         return True
 
@@ -1483,10 +1509,10 @@ class GoRuntimeRewriter(OptimizationPass):
     def _drop_closure_slots(self) -> None:
         if not self._closure_slot_stmts:
             return
-        for block in self._graph.nodes:
+        for block in list(self._graph.nodes):
             stmts = [stmt for stmt in block.statements if stmt.idx not in self._closure_slot_stmts]
             if len(stmts) != len(block.statements):
-                block.statements = stmts
+                self._replace_block(block, block.copy(statements=stmts))
         self._changed = True
 
     @staticmethod
@@ -1549,7 +1575,7 @@ class GoRuntimeRewriter(OptimizationPass):
                     return arg_ty.go_repr()
         loc = self._index.defs.get(expr.varid)
         if loc is not None:
-            call_def = _call_def(loc[0].statements[loc[1]])
+            call_def = _call_def(self._index.stmt_at(loc))
             if call_def is not None:
                 results = self._result_types(self._callee_prototype(call_def[1]))
                 if len(results) == 1 and isinstance(results[0], GoSimType):
@@ -1653,8 +1679,7 @@ class GoRuntimeRewriter(OptimizationPass):
         loc = self._index.defs.get(closure.varid)
         if loc is None:
             return None
-        block, _ = loc
-        for stmt in block.statements:
+        for stmt in self._index.blocks[loc[0]].statements:
             if (
                 isinstance(stmt, Store)
                 and isinstance(stmt.addr, VirtualVariable)
@@ -1730,11 +1755,13 @@ class GoRuntimeRewriter(OptimizationPass):
         # a slot the compiler zeroed on entry merges with the filled one; the merge goes once its exit calls go
         assert self._index is not None
         for phi_varid, stmts in phis.items():
-            if all(block.statements[i].idx in drop for block, i in self._index.sites.get(phi_varid, [])):
+            if all(self._index.stmt_at(site).idx in drop for site in self._index.sites.get(phi_varid, [])):
                 drop.update(stmt.idx for stmt in stmts)
         drop -= set(replace)
-        for block in self._graph.nodes:
-            block.statements = [replace.get(stmt.idx, stmt) for stmt in block.statements if stmt.idx not in drop]
+        for block in list(self._graph.nodes):
+            stmts = [replace.get(stmt.idx, stmt) for stmt in block.statements if stmt.idx not in drop]
+            if not same_statements(stmts, block.statements):
+                self._replace_block(block, block.copy(statements=stmts))
         self._changed = True
 
     @staticmethod
@@ -1762,7 +1789,7 @@ class GoRuntimeRewriter(OptimizationPass):
         loc = self._index.defs.get(slot_varid)
         if loc is None:
             return None
-        phi = loc[0].statements[loc[1]]
+        phi = self._index.stmt_at(loc)
         if not (isinstance(phi, Assignment) and phi.is_phi_assignment and isinstance(phi.src, Phi)):
             return None
         filled = None
@@ -1773,7 +1800,7 @@ class GoRuntimeRewriter(OptimizationPass):
             vloc = self._index.defs.get(vvar.varid)
             if vloc is None:
                 return None
-            vdef = vloc[0].statements[vloc[1]]
+            vdef = self._index.stmt_at(vloc)
             if isinstance(vdef, Assignment) and isinstance(vdef.src, Const) and vdef.src.value_int == 0:
                 if self._index.total.get(vvar.varid, 0) == 1:
                     stmts.append(vdef)
@@ -1798,14 +1825,15 @@ class GoRuntimeRewriter(OptimizationPass):
         loc = self._index.defs.get(slot_varid)
         if loc is None:
             return None
-        block, idx = loc
+        key, idx = loc
+        block = self._index.blocks[key]
         slot_def = cast(Assignment, block.statements[idx])  # a closure slot is assigned
         fn = slot_def.src
         funcval = _ref_vvar(fn)
         if funcval is not None:
             fn_loc = self._index.defs.get(funcval.varid)
             if fn_loc is not None:
-                fn_src = cast(Assignment, fn_loc[0].statements[fn_loc[1]]).src
+                fn_src = cast(Assignment, self._index.stmt_at(fn_loc)).src
                 fn = fn_src if isinstance(fn_src, Const) else fn
         # a stack closure record with captures stands in for its code pointer
         for varid in (slot_varid, funcval.varid if funcval is not None else None):
@@ -1831,13 +1859,13 @@ class GoRuntimeRewriter(OptimizationPass):
         loc = self._index.defs.get(slot_varid)
         if loc is None:
             return set()
-        slot_def = cast(Assignment, loc[0].statements[loc[1]])  # a closure slot is assigned
+        slot_def = cast(Assignment, self._index.stmt_at(loc))  # a closure slot is assigned
         dropped: list[VirtualVariable] = [cast(VirtualVariable, slot_def.dst)]
         funcval = _ref_vvar(slot_def.src)
         if funcval is not None and self._index.total.get(funcval.varid, 0) == 1:
             fv_loc = self._index.defs.get(funcval.varid)
             if fv_loc is not None:
-                dropped.append(cast(VirtualVariable, cast(Assignment, fv_loc[0].statements[fv_loc[1]]).dst))
+                dropped.append(cast(VirtualVariable, cast(Assignment, self._index.stmt_at(fv_loc)).dst))
         drop_ids = {v.varid for v in dropped}
         assigns = [
             stmt
@@ -1891,7 +1919,7 @@ class _CallReplacer(AILBlockRewriter):
     """Replace one call by a vvar and fold the byte extraction the compiler applies to its bool result."""
 
     def __init__(self, call: Call, replacement: VirtualVariable, owner: GoRuntimeRewriter):
-        super().__init__(update_block=False)
+        super().__init__()
         self._call = call
         self._replacement = replacement
         self._o = owner

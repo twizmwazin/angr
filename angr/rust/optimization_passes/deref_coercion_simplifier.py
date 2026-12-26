@@ -118,8 +118,6 @@ class DerefCoercionSimplifier(OptimizationPass, SRDAMixin, CFAMixin):
 
     def _analyze(self, cache=None):
         rewriter = CallRewriter(self._simplify_str_arguments)
-        for block in self._graph.nodes():
-            rewriter.walk(block)
+        self._update_blocks({block: rewriter.walk(block) for block in self._graph.nodes()})
         walker = StrCmpSimplifierWalker(self)
-        for block in self._graph.nodes():
-            walker.walk(block)
+        self._update_blocks({block: walker.walk(block) for block in self._graph.nodes()})

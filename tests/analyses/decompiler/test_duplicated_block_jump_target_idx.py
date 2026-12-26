@@ -31,7 +31,8 @@ class TestDuplicatedBlockJumpTargetIdx(unittest.TestCase):
         block = Block(0x10, 2, statements=[jump])
         assert not update_jump_target_idx(block, 0x2000, 0, 3)
         assert not update_jump_target_idx(block, 0x1000, 1, 3)
-        assert update_jump_target_idx(block, 0x1000, 0, 3)
+        block = update_jump_target_idx(block, 0x1000, 0, 3)
+        assert block is not None
         assert block.statements[-1].target_idx == 3
 
         cjump = ConditionalJump(
@@ -44,7 +45,8 @@ class TestDuplicatedBlockJumpTargetIdx(unittest.TestCase):
             ins_addr=0x20,
         )
         block = Block(0x20, 2, statements=[cjump])
-        assert update_jump_target_idx(block, 0x1000, None, 5)
+        block = update_jump_target_idx(block, 0x1000, None, 5)
+        assert block is not None
         assert block.statements[-1].true_target_idx == 5
         assert block.statements[-1].false_target_idx == 5
 

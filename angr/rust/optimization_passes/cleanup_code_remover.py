@@ -10,7 +10,7 @@ from angr.analyses.decompiler.optimization_passes.optimization_pass import Optim
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.enums import Flavors
 from angr.rust.utils.demangler import demangle
-from angr.utils.ail import find_call, get_terminal_call
+from angr.utils.ail import find_call, get_terminal_call, with_statement
 
 if TYPE_CHECKING:
     from angr.ailment import Manager
@@ -75,34 +75,41 @@ class CleanupCodeRemover(OptimizationPass, CFGTransformationMixin, CFAMixin, SRD
 
     def _remove_cleanup_calls(self):
         blocks_to_remove = set()
+        updated_blocks = {}
         for block in self._graph.nodes:
             call = get_terminal_call(block)
             if self._should_remove(call):
                 self._collect_type_hint(call)
                 if isinstance(block.statements[-1], Return):
-                    block.statements[-1] = block.statements[-1].copy_with(ret_exprs=[])
+                    updated_blocks[block] = with_statement(block, -1, block.statements[-1].copy_with(ret_exprs=[]))
                 elif not self._is_simple_block(block):
                     l.debug("Removed the last statement of\n%s", block)
-                    block.statements = block.statements[:-1]
+                    updated_blocks[block] = block.copy(statements=block.statements[:-1])
                 else:
                     blocks_to_remove.add(block)
-        for block in blocks_to_remove:
-            if not self.remove_block(block):
+        self._update_blocks(updated_blocks)
+        for old_block in blocks_to_remove:
+            # removing a block updates or removes the blocks around it
+            key = old_block.addr, old_block.idx
+            block = self._block_by_addr_and_idx.get(key)
+            if block is not None and not self.remove_block(block):
                 # remove_block() keeps the entry block; drop only its cleanup call
-                block.statements = block.statements[:-1]
+                block = self._block_by_addr_and_idx[key]
+                self._replace_graph_block(block, block.copy(statements=block.statements[:-1]))
 
     def _clean_return_exprs(self):
+        updated_blocks = {}
         for block in self._graph.nodes:
             if block.statements and isinstance(last_stmt := block.statements[-1], Return):
                 call = find_call(last_stmt)
                 last_stmt = last_stmt.copy_with(ret_exprs=[])
-                block.statements[-1] = last_stmt
+                new_stmts = [*block.statements[:-1], last_stmt]
                 if call and not self._should_remove(call):
                     call = call.copy_with(bits=0)  # the call is now a statement of its own: it has no value
-                    new_stmts = block.statements.copy()
                     new_stmts[-1] = SideEffectStatement(self.manager.next_atom(), call, **call.tags)
                     new_stmts.append(last_stmt)
-                    block.statements = new_stmts
+                updated_blocks[block] = block.copy(statements=new_stmts)
+        self._update_blocks(updated_blocks)
         prototype = self._func.get_prototype(Flavors.RUST_FLAVOR)
         if prototype:
             prototype = prototype.copy()

@@ -7,6 +7,7 @@ from collections import defaultdict
 from angr import ailment
 from angr.analyses.decompiler.stack_item import StackItem, StackItemType
 from angr.rustylib.ailment import BinaryOpKind, UnaryOpKind
+from angr.utils.ail import with_statement, without_statements
 from angr.utils.bits import s2u
 
 from .optimization_pass import OptimizationPass, OptimizationPassStage
@@ -146,15 +147,14 @@ class StackCanarySimplifier(OptimizationPass):
             # Awesome. Now patch this function.
             for pred, _canary_check_stmt_idx, stack_chk_fail_caller, ret_node in nodes_to_process:
                 # Patch the pred so that it jumps to the one that is not stack_chk_fail_caller
-                pred_copy = pred.copy()
-                pred_copy.statements[-1] = ailment.Stmt.Jump(
-                    len(pred_copy.statements) - 1,
+                jump = ailment.Stmt.Jump(
+                    len(pred.statements) - 1,
                     ailment.Expr.Const(self.manager.next_atom(), ret_node.addr, self.project.arch.bits),
-                    ins_addr=pred_copy.statements[-1].tags["ins_addr"],
+                    ins_addr=pred.statements[-1].tags["ins_addr"],
                 )
 
                 self._graph.remove_edge(pred, stack_chk_fail_caller)
-                self._update_block(pred, pred_copy)
+                self._update_block(pred, with_statement(pred, -1, jump))
 
                 if self._graph.in_degree[stack_chk_fail_caller] == 0:
                     # Remove the block that calls stack_chk_fail_caller
@@ -164,9 +164,7 @@ class StackCanarySimplifier(OptimizationPass):
 
         if found_endpoints:
             # Remove the statement that loads the stack canary from fs
-            first_block_copy = first_block.copy()
-            first_block_copy.statements.pop(stmt_idx)
-            self._update_block(first_block, first_block_copy)
+            self._update_block(first_block, without_statements(first_block, (stmt_idx,)))
 
             # update stack_items
             self.stack_items[store_offset] = StackItem(

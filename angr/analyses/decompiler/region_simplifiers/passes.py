@@ -119,8 +119,7 @@ class LabelSimplification(RegionSimplificationPass):
 
     def run(self, simplifier: RegionSimplifier, region: SequenceNode) -> SequenceNode:
         jcl = JumpTargetCollector(region)
-        RedundantLabelRemover(region, jcl.jump_targets)
-        return region
+        return RedundantLabelRemover(region, jcl.jump_targets).result
 
 
 class OneUseExpressionFolding(RegionSimplificationPass):
@@ -139,9 +138,12 @@ class OneUseExpressionFolding(RegionSimplificationPass):
         for sub_region in [*loop_nodes, region]:
             # fold one-use expressions in each sub-region
             if isinstance(sub_region, LoopNode):
-                self._fold_in_region(simplifier, sub_region.sequence_node, region_uses=region_uses)
+                # the body can be a block, which is replaced when it changes
+                sub_region.sequence_node = self._fold_in_region(
+                    simplifier, sub_region.sequence_node, region_uses=region_uses
+                )
             else:
-                self._fold_in_region(simplifier, sub_region)
+                region = self._fold_in_region(simplifier, sub_region)
         return region
 
     @staticmethod
@@ -238,8 +240,7 @@ class OneUseExpressionFolding(RegionSimplificationPass):
                 del variable_assignments[varid]
                 del variable_uses[varid]
         # fold these expressions if possible
-        ExpressionFolder(variable_assignments, variable_uses, region, variable_map_of(ail_manager))
-        return region
+        return ExpressionFolder(variable_assignments, variable_uses, region, variable_map_of(ail_manager)).result
 
 
 class SwitchExpressionSimplification(RegionSimplificationPass):

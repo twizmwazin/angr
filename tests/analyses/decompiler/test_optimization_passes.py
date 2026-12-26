@@ -36,6 +36,7 @@ from angr.analyses.decompiler.optimization_passes import (
 from angr.analyses.decompiler.optimization_passes.expr_op_swapper import OpDescriptor, OuterWalker
 from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
 from angr.analyses.decompiler.structurer_nodes import ConditionNode, SequenceNode
+from angr.utils.ail import with_statement
 from tests.common import bin_location
 
 log = logging.getLogger(__name__)
@@ -367,9 +368,8 @@ class _AddZeroToConstants(OptimizationPass):
                     src = BinaryOp(
                         self.manager.next_atom(), BinaryOpKind.Add, [stmt.src, zero], bits=stmt.src.bits, **stmt.tags
                     )
-                    new_block = block.copy()
-                    new_block.statements[idx] = Assignment(stmt.idx, stmt.dst, src, **stmt.tags)
-                    self._update_block(block, new_block)
+                    new_stmt = Assignment(stmt.idx, stmt.dst, src, **stmt.tags)
+                    self._update_block(block, with_statement(block, idx, new_stmt))
                     type(self).rewritten += 1
                     break
         if type(self).rewritten:

@@ -114,7 +114,7 @@ class RedundantBlockRemover(OptimizationPass, CFAMixin, CFGTransformationMixin):
             src_and_vvars += [(src, None) for src in sorted(undefined)]
             new_phi = Phi(phi.src.idx, phi.src.bits, src_and_vvars, **phi.src.tags)
             moved.append(Assignment(phi.idx, phi.dst, new_phi, **phi.tags))
-        succ.statements = moved + list(succ.statements)
+        self._replace_graph_block(succ, succ.copy(statements=[*moved, *succ.statements]))
         return True
 
     @staticmethod
@@ -179,8 +179,12 @@ class RedundantBlockRemover(OptimizationPass, CFAMixin, CFGTransformationMixin):
                 redundant, phis_to_move = self._is_redundant(block, uses)
                 if redundant:
                     blocks_to_remove[block] = phis_to_move
-            for block, phis_to_move in blocks_to_remove.items():
-                if phis_to_move and not (block in self._graph and self._move_phis_to_successor(block, phis_to_move)):
+            for old_block, phis_to_move in blocks_to_remove.items():
+                # removing a block updates or removes the blocks around it
+                block = self._block_by_addr_and_idx.get((old_block.addr, old_block.idx))
+                if block is None:
+                    continue
+                if phis_to_move and not self._move_phis_to_successor(block, phis_to_move):
                     continue
                 removed = self.remove_block(block) or removed
 

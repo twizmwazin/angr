@@ -8,8 +8,16 @@ import unittest.mock
 import networkx as nx
 
 from angr.ailment.block import Block
+from angr.ailment.statement import Label
 from angr.analyses.decompiler.structurer_nodes import SequenceNode
-from angr.utils.graph import Dominators, GraphUtils, TemporaryNode, dfs_back_edges, subgraph_between_nodes
+from angr.utils.graph import (
+    Dominators,
+    GraphUtils,
+    TemporaryNode,
+    dfs_back_edges,
+    replace_nodes_in_place,
+    subgraph_between_nodes,
+)
 
 
 class TestGraph(unittest.TestCase):
@@ -137,6 +145,51 @@ class TestGraph(unittest.TestCase):
         assert list(g0.nodes) == [head, latch]
         assert list(g0.edges) == [(head, latch)]
         assert has_path_calls == 0
+
+    @staticmethod
+    def _graph_to_edit() -> nx.DiGraph:
+        G = nx.DiGraph()
+        G.add_node("a", color="red")
+        G.add_edge("a", "b", kind=1)
+        G.add_edge("a", "c", kind=2)
+        G.add_edge("b", "b", kind=3)
+        G.add_edge("b", "c", kind=4)
+        G.add_edge("c", "a", kind=5)
+        return G
+
+    def test_replace_nodes_in_place_keeps_order_and_data(self):
+        G = self._graph_to_edit()
+        replace_nodes_in_place(G, {"a": "A", "b": "B"})
+        assert list(G.nodes(data=True)) == [("A", {"color": "red"}), ("B", {}), ("c", {})]
+        assert list(G.edges(data=True)) == [
+            ("A", "B", {"kind": 1}),
+            ("A", "c", {"kind": 2}),
+            ("B", "B", {"kind": 3}),
+            ("B", "c", {"kind": 4}),
+            ("c", "A", {"kind": 5}),
+        ]
+        assert list(G.predecessors("c")) == ["A", "B"]
+        assert list(G.predecessors("B")) == ["A", "B"]
+        # both directions share the edge data
+        G["A"]["B"]["kind"] = 6
+        assert G.pred["B"]["A"]["kind"] == 6
+
+    def test_replace_nodes_in_place_with_equal_hash(self):
+        old, other = Block(0x1000, 4), Block(0x2000, 4)
+        new = old.copy(statements=[Label(0, "label")])
+        G = nx.DiGraph([(old, other), (other, old), (old, old)])
+        replace_nodes_in_place(G, {old: new})
+        assert [node is expected for node, expected in zip(G, (new, other), strict=True)] == [True, True]
+        assert list(G.edges) == [(new, other), (new, new), (other, new)]
+        assert old not in G
+
+    def test_replace_nodes_in_place_rejects_bad_nodes(self):
+        for replacements in ({"missing": "x"}, {"a": "x", "missing": "y"}, {"a": "b"}):
+            G = self._graph_to_edit()
+            with self.assertRaises(nx.NetworkXError):
+                replace_nodes_in_place(G, replacements)
+            # the graph is as it was
+            assert list(G.edges(data=True)) == list(self._graph_to_edit().edges(data=True))
 
 
 if __name__ == "__main__":

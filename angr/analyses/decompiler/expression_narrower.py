@@ -273,7 +273,7 @@ class ExpressionNarrower(AILBlockRewriter):
         addr2blocks: dict[tuple[int, int], Block],
         new_blocks: dict[Block, Block],
     ):
-        super().__init__(update_block=False)
+        super().__init__()
 
         self.project = project
         self._rd = rd

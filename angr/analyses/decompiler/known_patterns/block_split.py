@@ -14,6 +14,7 @@ import networkx
 from angr.ailment.block import Block
 from angr.ailment.expression import Phi
 from angr.ailment.statement import Assignment
+from angr.utils.graph import replace_nodes_in_place
 from angr.utils.ssa import is_phi_assignment
 
 if TYPE_CHECKING:
@@ -27,14 +28,15 @@ def rewrite_phi_sources(
     old_src: tuple[int, int],
     new_src: tuple[int, int],
     idx_alloc: Callable[[], int],
-) -> None:
+) -> Block:
     """Rewrite phi statements at the top of ``block`` so that entries sourced
-    from ``old_src`` are sourced from ``new_src`` instead. Mutates the block's
-    statement list in place.
+    from ``old_src`` are sourced from ``new_src`` instead. Returns a new block,
+    or ``block`` itself if there is nothing to rewrite.
 
     ``idx_alloc`` supplies AIL indices for the rebuilt statements: an object
     built with ``idx=None`` lands at index 0, and the decompiler's VariableMap
     is keyed by index, so all of them would share one entry."""
+    new_stmts: list[Statement] | None = None
     for i, stmt in enumerate(block.statements):
         if not is_phi_assignment(stmt):
             continue
@@ -45,7 +47,10 @@ def rewrite_phi_sources(
             continue
         new_src_and_vvars = [(new_src if src == old_src else src, vvar) for src, vvar in phi.src_and_vvars]
         new_phi = Phi(idx_alloc(), phi.bits, new_src_and_vvars, **phi.tags)
-        block.statements[i] = Assignment(idx_alloc(), stmt.dst, new_phi, **stmt.tags)
+        if new_stmts is None:
+            new_stmts = list(block.statements)
+        new_stmts[i] = Assignment(idx_alloc(), stmt.dst, new_phi, **stmt.tags)
+    return block if new_stmts is None else block.copy(statements=new_stmts)
 
 
 def split_ail_block(
@@ -102,7 +107,14 @@ def split_ail_block(
         graph.add_edge(last, first if v is block else v, **data)
 
     if (last.addr, last.idx) != (block.addr, block.idx):
-        for succ in graph.successors(last):
-            rewrite_phi_sources(succ, (block.addr, block.idx), (last.addr, last.idx), idx_alloc)
+        updates = {
+            succ: rewrite_phi_sources(succ, (block.addr, block.idx), (last.addr, last.idx), idx_alloc)
+            for succ in graph.successors(last)
+        }
+        replace_nodes_in_place(graph, updates)
+        # a part is its own successor if the block was in a loop with itself
+        b_pre = updates.get(b_pre, b_pre)
+        b_mid = updates.get(b_mid, b_mid)
+        b_post = updates.get(b_post, b_post)
 
     return b_pre, b_mid, b_post

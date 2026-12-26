@@ -127,10 +127,11 @@ class TestPhoenixSharedSwitchDefault(unittest.TestCase):
         assert result.result is not None
 
         blocks = sequence_to_blocks(result.result)
-        missing = [hex(b.addr) for b in expected_blocks if b not in blocks]
+        block_ids = [(b.addr, b.idx) for b in blocks]
+        missing = [hex(b.addr) for b in expected_blocks if (b.addr, b.idx) not in block_ids]
         assert not missing, missing
         # the tail is emitted once; the other switch reaches it through a goto in its default case
-        assert blocks.count(tail) == 1
+        assert sum(tail.statements[0] in b.statements for b in blocks) == 1
         gotos_to_tail = [
             s
             for block in blocks

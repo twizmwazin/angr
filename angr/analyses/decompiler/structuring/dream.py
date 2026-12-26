@@ -707,6 +707,7 @@ class DreamStructurer(StructurerBase):
             if not addr2nodes[node_.addr]:
                 del addr2nodes[node_.addr]
         # remove the last statement in node
+        # node is a CodeNode, which is updated in place
         remove_last_statement(node)
         if BaseNode.test_empty_node(node):
             seq.remove_node(node)

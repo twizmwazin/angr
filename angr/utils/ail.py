@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import ChainMap
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Container, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from angr.ailment import AILBlockRewriter, AILBlockViewer, UnaryOp, UnaryOpKind
@@ -78,7 +78,7 @@ class _TmpInliner(AILBlockRewriter):
     MAX_DEPTH = 16
 
     def __init__(self, tmps: dict[int, Expression]):
-        super().__init__(update_block=False)
+        super().__init__()
         self._tmps = tmps
         self._depth = 0
         self.unresolved = False
@@ -572,7 +572,32 @@ class CallVisitor(AILBlockViewer):
 
 def same_statements(stmts0, stmts1) -> bool:
     """
-    Whether two statement lists hold the very same statement objects, in order. Statements are immutable, so a pass
-    that ends up with the list it started from has not changed the block and should leave ``block.statements`` alone.
+    Whether two statement sequences hold the very same statement objects, in order. Statements are immutable, so a pass
+    that ends up with the statements it started from has not changed the block and does not need a new one.
     """
     return len(stmts0) == len(stmts1) and all(stmt0 is stmt1 for stmt0, stmt1 in zip(stmts0, stmts1))
+
+
+def with_statement(block: Block, idx: int, stmt: Statement) -> Block:
+    """
+    A copy of ``block`` with ``stmt`` in place of the statement at ``idx``, which may be negative.
+    """
+    stmts = list(block.statements)
+    stmts[idx] = stmt
+    return block.copy(statements=stmts)
+
+
+def without_statements(block: Block, idxs: Container[int]) -> Block:
+    """
+    A copy of ``block`` without the statements at the given (non-negative) indices.
+    """
+    return block.copy(statements=[stmt for idx, stmt in enumerate(block.statements) if idx not in idxs])
+
+
+def with_inserted_statement(block: Block, idx: int, stmt: Statement) -> Block:
+    """
+    A copy of ``block`` with ``stmt`` inserted before the statement at ``idx``, with the semantics of list.insert().
+    """
+    stmts = list(block.statements)
+    stmts.insert(idx, stmt)
+    return block.copy(statements=stmts)

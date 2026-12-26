@@ -23,7 +23,7 @@ class StringOutliner(OptimizationPass):
         return self.project.is_rust_binary, None
 
     def _analyze(self, cache=None):
-        def callback(stmt_idx, stmt: Assignment, block):
+        def callback(stmt: Assignment):
             if isinstance(stmt.src, Struct) and stmt.src.name == "alloc::string::String":
                 cap = stmt.src.get_field("vec.buf.cap.__0") or stmt.src.get_field("vec.buf.inner.cap.__0")
                 _len = stmt.src.get_field("vec.len")
@@ -41,9 +41,7 @@ class StringOutliner(OptimizationPass):
                         .with_arch(self.project.arch)
                         .normalize(),
                     )
-                    new_stmt = stmt.copy_with(src=call.copy_with(bits=3 * self.project.arch.bits))
-                    block.statements[stmt_idx] = new_stmt
-                    return new_stmt
+                    return stmt.copy_with(src=call.copy_with(bits=3 * self.project.arch.bits))
             return stmt
 
         class AssignmentRewriter(AILBlockRewriter):
@@ -52,10 +50,9 @@ class StringOutliner(OptimizationPass):
             def _handle_Assignment(  # pyright: ignore[reportIncompatibleMethodOverride]
                 self, stmt_idx: int, stmt: Assignment, block: Block | None
             ) -> Assignment | None:
-                return callback(stmt_idx, stmt, block)
+                return callback(stmt)
 
         rewriter = AssignmentRewriter()
-        for block in self._graph.nodes:
-            rewriter.walk(block)
+        self._update_blocks({block: rewriter.walk(block) for block in self._graph.nodes})
 
         self.out_graph = self._graph

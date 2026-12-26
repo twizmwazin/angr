@@ -773,18 +773,16 @@ class AILBlockRewriter(AILBlockWalker[Expression, Statement, Block]):
 
     If you need a pure walker without rebuilding, use AILBlockViewer instead.
 
-    :ivar update_block: True if the block should be updated in place, False if a new block should be created and
-                        returned as the result of walk().
+    Blocks are immutable: walk() returns the block itself if nothing changed, or else a new block. The caller must put
+    the new block where the old one was.
+
     :ivar replace_phi_stmt: True if you want _handle_Phi be called and vvars potentially replaced; False otherwise.
                             Default to False because in the most majority cases you do not want vvars in a Phi
                             variable be replaced.
     """
 
-    def __init__(
-        self, stmt_handlers=None, expr_handlers=None, update_block: bool = True, replace_phi_stmt: bool = False
-    ):
+    def __init__(self, stmt_handlers=None, expr_handlers=None, replace_phi_stmt: bool = False):
         super().__init__(stmt_handlers=stmt_handlers, expr_handlers=expr_handlers)
-        self._update_block = update_block
         self._replace_phi_stmt = replace_phi_stmt
 
     def _top(
@@ -798,11 +796,7 @@ class AILBlockRewriter(AILBlockWalker[Expression, Statement, Block]):
     def _handle_block_end(self, stmt_results: list[Statement], block: Block) -> Block:
         if all(new is None or new is old for new, old in zip(stmt_results, block.statements)):
             return block
-        statements = [new or old for new, old in zip(stmt_results, block.statements)]
-        if not self._update_block:
-            return block.copy(statements=statements)
-        block.statements = statements
-        return block
+        return block.copy(statements=[new or old for new, old in zip(stmt_results, block.statements)])
 
     #
     # Default handlers

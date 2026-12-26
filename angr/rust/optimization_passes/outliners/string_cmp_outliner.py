@@ -85,7 +85,7 @@ class StringCmpOutliner(OptimizationPass):
                 return None
         return cmps if len(cmps) else None
 
-    def _process_condition(self, stmt_idx, stmt, block):
+    def _process_condition(self, _stmt_idx, stmt, _block):
         expr = stmt.condition
         if isinstance(expr, BinaryOp) and expr.op in (BinaryOpKind.CmpEQ, BinaryOpKind.LogicalAnd):
             cmps = self._extract_cmps(expr)
@@ -115,14 +115,11 @@ class StringCmpOutliner(OptimizationPass):
                 #     **stmt.condition.tags,
                 # )
                 # call.bits = 1
-                new_stmt = stmt.copy_with(condition=new_cond)
-                block.statements[stmt_idx] = new_stmt
-                return new_stmt
+                return stmt.copy_with(condition=new_cond)
         return stmt
 
     def _analyze(self, cache=None):
         walker = AILBlockRewriter(stmt_handlers={ConditionalJump: self._process_condition})
-        for block in self._graph.nodes:
-            walker.walk(block)
+        self._update_blocks({block: walker.walk(block) for block in self._graph.nodes})
 
         self.out_graph = self._graph

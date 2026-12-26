@@ -334,13 +334,8 @@ class DataTransformationEmbedder(Analysis):
                     return False
 
         # replace the old call statement with new statements
-        stmts = block.statements[::]
-        new_block = Block(
-            block.addr,
-            block.original_size,
-            statements=stmts[:callsite_stmt_idx] + new_stmts + stmts[callsite_stmt_idx + 1 :],
-            idx=block.idx,
-        )
+        stmts = block.statements
+        new_block = block.copy(statements=[*stmts[:callsite_stmt_idx], *new_stmts, *stmts[callsite_stmt_idx + 1 :]])
         new_graph = self._build_graph_with_replaced_block({block}, new_block)
         if new_graph is not None:
             self.result.append(new_graph)

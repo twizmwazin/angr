@@ -28,21 +28,23 @@ class TestITETriangleRelistedBlock(unittest.TestCase):
         patched = Block(0x400100, 4, statements=[_jump(0x400200)])
         relifted = Block(0x400104, 0, statements=[])
 
-        assert Clinic._remove_redundant_jump_blocks_repatch_relifted_block(patched, relifted) is False
+        assert Clinic._remove_redundant_jump_blocks_repatch_relifted_block(patched, relifted) is None
 
     def test_a_relifted_block_that_carries_the_jump_is_repatched(self):
         patched = Block(0x400100, 4, statements=[_jump(0x400200)])
         relifted = Block(0x400100, 4, statements=[_jump(0x400104)])
 
-        assert Clinic._remove_redundant_jump_blocks_repatch_relifted_block(patched, relifted) is True
-        assert relifted.statements[-1].likes(_jump(0x400200))
+        repatched = Clinic._remove_redundant_jump_blocks_repatch_relifted_block(patched, relifted)
+        assert repatched is not None
+        assert repatched.statements[-1].likes(_jump(0x400200))
 
     def test_a_head_that_does_not_end_in_a_jump_is_accepted_unchanged(self):
         patched = Block(0x400100, 4, statements=[Assignment(0, Register(1, 8, 32), Const(2, 1, 32), ins_addr=0x400100)])
         relifted = Block(0x400100, 4, statements=[_jump(0x400104)])
 
-        assert Clinic._remove_redundant_jump_blocks_repatch_relifted_block(patched, relifted) is True
-        assert relifted.statements[-1].likes(_jump(0x400104))
+        repatched = Clinic._remove_redundant_jump_blocks_repatch_relifted_block(patched, relifted)
+        assert repatched is not None
+        assert repatched.statements[-1].likes(_jump(0x400104))
 
 
 if __name__ == "__main__":

@@ -10,7 +10,9 @@ from angr.analyses.decompiler.optimization_passes.optimization_pass import Optim
 from angr.calling_conventions import SimArrayArg, SimComboArg, SimRegArg, SimStructArg
 from angr.enums import Flavors
 from angr.go.sim_type import GoSimType
+from angr.go.utils.graph import replace_blocks
 from angr.sim_type import SimTypeBottom, SimTypeFunction, SimTypeNum
+from angr.utils.ail import with_statement
 from angr.utils.go_runtime import normalize_go_func_name
 from angr.utils.ssa import get_reg_offset_base_and_size
 
@@ -120,7 +122,7 @@ class GoResultWidener(OptimizationPass):
             self.out_graph = self._graph
             return
         extent = min(extents)
-        changed = False
+        updates: dict[Block, Block] = {}
         for block, idx, stmt, _ in sites:
             floor = len(stmt.ret_exprs)
             # float results sit in their own registers and do not count towards the integer words
@@ -142,10 +144,10 @@ class GoResultWidener(OptimizationPass):
                 )
             tags = dict(stmt.tags)
             tags[RET_FLOOR_TAG] = floor
-            block.statements[idx] = Return(stmt.idx, exprs, **tags)
-            changed = True
+            updates[block] = with_statement(updates.get(block, block), idx, Return(stmt.idx, exprs, **tags))
             l.debug("Widened return at %#x of %s to %d words", block.addr, self._func.name, extent)
-        if changed:
+        if updates:
+            replace_blocks(self, updates)
             self.out_graph = self._graph
 
     def _narrow(self, sites: list[tuple[Block, int, Return, int]], words: int) -> bool:
@@ -177,8 +179,11 @@ class GoResultWidener(OptimizationPass):
         for block, idx, _, _ in sites:
             if dropped & self._own_transfer(block, self._own_in(block, own), stop=idx):
                 return False
+        updates: dict[Block, Block] = {}
         for block, idx, stmt, _ in sites:
-            block.statements[idx] = Return(stmt.idx, list(stmt.ret_exprs)[:words], **stmt.tags)
+            ret = Return(stmt.idx, list(stmt.ret_exprs)[:words], **stmt.tags)
+            updates[block] = with_statement(updates.get(block, block), idx, ret)
+        replace_blocks(self, updates)
         new_proto = proto.copy()
         new_proto.returnty = SimTypeNum(words * arch.bits, signed=False)
         # with_arch copies, keeping the type

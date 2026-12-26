@@ -26,8 +26,6 @@ class Pathfinder:
 
     @staticmethod
     def _remove_phi(path):
-        new_path = [block.copy() for block in path]
-
         class PhiRewriter(AILBlockRewriter):
             """Rewrite Phi nodes to select the value from the predecessor block."""
 
@@ -47,9 +45,11 @@ class Pathfinder:
                 return expr
 
         rewriter = PhiRewriter()
-        for block in new_path:
-            rewriter.walk(block)
-            rewriter.pred_block = block
+        new_path = []
+        for block in path:
+            new_block = rewriter.walk(block)
+            rewriter.pred_block = new_block
+            new_path.append(new_block)
         return tuple(new_path)
 
     def _is_ret2arg0_block(self, block):

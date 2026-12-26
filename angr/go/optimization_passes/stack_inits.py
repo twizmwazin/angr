@@ -19,14 +19,16 @@ import networkx
 from angr.ailment import AILBlockRewriter, AILBlockViewer, BinaryOpKind, UnaryOpKind
 from angr.ailment.expression import BinaryOp, Call, Const, Expression, Extract, Insert, Phi, UnaryOp, VirtualVariable
 from angr.ailment.expression import VirtualVariableCategory as VVC
-from angr.ailment.statement import Assignment, ConditionalJump, Jump, Label, SideEffectStatement, Store
+from angr.ailment.statement import Assignment, ConditionalJump, Jump, Label, SideEffectStatement, Statement, Store
 from angr.analyses.decompiler.mixins.cfg_transformation_mixin import CFGTransformationMixin
 from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.enums import Flavors
 from angr.go.sim_type import GoSimTypeFunction, GoSimTypeMap
+from angr.go.utils.graph import current_block, replace_block_statements, replace_blocks, rewrite_blocks
 from angr.go.utils.names import call_target_name
 from angr.go.utils.types import go_type_at, go_type_name_at
+from angr.utils.ail import with_inserted_statement, with_statement, without_statements
 from angr.utils.go_runtime import normalize_go_func_name
 
 if TYPE_CHECKING:
@@ -331,9 +333,11 @@ class _StackScan:
             return None
         return out
 
-    def _remove_loop(self, loop: _ZeroLoop) -> None:
+    def _remove_loop(self, loop: _ZeroLoop) -> Block:
+        """Returns the block that is now in the graph in place of ``loop.pred``."""
         p = self.p
-        p.replace_jump_target(loop.pred, loop.body.addr, loop.body.idx, loop.exit.addr, loop.exit.idx)
+        pred = current_block(p, loop.pred)
+        pred = p.replace_jump_target(pred, loop.body.addr, loop.body.idx, loop.exit.addr, loop.exit.idx)
         self.graph.remove_node(loop.body)
         p._block_by_addr_and_idx.pop((loop.body.addr, loop.body.idx), None)
         # the loop's pointer and counter set-up are dead now
@@ -347,9 +351,9 @@ class _StackScan:
         idx = _Index()
         for b in self.graph.nodes:
             idx.walk(b)
-        loop.pred.statements = [
+        stmts = [
             st
-            for st in loop.pred.statements
+            for st in pred.statements
             if not (
                 isinstance(st, Assignment)
                 and isinstance(st.dst, VirtualVariable)
@@ -357,18 +361,26 @@ class _StackScan:
                 and idx.counts.get(st.dst.varid, 0) == 1
             )
         ]
+        return replace_block_statements(p, pred, stmts)
+
+    def _replace_and_drop(self, block: Block, i: int, new_stmt: Statement, drop: dict[Block, set[int]]) -> None:
+        """Put ``new_stmt`` at ``i`` in ``block`` and drop the statements at the indexes in ``drop``."""
+        updates = {block: with_statement(block, i, new_stmt)}
+        for b, idxs in drop.items():
+            updates[b] = without_statements(updates.get(b, b), idxs)
+        replace_blocks(self.p, updates)
 
 
 class SmallMapFolder(_StackScan):
     """See the module docstring."""
 
-    def run(self) -> list[Block]:
+    def run(self) -> bool:
         if self.p.project.arch.bytes != 8:
-            return []
-        touched: list[Block] = []
+            return False
+        changed = False
         while True:
             self._reindex()
-            done = None
+            done = False
             for block, i, stmt in list(self._seed_candidates()):
                 done = self._fold(block, i, stmt)
                 if done:
@@ -379,8 +391,8 @@ class SmallMapFolder(_StackScan):
                     if done:
                         break
             if not done:
-                return touched
-            touched.extend(b for b in done if b not in touched)
+                return changed
+            changed = True
 
     def _seed_candidates(self):
         for block, i, stmt in list(self.defs.values()):
@@ -434,10 +446,10 @@ class SmallMapFolder(_StackScan):
     # The fold
     #
 
-    def _fold(self, seed_block: Block, seed_i: int, seed: Assignment) -> list[Block] | None:
+    def _fold(self, seed_block: Block, seed_i: int, seed: Assignment) -> bool:
         seed_off = self._seed_offset(seed)
         if seed_off is None:
-            return None
+            return False
         header = seed_off - 8
         seed_var = _dst(seed)
         # the Insert form: the seed's variable is the header's first two words, built on their zeroed value
@@ -451,34 +463,34 @@ class SmallMapFolder(_StackScan):
             if d[2].dst.size == 8 and _stack_ref(d[2].src) is not None
         ]
         if len(dir_defs) != 1:
-            return None
+            return False
         dir_def = dir_defs[0][2]
         group_var = _stack_ref(dir_def.src)
         if group_var is None:
-            return None
+            return False
         group = group_var.stack_offset
         ctrl = self.defs.get(group_var.varid)
         if ctrl is None or not (isinstance(ctrl[2].src, Const) and ctrl[2].src.value == _CTRL_EMPTY):
-            return None
+            return False
         # every address taken inside the header is &header itself
         base_ids = set()
         for v in self._overlapping_stack_vars(header, hdr_end):
             if v.varid in self.index.refs:
                 if v.stack_offset != header:
-                    return None
+                    return False
                 base_ids.add(v.varid)
         if not base_ids:
-            return None
+            return False
         found = self._map_type(base_ids)
         if found is None:
-            return None
+            return False
         map_name, map_ty = found
         gsize = self._group_size(map_ty)
         if gsize is None or not map_name:
-            return None
+            return False
         g_end = group + gsize
         if g_end > header and group < hdr_end:
-            return None
+            return False
 
         drop: dict[Block, set[int]] = {}  # block -> statement indexes to drop
         len_ids: set[int] = set()
@@ -494,62 +506,53 @@ class SmallMapFolder(_StackScan):
             if zero_base is not None and v.varid == zero_base.varid:
                 # read only by the seed's Insert
                 if not (isinstance(st.src, Const) and st.src.value == 0) or self.index.counts.get(v.varid, 0) != 2:
-                    return None
+                    return False
                 mark(block, i)
                 continue
             if not (isinstance(st.src, Const) and st.src.value == 0) and v.varid != _dst(dir_def).varid:
-                return None
+                return False
             reads = self.index.reads.get(v.varid, [])
             if self.index.counts.get(v.varid, 0) - len(self.index.refs.get(v.varid, ())) - len(reads) != 1:
-                return None
+                return False
             if reads:
                 # the element count is the header's first word: len(m)
                 if v.stack_offset != header or v.size != 8:
-                    return None
+                    return False
                 len_ids.add(v.varid)
             mark(block, i)
         rand_value = cast(Insert, seed.src).value if merged else seed.src
         if isinstance(rand_value, VirtualVariable):
             # the rand() result parked in a register: read only by the seed
             if self.index.counts.get(rand_value.varid, 0) != 2:
-                return None
+                return False
             mark(*self.defs[rand_value.varid][:2])
         if merged:
             # &header and len(m) (its first word) only
             refs = len(self.index.refs.get(seed_var.varid, ()))
             words = self.index.first_words.get(seed_var.varid, 0)
             if words != len(self.index.reads.get(seed_var.varid, ())):
-                return None
+                return False
             if self.index.counts.get(seed_var.varid, 0) != 1 + refs + words:
-                return None
+                return False
             if words:
                 len_ids.add(seed_var.varid)
         elif self.index.counts.get(seed_var.varid, 0) != 1:
-            return None
+            return False
         group_ok, loop = self._group_parts(group_var, g_end, dir_defs[0], mark)
         if not group_ok:
-            return None
+            return False
         # the m := make(...) at the seed must come before every use of &header
         uses = [loc for varid in base_ids for loc in self.index.refs.get(varid, [])]
         uses += [loc for varid in len_ids for loc in self.index.reads.get(varid, [])]
         if not self._dominates(seed_block, seed_i, uses):
-            return None
+            return False
 
-        touched = set(drop)
-        if loop is not None:
-            touched.add(loop.exit)
-            touched.add(loop.pred)
         m = self._make_call(seed, map_name)
-        seed_block.statements[seed_i] = m
-        for block, idxs in drop.items():
-            block.statements = [st for k, st in enumerate(block.statements) if k not in idxs]
+        self._replace_and_drop(seed_block, seed_i, m, drop)
         if loop is not None:
             self._remove_loop(loop)
-        replacer = _RefReplacer(base_ids, _dst(m), len_ids)
-        for block in list(self.graph.nodes):
-            replacer.walk(block)
-        touched.add(seed_block)
-        return [b for b in touched if b in self.graph]
+        rewrite_blocks(self.p, _RefReplacer(base_ids, _dst(m), len_ids))
+        return True
 
     def _group_parts(self, group_var: VirtualVariable, g_end: int, dir_site, mark) -> tuple[bool, _ZeroLoop | None]:
         """
@@ -604,7 +607,7 @@ class SmallMapFolder(_StackScan):
                 if len(args) == 3 and isinstance(args[0], Const) and _stack_ref(args[2]) is not None:
                     yield block, i, stmt, call
 
-    def _fold_hinted(self, call_block: Block, call_i: int, stmt, call: Call) -> list[Block] | None:
+    def _fold_hinted(self, call_block: Block, call_i: int, stmt, call: Call) -> bool:
         """
         The header (zeroed, read only by makemap) and, when the hint is small, the stack group dirPtr points at
         (zeroed under ``if hint <= 8``) go away; makemap gets a nil header and becomes ``make(map[K]V, hint)``.
@@ -613,7 +616,7 @@ class SmallMapFolder(_StackScan):
         hdr_var = cast(VirtualVariable, _stack_ref(args[2]))
         map_ty = go_type_at(self.p.project, args[0].value_int)
         if not isinstance(map_ty, GoSimTypeMap):
-            return None
+            return False
         header = hdr_var.stack_offset
         hdr_end = header + _HEADER_SIZE
         drop: dict[Block, set[int]] = {}
@@ -624,19 +627,19 @@ class SmallMapFolder(_StackScan):
         dir_site = None
         for v in self._overlapping_stack_vars(header, hdr_end):
             if v.stack_offset < header or v.stack_offset + v.size > hdr_end:
-                return None
+                return False
             refs = self.index.refs.get(v.varid, [])
             if any(loc != (call_block, call_i) for loc in refs) or (refs and v.stack_offset != header):
-                return None
+                return False
             if self.index.counts.get(v.varid, 0) != 1 + len(refs):
-                return None
+                return False
             block, i, st = self.defs[v.varid]
             if v.stack_offset == header + 16 and v.size == 8 and _stack_ref(st.src) is not None:
                 if dir_site is not None:
-                    return None
+                    return False
                 dir_site = (block, i, st)
             elif not (isinstance(st.src, Const) and st.src.value == 0):
-                return None
+                return False
             mark(block, i)
         loop = None
         group_blocks: set[Block] = set()
@@ -644,16 +647,16 @@ class SmallMapFolder(_StackScan):
             group_var = cast(VirtualVariable, _stack_ref(dir_site[2].src))
             ctrl = self.defs.get(group_var.varid)
             if ctrl is None or not (isinstance(ctrl[2].src, Const) and ctrl[2].src.value == _CTRL_EMPTY):
-                return None
+                return False
             gsize = self._group_size(map_ty)
             if gsize is None:
-                return None
+                return False
             g_end = group_var.stack_offset + gsize
             if g_end > header and group_var.stack_offset < hdr_end:
-                return None
+                return False
             ok, loop = self._group_parts(group_var, g_end, dir_site, mark)
             if not ok:
-                return None
+                return False
             group_blocks = {dir_site[0], ctrl[0]}
             if loop is not None:
                 group_blocks |= {loop.pred, loop.exit}
@@ -661,24 +664,26 @@ class SmallMapFolder(_StackScan):
         new_args = [args[0], args[1], Const(self.p.manager.next_atom(), 0, args[2].bits)]
         new_call = Call(call.idx, call.target, new_args, bits=call.bits, **call.tags)
         if isinstance(stmt, Assignment):
-            call_block.statements[call_i] = Assignment(stmt.idx, stmt.dst, new_call, **stmt.tags)
+            new_stmt = Assignment(stmt.idx, stmt.dst, new_call, **stmt.tags)
         else:
-            call_block.statements[call_i] = SideEffectStatement(
+            new_stmt = SideEffectStatement(
                 stmt.idx, new_call, ret_expr=stmt.ret_expr, fp_ret_expr=stmt.fp_ret_expr, **stmt.tags
             )
-        for block, idxs in drop.items():
-            block.statements = [st for k, st in enumerate(block.statements) if k not in idxs]
+        self._replace_and_drop(call_block, call_i, new_stmt, drop)
         if loop is not None:
             self._remove_loop(loop)
-        touched = {call_block, *drop}
+        call_key = (call_block.addr, call_block.idx)
         # the `if hint <= 8 { ... }` arm that only set up the group is empty now
         for block in sorted(group_blocks, key=lambda b: (b.addr, b.idx or 0)):
-            if block in self.graph and block is not call_block and self._is_empty(block):
-                preds = list(self.graph.predecessors(block))
-                if len(preds) == 1 and self.p.remove_block(block):
-                    touched.discard(block)
-                    touched.update(preds)
-        return [b for b in touched if b in self.graph]
+            block = current_block(self.p, block)
+            if (
+                block in self.graph
+                and (block.addr, block.idx) != call_key
+                and self._is_empty(block)
+                and self.graph.in_degree(block) == 1
+            ):
+                self.p.remove_block(block)
+        return True
 
     @staticmethod
     def _is_empty(block: Block) -> bool:
@@ -885,10 +890,9 @@ class StackClearFolder(_StackScan):
         )
         stmt = SideEffectStatement(p.manager.next_atom(), call, **ptr_def.tags)
         tail_idxs = {i for i, _, _ in tail}
-        loop.exit.statements = [st for k, st in enumerate(loop.exit.statements) if k not in tail_idxs]
-        self._remove_loop(loop)
-        pred = loop.pred
-        pred.statements = [*pred.statements[:-1], stmt, pred.statements[-1]]
+        replace_blocks(p, {loop.exit: without_statements(loop.exit, tail_idxs)})
+        pred = self._remove_loop(loop)
+        replace_blocks(p, {pred: with_inserted_statement(pred, -1, stmt)})
         return True
 
 

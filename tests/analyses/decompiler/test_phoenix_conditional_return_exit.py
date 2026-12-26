@@ -54,7 +54,8 @@ class TestPhoenixConditionalReturnExit(unittest.TestCase):
         find = PhoenixStructurer._conditional_exit_before_return
 
         assert find(exit_584, exit_590) == 1
-        assert find(exit_590, tail_5a0) == 2
+        # behind two phi assignments and the label: structuring does not change the blocks of the AIL graph
+        assert find(exit_590, tail_5a0) == 3
         # the jump names a different block
         assert find(exit_584, tail_5a0) is None
         # no return at the end

@@ -79,7 +79,5 @@ class ComboRegisterRewriter(OptimizationPass, SRDAMixin):
         rewriter = CallRewriter(handle_Call)
         rewriter.expr_handlers[UnaryOp] = handle_UnaryOp  # pyright: ignore[reportArgumentType]
 
-        for block in self._graph.nodes:
-            rewriter.walk(block)
-
+        self._update_blocks({block: rewriter.walk(block) for block in self._graph.nodes})
         self.out_graph = self._graph

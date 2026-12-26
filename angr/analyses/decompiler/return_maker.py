@@ -164,9 +164,7 @@ class ReturnMaker(AILGraphWalker):
 
     def _handler(self, block):
         # we don't need to handle any statement besides Returns
-        walker = ailment.AILBlockRewriter(
-            update_block=False, expr_handlers={}, stmt_handlers={ailment.statement.Return: self._handle_Return}
-        )
+        walker = ailment.AILBlockRewriter(stmt_handlers={ailment.statement.Return: self._handle_Return})
 
         result = walker.walk(block)
         if result is block:

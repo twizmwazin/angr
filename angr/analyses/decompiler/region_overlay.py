@@ -17,7 +17,7 @@ from networkx.classes.reportviews import (
     OutEdgeView,
 )
 
-from angr.utils.graph import GraphUtils
+from angr.utils.graph import GraphUtils, replace_node_in_place
 from angr.utils.hashing import stable_hash
 
 l = logging.getLogger(name=__name__)
@@ -233,6 +233,23 @@ class OverlayManager[T: RegionBound]:
         self._record(inverse)
         self._touch(src)
         self._touch(dst)
+        self._bump()
+
+    def graph_replace_node_in_place(self, old_node, new_node) -> None:
+        """
+        Replace a node of the complete graph and of the overlay that owns it. The new node takes the position of the old
+        node in the node order and in the edge orders.
+        """
+        replace_node_in_place(self.graph, old_node, new_node)
+        self._record(lambda: replace_node_in_place(self.graph, new_node, old_node))
+        owner = self.owner_of(old_node)
+        assert owner is not None
+        owner._on_node_removed(old_node)
+        owner._on_node_added(new_node)
+        self._touch(old_node)
+        self._touch(new_node)
+        for neighbor in {*self.graph.predecessors(new_node), *self.graph.successors(new_node)}:
+            self._touch(neighbor)
         self._bump()
 
     def graph_strip_entry_tags(self, src, dst) -> None:
@@ -1130,6 +1147,19 @@ class RegionOverlay[T: RegionBound]:
             old_head = self.head
             self.head = new_node
             self._mgr._record(lambda: setattr(self, "head", old_head))
+        self._invalidate()
+
+    def replace_node_in_place(self, old_node: Tx[T], new_node: Tx[T]) -> None:
+        """
+        Replace a member node with an edited version of it. Unlike replace_nodes(), this method keeps self loops and the
+        order of all edges.
+        """
+        assert old_node in self._members
+        self._mgr.graph_replace_node_in_place(old_node, new_node)
+        self._remap_bookkeeping({old_node}, new_node)
+        if self.head is old_node:
+            self.head = new_node
+            self._mgr._record(lambda: setattr(self, "head", old_node))
         self._invalidate()
 
     def _remap_bookkeeping(self, old_nodes: set[Tx[T]], new_node: Tx[T]) -> None:

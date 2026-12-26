@@ -75,7 +75,7 @@ class VVarRewritingVisitor(AILBlockRewriter):
         kb,
         manager: Manager,
     ):
-        super().__init__(update_block=False)
+        super().__init__()
         self._static_buffers = static_buffers
         self._static_vvars = static_vvars
         self.kb = kb

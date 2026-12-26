@@ -15,6 +15,8 @@ from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.analyses.outliner import Outliner
 from angr.knowledge_plugins.patterns import PatternStats
 from angr.sim_type import SimTypeFunction, parse_type
+from angr.utils.ail import with_statement
+from angr.utils.graph import replace_nodes_in_place
 
 from .optimization_pass import OptimizationPass, OptimizationPassStage
 
@@ -295,7 +297,9 @@ class PatternOutliner(OptimizationPass):
                 stmt = new_stmt
                 hoisted[name] = (vvar, const)
             if stmt is not block.statements[loc.stmt_idx]:
-                block.statements[loc.stmt_idx] = stmt
+                new_block = with_statement(block, loc.stmt_idx, stmt)
+                replace_nodes_in_place(graph, {block: new_block})
+                blocks[loc.block_loc] = new_block
         return hoisted
 
     def _rename_call(
@@ -328,9 +332,10 @@ class PatternOutliner(OptimizationPass):
             ]
             new_call = Call(call.idx, name, args=args, bits=call.bits, **call.tags)
             if isinstance(stmt, Assignment):
-                block.statements[i] = Assignment(stmt.idx, stmt.dst, new_call, **stmt.tags)
+                new_stmt = Assignment(stmt.idx, stmt.dst, new_call, **stmt.tags)
             else:
-                block.statements[i] = Return(stmt.idx, [new_call], **stmt.tags)
+                new_stmt = Return(stmt.idx, [new_call], **stmt.tags)
+            replace_nodes_in_place(graph, {block: with_statement(block, i, new_stmt)})
             return new_call
         return None
 

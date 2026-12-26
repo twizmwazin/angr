@@ -29,14 +29,16 @@ class TagSlicer(OptimizationPass):
         return True, {}
 
     def _analyze(self, cache=None):
-        for n in self._graph.nodes():
-            for i, s in enumerate(n.statements):
-                if isinstance(s, (ConditionalJump, Jump, Label)):
-                    continue
-                if not s.tags.get("keep_in_slice", False):
-                    n.statements[i] = None
-
-        for n in self._graph.nodes():
-            n.statements = [s for s in n.statements if s is not None]
-
+        self._update_blocks(
+            {
+                n: n.copy(
+                    statements=[
+                        s
+                        for s in n.statements
+                        if isinstance(s, (ConditionalJump, Jump, Label)) or s.tags.get("keep_in_slice", False)
+                    ]
+                )
+                for n in self._graph.nodes()
+            }
+        )
         self.out_graph = self._graph

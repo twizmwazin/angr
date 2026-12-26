@@ -13,6 +13,7 @@ from angr.ailment.expression import Const, Phi, VirtualVariable, VirtualVariable
 from angr.ailment.statement import Assignment, ConditionalJump, Jump, Return, Store
 from angr.rust.optimization_passes import RedundantBlockRemover
 from angr.utils.ail import is_phi_assignment
+from angr.utils.graph import replace_nodes_in_place
 
 
 class TestRustRedundantBlockRemover(unittest.TestCase):
@@ -43,6 +44,15 @@ class TestRustRedundantBlockRemover(unittest.TestCase):
             p = RedundantBlockRemover(self.func, self.manager, graph=graph, project=self.proj, kb=self.proj.kb)
         assert p.out_graph is not None
         return p.out_graph
+
+    @staticmethod
+    def _has_block(graph: networkx.DiGraph, block: Block) -> bool:
+        return any((b.addr, b.idx) == (block.addr, block.idx) for b in graph)
+
+    @staticmethod
+    def _current_block(graph: networkx.DiGraph, block: Block) -> Block:
+        # the pass replaces the blocks that it changes
+        return next(b for b in graph if (b.addr, b.idx) == (block.addr, block.idx))
 
     def _diamond(self) -> tuple[networkx.DiGraph, Block, Block, Block]:
         # 0x400000 branches to 0x400010 and 0x400020. Both of them jump to 0x400030
@@ -80,8 +90,9 @@ class TestRustRedundantBlockRemover(unittest.TestCase):
 
         out = self._run(graph)
 
-        assert merge not in out
-        assert set(out.predecessors(tail)) == {left, right, other}
+        assert not self._has_block(out, merge)
+        tail = self._current_block(out, tail)
+        assert set(out.predecessors(tail)) == {self._current_block(out, block) for block in (left, right, other)}
         phi = tail.statements[0]
         assert isinstance(phi, Assignment) and isinstance(phi.src, Phi) and isinstance(phi.dst, VirtualVariable)
         assert {
@@ -104,8 +115,9 @@ class TestRustRedundantBlockRemover(unittest.TestCase):
 
         out = self._run(graph)
 
-        assert merge not in out
-        assert set(out.predecessors(tail)) == {left, right}
+        assert not self._has_block(out, merge)
+        tail = self._current_block(out, tail)
+        assert set(out.predecessors(tail)) == {self._current_block(out, block) for block in (left, right)}
         phi = tail.statements[0]
         assert isinstance(phi, Assignment) and isinstance(phi.src, Phi) and isinstance(phi.dst, VirtualVariable)
         assert phi.dst.varid == 3
@@ -142,8 +154,12 @@ class TestRustRedundantBlockRemover(unittest.TestCase):
 
         out = self._run(graph)
 
-        assert merge not in out
-        assert self._phi_srcs(tail.statements[0]) == {(0x400010, 1), (0x400020, 2), (0x400038, None)}
+        assert not self._has_block(out, merge)
+        assert self._phi_srcs(self._current_block(out, tail).statements[0]) == {
+            (0x400010, 1),
+            (0x400020, 2),
+            (0x400038, None),
+        }
 
     def test_phi_moved_into_loop_head(self):
         graph, _, left, right = self._diamond()
@@ -170,23 +186,31 @@ class TestRustRedundantBlockRemover(unittest.TestCase):
 
         out = self._run(graph)
 
-        assert merge not in out
-        assert self._phi_srcs(loop_head.statements[0]) == {(0x400010, 1), (0x400020, 2), (0x400050, 3)}
+        assert not self._has_block(out, merge)
+        assert self._phi_srcs(self._current_block(out, loop_head).statements[0]) == {
+            (0x400010, 1),
+            (0x400020, 2),
+            (0x400050, 3),
+        }
 
     def test_phi_block_kept_when_predecessor_also_jumps_to_successor(self):
         graph, _, left, right = self._diamond()
         merge = self._merge_block()
-        left.statements = [
-            self._define(1, 1, 0x400010),
-            ConditionalJump(self.manager.next_atom(), self._vvar(0), self._const(0x400030), self._const(0x400040)),
-        ]
+        old_left = left
+        left = old_left.copy(
+            statements=[
+                self._define(1, 1, 0x400010),
+                ConditionalJump(self.manager.next_atom(), self._vvar(0), self._const(0x400030), self._const(0x400040)),
+            ]
+        )
+        replace_nodes_in_place(graph, {old_left: left})
         tail = Block(0x400040, 1, statements=[Return(self.manager.next_atom(), [self._vvar(3)], ins_addr=0x400040)])
         graph.add_edges_from([(left, merge), (right, merge), (merge, tail), (left, tail)])
 
         out = self._run(graph)
 
         assert merge in out
-        assert is_phi_assignment(merge.statements[0])
+        assert is_phi_assignment(self._current_block(out, merge).statements[0])
 
 
 if __name__ == "__main__":

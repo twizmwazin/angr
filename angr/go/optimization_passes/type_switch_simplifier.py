@@ -19,8 +19,9 @@ from angr.ailment.expression import (
 from angr.ailment.statement import Assignment, ConditionalJump, Jump, Label, Return, SideEffectStatement, Store
 from angr.analyses.decompiler.mixins import CFGTransformationMixin
 from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.go.utils.graph import replace_block_statements, replace_blocks
 from angr.go.utils.names import call_target_name, normalize_go_func_name
-from angr.utils.ail import find_call
+from angr.utils.ail import find_call, same_statements, with_statement
 
 l = logging.getLogger(__name__)
 
@@ -77,7 +78,11 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
 
     def _remove_cache_probes(self) -> bool:
         changed = False
-        for slow in list(self._graph.nodes):
+        # the edits below replace blocks, so hold on to keys instead of blocks
+        for slow_key in [(block.addr, block.idx) for block in self._graph.nodes]:
+            slow = self._block_by_addr_and_idx.get(slow_key)
+            if slow is None:
+                continue
             call = self._cached_dispatch_call(slow)
             if call is None:
                 continue
@@ -97,27 +102,31 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
                 if len(preds) != 1 or preds[0] in probe_set or self._graph.out_degree(preds[0]) != 1:
                     break
                 start = preds[0]
+            start_key = (start.addr, start.idx)
             entries = [
-                (pred, block)
+                ((pred.addr, pred.idx), block)
                 for block in probes
                 for pred in self._graph.predecessors(block)
                 if pred not in probe_set and pred is not slow and pred is not start
             ]
             if not entries:
                 continue
-            for pred, block in entries:
+            for pred_key, block in entries:
+                pred = self._block_by_addr_and_idx[pred_key]
                 self.replace_jump_target(pred, block.addr, block.idx, start.addr, start.idx)
-            for block in probes:
-                if block not in self._graph:
+            for key in [(block.addr, block.idx) for block in probes]:
+                block = self._block_by_addr_and_idx.get(key)
+                if block is None:
                     continue
-                succs = list(self._graph.successors(block))
+                succ_keys = [(succ.addr, succ.idx) for succ in self._graph.successors(block)]
                 self._graph.remove_node(block)
                 self._block_by_addr_and_idx.pop((block.addr, block.idx), None)
-                self._update_phi_variables_after_removing_block(self._graph, [], block)
-                for succ in succs:
-                    if succ in self._graph and self._graph.in_degree(succ) == 0 and succ is not start:
+                self._update_phi_variables_after_removing_block([], block)
+                for succ_key in succ_keys:
+                    succ = self._block_by_addr_and_idx.get(succ_key)
+                    if succ is not None and self._graph.in_degree(succ) == 0 and succ_key != start_key:
                         self._graph.remove_node(succ)
-                        self._block_by_addr_and_idx.pop((succ.addr, succ.idx), None)
+                        self._block_by_addr_and_idx.pop(succ_key, None)
             self._collapse_single_source_phis()
             l.debug("Removed the interfaceSwitch cache probe (%d blocks) in %s", len(probes), self._func.name)
             changed = True
@@ -154,18 +163,23 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
         return False
 
     def _collapse_single_source_phis(self) -> None:
+        updates: dict[Block, Block] = {}
         for block in self._graph.nodes:
             preds = {(pred.addr, pred.idx) for pred in self._graph.predecessors(block)}
+            new_stmts = list(block.statements)
             for i, stmt in enumerate(block.statements):
                 if not (isinstance(stmt, Assignment) and isinstance(stmt.src, Phi)):
                     continue
                 sources = [(src, vvar) for src, vvar in stmt.src.src_and_vvars if src in preds and vvar is not None]
                 if len(sources) == 1:
-                    block.statements[i] = Assignment(stmt.idx, stmt.dst, sources[0][1], **stmt.tags)
+                    new_stmts[i] = Assignment(stmt.idx, stmt.dst, sources[0][1], **stmt.tags)
                 elif len(sources) != len(stmt.src.src_and_vvars):
-                    block.statements[i] = Assignment(
+                    new_stmts[i] = Assignment(
                         stmt.idx, stmt.dst, Phi(stmt.src.idx, stmt.src.bits, sources, **stmt.src.tags), **stmt.tags
                     )
+            if not same_statements(new_stmts, block.statements):
+                updates[block] = block.copy(statements=new_stmts)
+        replace_blocks(self, updates)
 
     #
     # Hash search trees
@@ -174,8 +188,9 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
     def _flatten_hash_trees(self) -> bool:
         changed = False
         # outer trees first: an inner tree flattened first leaves the outer one looking at a jump block
-        for root in sorted(self._graph.nodes, key=lambda b: (b.addr, b.idx or 0)):
-            if root not in self._graph:
+        for root_key in sorted((block.addr, block.idx) for block in self._graph.nodes):
+            root = self._block_by_addr_and_idx.get(root_key)
+            if root is None:
                 continue
             hashed = self._hash_definition(root)
             if hashed is None:
@@ -197,13 +212,16 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
         """Blocks the rewiring cut off (the duplicate default copy blocks) go, with their phi entries."""
         entry = self.entry_node_addr
         while True:
-            dead = [b for b in self._graph.nodes if self._graph.in_degree(b) == 0 and (b.addr, b.idx) != entry]
+            dead = [
+                (b.addr, b.idx) for b in self._graph.nodes if self._graph.in_degree(b) == 0 and (b.addr, b.idx) != entry
+            ]
             if not dead:
                 return
-            for block in dead:
+            for key in dead:
+                block = self._block_by_addr_and_idx[key]
                 self._graph.remove_node(block)
                 self._block_by_addr_and_idx.pop((block.addr, block.idx), None)
-                self._update_phi_variables_after_removing_block(self._graph, [], block)
+                self._update_phi_variables_after_removing_block([], block)
 
     def _hash_load(self, expr: Expression) -> VirtualVariable | None:
         """``t`` when ``expr`` is ``Load(t + 2*ws, 4)`` (``Type.Hash`` and ``itab.hash`` both sit there)."""
@@ -458,7 +476,9 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
         # the root keeps its statements and jumps straight to the first descriptor test
         first = leaves[0]
         last = root.statements[-1]
-        root.statements[-1] = Jump(last.idx, Const(0, first.addr, self.project.arch.bits), first.idx, **last.tags)
+        jump = Jump(last.idx, Const(0, first.addr, self.project.arch.bits), first.idx, **last.tags)
+        internal_keys = [(block.addr, block.idx) for block in internal if block is not root]
+        root = self._replace_graph_block(root, with_statement(root, -1, jump))
         for succ in list(self._graph.successors(root)):
             self._graph.remove_edge(root, succ)
         self._graph.add_edge(root, first)
@@ -473,7 +493,7 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
             old = self._block_by_addr_and_idx.get((fail.value, fail_idx)) if isinstance(fail, Const) else None
             nxt_const = Const(0, nxt.addr, self.project.arch.bits)
             if cast(BinaryOp, jump.condition).op == BinaryOpKind.CmpNE:
-                leaf.statements[-1] = ConditionalJump(
+                new_jump = ConditionalJump(
                     jump.idx,
                     jump.condition,
                     nxt_const,
@@ -483,7 +503,7 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
                     **jump.tags,
                 )
             else:
-                leaf.statements[-1] = ConditionalJump(
+                new_jump = ConditionalJump(
                     jump.idx,
                     jump.condition,
                     jump.true_target,
@@ -492,15 +512,17 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
                     false_target_idx=nxt.idx,
                     **jump.tags,
                 )
+            leaf = self._replace_graph_block(leaf, with_statement(leaf, -1, new_jump))
             if old is not None and old in self._graph and self._graph.has_edge(leaf, old):
                 self._graph.remove_edge(leaf, old)
             self._graph.add_edge(leaf, nxt)
-        for block in internal:
-            if block is root or block not in self._graph:
+        for key in internal_keys:
+            block = self._block_by_addr_and_idx.get(key)
+            if block is None:
                 continue
             self._graph.remove_node(block)
             self._block_by_addr_and_idx.pop((block.addr, block.idx), None)
-            self._update_phi_variables_after_removing_block(self._graph, [], block)
+            self._update_phi_variables_after_removing_block([], block)
         self._collapse_single_source_phis()
 
     #
@@ -513,16 +535,17 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
         check whose outcome the first one already decided on every path; each copy jumps straight to its outcome.
         """
         changed = False
-        for block in sorted(self._graph.nodes, key=lambda b: (b.addr, b.idx or 0)):
-            if block not in self._graph or not block.statements:
+        for key in sorted((block.addr, block.idx) for block in self._graph.nodes):
+            block = self._block_by_addr_and_idx.get(key)
+            if block is None or not block.statements:
                 continue
             jump = block.statements[-1]
             if not isinstance(jump, ConditionalJump) or not all(isinstance(st, Label) for st in block.statements[:-1]):
                 continue
-            key = self._check_key(jump.condition)
-            if key is None:
+            check = self._check_key(jump.condition)
+            if check is None:
                 continue
-            outcome = self._known_outcome(block, key)
+            outcome = self._known_outcome(block, check)
             if outcome is None:
                 continue
             keep, keep_idx, drop, drop_idx = (
@@ -536,9 +559,12 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
             drop_block = self._block_by_addr_and_idx.get((drop.value, drop_idx))
             if keep_block is None or drop_block is None or keep_block is drop_block:
                 continue
-            block.statements = [*block.statements[:-1], Jump(jump.idx, keep, keep_idx, **jump.tags)]
             if self._graph.has_edge(block, drop_block):
                 self._graph.remove_edge(block, drop_block)
+            new_block = with_statement(block, -1, Jump(jump.idx, keep, keep_idx, **jump.tags))
+            self._replace_graph_block(block, new_block)
+            if drop_block is block:
+                drop_block = new_block
             self._drop_phi_source(drop_block, (block.addr, block.idx))
             changed = True
         if changed:
@@ -584,8 +610,7 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
     def _block_at_target(self, target, idx) -> Block | None:
         return self._block_by_addr_and_idx.get((target.value, idx)) if isinstance(target, Const) else None
 
-    @staticmethod
-    def _drop_phi_source(block: Block, src: tuple) -> None:
+    def _drop_phi_source(self, block: Block, src: tuple) -> None:
         stmts = list(block.statements)
         for i, stmt in enumerate(stmts):
             if isinstance(stmt, Assignment) and isinstance(stmt.src, Phi):
@@ -594,7 +619,7 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
                     stmts[i] = Assignment(
                         stmt.idx, stmt.dst, Phi(stmt.src.idx, stmt.src.bits, entries, **stmt.src.tags), **stmt.tags
                     )
-        block.statements = stmts
+        replace_block_statements(self, block, stmts)
 
     #
     # Cleanup
@@ -605,7 +630,7 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
             counter = _VVarUseCounter()
             for block in self._graph.nodes:
                 counter.walk(block)
-            dropped = False
+            updates: dict[Block, Block] = {}
             for block in self._graph.nodes:
                 kept = []
                 for stmt in block.statements:
@@ -616,13 +641,13 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
                         and not isinstance(stmt.src, Call)
                         and counter.counts[stmt.dst.varid] <= 1
                     ):
-                        dropped = True
                         continue
                     kept.append(stmt)
                 if len(kept) != len(block.statements):
-                    block.statements = kept
-            if not dropped:
+                    updates[block] = block.copy(statements=kept)
+            if not updates:
                 return
+            replace_blocks(self, updates)
 
 
 class _ConstLoadFinder(AILBlockViewer):

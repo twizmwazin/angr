@@ -34,7 +34,7 @@ import networkx
 from angr.ailment.block import Block
 from angr.ailment.expression import BinaryOp, BinaryOpKind, Const, Expression, Extract, Insert, VirtualVariable
 from angr.ailment.statement import Assignment, Statement
-from angr.utils.ail import has_call
+from angr.utils.ail import has_call, without_statements
 from angr.utils.ssa import get_dirty_exprs, get_vvar_uselocs
 
 from .optimization_pass import OptimizationPass, OptimizationPassStage
@@ -68,7 +68,7 @@ class InsertExtractReverter(OptimizationPass):
         vvar_defs = self._collect_vvar_defs(blocks)
         use_counts = {varid: len(uses) for varid, uses in get_vvar_uselocs(blocks).items()}
 
-        changed = False
+        updated_blocks: dict[Block, Block] = {}
         # vvars whose uses a collapse removed; their definitions are dropped below if nothing else uses them
         orphan_candidates: set[int] = set()
         for node in blocks:
@@ -87,16 +87,17 @@ class InsertExtractReverter(OptimizationPass):
                 if result is not None:
                     new_stmts[j : j + 1] = result
                     del new_stmts[i]
-                    changed = node_changed = True
+                    node_changed = True
                     # Don't advance -- re-check at the same position
                     j = max(i, 1)
                 else:
                     j += 1
             if node_changed:
-                node.statements = new_stmts
+                updated_blocks[node] = node.copy(statements=new_stmts)
 
-        if changed:
-            self._remove_orphaned_defs(blocks, orphan_candidates)
+        if updated_blocks:
+            self._update_blocks(updated_blocks)
+            self._remove_orphaned_defs(orphan_candidates)
             self.out_graph = graph
 
     @staticmethod
@@ -134,9 +135,10 @@ class InsertExtractReverter(OptimizationPass):
             return InsertExtractReverter._pure_copy_sources(expr.base)
         return None
 
-    def _remove_orphaned_defs(self, blocks: list[Block], candidates: set[int]) -> None:
+    def _remove_orphaned_defs(self, candidates: set[int]) -> None:
         """Drop pure-copy definitions of ``candidates`` that no longer have any use, transitively."""
         while candidates:
+            blocks = [node for node in self._graph.nodes() if isinstance(node, Block)]
             vvar_defs = self._collect_vvar_defs(blocks)
             use_counts = {varid: len(uses) for varid, uses in get_vvar_uselocs(blocks).items()}
             removed: dict[Block, set[int]] = {}
@@ -152,8 +154,7 @@ class InsertExtractReverter(OptimizationPass):
                 next_candidates.update(src.varid for src in srcs)
             if not removed:
                 break
-            for block, stmt_idxs in removed.items():
-                block.statements = [s for idx, s in enumerate(block.statements) if idx not in stmt_idxs]
+            self._update_blocks({block: without_statements(block, idxs) for block, idxs in removed.items()})
             candidates = next_candidates
 
     @staticmethod

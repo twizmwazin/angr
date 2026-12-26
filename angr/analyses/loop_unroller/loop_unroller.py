@@ -7,7 +7,7 @@ import networkx
 
 from angr.ailment import Block
 from angr.ailment.expression import Const, Phi
-from angr.ailment.statement import Assignment, ConditionalJump, Jump
+from angr.ailment.statement import Assignment, ConditionalJump, Jump, Statement
 from angr.analyses.analysis import Analysis, register_analysis
 from angr.utils.ail import is_phi_assignment
 
@@ -107,7 +107,7 @@ class LoopUnroller(Analysis):
     def _copy_subgraph(
         self, graph: networkx.DiGraph, subgraph_nodes: set[Block], loop_head: Block, loop_exit_srcs: list[Block]
     ) -> tuple[networkx.DiGraph, Block, list[Block]]:
-        mapping = {}
+        new_idxs = {}
         for node in subgraph_nodes:
             # get the new block ID
             if node.addr in self._block_min_ids:
@@ -116,16 +116,19 @@ class LoopUnroller(Analysis):
             else:
                 new_idx = 1
                 self._block_min_ids[node.addr] = new_idx
+            new_idxs[node] = new_idx
 
-            new_node = Block(node.addr, node.original_size, statements=list(node.statements), idx=new_idx)
-            mapping[node] = new_node
-
-        # update statements if necessary
-        block_addr_mapping = {
-            (old_node.addr, old_node.idx): (new_node.addr, new_node.idx) for old_node, new_node in mapping.items()
+        # copy the blocks, with updated statements if necessary
+        block_addr_mapping = {(node.addr, node.idx): (node.addr, new_idx) for node, new_idx in new_idxs.items()}
+        mapping = {
+            node: Block(
+                node.addr,
+                node.original_size,
+                statements=self._updated_statements(node, block_addr_mapping),
+                idx=new_idx,
+            )
+            for node, new_idx in new_idxs.items()
         }
-        for new_node in mapping.values():
-            self._update_block_statements(new_node, block_addr_mapping)
 
         copied_subgraph = graph.subgraph(subgraph_nodes).copy()
         relabelled: networkx.DiGraph = networkx.relabel_nodes(copied_subgraph, mapping, copy=True)
@@ -133,10 +136,14 @@ class LoopUnroller(Analysis):
         return relabelled, mapping[loop_head], [mapping[src] for src in loop_exit_srcs]
 
     @staticmethod
-    def _update_block_statements(
+    def _updated_statements(
         block: Block,
         block_addr_mapping: dict[tuple[int, int], tuple[int, int]],
-    ) -> None:
+    ) -> list[Statement]:
+        """
+        The statements of ``block`` with their references to the blocks in ``block_addr_mapping`` updated.
+        """
+        statements = list(block.statements)
         for idx, stmt in enumerate(block.statements):
             if is_phi_assignment(stmt):
                 assert isinstance(stmt, Assignment) and isinstance(stmt.src, Phi)
@@ -150,7 +157,7 @@ class LoopUnroller(Analysis):
                     Phi(stmt.src.idx, stmt.src.bits, new_src_and_vvars, **stmt.src.tags),
                     **stmt.tags,
                 )
-                block.statements[idx] = new_stmt
+                statements[idx] = new_stmt
             elif isinstance(stmt, ConditionalJump):
                 # update jump targets if necessary
                 true_target = stmt.true_target
@@ -184,7 +191,7 @@ class LoopUnroller(Analysis):
                         false_target_idx=new_false_target[1] if new_false_target is not None else stmt.false_target_idx,
                         **stmt.tags,
                     )
-                    block.statements[idx] = new_stmt
+                    statements[idx] = new_stmt
             elif isinstance(stmt, Jump):
                 target = stmt.target
                 new_target = None
@@ -199,7 +206,8 @@ class LoopUnroller(Analysis):
                         target_idx=new_target[1],
                         **stmt.tags,
                     )
-                    block.statements[idx] = new_stmt
+                    statements[idx] = new_stmt
+        return statements
 
     @staticmethod
     def _find_missing_loop_body_nodes(existing_nodes: set, graph):

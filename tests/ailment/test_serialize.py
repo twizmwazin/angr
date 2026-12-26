@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import pickle
 import unittest
+from typing import Any
 
 from angr.ailment.block import Block
 from angr.ailment.expression import (
@@ -509,11 +510,10 @@ class TestSerialize(unittest.TestCase):
         b2 = Block.from_bytes(Block(0x600).to_bytes())
         assert b2.addr == 0x600 and b2.original_size is None and len(b2.statements) == 0
 
-    def test_block_to_bytes_rejects_non_statement(self):
-        block = Block(0x700)
-        block.statements.append("not a statement")
+    def test_block_rejects_non_statement(self):
+        stmts: list[Any] = ["not a statement"]
         with self.assertRaises(TypeError):
-            block.to_bytes()
+            Block(0x700, statements=stmts).to_bytes()
 
 
 if __name__ == "__main__":

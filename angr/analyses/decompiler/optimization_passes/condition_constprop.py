@@ -141,8 +141,11 @@ class ConditionConstantPropagation(OptimizationPass):
         idoms = immediate_dominators(self._graph, entry_node)
         rda: SRDAModel = SReachingDefinitions(self.project, self._func, func_graph=self._graph).model
 
+        # updated blocks are not in the dominator tree; look up the ones they come from
+        old_blocks = {(block.addr, block.idx): block for block in self._graph}
+
         for src, cconds in cconds_by_src.items():
-            head_block = self._get_block(src[0], idx=src[1])
+            head_block = old_blocks.get(src)
             if head_block is None:
                 continue
 
@@ -151,12 +154,10 @@ class ConditionConstantPropagation(OptimizationPass):
                     loc_block = self._get_block(loc.block_addr, idx=loc.block_idx)
                     if loc_block is None:
                         continue
-                    if dominates(idoms, head_block, loc_block):
+                    if dominates(idoms, head_block, old_blocks[(loc.block_addr, loc.block_idx)]):
                         # the constant condition dominates the use site
                         walker = CCondPropBlockWalker(ccond.vvar_id, ccond.value)
-                        new_block = walker.walk(loc_block)
-                        if new_block is not None:
-                            self._update_block(loc_block, new_block)
+                        self._update_block(loc_block, walker.walk(loc_block))
 
     @timethis
     def _find_const_conditions(self) -> list[ConstantCondition]:

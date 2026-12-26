@@ -76,7 +76,6 @@ class RetExprRewriter(OptimizationPass):
             return call_stmt
 
         rewriter = SideEffectStatementRewriter(callback)
-        for block in self._graph.nodes:
-            rewriter.walk(block)
+        self._update_blocks({block: rewriter.walk(block) for block in self._graph.nodes})
 
         self.out_graph = self._graph

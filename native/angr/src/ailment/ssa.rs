@@ -1,9 +1,7 @@
 //! Per-block SSA def/use lists.
 //!
 //! Each [`Block`] memoizes the vvar/tmp definitions and uses of its statements (`BlockDefUse`) as plain Rust
-//! data. `Block.statements` is a [`StatementList`], which takes a new version on every mutation, and
-//! statements are immutable from Python, so the memo is valid for as long as the list keeps the version it was
-//! scanned at: a read checks one integer.
+//! data. Blocks and statements are immutable from Python, so the memo is valid for as long as the block lives.
 //!
 //! `collect_uses_defs` builds the Python values of a block sequence into the caller's containers with exactly
 //! the insertion order and overwrite semantics of the original whole-graph scan in `angr.utils.ssa`.
@@ -28,7 +26,6 @@ use crate::ailment::block::Block;
 use crate::ailment::const_value::ConstValue;
 use crate::ailment::enums::VirtualVariableCategory;
 use crate::ailment::ops::{AilBinaryOp, AilUnaryOp};
-use crate::ailment::stmt_list::StatementList;
 use crate::ailment::tags::{TagExtra, TagKey, Tags};
 
 fn py_class<'py>(
@@ -1106,8 +1103,6 @@ impl VexHelperFinder {
 pub struct BlockDefUse {
     pub(crate) addr: i64,
     pub(crate) idx: i64,
-    /// version of the statements list the sites were taken from
-    version: u64,
     /// ``ins_addr`` of every statement
     pub(crate) ins_addrs: Vec<Option<i64>>,
     /// vvar definitions in traversal order
@@ -1142,13 +1137,6 @@ pub struct BlockDefUse {
     has_dirty_or_reinterpret: bool,
     /// ``(statement index, FP_* flags)`` of the statements with nonzero flags
     fp_stmts: Vec<(usize, u8)>,
-}
-
-impl BlockDefUse {
-    /// True iff the block still holds the statements that were scanned.
-    fn matches(&self, addr: i64, idx: i64, stmts: &Bound<'_, PyList>) -> bool {
-        addr == self.addr && idx == self.idx && StatementList::version_of(stmts) == self.version
-    }
 }
 
 /// The ``AILCodeLocation`` of each statement of one block: built on first use, shared by every site in the statement.
@@ -1226,15 +1214,13 @@ fn is_kept_for_side_effects(stmt: &AilStatement, has_call: bool) -> bool {
     )
 }
 
-/// Scan a block from scratch. ``cacheable`` is false for a statements list that has no version. A non-``Statement``
-/// entry contributes nothing.
+/// Scan a block from scratch. A non-``Statement`` entry contributes nothing.
 fn scan_block(
     py: Python<'_>,
     addr: i64,
     idx: i64,
-    stmts: &Bound<'_, PyList>,
-) -> PyResult<(BlockDefUse, bool)> {
-    let version = StatementList::version_of(stmts);
+    stmts: &Bound<'_, PyTuple>,
+) -> PyResult<BlockDefUse> {
     let mut raw = Raw::default();
     let mut uses = Uses {
         py,
@@ -1242,7 +1228,6 @@ fn scan_block(
         tmp_uses: Vec::new(),
         phi_dst_varid: None,
     };
-    let cacheable = version != 0;
     let mut ins_addrs: Vec<Option<i64>> = Vec::with_capacity(stmts.len());
     let mut argless_calls = Vec::new();
     let mut assign_dsts: Vec<Option<i64>> = Vec::with_capacity(stmts.len());
@@ -1332,11 +1317,9 @@ fn scan_block(
         }
     }
 
-    Ok((
-        BlockDefUse {
+    Ok(BlockDefUse {
             addr,
             idx,
-            version,
             ins_addrs,
             vvar_defs: raw.vvar_defs,
             vvar_uses: raw.vvar_uses,
@@ -1354,30 +1337,17 @@ fn scan_block(
             has_ccall: vex_helpers.ccall,
             has_dirty_or_reinterpret: vex_helpers.dirty_or_reinterpret,
             fp_stmts,
-        },
-        cacheable,
-    ))
+    })
 }
 
-/// The block's current def/use lists: the memo when the statements list is unchanged, else a fresh scan.
+/// The block's def/use lists, scanned on first use.
 pub fn block_defuse(block: &Bound<'_, Block>) -> PyResult<Arc<BlockDefUse>> {
-    let py = block.py();
-    let b = block.borrow();
-    let stmts = b.statements.bind(py);
-    {
-        let cached = b.defuse.lock().expect("defuse lock");
-        if let Some(c) = cached.as_ref()
-            && c.matches(b.addr, b.idx, stmts)
-        {
-            return Ok(c.clone());
-        }
+    let b = block.get();
+    if let Some(scan) = b.defuse.get() {
+        return Ok(scan.clone());
     }
-    let (scan, cacheable) = scan_block(py, b.addr, b.idx, stmts)?;
-    let scan = Arc::new(scan);
-    if cacheable {
-        *b.defuse.lock().expect("defuse lock") = Some(scan.clone());
-    }
-    Ok(scan)
+    let scan = Arc::new(scan_block(block.py(), b.addr, b.idx, b.statements.bind(block.py()))?);
+    Ok(b.defuse.get_or_init(|| scan).clone())
 }
 
 // ---------------------------------------------------------------------------
@@ -2685,15 +2655,10 @@ pub fn block_tmp_defs_uses<'py>(
     Ok(Some((defs, uses)))
 }
 
-/// Whether the block's memoized def/use lists are present and still valid (test hook).
+/// Whether the block's memoized def/use lists are present (test hook).
 #[pyfunction]
 pub fn block_defuse_is_cached(block: &Bound<'_, Block>) -> bool {
-    let py = block.py();
-    let b = block.borrow();
-    let cached = b.defuse.lock().expect("defuse lock");
-    cached
-        .as_ref()
-        .is_some_and(|c| c.matches(b.addr, b.idx, b.statements.bind(py)))
+    block.get().defuse.get().is_some()
 }
 
 /// Whether any statement of the block holds a VEX ccall, including nested statements and expressions.

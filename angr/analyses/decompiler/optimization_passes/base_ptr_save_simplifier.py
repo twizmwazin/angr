@@ -5,6 +5,7 @@ import logging
 
 from angr import ailment
 from angr.analyses.decompiler.stack_item import StackItem, StackItemType
+from angr.utils.ail import without_statements
 
 from .optimization_pass import OptimizationPass, OptimizationPassStage
 
@@ -65,9 +66,7 @@ class BasePointerSaveSimplifier(OptimizationPass):
 
         # update the first block
         block, stmt_idx, save_dst = save_stmt
-        block_copy = block.copy()
-        block_copy.statements.pop(stmt_idx)
-        self._update_block(block, block_copy)
+        self._update_block(block, without_statements(block, (stmt_idx,)))
 
         # update stack_items
         self.stack_items[save_dst.stack_offset] = StackItem(
@@ -77,9 +76,7 @@ class BasePointerSaveSimplifier(OptimizationPass):
         # update all endpoint blocks
         if restore_stmts:
             for block, stmt_idx, _ in restore_stmts:
-                block_copy = block.copy()
-                block_copy.statements.pop(stmt_idx)
-                self._update_block(block, block_copy)
+                self._update_block(block, without_statements(block, (stmt_idx,)))
 
     def _find_baseptr_save_stmt(self) -> tuple[ailment.Block, int, ailment.Expr.VirtualVariable] | None:
         """

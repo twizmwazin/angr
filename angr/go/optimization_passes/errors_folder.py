@@ -31,6 +31,8 @@ from angr.ailment.expression import (
 )
 from angr.ailment.statement import Assignment, ConditionalJump, Jump, Label, Statement, Store
 from angr.go.analyses.block_scan import allocator
+from angr.go.utils.graph import current_block, replace_block_statements, replace_blocks, rewrite_blocks
+from angr.utils.ail import with_statement, without_statements
 
 # module import: builtin_rewriter imports this module at its top
 from . import builtin_rewriter
@@ -57,10 +59,11 @@ class ErrorsFolder:
     def run(self) -> bool:
         changed = False
         for block in list(self.graph.nodes):
+            block = current_block(self.p, block)
             if block in self.graph and self._fold_errorf(block):
                 changed = True
         for block in list(self.graph.nodes):
-            while self._fold_errors_new(block):
+            while self._fold_errors_new(current_block(self.p, block)):
                 changed = True
         return changed
 
@@ -94,12 +97,13 @@ class ErrorsFolder:
             chain, join_copy = found
             if not self._is_errors_new_of(chain, call.args[0]):
                 continue
-            self._drop_fallback(check, chain + ([join_copy] if join_copy is not None else []), join)
             # keep the target (prototype, variadic args); only the printed name changes
             tags = {**call.tags, CALLEE_NAME_TAG: "fmt.Errorf"}
-            block.statements[i] = Assignment(
+            new_stmt = Assignment(
                 stmt.idx, combo, Call(call.idx, call.target, list(call.args), bits=call.bits, **tags), **stmt.tags
             )
+            replace_blocks(self.p, {block: with_statement(block, i, new_stmt)})
+            self._drop_fallback(check, chain + ([join_copy] if join_copy is not None else []), join)
             return True
         return False
 
@@ -236,7 +240,7 @@ class ErrorsFolder:
         return None
 
     def _drop_fallback(self, check: Block, chain: list[Block], join: Block) -> None:
-        self.p.remove_jump_target(check, chain[0].addr, chain[0].idx)
+        self.p.remove_jump_target(current_block(self.p, check), chain[0].addr, chain[0].idx)
         last = chain[-1]
         for dead in chain:
             self.graph.remove_node(dead)
@@ -244,6 +248,7 @@ class ErrorsFolder:
         gone = (last.addr, last.idx)
         replacements: dict[int, Expression] = {}
         new_stmts = []
+        join = current_block(self.p, join)
         for stmt in join.statements:
             if isinstance(stmt, Assignment) and isinstance(stmt.src, Phi):
                 entries = [(src, v) for src, v in stmt.src.src_and_vvars if src != gone]
@@ -255,11 +260,9 @@ class ErrorsFolder:
                         stmt.idx, stmt.dst, Phi(stmt.src.idx, stmt.src.bits, entries, **stmt.src.tags), **stmt.tags
                     )
             new_stmts.append(stmt)
-        join.statements = new_stmts
+        replace_block_statements(self.p, join, new_stmts)
         if replacements:
-            subst = builtin_rewriter._VVarSubstituter(replacements)
-            for blk in self.graph.nodes:
-                subst.walk(blk)
+            rewrite_blocks(self.p, builtin_rewriter._VVarSubstituter(replacements))
 
     #
     # errors.New
@@ -310,8 +313,12 @@ class ErrorsFolder:
                     **ptr.tags,
                 )
             new = self.p.builtin(stmt.src, "errors.New", [s], go_result_type=f"*{ERROR_STRING}", arg_types=["string"])
-            block.statements[i] = Assignment(stmt.idx, stmt.dst, new, **stmt.tags)
-            for blk, j in sorted(stores.values(), key=lambda x: -x[1]):
-                blk.statements = blk.statements[:j] + blk.statements[j + 1 :]
+            dropped: dict[Block, set[int]] = {}
+            for blk, j in stores.values():
+                dropped.setdefault(blk, set()).add(j)
+            updates = {block: with_statement(block, i, Assignment(stmt.idx, stmt.dst, new, **stmt.tags))}
+            for blk, idxs in dropped.items():
+                updates[blk] = without_statements(updates.get(blk, blk), idxs)
+            replace_blocks(self.p, updates)
             return True
         return False

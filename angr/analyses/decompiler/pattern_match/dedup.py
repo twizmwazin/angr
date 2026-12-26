@@ -37,7 +37,8 @@ from angr.ailment.expression import Call, Const, Phi, VirtualVariable, VirtualVa
 from angr.ailment.statement import Assignment, ConditionalJump, Jump, Return, Statement
 from angr.analyses.analysis import AnalysesHub, Analysis
 from angr.analyses.outliner import Outliner
-from angr.utils.ail import same_statements
+from angr.utils.ail import with_statement
+from angr.utils.graph import replace_nodes_in_place
 
 from .align import Interval
 from .region import materialize, snap
@@ -185,7 +186,7 @@ class _ConstLifter(AILBlockRewriter, _ConstRole):
     call target is never replaced, whatever the request says."""
 
     def __init__(self, replacements: dict[int, VirtualVariable]):
-        AILBlockRewriter.__init__(self, update_block=False)
+        AILBlockRewriter.__init__(self)
         _ConstRole.__init__(self)
         self._replacements = replacements
         self.counter = 0
@@ -299,46 +300,30 @@ def normalize_call_width(graph: networkx.DiGraph[Block], call_loc: Address) -> b
         if stmt.dst.bits == stmt.src.bits:
             return True
         call = stmt.src
-        block.statements[i] = Assignment(
+        new_stmt = Assignment(
             stmt.idx,
             stmt.dst,
             Call(call.idx, call.target, args=call.args, bits=stmt.dst.bits, **call.tags),
             **stmt.tags,
         )
+        replace_nodes_in_place(graph, {block: with_statement(block, i, new_stmt)})
         return True
     return False
 
 
-def _snapshot_stmt(stmt):
-    """Rebuild phi assignments so a rollback cannot leave an edited phi behind.
-
-    ``Outliner._update_phi_stmts`` replaces the statement rather than editing
-    the phi, so restoring the statement list is enough today. Copying anyway
-    keeps the undo correct if any rewriter ever edits a phi's sources in place.
-    """
-    if isinstance(stmt, Assignment) and isinstance(stmt.src, Phi):
-        phi = stmt.src
-        return Assignment(stmt.idx, stmt.dst, Phi(phi.idx, phi.bits, list(phi.src_and_vvars), **phi.tags), **stmt.tags)
-    return stmt
-
-
-def _snapshot(graph: networkx.DiGraph[Block]) -> tuple[list[Block], list[tuple[Block, Block, dict]], list[list]]:
-    """Undo record: node set, edge set, and each block's statement list."""
+def _snapshot(graph: networkx.DiGraph[Block]) -> tuple[list[Block], list[tuple[Block, Block, dict]]]:
+    """Undo record: node set and edge set. The blocks are immutable."""
     return (
         list(graph.nodes),
         [(u, v, dict(d)) for u, v, d in graph.edges(data=True)],
-        [[_snapshot_stmt(s) for s in b.statements] for b in graph.nodes],
     )
 
 
 def _restore(graph: networkx.DiGraph[Block], snapshot) -> None:
-    nodes, edges, statements = snapshot
+    nodes, edges = snapshot
     graph.clear()
     graph.add_nodes_from(nodes)
     graph.add_edges_from(edges)
-    for block, stmts in zip(nodes, statements):
-        if not same_statements(stmts, block.statements):
-            block.statements = stmts
 
 
 def _entry_block(graph: networkx.DiGraph[Block]) -> Block | None:
@@ -620,7 +605,7 @@ class PatternDeduplicator(Analysis):
         name: str,
     ) -> bool:
         rep = members[0]
-        # everything below edits the representative and the callsites in place; a
+        # everything below edits the graphs of the representative and the callsites in place; a
         # member whose callsite cannot be rewritten must leave no trace of the attempt
         undo = (
             _snapshot(rep.child_graph),
@@ -659,10 +644,9 @@ class PatternDeduplicator(Analysis):
 
         if replacements:
             lifter = _ConstLifter(replacements)
-            for block in _canonical_blocks(rep.child_graph):
-                new_block = lifter.walk(block)
-                if new_block is not block:
-                    block.statements = new_block.statements
+            replace_nodes_in_place(
+                rep.child_graph, {block: lifter.walk(block) for block in _canonical_blocks(rep.child_graph)}
+            )
             if lifter.replaced != len(replacements):
                 _l.warning(
                     "fuzzy dedup: expected to lift %d constants but lifted %d; not merging %s",
@@ -711,9 +695,10 @@ class PatternDeduplicator(Analysis):
                 **call.tags,
             )
             if isinstance(stmt, Assignment):
-                block.statements[i] = Assignment(stmt.idx, stmt.dst, new_call, **stmt.tags)
+                new_stmt = Assignment(stmt.idx, stmt.dst, new_call, **stmt.tags)
             else:
-                block.statements[i] = Return(stmt.idx, [new_call], **stmt.tags)
+                new_stmt = Return(stmt.idx, [new_call], **stmt.tags)
+            replace_nodes_in_place(graph, {block: with_statement(block, i, new_stmt)})
             return True
         _l.warning("fuzzy dedup: no call statement at %s", member.call_loc)
         return False

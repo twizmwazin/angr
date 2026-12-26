@@ -8,6 +8,7 @@ import networkx as nx
 from angr.ailment.block import Block
 from angr.ailment.statement import ConditionalJump
 from angr.analyses.decompiler.utils import set_conditional_jump_targets
+from angr.utils.ail import with_statement
 
 from .errors import SAILRSemanticError
 from .similarity import ail_similarity_to_orig_blocks
@@ -225,12 +226,8 @@ class AILMergeGraph:
 
     def add_edges_to_condition(self, conditional_block, true_target, merge_end_pairs):
         for match_node, merge_end_pair in merge_end_pairs.items():
-            cond_copy = conditional_block.copy()
-            cond_copy.statements = [deepcopy_ail_anyjump(cond_copy.statements[0])]
-            cond_copy.idx += 1
-
             # fix the condition edges
-            cond_jump_stmt: ConditionalJump = cond_copy.statements[-1]
+            cond_jump_stmt: ConditionalJump = deepcopy_ail_anyjump(conditional_block.statements[0])
             if not merge_end_pair:
                 raise SAILRSemanticError("Encountered a conditional jump that has no successors! This can be bad!")
             if len(merge_end_pair) == 1:
@@ -256,9 +253,10 @@ class AILMergeGraph:
                 b0, b1 = merge_end_pair
 
             if true_target == self._find_og_start_by_merge_end(b0):
-                cond_copy.statements[-1] = set_conditional_jump_targets(cond_jump_stmt, b0.addr, b1.addr)
+                cond_jump_stmt = set_conditional_jump_targets(cond_jump_stmt, b0.addr, b1.addr)
             else:
-                cond_copy.statements[-1] = set_conditional_jump_targets(cond_jump_stmt, b1.addr, b0.addr)
+                cond_jump_stmt = set_conditional_jump_targets(cond_jump_stmt, b1.addr, b0.addr)
+            cond_copy = conditional_block.copy_with(idx=conditional_block.idx + 1, statements=[cond_jump_stmt])
 
             self.graph.add_edge(match_node, cond_copy)
             self.graph.add_edge(cond_copy, b0)
@@ -496,10 +494,8 @@ class AILMergeGraph:
             graph.add_node(new_node)
             # correct every in_edge to this node, with new targets for jumps
             for pred in list(graph.predecessors(original_node)):
-                new_pred = pred.copy()
-                last_stmt = correct_jump_targets(new_pred.statements[-1], {original_node.addr: new_node.addr})
-                if last_stmt is not new_pred.statements[-1]:
-                    new_pred.statements[-1] = last_stmt
+                last_stmt = correct_jump_targets(pred.statements[-1], {original_node.addr: new_node.addr})
+                new_pred = with_statement(pred, -1, last_stmt)
                 updated_blocks[pred] = new_pred
                 replace_node_in_graph(graph, pred, new_pred)
                 graph.add_edge(new_pred, new_node)

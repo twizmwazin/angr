@@ -4,6 +4,7 @@ import logging
 
 from angr import ailment
 from angr.rustylib.ailment import BinaryOpKind
+from angr.utils.ail import without_statements
 
 from .optimization_pass import OptimizationPass, OptimizationPassStage
 
@@ -41,9 +42,7 @@ class MipsGpSettingSimplifier(OptimizationPass):
             return
 
         block, stmt_idx = gp_stmt
-        block_copy = block.copy()
-        block_copy.statements.pop(stmt_idx)
-        self._update_block(block, block_copy)
+        self._update_block(block, without_statements(block, (stmt_idx,)))
 
     def _find_gp_setting_stmt(self) -> tuple[ailment.Block, int] | None:
         """

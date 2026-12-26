@@ -14,6 +14,8 @@ from angr.calling_conventions import SimRegArg, default_cc_for_project
 from angr.enums import Flavors
 from angr.go.knowledge_plugins.go_signatures import _result_registers
 from angr.go.sim_type import GoSimTypeTuple
+from angr.go.utils.graph import replace_blocks
+from angr.utils.ail import with_statement
 from angr.utils.go_runtime import normalize_go_func_name
 from angr.utils.ssa import get_reg_offset_base_and_size
 
@@ -161,17 +163,17 @@ class GoCallResultBinder(OptimizationPass):
                 worklist.extend(self._graph.predecessors(block))
 
         applier = GoPrototypeApplier(self.project, self.kb)
-        changed = False
-        for block in list(self._graph.nodes):
+        updates: dict[Block, Block] = {}
+        for block in self._graph.nodes:
             sites = []
             self._transfer(block, self._live_out(block, live_in), own_results_known, sites=sites)
             for idx, live in sites:
                 stmt = block.statements[idx]
                 new = self._bind(stmt, live, applier)
                 if new is not None:
-                    block.statements[idx] = new
-                    changed = True
-        if changed:
+                    updates[block] = with_statement(updates.get(block, block), idx, new)
+        if updates:
+            replace_blocks(self, updates)
             self.out_graph = self._graph
 
     def _live_out(self, block: Block, live_in: dict[Block, _Live]) -> _Live:

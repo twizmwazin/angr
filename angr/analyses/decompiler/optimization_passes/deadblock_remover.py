@@ -10,6 +10,7 @@ from angr.ailment.expression import Const
 from angr.ailment.statement import ConditionalJump, Jump
 from angr.analyses.decompiler.condition_processor import ConditionProcessor
 from angr.analyses.decompiler.utils import switch_jump_tables
+from angr.utils.ail import with_statement
 from angr.utils.graph import to_acyclic_graph
 
 from .optimization_pass import OptimizationPass, OptimizationPassStage
@@ -103,16 +104,20 @@ class DeadblockRemover(OptimizationPass):
         assert cache is not None
         assert self._graph is not None
 
-        unreachable: set = cache["unreachable"]
-        for src, dead_succ in cache["dead_edges"]:
+        # blocks are replaced below, so the cached ones are only good for their locations
+        unreachable = {(blk.addr, blk.idx) for blk in cache["unreachable"]}
+        for old_src, old_dead_succ in cache["dead_edges"]:
+            src = self._get_block(old_src.addr, idx=old_src.idx)
+            dead_succ = self._get_block(old_dead_succ.addr, idx=old_dead_succ.idx)
             other_successor = next(s for s in self._graph.successors(src) if s is not dead_succ)
-            src.statements[-1] = Jump(
+            jump = Jump(
                 self.manager.next_atom(),
                 Const(self.manager.next_atom(), other_successor.addr, self.project.arch.bits),
                 other_successor.idx,
                 **src.statements[-1].tags,
             )
             self._graph.remove_edge(src, dead_succ)
+            self._update_blocks({src: with_statement(src, -1, jump)})
         if cache["dead_edges"]:
             # drop whatever is now only reachable through the removed edges
             heads = [n for n in self._graph if n.addr == self._func.addr]
@@ -123,7 +128,7 @@ class DeadblockRemover(OptimizationPass):
         to_remove = {
             blk
             for blk in self._graph.nodes()
-            if (blk.addr != self._func.addr and self._graph.in_degree(blk) == 0) or blk in unreachable
+            if (blk.addr != self._func.addr and self._graph.in_degree(blk) == 0) or (blk.addr, blk.idx) in unreachable
         }
         # keep the bounds check of a jump table intact (see _find_dead_edges)
         to_remove = {
@@ -137,12 +142,13 @@ class DeadblockRemover(OptimizationPass):
         }
 
         # fix up predecessors
+        new_jumps = {}
         for b in to_remove:
             for p in self._graph.predecessors(b):
                 if self._graph.out_degree(p) != 2:
                     continue
                 other_successor = next(s for s in self._graph.successors(p) if s != b)
-                p.statements[-1] = Jump(
+                new_jumps[p] = Jump(
                     self.manager.next_atom(),
                     Const(self.manager.next_atom(), other_successor.addr, self.project.arch.bits),
                     other_successor.idx,
@@ -151,5 +157,6 @@ class DeadblockRemover(OptimizationPass):
 
         for n in to_remove:
             self._graph.remove_node(n)
+        self._update_blocks({p: with_statement(p, -1, jump) for p, jump in new_jumps.items() if p in self._graph})
 
         self.out_graph = self._graph

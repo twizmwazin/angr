@@ -1,37 +1,67 @@
 //! Block class.
 
 use std::hash::{Hash, Hasher};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyList, PyType};
+use pyo3::types::{PyBytes, PyDict, PyList, PyTuple, PyType};
 
 use crate::ailment::ail_stmt::{AilStatement, Statement, StmtInner};
 use crate::ailment::hash_of;
 use crate::ailment::ssa::BlockDefUse;
-use crate::ailment::stmt_list::StatementList;
 
+/// The items of ``statements`` as a tuple; ``None`` is no statements. An exact tuple is shared, not copied.
+fn statements_tuple<'py>(
+    py: Python<'py>,
+    statements: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, PyTuple>> {
+    let Some(statements) = statements.filter(|s| !s.is_none()) else {
+        return Ok(PyTuple::empty(py));
+    };
+    if let Ok(tuple) = statements.cast_exact::<PyTuple>() {
+        return Ok(tuple.clone());
+    }
+    if let Ok(list) = statements.cast_exact::<PyList>() {
+        return Ok(list.to_tuple());
+    }
+    Ok(py
+        .get_type::<PyTuple>()
+        .call1((statements,))?
+        .cast_into::<PyTuple>()?)
+}
+
+/// Whether two tuples hold the same objects in the same order.
+fn same_items(a: &Bound<'_, PyTuple>, b: &Bound<'_, PyTuple>) -> bool {
+    a.is(b)
+        || (a.len() == b.len()
+            && a.iter_borrowed()
+                .zip(b.iter_borrowed())
+                .all(|(x, y)| x.is(&*y)))
+}
+
+/// An AIL block. Blocks are immutable from Python, down to the ``statements`` tuple: ``copy_with()`` makes a changed
+/// block. The memoized hash and def/use lists therefore never go stale.
 #[pyclass(
     name = "Block",
     module = "angr.rustylib.ailment",
     subclass,
+    frozen,
     from_py_object
 )]
 #[derive(Debug)]
 pub struct Block {
     #[pyo3(get)]
     pub addr: i64,
-    #[pyo3(get, set)]
-    pub original_size: Option<i64>,
-    /// Always a [`StatementList`].
     #[pyo3(get)]
-    pub statements: Py<PyList>,
+    pub original_size: Option<i64>,
+    #[pyo3(get)]
+    pub statements: Py<PyTuple>,
     #[pyo3(get)]
     pub idx: i64,
     pub cached_hash: OnceLock<i64>,
-    /// Memoized def/use lists, valid while the statements list keeps its version (see ``ssa.rs``).
-    pub defuse: Mutex<Option<Arc<BlockDefUse>>>,
+    /// Memoized def/use lists (see ``ssa.rs``).
+    pub defuse: OnceLock<Arc<BlockDefUse>>,
 }
 
 /// ``hash((Block, self.addr, self.idx))`` -- the "Block" marker keeps
@@ -48,14 +78,49 @@ impl Hash for Block {
 
 impl Clone for Block {
     fn clone(&self) -> Self {
-        Python::attach(|py| Self {
+        Python::attach(|py| self.clone_ref(py))
+    }
+}
+
+impl Block {
+    pub fn from_parts(
+        addr: i64,
+        original_size: Option<i64>,
+        statements: Bound<'_, PyTuple>,
+        idx: i64,
+    ) -> Self {
+        Self {
+            addr,
+            original_size,
+            statements: statements.unbind(),
+            idx,
+            cached_hash: OnceLock::new(),
+            defuse: OnceLock::new(),
+        }
+    }
+
+    fn clone_ref(&self, py: Python<'_>) -> Self {
+        Self {
             addr: self.addr,
             original_size: self.original_size,
             statements: self.statements.clone_ref(py),
             idx: self.idx,
             cached_hash: self.cached_hash.clone(),
-            defuse: Mutex::new(self.defuse.lock().expect("defuse lock").clone()),
-        })
+            defuse: self.defuse.clone(),
+        }
+    }
+
+    /// A copy with other statements. When they are the very statements of this block, in order, the copy keeps the
+    /// memoized def/use lists: rebuilding the statements of a block without changing them is common.
+    fn with_statements(&self, statements: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let py = statements.py();
+        let statements = statements_tuple(py, Some(statements))?;
+        let mut new = self.clone_ref(py);
+        if !same_items(&statements, self.statements.bind(py)) {
+            new.statements = statements.unbind();
+            new.defuse = OnceLock::new();
+        }
+        Ok(new)
     }
 }
 
@@ -70,54 +135,51 @@ impl Block {
         statements: Option<Bound<'_, PyAny>>,
         idx: i64,
     ) -> PyResult<Self> {
-        let stmts_list = match statements {
-            Some(s) if !s.is_none() => StatementList::of(&s)?,
-            _ => StatementList::of(PyList::empty(py).as_any())?,
-        };
-        Ok(Self {
-            addr,
-            original_size,
-            statements: stmts_list.unbind(),
-            idx,
-            cached_hash: OnceLock::new(),
-            defuse: Mutex::new(None),
-        })
+        let statements = statements_tuple(py, statements.as_ref())?;
+        Ok(Self::from_parts(addr, original_size, statements, idx))
     }
 
-    #[setter]
-    fn set_statements(&mut self, value: &Bound<'_, PyAny>) -> PyResult<()> {
-        let py = value.py();
-        self.statements = StatementList::replacing(value, self.statements.bind(py))?.unbind();
-        Ok(())
-    }
-    #[setter]
-    fn set_addr(&mut self, value: i64) {
-        self.addr = value;
-        self.cached_hash.take();
-        *self.defuse.lock().expect("defuse lock") = None;
-    }
-    #[setter]
-    fn set_idx(&mut self, value: i64) {
-        self.idx = value;
-        self.cached_hash.take();
-        *self.defuse.lock().expect("defuse lock") = None;
-    }
-
+    /// ``copy(statements=None)`` -- a copy, with other statements if they are given.
     #[pyo3(signature = (statements=None))]
     fn copy(&self, py: Python<'_>, statements: Option<Bound<'_, PyAny>>) -> PyResult<Self> {
-        let stmts_list = match statements {
-            Some(s) if !s.is_none() => StatementList::replacing(&s, self.statements.bind(py))?,
-            // Shallow copy of self.statements; same items, so same version
-            _ => StatementList::copy_of(self.statements.bind(py))?,
-        };
-        Ok(Self {
-            addr: self.addr,
-            original_size: self.original_size,
-            statements: stmts_list.unbind(),
-            idx: self.idx,
-            cached_hash: OnceLock::new(),
-            defuse: Mutex::new(self.defuse.lock().expect("defuse lock").clone()),
-        })
+        match statements {
+            Some(s) if !s.is_none() => self.with_statements(&s),
+            _ => Ok(self.clone_ref(py)),
+        }
+    }
+
+    /// ``copy_with(**fields)`` -- a copy with the given fields replaced: ``addr``, ``original_size``,
+    /// ``statements`` or ``idx``. Blocks are immutable, so this is how a changed block is made.
+    #[pyo3(signature = (**fields))]
+    fn copy_with(&self, py: Python<'_>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
+        let mut new = self.clone_ref(py);
+        for (key, value) in fields.into_iter().flat_map(|fields| fields.iter()) {
+            let name: String = key.extract()?;
+            match name.as_str() {
+                "statements" => new = new.with_statements(&value)?,
+                "original_size" => new.original_size = value.extract()?,
+                "addr" | "idx" => {
+                    let field = if name == "addr" {
+                        &mut new.addr
+                    } else {
+                        &mut new.idx
+                    };
+                    let value = value.extract()?;
+                    if *field != value {
+                        *field = value;
+                        // both depend on the address and the index
+                        new.cached_hash = OnceLock::new();
+                        new.defuse = OnceLock::new();
+                    }
+                }
+                _ => {
+                    return Err(PyTypeError::new_err(format!(
+                        "Block.copy_with() got an unexpected field '{name}'"
+                    )));
+                }
+            }
+        }
+        Ok(new)
     }
 
     fn deep_copy(&self, py: Python<'_>, manager: &Bound<'_, PyAny>) -> PyResult<Self> {
@@ -130,14 +192,12 @@ impl Block {
                 new_list.append(st.borrow().stmt.deep_copy_ail_stmt(manager)?)?;
             }
         }
-        Ok(Self {
-            addr: self.addr,
-            original_size: self.original_size,
-            statements: StatementList::of(new_list.as_any())?.unbind(),
-            idx: self.idx,
-            cached_hash: OnceLock::new(),
-            defuse: Mutex::new(None),
-        })
+        Ok(Self::from_parts(
+            self.addr,
+            self.original_size,
+            new_list.to_tuple(),
+            self.idx,
+        ))
     }
 
     /// The number of phi assignments. They sit together at the start of a block, after any leading labels, so
@@ -263,10 +323,6 @@ impl Block {
         Ok(true)
     }
 
-    fn clear_hash(&mut self) {
-        self.cached_hash.take();
-    }
-
     fn __hash__(&self) -> i64 {
         if let Some(&h) = self.cached_hash.get() {
             return h;
@@ -315,18 +371,8 @@ impl Block {
         let (addr, original_size, idx, stmts): (i64, Option<i64>, i64, Vec<AilStatement>) =
             postcard::from_bytes(data)
                 .map_err(|e| PyTypeError::new_err(format!("deserialize: {}", e)))?;
-        let list = PyList::new(py, stmts)?;
-        Py::new(
-            py,
-            Self {
-                addr,
-                original_size,
-                statements: StatementList::of(list.as_any())?.unbind(),
-                idx,
-                cached_hash: OnceLock::new(),
-                defuse: Mutex::new(None),
-            },
-        )
+        let stmts = PyTuple::new(py, stmts)?;
+        Py::new(py, Self::from_parts(addr, original_size, stmts, idx))
     }
 
     #[expect(clippy::type_complexity)]
@@ -334,7 +380,7 @@ impl Block {
         slf: Bound<'py, Self>,
     ) -> PyResult<(
         Bound<'py, PyType>,
-        (i64, Option<i64>, Bound<'py, PyList>, i64),
+        (i64, Option<i64>, Bound<'py, PyTuple>, i64),
     )> {
         let py = slf.py();
         let cls = slf.get_type();

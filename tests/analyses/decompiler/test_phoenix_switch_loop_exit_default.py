@@ -84,7 +84,7 @@ class TestPhoenixSwitchLoopExitDefault(unittest.TestCase):
             ],
             ins_addr=0x400010,
         )
-        switch_head.statements.append(switch_stmt)
+        switch_head = switch_head.copy(statements=[body_cmp, switch_stmt])
         ret0 = self._ret(0x400030, 0)
         exit_check = self._cond_block(
             0x400040, self._cmp(BinaryOpKind.CmpNE, 24, 0), 0x400050, 0x400060, before=[self._assign(0x400040, 24, 3)]
@@ -104,10 +104,11 @@ class TestPhoenixSwitchLoopExitDefault(unittest.TestCase):
         )
         rs = self._structure(graph, head)
         blocks = sequence_to_blocks(rs.result)
-        missing = [hex(b.addr) for b in graph.nodes if b not in blocks]
+        block_ids = [(b.addr, b.idx) for b in blocks]
+        missing = [hex(b.addr) for b in graph.nodes if (b.addr, b.idx) not in block_ids]
         assert not missing, missing
         # the exit code is emitted once, reached through the loop condition and the switch's default goto
-        assert blocks.count(exit_check) == 1
+        assert sum(exit_check.statements[0] in b.statements for b in blocks) == 1
         gotos = [
             s
             for block in blocks

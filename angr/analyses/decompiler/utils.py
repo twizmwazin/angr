@@ -20,8 +20,9 @@ from angr.analyses.decompiler.peephole_optimizations.base import (
     PeepholeOptimizationExprBase,
     PeepholeOptimizationMultiStmtBase,
 )
+from angr.rust.structuring.structurer_nodes import IfLetNode, PatternMatchNode
 from angr.sim_type import SimStruct, SimType, SimTypeArray, SimUnion, TypeRef
-from angr.utils.ail import BlockDefs, GraphVVarDefs, is_phi_assignment
+from angr.utils.ail import BlockDefs, GraphVVarDefs, is_phi_assignment, with_statement
 
 from .seq_to_blocks import SequenceToBlocks
 from .sequence_walker import SequenceWalker
@@ -78,13 +79,13 @@ def copy_expr_with_tags(expr: ailment.Expr.Expression, **tags) -> ailment.Expr.E
     return expr.copy_with(tags={**expr.tags, **tags})
 
 
-def replace_statement(block: ailment.Block, old_stmt: ailment.Stmt.Statement, new_stmt: ailment.Stmt.Statement) -> None:
+def replace_statement(
+    block: ailment.Block, old_stmt: ailment.Stmt.Statement, new_stmt: ailment.Stmt.Statement
+) -> ailment.Block:
     """
-    Put ``new_stmt`` where ``block`` holds the statement object ``old_stmt``. Statements are immutable, and blocks and
-    their copies share them, so a changed statement is written into one block at a time.
+    A copy of ``block`` with ``new_stmt`` where ``block`` holds the statement object ``old_stmt``.
     """
-    stmts = block.statements
-    stmts[next(i for i, stmt in enumerate(stmts) if stmt is old_stmt)] = new_stmt
+    return with_statement(block, next(i for i, stmt in enumerate(block.statements) if stmt is old_stmt), new_stmt)
 
 
 def update_jump_target(stmt: ailment.Stmt.Jump, old_addr: int, new_addr: int) -> ailment.Stmt.Jump | None:
@@ -115,17 +116,15 @@ def update_conditional_jump_target(
     return stmt.copy_with(**updates) if updates else None
 
 
-def update_jump_target_idx(block: ailment.Block, addr: int, old_idx: int | None, new_idx: int) -> bool:
+def update_jump_target_idx(block: ailment.Block, addr: int, old_idx: int | None, new_idx: int) -> ailment.Block | None:
     """
     Retarget the last statement of ``block`` (a Jump or ConditionalJump) from block (``addr``, ``old_idx``) to block
     (``addr``, ``new_idx``). ``old_idx`` of None matches any index. Call it whenever an edge is redirected to a copy of
-    its target block, or the jump keeps naming the original block. Returns True if a target was updated.
-
-    The statement is replaced, not mutated: graph copies share statement objects, and a pass whose result is discarded
-    must not leave the retargeted jump behind in the original graph.
+    its target block, or the jump keeps naming the original block. Returns the retargeted copy of ``block``, which the
+    caller must put where ``block`` is, or None if no target needs an update.
     """
     if not block.statements:
-        return False
+        return None
     stmt = block.statements[-1]
     if isinstance(stmt, ailment.Stmt.Jump):
         target = stmt.target
@@ -134,8 +133,7 @@ def update_jump_target_idx(block: ailment.Block, addr: int, old_idx: int | None,
             and target.value == addr
             and (old_idx is None or stmt.target_idx == old_idx)
         ):
-            block.statements[-1] = ailment.Stmt.Jump(stmt.idx, target, target_idx=new_idx, **stmt.tags)
-            return True
+            return with_statement(block, -1, ailment.Stmt.Jump(stmt.idx, target, target_idx=new_idx, **stmt.tags))
     elif isinstance(stmt, ailment.Stmt.ConditionalJump):
         tt, ft = stmt.true_target, stmt.false_target
         true_idx, false_idx = stmt.true_target_idx, stmt.false_target_idx
@@ -144,7 +142,7 @@ def update_jump_target_idx(block: ailment.Block, addr: int, old_idx: int | None,
         if isinstance(ft, ailment.Expr.Const) and ft.value == addr and (old_idx is None or false_idx == old_idx):
             false_idx = new_idx
         if (true_idx, false_idx) != (stmt.true_target_idx, stmt.false_target_idx):
-            block.statements[-1] = ailment.Stmt.ConditionalJump(
+            new_stmt = ailment.Stmt.ConditionalJump(
                 stmt.idx,
                 stmt.condition,
                 tt,
@@ -153,8 +151,8 @@ def update_jump_target_idx(block: ailment.Block, addr: int, old_idx: int | None,
                 false_target_idx=false_idx,
                 **stmt.tags,
             )
-            return True
-    return False
+            return with_statement(block, -1, new_stmt)
+    return None
 
 
 def set_conditional_jump_targets(
@@ -169,108 +167,158 @@ def set_conditional_jump_targets(
     return stmt.copy_with(true_target=const_with_value(tt, true_addr), false_target=const_with_value(ft, false_addr))
 
 
-def remove_last_statement(node):
+def replace_child_node(parent: BaseNode | MultiNode, old_node, new_node) -> None:
+    """
+    Put ``new_node`` where the structured node ``parent`` holds ``old_node`` as a direct child. Blocks are immutable, so
+    this is how a block in a structured node is changed in place.
+    """
+
+    if isinstance(parent, (MultiNode, SequenceNode)):
+        for i, child in enumerate(parent.nodes):
+            if child is old_node:
+                parent.nodes[i] = new_node
+                return
+    elif isinstance(parent, CodeNode):
+        if parent.node is old_node:
+            parent.node = new_node
+            return
+    elif isinstance(parent, ConditionNode):
+        if parent.true_node is old_node:
+            parent.true_node = new_node
+            return
+        if parent.false_node is old_node:
+            parent.false_node = new_node
+            return
+    elif isinstance(parent, CascadingConditionNode):
+        for i, (cond, child) in enumerate(parent.condition_and_nodes):
+            if child is old_node:
+                parent.condition_and_nodes[i] = cond, new_node
+                return
+        if parent.else_node is old_node:
+            parent.else_node = new_node
+            return
+    elif isinstance(parent, LoopNode):
+        if parent.sequence_node is old_node:
+            parent.sequence_node = new_node
+            return
+    elif isinstance(parent, IfLetNode):
+        if parent.true_node is old_node:
+            parent.true_node = new_node
+            return
+        if parent.false_node is old_node:
+            parent.false_node = new_node
+            return
+    elif isinstance(parent, PatternMatchNode):
+        for key, child in parent.arms.items():
+            if child is old_node:
+                parent.arms[key] = new_node
+                return
+        if parent.default_node is old_node:
+            parent.default_node = new_node
+            return
+    elif isinstance(parent, (SwitchCaseNode, IncompleteSwitchCaseNode)):
+        cases = parent.cases.items() if isinstance(parent, SwitchCaseNode) else enumerate(parent.cases)
+        for key, child in cases:
+            if child is old_node:
+                parent.cases[key] = new_node
+                return
+        attr = "default_node" if isinstance(parent, SwitchCaseNode) else "head"
+        if getattr(parent, attr) is old_node:
+            setattr(parent, attr, new_node)
+            return
+    else:
+        raise NotImplementedError(type(parent))
+    raise ValueError(f"{old_node!r} is not a child of {parent!r}")
+
+
+def remove_last_statement(node) -> tuple[Any, Any]:
+    """
+    Remove the last statement of a block or a structured node. Structured nodes are updated in place; blocks are
+    immutable, so a block yields a new block, which the caller must put where ``node`` is.
+
+    :return:    The removed statement, and the node without it.
+    """
+
     stmt = None
 
     if type(node) is CodeNode:
-        stmt = remove_last_statement(node.node)
+        stmt, node.node = remove_last_statement(node.node)
     elif type(node) is ailment.Block:
-        stmt = node.statements[-1]
-        node.statements = node.statements[:-1]
+        return node.statements[-1], node.copy(statements=node.statements[:-1])
     elif type(node) is MultiNode or type(node) is SequenceNode:
         if node.nodes:
-            stmt = remove_last_statement(node.nodes[-1])
+            stmt, node.nodes[-1] = remove_last_statement(node.nodes[-1])
             if BaseNode.test_empty_node(node.nodes[-1]):
                 node.nodes = node.nodes[:-1]
     elif type(node) is ConditionNode:
         if node.true_node is None and node.false_node is not None:
-            stmt = remove_last_statement(node.false_node)
+            stmt, node.false_node = remove_last_statement(node.false_node)
         elif node.true_node is not None and node.false_node is None:
-            stmt = remove_last_statement(node.true_node)
+            stmt, node.true_node = remove_last_statement(node.true_node)
         else:
             raise NotImplementedError("More than one last statement exist")
     elif type(node) is LoopNode:
-        stmt = remove_last_statement(node.sequence_node)
+        stmt, node.sequence_node = remove_last_statement(node.sequence_node)
     else:
         raise NotImplementedError(type(node))
 
-    return stmt
+    return stmt, node
 
 
-def remove_last_statements(node) -> bool:
+def remove_last_statements(node):
+    """
+    Remove the last statement of a block, or the last statements of a structured node. Structured nodes are updated in
+    place; a block yields a new block, which the caller must put where ``node`` is.
+
+    :return:    The node without the statements.
+    """
+
     if type(node) is CodeNode:
-        return remove_last_statements(node.node)
-    if type(node) is ailment.Block:
-        if not node.statements:
-            return False
-        node.statements = node.statements[:-1]
-        return True
-    if type(node) is MultiNode or type(node) is SequenceNode:
+        node.node = remove_last_statements(node.node)
+    elif type(node) is ailment.Block:
+        if node.statements:
+            return node.copy(statements=node.statements[:-1])
+    elif type(node) is MultiNode or type(node) is SequenceNode:
         if node.nodes:
-            remove_last_statements(node.nodes[-1])
+            node.nodes[-1] = remove_last_statements(node.nodes[-1])
             if BaseNode.test_empty_node(node.nodes[-1]):
                 node.nodes = node.nodes[:-1]
-            return True
-        return False
-    if type(node) is ConditionNode:
-        r = False
+    elif type(node) is ConditionNode:
         if node.true_node is None and node.false_node is not None:
-            r |= remove_last_statements(node.false_node)
+            node.false_node = remove_last_statements(node.false_node)
         if node.true_node is not None and node.false_node is None:
-            r |= remove_last_statements(node.true_node)
-        return r
-    if type(node) is LoopNode:
-        return remove_last_statements(node.sequence_node)
-    raise NotImplementedError(type(node))
-
-
-def append_statement(node, stmt):
-    if type(node) is CodeNode:
-        append_statement(node.node, stmt)
-        return
-    if type(node) is ailment.Block:
-        node.statements.append(stmt)
-        return
-    if type(node) is MultiNode:
-        if node.nodes:
-            append_statement(node.nodes[-1], stmt)
-        else:
-            raise NotImplementedError("MultiNode without nodes")
-        return
-    if type(node) is SequenceNode:
-        if node.nodes:
-            append_statement(node.nodes[-1], stmt)
-        else:
-            raise NotImplementedError("SequenceNode without nodes")
-        return
-
-    raise NotImplementedError(type(node))
+            node.true_node = remove_last_statements(node.true_node)
+    elif type(node) is LoopNode:
+        node.sequence_node = remove_last_statements(node.sequence_node)
+    else:
+        raise NotImplementedError(type(node))
+    return node
 
 
 def replace_last_statement(node, old_stmt, new_stmt):
-    if type(node) is CodeNode:
-        replace_last_statement(node.node, old_stmt, new_stmt)
-        return
-    if type(node) is ailment.Block:
-        if node.statements[-1] is old_stmt:
-            node.statements[-1] = new_stmt
-        return
-    if type(node) is MultiNode:
-        if node.nodes:
-            replace_last_statement(node.nodes[-1], old_stmt, new_stmt)
-        return
-    if type(node) is SequenceNode:
-        if node.nodes:
-            replace_last_statement(node.nodes[-1], old_stmt, new_stmt)
-        return
-    if type(node) is ConditionNode:
-        if node.true_node is not None:
-            replace_last_statement(node.true_node, old_stmt, new_stmt)
-        if node.false_node is not None:
-            replace_last_statement(node.false_node, old_stmt, new_stmt)
-        return
+    """
+    Replace the last statement of a block or a structured node if it is ``old_stmt``. Structured nodes are updated in
+    place; a block yields a new block, which the caller must put where ``node`` is.
 
-    raise NotImplementedError(type(node))
+    :return:    The node with the statement replaced, or ``node`` itself.
+    """
+
+    if type(node) is CodeNode:
+        node.node = replace_last_statement(node.node, old_stmt, new_stmt)
+    elif type(node) is ailment.Block:
+        if node.statements[-1] is old_stmt:
+            return with_statement(node, -1, new_stmt)
+    elif type(node) is MultiNode or type(node) is SequenceNode:
+        if node.nodes:
+            node.nodes[-1] = replace_last_statement(node.nodes[-1], old_stmt, new_stmt)
+    elif type(node) is ConditionNode:
+        if node.true_node is not None:
+            node.true_node = replace_last_statement(node.true_node, old_stmt, new_stmt)
+        if node.false_node is not None:
+            node.false_node = replace_last_statement(node.false_node, old_stmt, new_stmt)
+    else:
+        raise NotImplementedError(type(node))
+    return node
 
 
 def extract_jump_targets(stmt):
@@ -900,14 +948,14 @@ def _merge_ail_nodes(graph, node_a: ailment.Block, node_b: ailment.Block) -> ail
     # joined backwards (a successor at a lower address, which the KnownPatternOutliner produces routinely because it
     # numbers the blocks it splits off in the order it creates them) would have its statements reversed, leaving a
     # conditional jump in the middle of the block.
-    new_node = node_a.copy()
-    old_node = node_b
+    stmts = node_a.statements
     # remove jumps in the middle of nodes when merging
-    if new_node.statements and isinstance(new_node.statements[-1], ailment.Stmt.Jump):
-        new_node.statements = new_node.statements[:-1]
-    new_node.statements += old_node.statements
-    if new_node.original_size is not None and old_node.original_size is not None:
-        new_node.original_size += old_node.original_size
+    if stmts and isinstance(stmts[-1], ailment.Stmt.Jump):
+        stmts = stmts[:-1]
+    original_size = node_a.original_size
+    if original_size is not None and node_b.original_size is not None:
+        original_size += node_b.original_size
+    new_node = node_a.copy_with(statements=stmts + node_b.statements, original_size=original_size)
 
     graph.remove_node(node_a)
     graph.remove_node(node_b)
@@ -1083,11 +1131,9 @@ def remove_labels(graph: networkx.DiGraph):
     new_graph = networkx.DiGraph()
     nodes_map = {}
     for node in graph:
-        node_copy = node.copy()
-        stmts = [stmt for stmt in node_copy.statements if not isinstance(stmt, ailment.Stmt.Label)]
-        if len(stmts) != len(node_copy.statements):
-            node_copy.statements = stmts
-        nodes_map[node] = node_copy
+        nodes_map[node] = node.copy(
+            statements=[stmt for stmt in node.statements if not isinstance(stmt, ailment.Stmt.Label)]
+        )
 
     for old_node in graph.nodes:
         new_graph.add_node(nodes_map[old_node])
@@ -1105,9 +1151,7 @@ def add_labels(graph: networkx.DiGraph, ail_manager: ailment.Manager):
         lbl = ailment.Stmt.Label(
             ail_manager.next_atom(), f"LABEL_{node.addr:x}", ins_addr=node.addr, block_idx=node.idx
         )
-        node_copy = node.copy()
-        node_copy.statements = [lbl, *node_copy.statements]
-        nodes_map[node] = node_copy
+        nodes_map[node] = node.copy(statements=[lbl, *node.statements])
 
     for old_node in graph.nodes:
         new_graph.add_node(nodes_map[old_node])
@@ -1423,7 +1467,7 @@ class _PeepholeExprsWalker(ailment.AILBlockRewriter):
         self.fixpoint_stmts.clear()
 
     def walk(self, block: Block) -> Block:
-        # statements are only replaced at block end, so the pre-walk defs stay valid for the whole walk
+        # the new block is only built at the end of the walk, so the pre-walk defs stay valid for the whole walk
         self._block_defs = BlockDefs(block.statements, all_defs=self.graph_defs)
         try:
             return super().walk(block)
@@ -1494,18 +1538,24 @@ class _PeepholeExprsWalker(ailment.AILBlockRewriter):
         return expr
 
 
-def peephole_optimize_exprs(block, expr_opts, walker=None, graph_defs: GraphVVarDefs | None = None):
-    # run expression optimizers
+def peephole_optimize_exprs(
+    block: Block, expr_opts, walker=None, graph_defs: GraphVVarDefs | None = None
+) -> tuple[Block, bool]:
+    """
+    Run expression optimizers on a block.
+
+    :return:    The optimized block (``block`` itself if nothing changed), and whether any expression was updated.
+    """
     if walker is None:
         walker = _PeepholeExprsWalker(expr_opts=expr_opts)
     else:
         walker.reset()
     walker.graph_defs = graph_defs
     try:
-        walker.walk(block)
+        new_block = walker.walk(block)
     finally:
         walker.graph_defs = None
-    return walker.any_update
+    return new_block, walker.any_update
 
 
 class _PeepholeExprWalker(ailment.AILBlockRewriter):
@@ -1651,7 +1701,7 @@ def match_stmt_classes(all_stmts: list, idx: int, stmt_class_seq: Iterable[type]
 
 def peephole_optimize_multistmts(block, stmt_opts: list[PeepholeOptimizationMultiStmtBase]):
     any_update = False
-    statements = block.statements[::]
+    statements = list(block.statements)
 
     # run multi-statement optimizers
     stmt_idx = 0

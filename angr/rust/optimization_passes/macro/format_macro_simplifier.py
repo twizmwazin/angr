@@ -127,6 +127,7 @@ class FormatMacroSimplifier(OptimizationPass, CFAMixin, DFAMixin, SRDAMixin, SSA
         SRDAMixin.__init__(self, func, self._graph, self.project, variable_map_of(manager))
         SSAVariableMixin.__init__(self, self)
 
+        # keyed by the address and the index of the block, since the blocks are replaced along the way
         self._stmts_to_remove = defaultdict(list)
         self.analyze()
 
@@ -353,8 +354,10 @@ class FormatMacroSimplifier(OptimizationPass, CFAMixin, DFAMixin, SRDAMixin, SSA
                         ]
                         for block, stmts in (stmts_to_remove or {}).items():
                             for stmt in stmts:
-                                self._stmts_to_remove[block].append(stmt)
-                        self._stmts_to_remove[arguments_def_block].append(arguments_def_stmt)
+                                self._stmts_to_remove[(block.addr, block.idx)].append(stmt)
+                        self._stmts_to_remove[(arguments_def_block.addr, arguments_def_block.idx)].append(
+                            arguments_def_stmt
+                        )
                         fmt_str = ""
                         for piece, placeholder in zip(pieces, placeholders):
                             fmt_str += (piece or "") + placeholder
@@ -601,16 +604,24 @@ class FormatMacroSimplifier(OptimizationPass, CFAMixin, DFAMixin, SRDAMixin, SSA
         if macro_name in ("write", "writeln") and tmpl_idx > 0 and call.args:
             macro_args.insert(0, call.args[0])
         for sdef in defs:
-            if sdef.stmt not in self._stmts_to_remove[sdef.block]:
-                self._stmts_to_remove[sdef.block].append(sdef.stmt)
+            stmts_to_remove = self._stmts_to_remove[(sdef.block.addr, sdef.block.idx)]
+            if sdef.stmt not in stmts_to_remove:
+                stmts_to_remove.append(sdef.stmt)
         macro = FunctionLikeMacro(self.manager.next_atom(), macro_name, macro_args, bits=call.bits, **call.tags)
         variable_map_of(self.manager).set_returnty(macro, returnty)
         return macro
 
     def _analyze(self, cache=None):
+        for block in list(self._graph.nodes):
+            # the rewriting of the next blocks looks up definitions in this one
+            self._update_blocks({block: CallRewriter(self.replace_call).walk(block)})
+        updated_blocks = {}
         for block in self._graph.nodes:
-            CallRewriter(self.replace_call).walk(block)
-        for block, stmts in self._stmts_to_remove.items():
-            for stmt in stmts:
-                if stmt in block.statements:
-                    block.statements.remove(stmt)
+            stmts_to_remove = self._stmts_to_remove.get((block.addr, block.idx))
+            if stmts_to_remove:
+                new_stmts = list(block.statements)
+                for stmt in stmts_to_remove:
+                    if stmt in new_stmts:
+                        new_stmts.remove(stmt)
+                updated_blocks[block] = block.copy(statements=new_stmts)
+        self._update_blocks(updated_blocks)

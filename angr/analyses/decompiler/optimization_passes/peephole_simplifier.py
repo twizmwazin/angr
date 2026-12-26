@@ -66,7 +66,6 @@ class PostStructuringPeepholeOptimizationPass(SequenceOptimizationPass):
         old_block, new_block = None, block
         while old_block != new_block:
             old_block = new_block
-            # Note: BlockSimplifier updates expressions in place
             simp = BlockSimplifier(
                 self.project,
                 new_block,

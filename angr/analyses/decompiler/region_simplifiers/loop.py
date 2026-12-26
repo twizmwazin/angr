@@ -15,7 +15,11 @@ from angr.analyses.decompiler.structurer_nodes import (
     MultiNode,
     SequenceNode,
 )
-from angr.analyses.decompiler.utils import has_nonlabel_nonphi_statements, is_statement_terminating
+from angr.analyses.decompiler.utils import (
+    has_nonlabel_nonphi_statements,
+    is_statement_terminating,
+    replace_child_node,
+)
 from angr.rustylib.ailment import BinaryOpKind
 from angr.utils.ail import is_phi_assignment
 
@@ -39,7 +43,27 @@ class LoopSimplifier(SequenceWalker):
         super().__init__(handlers)
         self.functions = functions
         self.continue_preludes: dict[LoopNode, list[ailment.Block]] = defaultdict(list)
+        # id of a block in the region -> the block and its edited version. We put the edited blocks into the region at the
+        # end, because the predecessor of a loop can be a child of any enclosing node.
+        self._edited_blocks: dict[int, tuple[ailment.Block, ailment.Block]] = {}
         self.walk(node)
+        if self._edited_blocks:
+            SequenceWalker(handlers={ailment.Block: self._store_edited_block}).walk(node)
+
+    def _current(self, block: ailment.Block) -> ailment.Block:
+        """
+        The edited version of a block in the region, or the block itself if it is not edited.
+        """
+        edited = self._edited_blocks.get(id(block))
+        return block if edited is None else edited[1]
+
+    def _remove_last_statement(self, block: ailment.Block) -> None:
+        self._edited_blocks[id(block)] = block, block.copy(statements=self._current(block).statements[:-1])
+
+    def _store_edited_block(self, block: ailment.Block, parent=None, **kwargs) -> None:
+        new_block = self._current(block)
+        if new_block is not block:
+            replace_child_node(parent, block, new_block)
 
     @staticmethod
     def _control_transferring_statement(stmt: ailment.Stmt.Statement) -> bool:
@@ -85,35 +109,30 @@ class LoopSimplifier(SequenceWalker):
         )
 
         # find for-loop iterators
+        preludes = [self._current(block) for block in self.continue_preludes[node]]
         if (
             (
                 node.sort == "while"
-                and self.continue_preludes[node]
+                and preludes
                 and (
                     (node.condition is not None and not isinstance(node.condition, ailment.Expr.Const))
-                    or len(self.continue_preludes[node]) > 1
+                    or len(preludes) > 1
                 )
             )
             and (
-                all(block.statements for block in self.continue_preludes[node])
-                and all(
-                    not self._control_transferring_statement(block.statements[-1])
-                    for block in self.continue_preludes[node]
-                )
-                and all(
-                    block.statements[-1] == self.continue_preludes[node][0].statements[-1]
-                    for block in self.continue_preludes[node]
-                )
+                all(block.statements for block in preludes)
+                and all(not self._control_transferring_statement(block.statements[-1]) for block in preludes)
+                and all(block.statements[-1] == preludes[0].statements[-1] for block in preludes)
             )
             and (
-                all(has_nonlabel_nonphi_statements(block) for block in self.continue_preludes[node])
-                and all(not is_phi_assignment(block.statements[-1]) for block in self.continue_preludes[node])
+                all(has_nonlabel_nonphi_statements(block) for block in preludes)
+                and all(not is_phi_assignment(block.statements[-1]) for block in preludes)
             )
         ):
             node.sort = "for"
-            node.iterator = self.continue_preludes[node][0].statements[-1]
+            node.iterator = preludes[0].statements[-1]
             for block in self.continue_preludes[node]:
-                block.statements = block.statements[:-1]
+                self._remove_last_statement(block)
 
         # Rewrite do-while conditions that compare the pre-modification SSA value:
         #   do { ...; v_new = v_old - C; } while (v_old != K)
@@ -126,14 +145,11 @@ class LoopSimplifier(SequenceWalker):
         # find for-loop initializers
         if isinstance(predecessor, MultiNode):
             predecessor = predecessor.nodes[-1]
-        if (
-            node.sort == "for"
-            and isinstance(predecessor, ailment.Block)
-            and predecessor.statements
-            and isinstance(predecessor.statements[-1], (ailment.Stmt.Assignment, ailment.Stmt.Store))
-        ):
-            node.initializer = predecessor.statements[-1]
-            predecessor.statements = predecessor.statements[:-1]
+        if node.sort == "for" and isinstance(predecessor, ailment.Block):
+            stmts = self._current(predecessor).statements
+            if stmts and isinstance(stmts[-1], (ailment.Stmt.Assignment, ailment.Stmt.Store)):
+                node.initializer = stmts[-1]
+                self._remove_last_statement(predecessor)
 
     @staticmethod
     def _adjust_dowhile_condition(node: LoopNode):

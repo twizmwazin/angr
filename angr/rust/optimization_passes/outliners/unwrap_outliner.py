@@ -8,7 +8,7 @@ from angr.analyses.decompiler.mixins import CFAMixin, CFGTransformationMixin, DF
 from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.rust.sim_type import RustSimTypeFunction, RustSimTypeInt, RustSimTypeOption, RustSimTypeResult
-from angr.utils.ail import unwrap_stack_vvar_reference
+from angr.utils.ail import unwrap_stack_vvar_reference, with_statement
 
 RESULT_UNWRAP_FAILED_FUNCTION = "core::result::unwrap_failed"
 OPTION_UNWRAP_FAILED_FUNCTION = "core::option::unwrap_failed"
@@ -103,6 +103,15 @@ class UnwrapOutliner(OptimizationPass, CFAMixin, SRDAMixin, DFAMixin, CFGTransfo
                 return pred, succs[0]
         return None, None
 
+    def _remove_unwrap_failed_block(self, block):
+        # splitting the predecessor may have updated the phi statements of the block
+        return self.remove_block(self._block_by_addr_and_idx[(block.addr, block.idx)])
+
+    def _replace_last_stmt(self, block, new_stmt):
+        # removing the unwrap_failed block has updated the jump of the block
+        block = self._block_by_addr_and_idx[(block.addr, block.idx)]
+        self._replace_graph_block(block, with_statement(block, -1, new_stmt))
+
     def _try_outline(self, unwrap_failed_block, unwrap_failed_func_name):
         pred, succ = self._find_pred_and_succ(unwrap_failed_block)
         if pred and succ:
@@ -138,7 +147,7 @@ class UnwrapOutliner(OptimizationPass, CFAMixin, SRDAMixin, DFAMixin, CFGTransfo
                         dst_vvar = self.new_stack_vvar(offset, size * 8, cmp_vvar.tags)
                         unwrap_func_name = UNWRAP_FUNCTIONS[unwrap_failed_func_name]
                         _, second_block = self.split_block(pred, last_stmt)
-                        self.remove_block(unwrap_failed_block)
+                        self._remove_unwrap_failed_block(unwrap_failed_block)
                         replacement = Call(
                             idx=last_stmt.idx,
                             target=StringLiteral(self.manager.next_atom(), unwrap_func_name, self.project.arch.bits),
@@ -153,14 +162,15 @@ class UnwrapOutliner(OptimizationPass, CFAMixin, SRDAMixin, DFAMixin, CFGTransfo
                         vm.set_prototype(replacement, replacement_prototype)
                         replacement = replacement.copy_with(bits=dst_vvar.bits)
                         if second_block is not None:
-                            second_block.statements[-1] = Assignment(
-                                self.manager.next_atom(), dst_vvar, replacement, **last_stmt.tags
+                            self._replace_last_stmt(
+                                second_block,
+                                Assignment(self.manager.next_atom(), dst_vvar, replacement, **last_stmt.tags),
                             )
                         return
                 # Outline unwrap without knowing the enum type
                 unwrap_func_name = UNWRAP_FUNCTIONS[unwrap_failed_func_name]
                 _first_block, second_block = self.split_block(pred, last_stmt)
-                assert self.remove_block(unwrap_failed_block)
+                assert self._remove_unwrap_failed_block(unwrap_failed_block)
                 replacement = Call(
                     idx=last_stmt.idx,
                     target=StringLiteral(self.manager.next_atom(), unwrap_func_name, self.project.arch.bits),
@@ -175,17 +185,19 @@ class UnwrapOutliner(OptimizationPass, CFAMixin, SRDAMixin, DFAMixin, CFGTransfo
                     ),
                 )
                 if second_block is not None:
-                    second_block.statements[-1] = SideEffectStatement(
-                        self.manager.next_atom(), replacement, **last_stmt.tags
+                    self._replace_last_stmt(
+                        second_block, SideEffectStatement(self.manager.next_atom(), replacement, **last_stmt.tags)
                     )
 
     def _analyze(self, cache=None):
-        for block in list(self._graph.nodes):
+        for old_block in list(self._graph.nodes):
+            # an earlier outlining may have updated or removed this block
+            block = self._block_by_addr_and_idx.get((old_block.addr, old_block.idx))
             # if block.addr == 0x40B2DE:
             #     import ipdb
             #
             #     ipdb.set_trace()
-            if block in self._graph and (unwrap_failed_func_name := self.match_call(block, UNWRAP_FAILED_FUNCTIONS)):
+            if block is not None and (unwrap_failed_func_name := self.match_call(block, UNWRAP_FAILED_FUNCTIONS)):
                 self._try_outline(block, unwrap_failed_func_name)
 
         self.out_graph = self._graph

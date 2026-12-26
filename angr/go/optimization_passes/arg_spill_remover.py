@@ -4,6 +4,7 @@ from angr.ailment import AILBlockViewer, UnaryOpKind
 from angr.ailment.expression import Const, StackBaseOffset, UnaryOp, VirtualVariable
 from angr.ailment.statement import Assignment
 from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
+from angr.go.utils.graph import replace_blocks
 
 
 class _VVarUseCollector(AILBlockViewer):
@@ -48,17 +49,17 @@ class GoArgSpillRemover(OptimizationPass):
         for block in self._graph.nodes:
             collector.walk(block)
 
-        changed = False
+        updates = {}
         for block in self._graph.nodes:
             kept = []
             for stmt in block.statements:
                 if self._is_dead_spill(stmt, collector.used) or self._is_dead_frame_save(stmt, collector.used):
-                    changed = True
                     continue
                 kept.append(stmt)
             if len(kept) != len(block.statements):
-                block.statements = kept
-        if changed:
+                updates[block] = block.copy(statements=kept)
+        if updates:
+            replace_blocks(self, updates)
             self.out_graph = self._graph
 
     @staticmethod

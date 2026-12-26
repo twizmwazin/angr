@@ -191,7 +191,7 @@ class IRegisterResolver:
         regs: RegState = dict(entry_state)
         tmps: dict[int, int] = {}
         flag_tmps: set[int] = set()
-        rewriter = AILBlockRewriter(update_block=False)
+        rewriter = AILBlockRewriter()
 
         def handle_ireg(expr_idx: int, expr: IRegister, stmt_idx: int, stmt: Statement | None, block_: Block | None):
             resolved = self._resolve_ireg(expr, tmps, regs, flag_tmps)

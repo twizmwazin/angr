@@ -90,9 +90,9 @@ class SwitchDefaultCaseDuplicator(OptimizationPass):
         for default_addr, cnt in default_addr_count.items():
             if cnt > 1:
                 # rewrite all of them into gotos
-                default_node = self._get_block(default_addr)
-                assert default_node is not None, "We are about to write a switch to an address with no block"
                 for switch_head_addr in sorted((sa for sa, _, da in default_case_node_addrs if da == default_addr)):
+                    default_node = self._get_block(default_addr)
+                    assert default_node is not None, "We are about to write a switch to an address with no block"
                     # there is a case where the switch head node is broken into multiple nodes in clinic (e.g., at
                     # cmov). we may need to traverse down to find the actual node that jumps to the default case
                     switch_head_node = self._get_block(switch_head_addr)
@@ -129,7 +129,11 @@ class SwitchDefaultCaseDuplicator(OptimizationPass):
                     out_graph.remove_edge(switch_head_node, default_node)
                     out_graph.add_edge(switch_head_node, goto_node)
                     out_graph.add_edge(goto_node, default_node)
-                    update_jump_target_idx(switch_head_node, default_addr, default_node.idx, goto_node.idx)
+                    new_head_node = update_jump_target_idx(
+                        switch_head_node, default_addr, default_node.idx, goto_node.idx
+                    )
+                    if new_head_node is not None:
+                        self._update_blocks({switch_head_node: new_head_node})
 
                 goto_rewritten_default_addrs.add(default_addr)
 
@@ -160,7 +164,7 @@ class SwitchDefaultCaseDuplicator(OptimizationPass):
 
                 # duplicate default_case_node for each unexpected predecessor
                 for unexpected_pred_addr in unexpected_pred_addrs:
-                    for unexpected_pred in self._get_blocks(unexpected_pred_addr):
+                    for unexpected_pred in list(self._get_blocks(unexpected_pred_addr)):
                         # is this predecessor reachable from the jump node? if so, we believe this is a legitimate edge
                         # and do not duplicate it.
                         if unexpected_pred in jump_node_descedents:
@@ -189,13 +193,20 @@ class SwitchDefaultCaseDuplicator(OptimizationPass):
                                 continue
 
                         assert default_case_block is not None
-                        default_case_block_copy = default_case_block.deep_copy(self.manager)
-                        default_case_block_copy.idx = next(self.node_idx)
+                        default_case_block_copy = default_case_block.deep_copy(self.manager).copy_with(
+                            idx=next(self.node_idx)
+                        )
                         out_graph.remove_edge(unexpected_pred, default_case_block)
                         out_graph.add_edge(unexpected_pred, default_case_block_copy)
                         out_graph.add_edge(default_case_block_copy, default_case_succ_block)
-                        update_jump_target_idx(
+                        new_pred = update_jump_target_idx(
                             unexpected_pred, default_addr, default_case_block.idx, default_case_block_copy.idx
                         )
+                        if new_pred is not None:
+                            self._update_blocks({unexpected_pred: new_pred})
+                            if unexpected_pred is default_case_block:
+                                default_case_block = new_pred
+                            if unexpected_pred is default_case_succ_block:
+                                default_case_succ_block = new_pred
 
         self.out_graph = out_graph

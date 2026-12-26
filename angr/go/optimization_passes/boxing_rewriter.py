@@ -46,10 +46,10 @@ from angr.go.sim_type import (
     GoSimTypeString,
     GoSimTypeUnsafePointer,
 )
-from angr.go.utils.graph import conditional_pred
+from angr.go.utils.graph import block_key, conditional_pred, current_block, replace_blocks
 from angr.go.utils.names import call_target_name, normalize_go_func_name
 from angr.go.utils.types import go_type_name_at
-from angr.utils.ail import get_terminal_call
+from angr.utils.ail import get_terminal_call, with_inserted_statement, with_statement
 from angr.utils.go_runtime import GO_ASSERT_PANIC_NAMES
 
 l = logging.getLogger(__name__)
@@ -89,7 +89,7 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
         CFGTransformationMixin.__init__(self, self._graph)
         self._ws = self.project.arch.bytes
         self._string_bits = 2 * self.project.arch.bits
-        self._stack_defs: dict[int, tuple[Block, Assignment]] = {}
+        self._stack_defs: dict[int, Assignment] = {}
         self._defs: dict[int, Assignment] = {}
         self._combo_of: dict[int, tuple[VirtualVariable, int]] = {}
         self._uses: Counter = Counter()
@@ -149,10 +149,11 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
                     self._defs[stmt.dst.varid] = stmt
                     note(stmt.dst)
                     if stmt.dst.was_stack:
-                        self._stack_defs[stmt.dst.varid] = (block, stmt)
+                        self._stack_defs[stmt.dst.varid] = stmt
         self._uses = counter.counts
 
     def _drop_dead_slots(self) -> None:
+        updates: dict[Block, Block] = {}
         for block in self._graph.nodes:
             stmts = [
                 stmt
@@ -164,7 +165,8 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
                 )
             ]
             if len(stmts) != len(block.statements):
-                block.statements = stmts
+                updates[block] = block.copy(statements=stmts)
+        replace_blocks(self, updates)
 
     def _is_box_alloc(self, expr: Expression) -> bool:
         """``convT*``: an allocation whose only effect is the data word it returns."""
@@ -180,7 +182,7 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
             for block in self._graph.nodes:
                 counter.walk(block)
             counts = counter.counts
-            dropped = False
+            updates: dict[Block, Block] = {}
             for block in self._graph.nodes:
                 kept = []
                 for stmt in block.statements:
@@ -192,13 +194,13 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
                         and (not isinstance(stmt.src, Call) or self._is_box_alloc(stmt.src))
                         and counts[stmt.dst.varid] <= 1
                     ):
-                        dropped = True
                         continue
                     kept.append(stmt)
                 if len(kept) != len(block.statements):
-                    block.statements = kept
-            if not dropped:
+                    updates[block] = block.copy(statements=kept)
+            if not updates:
                 return
+            replace_blocks(self, updates)
 
     #
     # Type assertions
@@ -207,6 +209,7 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
     def _recover_assertions(self) -> bool:
         changed = False
         for block in list(self._graph.nodes):
+            block = current_block(self, block)
             if block not in self._graph or self._graph.out_degree(block) != 0:
                 continue
             call = get_terminal_call(block)
@@ -227,11 +230,12 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
                 self._prune_dead_end(pred)
             changed = True
             if check is not None:
-                self._substitute_assertion(cond_block, *check)
+                self._substitute_assertion(current_block(self, cond_block), *check)
             l.debug("Removed assertion sink at %#x of %s", block.addr, self._func.name)
         return changed
 
     def _prune_dead_end(self, block: Block) -> None:
+        block = current_block(self, block)
         while (
             block in self._graph
             and self._graph.out_degree(block) == 0
@@ -240,7 +244,7 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
             preds = list(self._graph.predecessors(block))
             if not self.remove_block(block) or len(preds) != 1:
                 return
-            block = preds[0]
+            block = current_block(self, preds[0])
 
     def _match_assertion(self, cond, args: list):
         """(holder, its data word, concrete type, interface type) for ``x.tab == T`` guarding a panicdottype* sink."""
@@ -303,16 +307,19 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
         )
         self._set_result_type(assertion, concrete, arg_type=iface)
         subst = _AssertionSubstituter(self, cond_block, data, val, pointer_shaped, size)
-        for block in list(self._graph.nodes):
+        updates: dict[Block, Block] = {}
+        for block in self._graph.nodes:
             # reads are guarded when their block is; a phi's entry when the block it comes from is
             subst.guarded = block is not cond_block and self._dominates(cond_block, block)
-            subst.walk(block)
+            updates[block] = subst.walk(block)
         if not subst.count:
             return
-        stmts = list(cond_block.statements)
+        cond_block = updates[cond_block]
+        replace_blocks(self, updates)
+        stmts = cond_block.statements
         pos = len(stmts) - 1 if stmts and isinstance(stmts[-1], (Jump, ConditionalJump)) else len(stmts)
-        stmts.insert(pos, Assignment(self.manager.next_atom(), val, assertion, **self._stmt_tags_of(cond_block)))
-        cond_block.statements = stmts
+        define = Assignment(self.manager.next_atom(), val, assertion, **self._stmt_tags_of(cond_block))
+        replace_blocks(self, {cond_block: with_inserted_statement(cond_block, pos, define)})
 
     @staticmethod
     def _stmt_tags_of(block: Block) -> dict:
@@ -337,13 +344,15 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
             entry = next((n for n in self._graph.nodes if (n.addr, n.idx) == self.entry_node_addr), None)
             if entry is None:
                 entry = next(iter(self._graph.nodes))
-            idoms = self._idoms = networkx.immediate_dominators(self._graph, entry)
-        node = b
+            idoms = networkx.immediate_dominators(self._graph, entry)
+            # by key: the blocks are replaced while this is in use
+            idoms = self._idoms = {block_key(n): None if d is None else block_key(d) for n, d in idoms.items()}
+        node, target = block_key(b), block_key(a)
         while True:
-            if node is a:
+            if node == target:
                 return True
             parent = idoms.get(node)
-            if parent is None or parent is node:
+            if parent is None or parent == node:
                 return False
             node = parent
 
@@ -426,7 +435,7 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
             self._dead.add(cast(VirtualVariable, slot.dst).varid)
         # zero-initialization of the array before the element stores
         end = base + 2 * n * self._ws
-        for varid, (_, assignment) in self._stack_defs.items():
+        for varid, assignment in self._stack_defs.items():
             dst = cast(VirtualVariable, assignment.dst)  # _stack_defs holds stack vvar assignments
             if (
                 base <= dst.stack_offset
@@ -518,7 +527,7 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
         for off in offsets:
             self._dead.add(cast(VirtualVariable, defs[off].dst).varid)
         end = base + n * self._ws
-        for varid, (_, assignment) in self._stack_defs.items():
+        for varid, assignment in self._stack_defs.items():
             dst = cast(VirtualVariable, assignment.dst)  # _stack_defs holds stack vvar assignments
             if (
                 base <= dst.stack_offset
@@ -1071,13 +1080,17 @@ class _BoxingRewriter:
         self._block: Block | None = None
         self._stmt: Statement | None = None
 
-    def walk(self, block: Block):
-        self._block = block
-        for stmt_idx, stmt in enumerate(list(block.statements)):
+    def walk(self, block: Block) -> None:
+        """Rewrite ``block`` in the graph of the pass."""
+        for stmt_idx, stmt in enumerate(block.statements):
+            self._block = block
             self._stmt = stmt
             new_stmt = self._rewrite_stmt(stmt)
             if new_stmt is not None and new_stmt is not stmt:
-                block.statements[stmt_idx] = new_stmt
+                # at once: rewriting a later statement reads the earlier ones
+                new_block = with_statement(block, stmt_idx, new_stmt)
+                replace_blocks(self._pass, {block: new_block})
+                block = new_block
                 self.changed = True
 
     def _rewrite_stmt(self, stmt: Statement) -> Statement | None:

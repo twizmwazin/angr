@@ -175,7 +175,8 @@ class SequenceWalker:
                 changed = True
                 new_cases[idx] = new_case
             else:
-                new_cases[idx] = case
+                # the handler may have replaced the case in this node
+                new_cases[idx] = node.cases[idx]
 
         new_default_node = None
         if node.default_node is not None:
@@ -195,13 +196,13 @@ class SequenceWalker:
 
         changed = False
         new_arms = OrderedDict()
-        for key, arm in node.arms.items():
+        for key, arm in list(node.arms.items()):
             new_arm = self._handle(arm, parent=node, label="arm")
             if new_arm is not None:
                 changed = True
                 new_arms[key] = new_arm
             else:
-                new_arms[key] = arm
+                new_arms[key] = node.arms[key]
 
         new_default_node = None
         if node.default_node is not None:
@@ -262,7 +263,8 @@ class SequenceWalker:
                 changed = True
                 new_cases.append(new_case)
             else:
-                new_cases.append(case)
+                # the handler may have replaced the child in the node
+                new_cases.append(node.cases[idx])
 
         new_head = None
         if node.head is not None:
@@ -333,7 +335,8 @@ class SequenceWalker:
                 cond_nodes_changed = True
                 new_condition_and_nodes.append((cond, new_child))
             else:
-                new_condition_and_nodes.append((cond, child_node))
+                # the handler may have replaced the child in this node
+                new_condition_and_nodes.append((cond, node.condition_and_nodes[index][1]))
 
         new_else = None
         if node.else_node is not None:

@@ -22,7 +22,8 @@ from angr.analyses.decompiler.utils import (
     to_ail_supergraph,
 )
 from angr.knowledge_plugins.key_definitions.atoms import MemoryLocation
-from angr.utils.graph import dominates, immediate_dominators
+from angr.utils.ail import with_statement
+from angr.utils.graph import dominates, immediate_dominators, replace_nodes_in_place
 
 from .ail_merge_graph import AILBlockSplit, AILMergeGraph
 from .errors import SAILRSemanticError
@@ -297,8 +298,9 @@ class DuplicationReverter(StructuringOptimizationPass):
                     replacement_map[target_addr] = new_target.addr
                     self.write_graph.add_edge(orig_pred, new_target)
 
-                new_pred = orig_pred.copy()
-                new_pred.statements[-1] = correct_jump_targets(new_pred.statements[-1], replacement_map)
+                new_pred = with_statement(
+                    orig_pred, -1, correct_jump_targets(orig_pred.statements[-1], replacement_map)
+                )
                 if new_pred != orig_pred:
                     replace_node_in_graph(self.write_graph, orig_pred, new_pred)
             else:
@@ -362,38 +364,32 @@ class DuplicationReverter(StructuringOptimizationPass):
                 if len(kept) == 1:
                     duplicate_addr_nodes = [node for node in duplicate_addr_nodes if node is not kept[0]]
             for duplicate_node in duplicate_addr_nodes:
-                new_node = duplicate_node.copy()
-                new_node.idx = 0
                 new_addr = self.new_block_addr()
-                new_node.addr = new_addr
-                for i, stmt in enumerate(new_node.statements):
+                new_stmts = list(duplicate_node.statements)
+                for i, stmt in enumerate(duplicate_node.statements):
                     if stmt.tags and "ins_addr" in stmt.tags:
                         tags = dict(stmt.tags)
                         tags.setdefault("orig_ins_addr", tags["ins_addr"])
                         tags["ins_addr"] = new_addr + i + 1
-                        new_node.statements[i] = stmt.copy_with(tags=tags)
+                        new_stmts[i] = stmt.copy_with(tags=tags)
 
-                new_nodes[duplicate_node] = new_node
+                new_nodes[duplicate_node] = duplicate_node.copy_with(addr=new_addr, idx=0, statements=new_stmts)
 
         # reset the idx for all of them since they are unique now, also fix the jump targets idx
         for node in graph.nodes:
-            new_node = new_nodes[node] if node in new_nodes else node.copy()
-            new_node.idx = 0
+            new_node = new_nodes.get(node, node)
             if new_node.statements and isinstance(new_node.statements[-1], Jump):
-                new_node.statements[-1] = new_node.statements[-1].copy_with(target_idx=0)
+                new_node = with_statement(new_node, -1, new_node.statements[-1].copy_with(target_idx=0))
 
-            new_nodes[node] = new_node
+            new_nodes[node] = new_node.copy_with(idx=0)
 
         # fixup every single jump target (before adding them to the graph)
         for src, dst in graph.edges():
             new_src = new_nodes[src]
             new_dst = new_nodes[dst]
             if new_dst is not dst:
-                new_new_src = new_src.copy()
-                last_stmt = correct_jump_targets(new_new_src.statements[-1], {dst.addr: new_dst.addr})
-                if last_stmt is not new_new_src.statements[-1]:
-                    new_new_src.statements[-1] = last_stmt
-                new_nodes[src] = new_new_src
+                last_stmt = correct_jump_targets(new_src.statements[-1], {dst.addr: new_dst.addr})
+                new_nodes[src] = with_statement(new_src, -1, last_stmt)
 
         # add all the nodes in the same order back to the graph
         for node in graph.nodes:
@@ -417,20 +413,17 @@ class DuplicationReverter(StructuringOptimizationPass):
                         new_last_stmt = deepcopy_ail_anyjump(last_stmt, idx=last_stmt.idx).copy_with(
                             target=Const(self.manager.next_atom(), successor.addr, self.project.arch.bits)
                         )
-                        node.statements[-1] = last_stmt.copy_with(target_idx=successor.idx)
-                        new_node = node.copy()
-                        new_node.statements[-1] = new_last_stmt
+                        new_node = with_statement(node, -1, new_last_stmt)
                 # the last statement is not a jump, but this node should have one, so add it
                 else:
-                    new_node = node.copy()
                     # TODO: improve addressing here
                     new_last_stmt = Jump(
                         self.manager.next_atom(),
                         Const(self.manager.next_atom(), successor.addr, self.project.arch.bits),
                         target_idx=successor.idx,
-                        ins_addr=new_node.addr + 1,
+                        ins_addr=node.addr + 1,
                     )
-                    new_node.statements.append(new_last_stmt)
+                    new_node = node.copy(statements=[*node.statements, new_last_stmt])
 
             elif graph.out_degree(node) == 2:
                 last_stmt = node.statements[-1] if node.statements else None
@@ -448,9 +441,7 @@ class DuplicationReverter(StructuringOptimizationPass):
                     # right now we can only correct cases where one edge is incorrect
                     if len(real_successor_addrs) == 1 and len(unmapped_addrs) == 1:
                         addr_map[unmapped_addrs[0]] = real_successor_addrs[0]
-                        new_last_stmt = correct_jump_targets(last_stmt, addr_map)
-                        new_node = node.copy()
-                        new_node.statements[-1] = new_last_stmt
+                        new_node = with_statement(node, -1, correct_jump_targets(last_stmt, addr_map))
 
             new_nodes[node] = new_node
             new_graph.add_node(new_node)
@@ -484,7 +475,6 @@ class DuplicationReverter(StructuringOptimizationPass):
             self.candidate_blacklist.add(tuple(blocks))
             raise SAILRSemanticError("A condition would be too long for a fixup, this analysis must skip it")
 
-        cond_block = Block(common_cond.addr, 1, idx=common_cond.idx + 1 if isinstance(common_cond.idx, int) else 1)
         old_stmt_tags = common_cond.statements[0].tags.copy()
         # extra_defs describes definitions made by the original statement, not by this synthesized conditional jump.
         old_stmt_tags.pop("extra_defs", None)
@@ -496,7 +486,12 @@ class DuplicationReverter(StructuringOptimizationPass):
             Const(self.manager.next_atom(), 0, self.project.arch.bits),
             **old_stmt_tags,
         )
-        cond_block.statements = [cond_jump]
+        cond_block = Block(
+            common_cond.addr,
+            1,
+            statements=[cond_jump],
+            idx=common_cond.idx + 1 if isinstance(common_cond.idx, int) else 1,
+        )
 
         return cond_block, true_block
 
@@ -642,16 +637,21 @@ class DuplicationReverter(StructuringOptimizationPass):
                         if self.stmt_can_move_to(
                             b2_stmt, b2, lcs_idx_by_block[b2] + search_offset, io_finder=io_finder_by_block[b2]
                         ):
-                            # prev_stmts = b2.statements.copy()
-                            b2.statements.remove(b2_stmt)
-                            b2.statements.insert(lcs_idx_by_block[b2] + search_offset, b2_stmt)
+                            new_b2_stmts = list(b2.statements)
+                            new_b2_stmts.remove(b2_stmt)
+                            new_b2_stmts.insert(lcs_idx_by_block[b2] + search_offset, b2_stmt)
+                            new_b2 = b2.copy(statements=new_b2_stmts)
+                            if b2 is new_block1:
+                                new_block1 = new_b2
+                            else:
+                                new_block2 = new_b2
                             prev_moved.add(b2_stmt)
                             prev_moved.add(b1_unmatched)
 
-                            # new_lcs, _ = longest_ail_subseq([b1.statements, b2.statements])
+                            # new_lcs, _ = longest_ail_subseq([b1.statements, new_b2.statements])
                             ## if changes make don't make the lcs longer, revert changes
                             # if len(lcs) >= len(new_lcs):
-                            #    b2.statements = prev_stmts
+                            #    go back to b2
                             updates = True
                             break
 
@@ -735,7 +735,7 @@ class DuplicationReverter(StructuringOptimizationPass):
                 cond_jump = set_conditional_jump_targets(cond_jump, base_successor.addr, other_successor.addr)
             else:
                 cond_jump = set_conditional_jump_targets(cond_jump, other_successor.addr, base_successor.addr)
-            conditional_block.statements[-1] = cond_jump
+            conditional_block = with_statement(conditional_block, -1, cond_jump)
 
             ail_merge_graph.graph.add_edge(new_node, conditional_block)
             return ail_merge_graph
@@ -819,7 +819,8 @@ class DuplicationReverter(StructuringOptimizationPass):
                 assert isinstance(src_jump, ConditionalJump)
                 target = src_jump.true_target if target_type == "true_target" else src_jump.false_target
                 assert isinstance(target, Const)
-                src.statements[-1] = src_jump.copy_with(**{target_type: const_with_value(target, nop_blk.addr)})
+                new_src_jump = src_jump.copy_with(**{target_type: const_with_value(target, nop_blk.addr)})
+                replace_nodes_in_place(graph, {src: with_statement(src, -1, new_src_jump)})
 
         return True
 

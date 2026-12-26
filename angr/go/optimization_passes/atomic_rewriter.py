@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
+from collections.abc import Sequence
 from typing import cast
 
 import networkx
@@ -47,6 +48,7 @@ from angr.analyses.decompiler.mixins.cfg_transformation_mixin import CFGTransfor
 from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.go.sim_type import GoSimTypeFunction
+from angr.go.utils.graph import block_key, current_block, replace_block_statements, replace_blocks, rewrite_blocks
 
 l = logging.getLogger(__name__)
 
@@ -101,7 +103,7 @@ class _TmpReplacer(AILBlockRewriter):
     """Replace every read of one tmp by an expression."""
 
     def __init__(self, tmp_idx: int, replacement: Expression):
-        super().__init__(update_block=False)
+        super().__init__()
         self._tmp_idx = tmp_idx
         self._replacement = replacement
 
@@ -118,7 +120,7 @@ class _Values:
 
     _COPIES = (Convert, Tmp, Register)
 
-    def __init__(self, stmts: list[Statement]):
+    def __init__(self, stmts: Sequence[Statement]):
         self.stmts = stmts
         self.tmp_def: dict[int, int] = {}
         self.reg_writes: dict[int, list[int]] = defaultdict(list)
@@ -243,7 +245,7 @@ class GoAtomicRewriter(OptimizationPass, CFGTransformationMixin):
         entry = self._block_by_addr_and_idx.get((self._func.addr, 0))
         if entry is None:
             return False
-        before = networkx.descendants(self._graph, entry) | {entry}
+        before = {block_key(node) for node in networkx.descendants(self._graph, entry) | {entry}}
         dropped = False
         for block in list(self._graph.nodes):
             if not block.statements or not isinstance(block.statements[-1], ConditionalJump):
@@ -261,14 +263,14 @@ class GoAtomicRewriter(OptimizationPass, CFGTransformationMixin):
                 l.debug("Dropped the LL/SC arm at %#x of %s", llsc.addr, self._func.name)
                 dropped = True
         if dropped:
-            after = networkx.descendants(self._graph, entry) | {entry}
-            for node in [n for n in before if n not in after and n in self._graph]:
-                self._graph.remove_node(node)
-                self._block_by_addr_and_idx.pop((node.addr, node.idx), None)
+            entry = current_block(self, entry)
+            after = {block_key(node) for node in networkx.descendants(self._graph, entry) | {entry}}
+            for key in before - after:
+                self._graph.remove_node(self._block_by_addr_and_idx.pop(key))
         return dropped
 
     @staticmethod
-    def _is_flag_test(stmts: list[Statement]) -> bool:
+    def _is_flag_test(stmts: Sequence[Statement]) -> bool:
         # tbz on a loaded byte: (Conv(8->64, Load(size=1)) & 1) == 0; the arms say whether it is the LSE flag
         values = _Values(stmts)
         # the caller checked the block ends in a conditional jump
@@ -327,7 +329,7 @@ class GoAtomicRewriter(OptimizationPass, CFGTransformationMixin):
             k += 1
         values = _Values(stmts)
         stmts = [s for i, s in enumerate(stmts) if not self._is_fence(s) and not self._is_align_check(s, i, values)]
-        block.statements = stmts
+        block = replace_block_statements(self, block, stmts)
         # the fault and retry exits were the only jumps back to the block itself
         if self._graph.has_edge(block, block) and not self._jumps_to(stmts, block.addr):
             self._graph.remove_edge(block, block)
@@ -688,9 +690,9 @@ class GoAtomicCasFolder(OptimizationPass):
         assigned = {v: census.calls[v] for v in census.foldable()}
         single_use = {v for v in assigned if census.uses[v] == 1}
         folder = _CasFolder(self, assigned, single_use)
-        for block in list(self._graph.nodes):
-            folder.walk(block)
+        rewrite_blocks(self, folder)
         if single_use:
+            updates = {}
             for block in self._graph.nodes:
                 kept = [
                     st
@@ -702,7 +704,8 @@ class GoAtomicCasFolder(OptimizationPass):
                     )
                 ]
                 if len(kept) != len(block.statements):
-                    block.statements = kept
+                    updates[block] = block.copy(statements=kept)
+            replace_blocks(self, updates)
         if folder.changed:
             self.out_graph = self._graph
 

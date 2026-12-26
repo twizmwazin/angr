@@ -293,7 +293,7 @@ class CallSiteMaker:
                     args.append(arg_expr)
 
         # Remove the old call statement
-        new_stmts = self.block.statements[:-1]
+        new_stmts = list(self.block.statements[:-1])
 
         # remove the statement that stores the return address
         if self.project.arch.call_pushes_ret:

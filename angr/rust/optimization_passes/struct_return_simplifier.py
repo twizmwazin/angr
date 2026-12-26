@@ -145,17 +145,23 @@ class StructReturnSimplifier(OptimizationPass, SRDAMixin, CFGTransformationMixin
 
         blocks_to_remove = set()
         paths = Pathfinder(self._graph, self).find_ret2arg0_paths()
-        for path in paths:
+        for old_path in paths:
+            # an earlier path may have updated these blocks
+            path = [self._block_by_addr_and_idx[(block.addr, block.idx)] for block in old_path]
             ret_expr, stmts_to_remove = self.collect_ret_expr(path)
             if ret_expr and stmts_to_remove is not None:
-                for block in path[1:]:
-                    blocks_to_remove.add(block)
+                blocks_to_remove.update(old_path[1:])
                 head_block = path[0]
                 ret = Return(self.manager.next_atom(), [ret_expr], **head_block.statements[-1].tags)
-                head_block.statements[-1] = ret
+                new_stmts = {head_block: [*head_block.statements[:-1], ret]}
                 for block, stmts in stmts_to_remove.items():
+                    block_stmts = new_stmts.setdefault(block, list(block.statements))
                     for stmt in stmts:
-                        if stmt in block.statements:
-                            block.statements.remove(stmt)
-        for block in blocks_to_remove:
-            self.remove_block(block)
+                        if stmt in block_stmts:
+                            block_stmts.remove(stmt)
+                self._update_blocks({block: block.copy(statements=stmts) for block, stmts in new_stmts.items()})
+        for old_block in blocks_to_remove:
+            # removing a block updates or removes the blocks around it
+            block = self._block_by_addr_and_idx.get((old_block.addr, old_block.idx))
+            if block is not None:
+                self.remove_block(block)

@@ -36,13 +36,13 @@ from angr.ailment.statement import (
     Store,
 )
 from angr.rustylib.ailment import (
-    StatementList,
     UsesDefs,
     block_defuse_is_cached,
     block_has_ccalls,
     block_has_dirty_or_reinterpret,
     block_tmp_defs_uses,
 )
+from angr.utils.ail import with_statement
 from angr.utils.ssa import get_tmp_deflocs, get_tmp_uselocs, get_uses_defs, get_vvar_deflocs
 
 
@@ -101,83 +101,65 @@ def make_blocks() -> list[Block]:
 
 
 class TestBlockDefUse(unittest.TestCase):
-    def test_replaced_statement_invalidates_that_block_only(self):
-        b0 = make_blocks()[0]
-        b1 = b0.copy()
-        get_vvar_deflocs([b0, b1])
-        assert block_defuse_is_cached(b1) is True
-        # statements are immutable: a change is a new statement written into one block
-        first = b1.statements[0]
-        assert isinstance(first, Assignment)
-        b1.statements[0] = first.copy_with(dst=vv(70, 11))
-        assert block_defuse_is_cached(b0) is True
-        assert block_defuse_is_cached(b1) is False
-        assert 11 in get_vvar_deflocs([b1])
-        assert 11 not in get_vvar_deflocs([b0])
+    def test_attributes_are_read_only(self):
+        block = make_blocks()[0]
+        values: dict[str, Any] = {"addr": 0x2000, "idx": 1, "original_size": 4, "statements": []}
+        for name, value in values.items():
+            before = getattr(block, name)
+            with self.assertRaises(AttributeError):
+                setattr(block, name, value)
+            assert getattr(block, name) == before
 
-    def test_every_list_mutation_invalidates(self):
-        b0 = make_blocks()[0]
-        stmts = b0.statements
-        extra = Return(60, [])
-
-        def setitem():
-            stmts[0] = Return(61, [])
-
-        def set_slice():
-            stmts[0:1] = [extra, extra]
-
-        def delitem():
-            del stmts[0]
-
-        def iadd():
-            nonlocal stmts
-            stmts += [extra]
-
-        def assign():
-            b0.statements = [extra]
-
-        for mutate in (
-            lambda: stmts.append(extra),
-            lambda: stmts.insert(0, extra),
-            lambda: stmts.extend([extra]),
-            setitem,
-            set_slice,
-            delitem,
-            iadd,
-            lambda: stmts.pop(),
-            lambda: stmts.remove(extra),
-            lambda: stmts.reverse(),
-            lambda: stmts.sort(key=lambda stmt: stmt.idx),
-            lambda: stmts.clear(),
-            assign,
-        ):
-            get_vvar_deflocs([b0])
-            assert block_defuse_is_cached(b0) is True
-            mutate()
-            assert block_defuse_is_cached(b0) is False
-
-    def test_unchanged_statements_keep_the_memo(self):
-        b0 = make_blocks()[0]
-        get_vvar_deflocs([b0])
-        # writing back the statement that is there, or a rebuilt list of the same statements
-        b0.statements[0] = b0.statements[0]
-        assert block_defuse_is_cached(b0) is True
-        b0.statements = list(b0.statements)
-        assert block_defuse_is_cached(b0) is True
-        assert block_defuse_is_cached(b0.copy(statements=b0.statements[:])) is True
-        b0.statements = b0.statements[1:]
-        assert block_defuse_is_cached(b0) is False
-
-    def test_statements_is_a_list_owned_by_the_block(self):
+    def test_statements_is_a_tuple(self):
         given: list[Statement] = [Return(60, [])]
         block = Block(0x1000, 4, statements=given)
-        assert isinstance(block.statements, StatementList)
-        assert block.statements == given
-        # the block keeps its own list; a StatementList is shared as is
-        assert block.statements is not given
-        assert Block(0x2000, 4, statements=block.statements).statements is block.statements
-        assert type(block.statements[:]) is list
-        assert block.copy().statements is not block.statements
+        assert type(block.statements) is tuple
+        assert block.statements == tuple(given)
+        # the block does not see later changes to the list
+        given.append(Return(61, []))
+        assert len(block.statements) == 1
+        assert Block(0x1000, 4).statements == ()
+
+    def test_copy_with(self):
+        b0 = make_blocks()[0]
+        changed = b0.copy_with(addr=0x2000, idx=3, original_size=4, statements=b0.statements[1:])
+        assert (changed.addr, changed.idx, changed.original_size) == (0x2000, 3, 4)
+        assert changed.statements == b0.statements[1:]
+        # the original is as it was, and fields that are not given are kept
+        assert (b0.addr, b0.idx, b0.original_size, len(b0.statements)) == (0x1000, 0, 16, 6)
+        moved = b0.copy_with(idx=1)
+        assert (moved.addr, moved.idx, moved.original_size) == (0x1000, 1, 16)
+        assert moved.statements == b0.statements
+
+    def test_copy_with_rejects_unknown_fields(self):
+        kwargs: dict[str, Any] = {"address": 0x2000}
+        with self.assertRaises(TypeError):
+            make_blocks()[0].copy_with(**kwargs)
+
+    def test_memo_belongs_to_the_statements_and_location(self):
+        b0 = make_blocks()[0]
+        assert block_defuse_is_cached(b0) is False
+        get_vvar_deflocs([b0])
+        assert block_defuse_is_cached(b0) is True
+        # the same statements at the same location
+        assert block_defuse_is_cached(b0.copy()) is True
+        assert block_defuse_is_cached(b0.copy(statements=list(b0.statements))) is True
+        assert block_defuse_is_cached(b0.copy_with(statements=b0.statements)) is True
+        assert block_defuse_is_cached(b0.copy_with(original_size=4)) is True
+        # other statements or another location
+        assert block_defuse_is_cached(b0.copy(statements=b0.statements[1:])) is False
+        assert block_defuse_is_cached(b0.copy_with(addr=0x2000)) is False
+        assert block_defuse_is_cached(b0.copy_with(idx=1)) is False
+        assert block_defuse_is_cached(b0) is True
+
+    def test_changed_copy_has_its_own_defs(self):
+        b0 = make_blocks()[0]
+        get_vvar_deflocs([b0])
+        first = b0.statements[0]
+        assert isinstance(first, Assignment)
+        b1 = with_statement(b0, 0, first.copy_with(dst=vv(70, 11)))
+        assert 11 in get_vvar_deflocs([b1])
+        assert 11 not in get_vvar_deflocs([b0])
 
     def test_phi_stmt_counts(self):
         b0, b1 = make_blocks()
@@ -185,9 +167,9 @@ class TestBlockDefUse(unittest.TestCase):
         assert (b1.phi_stmt_count, b1.non_phi_stmt_count) == (1, 2)
         # phis follow the leading labels
         phi = b1.statements[0]
-        b1.statements[0:0] = [Label(90, "l0"), Label(91, "l1"), phi]
+        b1 = b1.copy(statements=[Label(90, "l0"), Label(91, "l1"), phi, *b1.statements])
         assert (b1.phi_stmt_count, b1.non_phi_stmt_count) == (2, 4)
-        b1.statements = [stmt for stmt in b1.statements if stmt is not phi]
+        b1 = b1.copy(statements=[stmt for stmt in b1.statements if stmt is not phi])
         assert (b1.phi_stmt_count, b1.non_phi_stmt_count) == (0, 4)
         assert Block(0x2000, 4).phi_stmt_count == 0
 
@@ -254,24 +236,23 @@ class TestBlockDefUse(unittest.TestCase):
         assert UsesDefs([*make_blocks(), block]).argless_call_stmts() == [((0x3000, 0), i) for i in (0, 2, 4)]
 
     def test_uses_defs_block_reg_defs(self):
-        blocks = make_blocks()
-        blocks[0].statements.append(Assignment(80, vv(81, 11, 32), Const(82, 1, 32)))
-        blocks[0].statements.append(Assignment(83, vv(84, 12), Const(85, 1, 64)))
-        ud = UsesDefs(blocks)
+        b0, b1 = make_blocks()
+        extra = [Assignment(80, vv(81, 11, 32), Const(82, 1, 32)), Assignment(83, vv(84, 12), Const(85, 1, 64))]
+        ud = UsesDefs([b0.copy(statements=[*b0.statements, *extra]), b1])
         # registers 8 and 16 (vvars 1, 2) share base 0: the later definition counts. width is part of the key
         result = ud.block_reg_defs(lambda reg_offset, size: 0 if reg_offset in (8, 16) else reg_offset)
         assert list(result) == [(0x1000, 0), (0x1010, 0)]
-        b0 = result[(0x1000, 0)]
-        assert b0[(0, 8)] == 2
-        assert b0[(88, 4)] == 11
-        assert b0[(96, 8)] == 12
+        b0_defs = result[(0x1000, 0)]
+        assert b0_defs[(0, 8)] == 2
+        assert b0_defs[(88, 4)] == 11
+        assert b0_defs[(96, 8)] == 12
         assert result[(0x1010, 0)] == {(72, 8): 9, (80, 8): 10}
 
     def test_uses_defs_is_a_snapshot(self):
         blocks = make_blocks()
         ud = UsesDefs(blocks)
         before = list(ud.vvar_defs())
-        blocks[0].statements = blocks[0].statements[1:]
+        blocks[0] = blocks[0].copy(statements=blocks[0].statements[1:])
         assert list(ud.vvar_defs()) == before
         assert list(UsesDefs(blocks).vvar_defs()) != before
 
@@ -307,10 +288,9 @@ class TestBlockDefUse(unittest.TestCase):
 
         b0 = make_blocks()[0]
         assert block_has_ccalls(b0) is False
-        b0.statements.append(Return(91, [ccall]))
-        assert block_has_ccalls(b0) is True
-        del b0.statements[-1]
-        assert block_has_ccalls(b0) is False
+        with_ccall = b0.copy(statements=[*b0.statements, Return(91, [ccall])])
+        assert block_has_ccalls(with_ccall) is True
+        assert block_has_ccalls(with_ccall.copy(statements=with_ccall.statements[:-1])) is False
 
     def test_block_has_dirty_or_reinterpret(self):
         dirty = DirtyExpression(80, "amd64g_dirtyhelper_loadF80le", [vv(81, 1)], bits=64)

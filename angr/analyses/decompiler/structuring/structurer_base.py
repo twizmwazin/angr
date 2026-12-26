@@ -35,9 +35,11 @@ from angr.analyses.decompiler.utils import (
     has_nonlabel_nonphi_statements,
     insert_node,
     remove_last_statement,
+    replace_child_node,
 )
 from angr.errors import AngrDecompilationError
 from angr.knowledge_plugins.cfg import IndirectJump
+from angr.utils.ail import with_statement
 
 if TYPE_CHECKING:
     from angr.analyses.decompiler.region_overlay import RegionOverlay
@@ -121,7 +123,11 @@ class StructurerBase(Analysis):
     def _remove_conditional_jumps_from_block(block, parent=None, index=0, label=None):
         stmts = [stmt for stmt in block.statements if not isinstance(stmt, ailment.Stmt.ConditionalJump)]
         if len(stmts) != len(block.statements):
-            block.statements = stmts
+            new_block = block.copy(statements=stmts)
+            if parent is None:
+                return new_block
+            replace_child_node(parent, block, new_block)
+        return None
 
     @staticmethod
     def _remove_conditional_jumps(seq, follow_seq=True):
@@ -143,9 +149,7 @@ class StructurerBase(Analysis):
         }
 
         walker = SequenceWalker(handlers=handlers)
-        walker.walk(seq)
-
-        return seq
+        return walker.walk(seq) or seq
 
     @staticmethod
     def _switch_find_switch_end_addr(
@@ -240,12 +244,12 @@ class StructurerBase(Analysis):
                 if isinstance(stmt, ailment.Stmt.Jump):
                     targets = extract_jump_targets(stmt)
                     if len(targets) == 1 and next(iter(targets)) == switch_end_addr:
+                        # remove the last statement
+                        replace_child_node(parent, block, block.copy(statements=block.statements[:-1]))
                         # add a new a break statement to its parent
                         break_node = BreakNode(stmt.tags["ins_addr"], switch_end_addr)
                         # insert node
                         insert_node(parent, "after", break_node, index, label=label)
-                        # remove the last statement
-                        block.statements = block.statements[:-1]
 
         def _handle_Loop(node: LoopNode, parent=None, index=0, label=None):
             # if a node inside this loop node has a goto that goes to the end of the outer switch-case, we will
@@ -285,25 +289,26 @@ class StructurerBase(Analysis):
         :return:                    A processed SequenceNode.
         """
 
-        def _handle_Block(node: ailment.Block, **kwargs):
+        def _handle_Block(node: ailment.Block, parent=None, **kwargs):
             if (
                 node.statements
                 and isinstance(node.statements[-1], ailment.Stmt.Jump)
                 and isinstance(node.statements[-1].target, ailment.Expr.Const)
             ):
                 # remove the jump
-                node.statements = node.statements[:-1]
+                new_node = node.copy(statements=node.statements[:-1])
+                if parent is None:
+                    return new_node
+                replace_child_node(parent, node, new_node)
 
-            return node
+            return None
 
         handlers = {
             ailment.Block: _handle_Block,
         }
 
         walker = SequenceWalker(handlers=handlers)
-        walker.walk(seq)
-
-        return seq
+        return walker.walk(seq) or seq
 
     @staticmethod
     def remove_redundant_jumps(seq, ail_manager: Manager):
@@ -319,6 +324,8 @@ class StructurerBase(Analysis):
             if len(node.nodes) > 1:
                 for i in range(len(node.nodes) - 1):
                     this_node = node.nodes[i]
+                    # the node that holds this_node
+                    parent, child_idx = node, i
                     jump_stmt: ailment.Stmt.Jump | ailment.Stmt.ConditionalJump | None = None
                     if (
                         isinstance(this_node, ailment.Block)
@@ -335,6 +342,7 @@ class StructurerBase(Analysis):
                             this_node.nodes[-1].statements[-1], (ailment.Stmt.Jump, ailment.Stmt.ConditionalJump)
                         )
                     ):
+                        parent, child_idx = this_node, -1
                         this_node = this_node.nodes[-1]
                         jump_stmt = this_node.statements[-1]  # type: ignore
 
@@ -346,7 +354,7 @@ class StructurerBase(Analysis):
                             and jump_stmt.target.value == next_node.addr
                         ):
                             # this goto is useless
-                            this_node.statements = this_node.statements[:-1]
+                            parent.nodes[child_idx] = this_node.copy(statements=this_node.statements[:-1])
                     elif isinstance(jump_stmt, ailment.Stmt.ConditionalJump):
                         assert isinstance(this_node, ailment.Block)
                         next_node = node.nodes[i + 1]
@@ -355,7 +363,7 @@ class StructurerBase(Analysis):
                             and jump_stmt.true_target.value == next_node.addr
                         ):
                             # remove the true target
-                            this_node.statements[-1] = ailment.Stmt.ConditionalJump(
+                            new_stmt = ailment.Stmt.ConditionalJump(
                                 jump_stmt.idx,
                                 ailment.Expr.UnaryOp(
                                     ail_manager.next_atom(), ailment.Expr.UnaryOpKind.Not, jump_stmt.condition
@@ -365,12 +373,13 @@ class StructurerBase(Analysis):
                                 true_target_idx=jump_stmt.false_target_idx,
                                 **jump_stmt.tags,
                             )
+                            parent.nodes[child_idx] = with_statement(this_node, -1, new_stmt)
                         elif (
                             isinstance(jump_stmt.false_target, ailment.Expr.Const)
                             and jump_stmt.false_target.value == next_node.addr
                         ):
                             # remove the false target
-                            this_node.statements[-1] = ailment.Stmt.ConditionalJump(
+                            new_stmt = ailment.Stmt.ConditionalJump(
                                 jump_stmt.idx,
                                 jump_stmt.condition,
                                 jump_stmt.true_target,
@@ -378,6 +387,7 @@ class StructurerBase(Analysis):
                                 true_target_idx=jump_stmt.true_target_idx,
                                 **jump_stmt.tags,
                             )
+                            parent.nodes[child_idx] = with_statement(this_node, -1, new_stmt)
 
             return walker._handle_Sequence(node, **kwargs)
 
@@ -385,6 +395,8 @@ class StructurerBase(Analysis):
             if len(node.nodes) > 1:
                 for i in range(len(node.nodes) - 1):
                     this_node = node.nodes[i]
+                    # the node that holds this_node
+                    parent, child_idx = node, i
                     jump_stmt: ailment.Stmt.Jump | ailment.Stmt.ConditionalJump | None = None
                     if (
                         isinstance(this_node, ailment.Block)
@@ -401,6 +413,7 @@ class StructurerBase(Analysis):
                             this_node.nodes[-1].statements[-1], (ailment.Stmt.Jump, ailment.Stmt.ConditionalJump)
                         )
                     ):
+                        parent, child_idx = this_node, -1
                         jump_stmt = this_node.nodes[-1].statements[-1]
                         this_node = this_node.nodes[-1]
 
@@ -412,7 +425,7 @@ class StructurerBase(Analysis):
                             and jump_stmt.target.value == next_node.addr
                         ):
                             # this goto is useless
-                            this_node.statements = this_node.statements[:-1]
+                            parent.nodes[child_idx] = this_node.copy(statements=this_node.statements[:-1])
                     elif isinstance(jump_stmt, ailment.Stmt.ConditionalJump):
                         assert isinstance(this_node, ailment.Block)
                         next_node = node.nodes[i + 1]
@@ -421,7 +434,7 @@ class StructurerBase(Analysis):
                             and jump_stmt.true_target.value == next_node.addr
                         ):
                             # remove the true target
-                            this_node.statements[-1] = ailment.Stmt.ConditionalJump(
+                            new_stmt = ailment.Stmt.ConditionalJump(
                                 jump_stmt.idx,
                                 ailment.Expr.UnaryOp(
                                     ail_manager.next_atom(), ailment.Expr.UnaryOpKind.Not, jump_stmt.condition
@@ -431,12 +444,13 @@ class StructurerBase(Analysis):
                                 true_target_idx=jump_stmt.false_target_idx,
                                 **jump_stmt.tags,
                             )
+                            parent.nodes[child_idx] = with_statement(this_node, -1, new_stmt)
                         elif (
                             isinstance(jump_stmt.false_target, ailment.Expr.Const)
                             and jump_stmt.false_target.value == next_node.addr
                         ):
                             # remove the false target
-                            this_node.statements[-1] = ailment.Stmt.ConditionalJump(
+                            new_stmt = ailment.Stmt.ConditionalJump(
                                 jump_stmt.idx,
                                 jump_stmt.condition,
                                 jump_stmt.true_target,
@@ -444,6 +458,7 @@ class StructurerBase(Analysis):
                                 true_target_idx=jump_stmt.false_target_idx,
                                 **jump_stmt.tags,
                             )
+                            parent.nodes[child_idx] = with_statement(this_node, -1, new_stmt)
 
             return walker._handle_MultiNode(node, **kwargs)
 
@@ -529,11 +544,11 @@ class StructurerBase(Analysis):
                     )
                     new_nodes.append(new_sub_block)
 
-                # replace the original node with nodes in the new_nodes list
+                # remove the current node
+                replace_child_node(parent, node, node.copy(statements=[]))
+                # insert the nodes in the new_nodes list where the original node was
                 for new_node in reversed(new_nodes):
                     insert_node(parent, "after", new_node, index)
-                # remove the current node
-                node.statements = []
 
         def _dummy(node, parent=None, index=None, label=None, **kwargs):
             return
@@ -562,12 +577,12 @@ class StructurerBase(Analysis):
                 targets = extract_jump_targets(stmt)
                 if any(target == continue_node_addr for target in targets):
                     # This node has an exit to the continue location of the loop
+                    # remove this statement
+                    replace_child_node(parent, node, node.copy(statements=node.statements[:-1]))
                     # create a continue node
                     continue_node = ContinueNode(stmt.tags["ins_addr"], continue_node_addr)
                     # insert this node to the parent
                     insert_node(parent, "after", continue_node, index, label=label)  # insert after
-                    # remove this statement
-                    node.statements = node.statements[:-1]
             elif isinstance(stmt, ailment.Stmt.ConditionalJump):
                 cond = None
                 other_target = None
@@ -580,6 +595,9 @@ class StructurerBase(Analysis):
                     cond = claripy.Not(self.cond_proc.claripy_ast_from_ail_condition(stmt.condition, must_bool=True))
                     other_target = stmt.true_target
                 if cond is not None:
+                    # remove the current conditional jump statement
+                    replace_child_node(parent, node, node.copy(statements=node.statements[:-1]))
+
                     skip_continue_condition = False
                     if other_target is not None:
                         # we need to create a conditional jump if the other_target does not belong to the current node
@@ -600,8 +618,6 @@ class StructurerBase(Analysis):
                         cond_node = ConditionNode(stmt.tags["ins_addr"], None, cond, continue_node)
                     # insert this node to the parent
                     insert_node(parent, "after", cond_node, index, label=label)
-                    # remove the current conditional jump statement
-                    node.statements = node.statements[:-1]
 
         def _dummy(node, parent=None, index=None, label=None, **kwargs):
             return
@@ -904,7 +920,7 @@ class StructurerBase(Analysis):
             if not self._ends_with_one_armed_condition_and_jump(new_cases[idx]):
                 # a jump behind a one-armed condition node is the only record of where the case falls through;
                 # _switch_remove_fallthrough_jumps() drops it once the gotos have been handled
-                self._remove_last_statement_if_jump_to_addr(new_cases[idx], case_label_addrs)
+                _, new_cases[idx] = self._remove_last_statement_if_jump_to_addr(new_cases[idx], case_label_addrs)
             succs = networkx.dfs_successors(graph, idx)
             idx_ = idx
             while idx_ in succs:
@@ -956,16 +972,22 @@ class StructurerBase(Analysis):
                 continue
             entry = StructurerBase._first_block(next_node)
             if entry is not None and (entry.addr, entry.idx) == (stmt.target.value, stmt.target_idx):
-                last.statements = last.statements[:-1]
+                node.nodes[-1] = last.copy(statements=last.statements[:-1])
 
     @staticmethod
     def _remove_last_statement_if_jump_to_addr(
         node: BaseNode | ailment.Block, addr_and_ids: set[tuple[int, int | None]]
-    ) -> ailment.Stmt.Jump | ailment.Stmt.ConditionalJump | None:
+    ) -> tuple[ailment.Stmt.Jump | ailment.Stmt.ConditionalJump | None, Any]:
+        """
+        Remove the last statement if it jumps to one of the addresses. Structured nodes are updated in place, and a block
+        yields a new block.
+
+        :return:    The removed statement or None, and the node without it.
+        """
         try:
             last_stmts = ConditionProcessor.get_last_statements(node)
         except EmptyBlockNotice:
-            return None
+            return None, node
 
         if len(last_stmts) == 1 and isinstance(last_stmts[0], (ailment.Stmt.Jump, ailment.Stmt.ConditionalJump)):
             last_stmt = last_stmts[0]
@@ -979,12 +1001,18 @@ class StructurerBase(Analysis):
                     jump_targets.append((last_stmt.false_target.value, last_stmt.false_target_idx))
             if any(tpl in addr_and_ids for tpl in jump_targets):
                 return remove_last_statement(node)  # type: ignore
-        return None
+        return None, node
 
     @staticmethod
     def _remove_last_statement_if_jump(
         node: BaseNode | ailment.Block | MultiNode | SequenceNode,
-    ) -> ailment.Stmt.Jump | ailment.Stmt.ConditionalJump | None:
+    ) -> tuple[ailment.Stmt.Jump | ailment.Stmt.ConditionalJump | None, Any]:
+        """
+        Remove the last statement if it is a jump. Structured nodes are updated in place. A block yields a new block, which
+        the caller must put where ``node`` is.
+
+        :return:    The removed statement or None, and the node without it.
+        """
         if isinstance(node, SequenceNode) and node.nodes and isinstance(node.nodes[-1], ConditionNode):
             cond_node = node.nodes[-1]
             the_stmt: ailment.Stmt.Jump | None = None
@@ -999,21 +1027,27 @@ class StructurerBase(Analysis):
 
             if the_stmt is not None:
                 node.nodes = node.nodes[:-1]
-                return the_stmt
+                return the_stmt, node
 
         try:
             last_stmts = ConditionProcessor.get_last_statements(node)
         except EmptyBlockNotice:
-            return None
+            return None, node
 
         if len(last_stmts) == 1 and isinstance(last_stmts[0], (ailment.Stmt.Jump, ailment.Stmt.ConditionalJump)):
             return remove_last_statement(node)  # type: ignore
-        return None
+        return None, node
 
     @staticmethod
     def _remove_last_statement_if_jump_or_schead(
         node: BaseNode | ailment.Block | MultiNode | SequenceNode,
-    ) -> ailment.Stmt.Jump | ailment.Stmt.ConditionalJump | IncompleteSwitchCaseHeadStatement | None:
+    ) -> tuple[ailment.Stmt.Jump | ailment.Stmt.ConditionalJump | IncompleteSwitchCaseHeadStatement | None, Any]:
+        """
+        Remove the last statement if it is a jump or a switch head. Structured nodes are updated in place. A block
+        yields a new block, which the caller must put where ``node`` is.
+
+        :return:    The removed statement or None, and the node without it.
+        """
         if isinstance(node, SequenceNode) and node.nodes and isinstance(node.nodes[-1], ConditionNode):
             cond_node = node.nodes[-1]
             the_stmt: ailment.Stmt.Jump | None = None
@@ -1028,18 +1062,18 @@ class StructurerBase(Analysis):
 
             if the_stmt is not None:
                 node.nodes = node.nodes[:-1]
-                return the_stmt
+                return the_stmt, node
 
         try:
             last_stmts = ConditionProcessor.get_last_statements(node)
         except EmptyBlockNotice:
-            return None
+            return None, node
 
         if len(last_stmts) == 1 and isinstance(
             last_stmts[0], (ailment.Stmt.Jump, ailment.Stmt.ConditionalJump, IncompleteSwitchCaseHeadStatement)
         ):
             return remove_last_statement(node)  # type: ignore
-        return None
+        return None, node
 
     @staticmethod
     def _copy_and_remove_last_statement_if_jump(
@@ -1078,8 +1112,9 @@ class StructurerBase(Analysis):
         else:
             last_node = None
         if isinstance(last_node, ailment.Block) and last_node.statements:
+            new_last_node = last_node
             if isinstance(last_node.statements[-1], ailment.Stmt.Jump):
-                last_node.statements = last_node.statements[:-1]
+                new_last_node = last_node.copy(statements=last_node.statements[:-1])
             elif isinstance(last_node.statements[-1], ailment.Stmt.ConditionalJump):
                 last_stmt = last_node.statements[-1]
                 if isinstance(last_stmt.true_target, ailment.Expr.Const) and last_stmt.true_target.value == node_1.addr:
@@ -1093,7 +1128,7 @@ class StructurerBase(Analysis):
                         true_target_idx=last_stmt.false_target_idx,
                         **last_stmt.tags,
                     )
-                    last_node.statements[-1] = new_stmt
+                    new_last_node = with_statement(last_node, -1, new_stmt)
                 elif (
                     isinstance(last_stmt.false_target, ailment.Expr.Const)
                     and last_stmt.false_target.value == node_1.addr
@@ -1106,7 +1141,11 @@ class StructurerBase(Analysis):
                         true_target_idx=last_stmt.true_target_idx,
                         **last_stmt.tags,
                     )
-                    last_node.statements[-1] = new_stmt
+                    new_last_node = with_statement(last_node, -1, new_stmt)
+            if isinstance(node_0, ailment.Block):
+                node_0 = new_last_node
+            else:
+                node_0.nodes[-1] = new_last_node
 
         if isinstance(node_0, SequenceNode):
             if isinstance(node_1, SequenceNode):

@@ -328,12 +328,13 @@ class SRDAModel:
 
     def update_after_block_edits(self, edited_blocks) -> None:
         """
-        Update the model after the statements of ``edited_blocks`` were edited *in place* (statement indices
-        preserved, e.g. by replacing removed statements with ``NoOp`` placeholders). The def/use sites of the edited
-        blocks are taken from the edited blocks. Implicit uses and all unedited blocks are left untouched.
+        Update the model after ``edited_blocks`` took the place of the blocks with the same address and index in the
+        graph. Statement indices must be preserved, e.g. by replacing removed statements with ``NoOp`` placeholders.
+        The def/use sites of the edited blocks are taken from the edited blocks. Implicit uses and all unedited blocks
+        are left untouched.
 
         This is designed to be equivalent to a full SRDA rebuild on the edited graph for the kind of edits performed
-        by dead-assignment removal: statements are only removed (turned into NoOp) or rewritten in place, never
+        by dead-assignment removal: statements are only removed (turned into NoOp) or rewritten, never
         inserted or reordered, and removed vvars are dead (so they are never used elsewhere, including by phi nodes or
         implicit call-site uses). Tmp tracking is not updated (AILSimplifier does not track tmps).
         """

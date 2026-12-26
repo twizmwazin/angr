@@ -4,6 +4,7 @@ from angr.ailment import AILBlockRewriter, AILBlockViewer
 from angr.ailment.expression import Const, Convert, Load
 from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
 from angr.enums import Flavors
+from angr.go.utils.graph import rewrite_blocks
 from angr.sim_variable import SimMemoryVariable
 
 
@@ -76,8 +77,7 @@ class GoGlobalTypes(OptimizationPass):
                 continue
             if record.name == "runtime.writeBarrier":
                 narrower = _FlagLoadNarrower(self.manager, addr)
-                for block in self._graph.nodes:
-                    narrower.walk(block)
+                rewrite_blocks(self, narrower)
                 if narrower.changed:
                     self.out_graph = self._graph
             try:

@@ -16,6 +16,7 @@ from angr.analyses.decompiler.ailgraph_walker import traverse_in_order
 from angr.code_location import AILCodeLocation
 from angr.knowledge_plugins.functions.function import Function
 from angr.utils.ail import is_head_controlled_loop_block, same_statements
+from angr.utils.graph import replace_nodes_in_place
 from angr.utils.ssa import is_phi_assignment
 
 from .rewriting_engine import SimEngineSSARewriting
@@ -191,9 +192,10 @@ class RewritingAnalysis:
         return phi_stmts
 
     @staticmethod
-    def insert_phi_statements(node: Block, phi_stmts: list[Assignment]) -> int:
+    def insert_phi_statements(node: Block, phi_stmts: list[Assignment]) -> tuple[Block, int]:
         """
-        Insert phi statements after the leading labels of the block; return the index they were inserted at.
+        Insert phi statements after the leading labels of the block; return the new block and the index they were
+        inserted at.
         """
         idx = 0
         while idx < len(node.statements):
@@ -201,11 +203,7 @@ class RewritingAnalysis:
                 break
             idx += 1
 
-        if idx >= len(node.statements):
-            node.statements += phi_stmts
-            return idx
-        node.statements = node.statements[:idx] + phi_stmts + node.statements[idx:]
-        return idx
+        return node.copy(statements=[*node.statements[:idx], *phi_stmts, *node.statements[idx:]]), idx
 
     def _reg_predicate(self, node_: Block, *, reg_offset: int) -> tuple[bool, VirtualVariable | None]:
         out_state: RewritingState = (
@@ -245,12 +243,14 @@ class RewritingAnalysis:
     #
 
     def _pre_analysis(self):
+        updates: dict[Block, Block] = {}
         for node in self._graph:
             phi_stmts = self.create_phi_statements(node, self._phiid_to_udef, self._block_to_phiids[node])
             if phi_stmts:
-                pos = self.insert_phi_statements(node, phi_stmts)
+                updates[node], pos = self.insert_phi_statements(node, phi_stmts)
                 # the traversal recorded statement indices of the original block; the engine maps them back
                 self._engine_ail.phi_insertions[(node.addr, node.idx)] = (pos, len(phi_stmts))
+        replace_nodes_in_place(self._graph, updates)
 
     def _initial_abstract_state(self, node) -> RewritingState:
         func_args_map = {}
@@ -530,8 +530,8 @@ class RewritingAnalysis:
                         raise NotImplementedError
 
                 stmts = phi_stmts + phi_extraction_stmts + other_stmts
-                node = node.copy() if same_statements(stmts, node.statements) else node.copy(statements=stmts)
-                self.out_blocks[node_key] = node
+                if not same_statements(stmts, node.statements):
+                    self.out_blocks[node_key] = node.copy(statements=stmts)
 
     @staticmethod
     def _follow_one_path_backward(

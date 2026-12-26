@@ -64,6 +64,7 @@ from angr.utils.ail import (
     is_expr_used_as_reg_base_value,
     is_phi_assignment,
     same_statements,
+    with_statement,
 )
 from angr.utils.graph import dominates, immediate_dominators
 from angr.utils.ssa import (
@@ -219,7 +220,7 @@ class PartialConstantExprRewriter(AILBlockRewriter):
     """
 
     def __init__(self, varid: int, zero_high_bits: int):
-        super().__init__(update_block=False)
+        super().__init__()
         self.varid = varid
         self.zero_high_bits = zero_high_bits
 
@@ -257,7 +258,7 @@ class InsertLowBitsReadRewriter(AILBlockRewriter):
     """
 
     def __init__(self, varid: int, value_expr: Expression):
-        super().__init__(update_block=False)
+        super().__init__()
         self.varid = varid
         self.value_expr = value_expr
 
@@ -282,7 +283,7 @@ class VVarToCondJumpRewriter(AILBlockRewriter):
     """
 
     def __init__(self, vvar_values: dict[int, Expression]):
-        super().__init__(update_block=False)
+        super().__init__()
         self.vvar_values = vvar_values
 
     def _handle_VirtualVariable(  # type: ignore
@@ -1351,11 +1352,7 @@ class AILSimplifier(Analysis):
                 new_stmt = rewriter.walk_statement(stmt, block)
 
                 if new_stmt is not None and new_stmt is not stmt:
-                    statements = block.statements[::]
-                    statements[use_loc.stmt_idx] = new_stmt
-                    new_block = block.copy(statements=statements)
-
-                    self.blocks[original_block] = new_block
+                    self.blocks[original_block] = with_statement(block, use_loc.stmt_idx, new_stmt)
                     changed = True
 
         return changed
@@ -1403,11 +1400,7 @@ class AILSimplifier(Analysis):
                 new_stmt = rewriter.walk_statement(stmt, block)
 
                 if new_stmt is not None and new_stmt is not stmt:
-                    statements = block.statements[::]
-                    statements[use_loc.stmt_idx] = new_stmt
-                    new_block = block.copy(statements=statements)
-
-                    self.blocks[original_block] = new_block
+                    self.blocks[original_block] = with_statement(block, use_loc.stmt_idx, new_stmt)
                     changed = True
 
         return changed
@@ -1443,9 +1436,7 @@ class AILSimplifier(Analysis):
                 continue
             new_stmt = rewriter.walk_statement(block.statements[-1], block)
             if new_stmt is not None and new_stmt is not block.statements[-1]:
-                statements = block.statements[::]
-                statements[-1] = new_stmt
-                self.blocks[original_block] = block.copy(statements=statements)
+                self.blocks[original_block] = with_statement(block, -1, new_stmt)
                 changed = True
 
         return changed
@@ -2345,9 +2336,7 @@ class AILSimplifier(Analysis):
     def _replace_expr_and_update_block(block, stmt_idx, stmt, src_expr, dst_expr) -> tuple[bool, Block | None]:
         replaced, new_stmt = stmt.replace(src_expr, dst_expr)
         if replaced:
-            new_block = block.copy()
-            new_block.statements[stmt_idx] = new_stmt
-            return True, new_block
+            return True, with_statement(block, stmt_idx, new_stmt)
 
         return False, None
 
@@ -2370,7 +2359,7 @@ class AILSimplifier(Analysis):
             anything_removed = True
             self._rebuild_func_graph()
             # Instead of discarding the reaching-definitions cache and recomputing it from scratch on every iteration,
-            # incrementally update it: removed statements were replaced in place by NoOp placeholders, so statement
+            # incrementally update it: removed statements were replaced by NoOp placeholders, so statement
             # indices are stable and we only need to drop the removed vvar definitions and their now-eliminated uses.
             if self._reaching_definitions is not None and changed_block_keys:
                 edited_blocks = [
@@ -2395,9 +2384,9 @@ class AILSimplifier(Analysis):
         found = False
         for block in list(self.func_graph.nodes()):
             if any(isinstance(stmt, NoOp) for stmt in block.statements):
-                new_block = block.copy()
-                new_block.statements = [stmt for stmt in block.statements if not isinstance(stmt, NoOp)]
-                self.blocks[block] = new_block
+                self.blocks[block] = block.copy(
+                    statements=[stmt for stmt in block.statements if not isinstance(stmt, NoOp)]
+                )
                 found = True
         if found:
             self._rebuild_func_graph()
@@ -2760,11 +2749,8 @@ class AILSimplifier(Analysis):
 
                 new_statements.append(stmt)
 
-            new_block = block.copy()
-            if not same_statements(new_statements, block.statements):
-                new_block.statements = new_statements
-            self.blocks[old_block] = new_block
-            changed_block_keys.add((new_block.addr, new_block.idx))
+            self.blocks[old_block] = block.copy(statements=new_statements)
+            changed_block_keys.add((block.addr, block.idx))
 
         # we can only use calls_to_remove and assignments_to_remove once; if any statements in blocks are removed, then
         # the statement IDs in calls_to_remove and assignments_to_remove no longer match!
@@ -2994,7 +2980,7 @@ class AILSimplifier(Analysis):
         if not any(block_has_ccalls(self.blocks.get(node, node)) for node in self.func_graph.nodes()):
             return False
 
-        walker = AILBlockRewriter(update_block=False)
+        walker = AILBlockRewriter()
 
         any_update = False
 
@@ -3069,7 +3055,7 @@ class AILSimplifier(Analysis):
         if not any(block_has_dirty_or_reinterpret(self.blocks.get(node, node)) for node in self.func_graph.nodes()):
             return False
 
-        walker = AILBlockRewriter(update_block=False)
+        walker = AILBlockRewriter()
 
         any_update = False
 

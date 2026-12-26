@@ -4,7 +4,7 @@ import logging
 from collections import Counter, defaultdict
 from typing import TYPE_CHECKING, cast
 
-from angr.ailment import AILBlockViewer, UnaryOpKind
+from angr.ailment import AILBlockViewer, Block, UnaryOpKind
 from angr.ailment.expression import (
     COMPARISON_OPS,
     BinaryOp,
@@ -39,6 +39,7 @@ from angr.go.sim_type import (
     GoSimTypeTuple,
     go_type_repr,
 )
+from angr.go.utils.graph import replace_blocks
 from angr.go.utils.names import call_target_name
 from angr.go.utils.types import go_type_name_at
 from angr.utils.go_runtime import normalize_go_func_name
@@ -1022,7 +1023,7 @@ class GoPrototypeInference(OptimizationPass):
     #
 
     def _trim_returns(self) -> None:
-        changed = False
+        updates: dict[Block, Block] = {}
         for block in self._graph.nodes:
             statements: list[Statement] = []
             block_changed = False
@@ -1043,19 +1044,20 @@ class GoPrototypeInference(OptimizationPass):
                         and classify_runtime_call(call_target_name(self.project, e)) != "deferreturn"
                     ]
                     stmt = Return(stmt.idx, kept, **tags)
-                    changed = block_changed = True
+                    block_changed = True
                 statements.append(stmt)
             if block_changed:
-                block.statements = statements
-        if not changed:
+                updates[block] = block.copy(statements=statements)
+        if not updates:
             return
+        replace_blocks(self, updates)
         # definitions only the dropped words used are dead now
         while True:
             collector = VVarUsesCollector()
             for block in self._graph.nodes:
                 collector.walk(block)
             used = collector.vvars
-            removed = False
+            updates = {}
             for block in self._graph.nodes:
                 keep = []
                 for stmt in block.statements:
@@ -1066,13 +1068,13 @@ class GoPrototypeInference(OptimizationPass):
                         and not isinstance(stmt.src, Call)
                         and not any(rv.varid in used for rv in stmt.dst.reg_vvars or [])
                     ):
-                        removed = True
                         continue
                     keep.append(stmt)
                 if len(keep) != len(block.statements):
-                    block.statements = keep
-            if not removed:
+                    updates[block] = block.copy(statements=keep)
+            if not updates:
                 break
+            replace_blocks(self, updates)
         self.out_graph = self._graph
 
 

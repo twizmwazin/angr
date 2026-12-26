@@ -12,6 +12,7 @@ from angr.analyses.decompiler.structuring import DreamStructurer, SAILRStructure
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.knowledge_plugins.key_definitions.atoms import MemoryLocation
 from angr.knowledge_plugins.key_definitions.constants import OP_BEFORE
+from angr.utils.ail import with_statement
 
 from .optimization_pass import OptimizationPass, OptimizationPassStage
 
@@ -76,6 +77,8 @@ class ConstPropOptReverter(OptimizationPass):
         super().__init__(*args, **kwargs)
 
         self._call_pair_targets = []
+        # blocks with rewritten calls
+        self._rewritten_blocks: dict[Block, Block] = {}
         self.resolution = False
         self.analyze()
 
@@ -287,13 +290,15 @@ class ConstPropOptReverter(OptimizationPass):
             if symb_expr.likes(call_return_reg):
                 symb_return_stmt = expr_to_blk[symb_expr].statements[-1]
                 const_block = expr_to_blk[const_expr]
+                const_block = self._rewritten_blocks.get(const_block, const_block)
 
                 # rax = foo();
                 reg_assign = Assignment(self.manager.next_atom(), symb_expr, const_expr, **const_expr.tags)
 
                 # construct new constant block
-                new_const_block = const_block.copy()
-                new_const_block.statements = [*new_const_block.statements[:-1], reg_assign, symb_return_stmt.copy()]
+                new_const_block = const_block.copy(
+                    statements=[*const_block.statements[:-1], reg_assign, symb_return_stmt.copy()]
+                )
                 self._update_block(const_block, new_const_block)
                 self.resolution = True
         else:
@@ -387,7 +392,8 @@ class ConstPropOptReverter(OptimizationPass):
         with the updated call.
         """
         target_idx = updated_call.idx
-        for i, stmt in enumerate(blk.statements):
+        curr_blk = self._rewritten_blocks.get(blk, blk)
+        for i, stmt in enumerate(curr_blk.statements):
             existing_call = self._get_callexpr_from_stmt(stmt)
             if existing_call is None or existing_call.idx != target_idx:
                 continue
@@ -443,7 +449,9 @@ class ConstPropOptReverter(OptimizationPass):
                 )
             else:
                 continue
-            blk.statements[i] = new_stmt
+            new_blk = with_statement(curr_blk, i, new_stmt)
+            self._update_block(curr_blk, new_blk)
+            self._rewritten_blocks[blk] = new_blk
             return
 
     @staticmethod

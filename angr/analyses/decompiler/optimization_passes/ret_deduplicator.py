@@ -13,6 +13,7 @@ from angr.analyses.decompiler.utils import (
     to_ail_supergraph,
     update_labels,
 )
+from angr.utils.ail import with_statement
 from angr.utils.graph import subgraph_between_nodes
 
 from .optimization_pass import OptimizationPass, OptimizationPassStage
@@ -87,17 +88,14 @@ class ReturnDeduplicator(OptimizationPass):
         # replace the head with a new if-stmt corrected block
         if_stmt = region_head.statements[-1]
         assert isinstance(if_stmt, ConditionalJump)
-        new_head = region_head.copy()
-        new_head.statements[-1] = set_conditional_jump_targets(if_stmt, super_true.addr, super_false.addr)
+        new_head = with_statement(
+            region_head, -1, set_conditional_jump_targets(if_stmt, super_true.addr, super_false.addr)
+        )
         # assures that preds still point to this block
         self._update_block(region_head, new_head)
 
         # create new children
-        new_children = []
-        for child in (super_true, super_false):
-            new_child = child.copy()
-            new_child.statements = new_child.statements[:-1]
-            new_children.append(new_child)
+        new_children = [child.copy(statements=child.statements[:-1]) for child in (super_true, super_false)]
 
         # create a new return block
         true_ret: Return = true_child.statements[-1]

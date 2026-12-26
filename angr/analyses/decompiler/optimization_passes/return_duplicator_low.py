@@ -165,7 +165,6 @@ class ReturnDuplicatorLow(StructuringOptimizationPass, ReturnDuplicatorBase):
         """
         This analysis is run in a loop in analyze() for a maximum of max_opt_iters times.
         """
-        # _analyze_core() rewrites predecessor jumps and region-head phis in place, and the working graph shares its
-        # blocks with the input graph; give it its own block copies so a rejected result leaves the input untouched
+        # _analyze_core() changes the graph in place; give it its own copy so a rejected result leaves the input untouched
         self.out_graph = copy_graph(self.out_graph)
         return self._analyze_core(self.out_graph)

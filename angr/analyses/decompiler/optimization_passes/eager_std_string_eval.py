@@ -21,7 +21,7 @@ _l = logging.getLogger(name=__name__)
 
 class RewriteStdStringCallWalker(AILBlockRewriter):
     def __init__(self, str_defs: dict[int, bytes], kb, manager: Manager, **kwargs):
-        super().__init__(update_block=False, **kwargs)
+        super().__init__(**kwargs)
         self._str_defs = str_defs
         self.kb = kb
         self.functions = kb.functions

@@ -670,17 +670,18 @@ class Statement:
 # Block
 # ---------------------------------------------------------------------------
 
-class StatementList(list[Statement]):
-    """The list type of ``Block.statements``: a ``list`` that takes a new version whenever it is mutated, so what is
-    derived from a block's statements can tell that they changed. Slices and copies are plain lists."""
-
 class Block:
-    addr: int
-    original_size: int | None
-    idx: int
-    # a StatementList at runtime; assigning any other iterable stores its items in a new one. Declared as a plain
-    # attribute so that type checkers keep narrowing ``block.statements[i]``.
-    statements: list[Statement]
+    """An AIL block. Blocks are immutable: use :meth:`copy_with` to make a changed block, and
+    ``angr.utils.graph.replace_nodes_in_place`` to put it where the old one is in a graph."""
+
+    @property
+    def addr(self) -> int: ...
+    @property
+    def original_size(self) -> int | None: ...
+    @property
+    def idx(self) -> int: ...
+    @property
+    def statements(self) -> tuple[Statement, ...]: ...
     @property
     def phi_stmt_count(self) -> int:
         """The number of phi assignments. They sit together at the start of a block, after any leading labels."""
@@ -692,7 +693,7 @@ class Block:
         addr: int,
         original_size: int | None = ...,
         *,
-        statements: list[Statement] | None = ...,
+        statements: Iterable[Statement] | None = ...,
         idx: int = ...,
     ) -> None: ...
     def __lt__(self, other: Self) -> bool: ...
@@ -700,7 +701,17 @@ class Block:
     def __eq__(self, other: object) -> bool: ...
     def __copy__(self) -> Self: ...
     def __deepcopy__(self, memo: Any) -> Self: ...
-    def copy(self, statements: list[Statement] | None = ...) -> Self: ...
+    def copy(self, statements: Iterable[Statement] | None = ...) -> Self:
+        """A copy, with other statements if they are given."""
+    def copy_with(
+        self,
+        *,
+        addr: int = ...,
+        original_size: int | None = ...,
+        statements: Iterable[Statement] | None = ...,
+        idx: int = ...,
+    ) -> Self:
+        """A copy with the given fields replaced."""
     def dbg_repr(self, indent: int = ...) -> str: ...
     # --- Serialization -------------------------------------------------
     def to_bytes(self) -> bytes: ...
@@ -1915,7 +1926,7 @@ def replace_and_build(
     """
 
 def block_defuse_is_cached(block: Block) -> bool:
-    """Whether the block's memoized def/use lists are present and still valid."""
+    """Whether the block's memoized def/use lists are present."""
 
 def block_tmp_defs_uses(block: Block) -> tuple[dict[int, int], dict[int, set[int]]] | None:
     """

@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 import weakref
 from collections import namedtuple
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
@@ -21,6 +21,7 @@ from angr.analyses.decompiler.goto_manager import Goto, GotoManager
 from angr.analyses.decompiler.structuring import RecursiveStructurer, SAILRStructurer
 from angr.analyses.decompiler.utils import add_labels, is_empty_node, remove_edges_in_ailgraph
 from angr.rustylib.ailment import BinaryOpKind
+from angr.utils.graph import replace_nodes_in_place
 
 if TYPE_CHECKING:
     from angr.analyses.decompiler.region_identifier import RegionIdentifier, RegionOverlay
@@ -196,9 +197,8 @@ class OptimizationPass(BaseOptimizationPass):
         ``out_graph`` is the single channel through which a pass reports a graph change, and it covers both flavors:
         a freshly built graph object (which would miss the identity-keyed cache anyway) and an in-place mutation of
         the graph the pass was handed (which would *wrongly hit* it). Invalidating on any non-None ``out_graph``
-        keeps the cache sound without having to fingerprint AIL contents -- note that ``Block.__hash__`` is memoized
-        by the Rust backend and does not track in-place statement edits, so content fingerprints based on it would be
-        unsound.
+        keeps the cache sound without having to fingerprint AIL contents -- note that ``Block.__hash__`` does not cover
+        the statements, so content fingerprints based on it would be unsound.
         """
         if self.out_graph is not None:
             self._scratch.pop(self._STRUCTURABILITY_CACHE_KEY, None)
@@ -295,6 +295,13 @@ class OptimizationPass(BaseOptimizationPass):
                     yield block
 
     def _update_block(self, old_block, new_block):
+        """
+        Put ``new_block`` where ``old_block`` is in the output graph. Blocks are immutable, so this is how a pass changes
+        one. References to ``old_block`` that the pass keeps elsewhere are stale afterwards.
+
+        The new block becomes the last node of the graph. Later passes depend on the order of the nodes; use
+        _update_blocks() to keep it.
+        """
         if self.out_graph is None:
             self.out_graph = self._graph  # we do not make copy here for performance reasons. we can change it if needed
             assert self.out_graph is not None
@@ -302,23 +309,47 @@ class OptimizationPass(BaseOptimizationPass):
         if old_block not in self.out_graph:
             return
 
+        if new_block is old_block:
+            return
+
         in_edges = list(self.out_graph.in_edges(old_block, data=True))
         out_edges = list(self.out_graph.out_edges(old_block, data=True))
 
-        self._remove_block(old_block)
+        self.out_graph.remove_node(old_block)
         self.out_graph.add_node(new_block)
-        self._blocks_by_addr[new_block.addr].add(new_block)
-        self._blocks_by_addr_and_idx[(new_block.addr, new_block.idx)] = new_block
-
         for src, _, data in in_edges:
-            if src is old_block:
-                src = new_block
-            self.out_graph.add_edge(src, new_block, **data)
-
+            self.out_graph.add_edge(new_block if src is old_block else src, new_block, **data)
         for _, dst, data in out_edges:
-            if dst is old_block:
-                dst = new_block
-            self.out_graph.add_edge(new_block, dst, **data)
+            self.out_graph.add_edge(new_block, new_block if dst is old_block else dst, **data)
+        self._reindex_block(old_block, new_block)
+
+    def _update_blocks(self, replacements: Mapping[ailment.Block, ailment.Block]) -> bool:
+        """
+        Put each new block where its old block is in the graph that this pass works on. Unlike _update_block(), this
+        keeps the order of the nodes, every old block must be in the graph, and ``out_graph`` stays as it is: it is up to
+        the pass to report the change.
+
+        :return:    True if any block was replaced.
+        """
+        replacements = {old: new for old, new in replacements.items() if old is not new}
+        if not replacements:
+            return False
+        replace_nodes_in_place(self.out_graph if self.out_graph is not None else self._graph, replacements)
+        for old_block, new_block in replacements.items():
+            self._reindex_block(old_block, new_block)
+        self._scratch.pop(self._STRUCTURABILITY_CACHE_KEY, None)
+        return True
+
+    def _reindex_block(self, old_block, new_block) -> None:
+        if old_block.addr in self._blocks_by_addr and old_block in self._blocks_by_addr[old_block.addr]:
+            self._blocks_by_addr[old_block.addr].remove(old_block)
+            del self._blocks_by_addr_and_idx[(old_block.addr, old_block.idx)]
+        self._blocks_by_addr.setdefault(new_block.addr, set()).add(new_block)
+        self._blocks_by_addr_and_idx[(new_block.addr, new_block.idx)] = new_block
+        # CFGTransformationMixin has its own index
+        reindex_block = getattr(super(), "_reindex_block", None)
+        if reindex_block is not None:
+            reindex_block(old_block, new_block)
 
     def _remove_block(self, block):
         if self.out_graph is None:

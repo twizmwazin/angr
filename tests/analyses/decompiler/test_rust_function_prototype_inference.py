@@ -189,6 +189,8 @@ def test_retbuf_call_is_kept_when_the_slot_is_live_into_it():
     # &mut self, not a retbuf: the value stored at 0x10 and the callee's write both reach the compare
     func, m, graph, call_block = _retbuf_graph(pre_defined=True)
     FunctionPrototypeInference(func, m, graph=graph)
+    # the pass replaces the blocks that it changes
+    call_block = next(b for b in graph if (b.addr, b.idx) == (call_block.addr, call_block.idx))
     stmt = call_block.statements[0]
     assert isinstance(stmt, SideEffectStatement)
     assert isinstance(stmt.expr, Call) and len(stmt.expr.args) == 1
@@ -197,6 +199,8 @@ def test_retbuf_call_is_kept_when_the_slot_is_live_into_it():
 def test_retbuf_call_is_rewritten_when_the_slot_is_fresh():
     func, m, graph, call_block = _retbuf_graph(pre_defined=False)
     FunctionPrototypeInference(func, m, graph=graph)
+    # the pass replaces the blocks that it changes
+    call_block = next(b for b in graph if (b.addr, b.idx) == (call_block.addr, call_block.idx))
     stmt = call_block.statements[0]
     assert isinstance(stmt, Assignment) and isinstance(stmt.src, Call)
     assert isinstance(stmt.dst, VirtualVariable) and stmt.dst.was_stack and stmt.dst.size == 16

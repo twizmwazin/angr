@@ -5,6 +5,7 @@ from typing import Any
 
 from angr import ailment
 from angr.calling_conventions import DEFAULT_CC, SimRegArg, default_cc_for_project
+from angr.utils.ail import without_statements
 
 from .optimization_pass import OptimizationPass, OptimizationPassStage
 
@@ -76,16 +77,12 @@ class RetAddrSaveSimplifier(OptimizationPass):
 
         # update the first block
         block, stmt_idx, _ = save_stmt
-        block_copy = block.copy()
-        block_copy.statements.pop(stmt_idx)
-        self._update_block(block, block_copy)
+        self._update_block(block, without_statements(block, (stmt_idx,)))
 
         # update all endpoint blocks
         if restore_stmts:
             for block, stmt_idx, _ in restore_stmts:
-                block_copy = block.copy()
-                block_copy.statements.pop(stmt_idx)
-                self._update_block(block, block_copy)
+                self._update_block(block, without_statements(block, (stmt_idx,)))
 
     def _find_retaddr_save_stmt(self) -> tuple[Any, int, ailment.Expr.StackBaseOffset] | None:
         """
