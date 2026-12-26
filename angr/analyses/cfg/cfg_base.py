@@ -1707,8 +1707,7 @@ class CFGBase(Analysis):
                     else:
                         graph.add_edge(smallest_node, d, **data)
 
-            for p, _, _ in original_predecessors:
-                graph.remove_edge(p, n)
+            # This also removes the edges of n.
             if n in graph:
                 graph.remove_node(n)
 

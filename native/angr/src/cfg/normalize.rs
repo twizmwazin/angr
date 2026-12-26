@@ -575,22 +575,7 @@ impl<'py> Normalizer<'py> {
                     }
                 }
             }
-            for (p, _) in &preds {
-                let n_id = self.id_of(n)?;
-                let removed = match n_id {
-                    Some(n_id) => self.graph.with_store(|st| st.remove_edge(*p, n_id))?,
-                    None => false,
-                };
-                if !removed {
-                    return Err(PyRuntimeError::new_err(
-                        "normalize(): the edge to remove is not in the graph",
-                    ));
-                }
-            }
-            if self.in_graph(n)? {
-                self.remove_node(n)?;
-            }
-            // model.remove_node() and model.add_node()
+            // This also removes the edges of n.
             self.remove_node(n)?;
             self.block_keys.push((n_addr, self.objs[new_node].key()));
             self.add_node(new_node)?;
