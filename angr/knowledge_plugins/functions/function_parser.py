@@ -141,6 +141,37 @@ class FunctionParser:
         return obj
 
     @staticmethod
+    def serialize_plain(
+        addr: int,
+        name: str,
+        is_default_name: bool,
+        is_plt: bool,
+        returning: bool | None,
+        binary_name: str | None,
+        normalized: bool,
+        info: dict | None,
+        graph_blob: bytes,
+    ) -> bytes:
+        """
+        Serialize a function that CFG recovery just created, without creating the Function object. Every field that is
+        not a parameter has its default value. The result equals the serialized message of serialize() for the same
+        function.
+
+        :param graph_blob:  FunctionGraph.to_bytes() of the graph of the function.
+        """
+        return function_pb2.Function(
+            ea=addr,
+            name=name,
+            is_default_name=is_default_name,
+            is_plt=is_plt,
+            returning=returning,
+            binary_name=binary_name,
+            normalized=normalized,
+            info=json.dumps(info).encode("utf-8") if info else b"",
+            graph_blob=graph_blob,
+        ).SerializeToString()
+
+    @staticmethod
     def local_block_addrs_from_cmsg(cmsg) -> set[int]:
         """
         Get the addresses of the local blocks of a serialized function without building the Function object.

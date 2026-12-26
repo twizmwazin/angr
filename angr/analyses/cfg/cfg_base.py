@@ -46,6 +46,7 @@ from angr.knowledge_plugins.cfg import CFGENode, CFGModel, CFGNode, IndirectJump
 from angr.knowledge_plugins.cfg.spilling_cfg import block_key_to_addr, block_key_to_size, get_block_key
 from angr.knowledge_plugins.functions.function import Function, FunctionRecord
 from angr.knowledge_plugins.functions.function_manager import FunctionManager
+from angr.knowledge_plugins.functions.function_parser import FunctionParser
 from angr.knowledge_plugins.functions.recovery import RecoveryFunctionManager
 from angr.knowledge_plugins.functions.soot_function import SootFunction
 from angr.procedures.procedure_dict import SIM_PROCEDURES
@@ -2569,12 +2570,21 @@ class CFGBase(Analysis):
                 fm.is_plt_cached,
             )
         ) is not None:
-            items, addrs, funcs, normalized_addrs, stored_plt_addrs = chunk
+            plain_funcs, funcs = chunk
             del chunk
             records = self._function_records_of_builder(funcs, x87_funcs, prenormalize, plt_addrs)
             del funcs
-            self._prenormalized_func_addrs.update(normalized_addrs)
-            plt_addrs.update(stored_plt_addrs)
+            items = []
+            addrs = []
+            for fields in plain_funcs:
+                addr, _, _, is_plt, _, _, normalized, _, _ = fields
+                items.append((str(addr).encode("utf-8"), FunctionParser.serialize_plain(*fields)))
+                addrs.append(addr)
+                if normalized:
+                    self._prenormalized_func_addrs.add(addr)
+                if is_plt:
+                    plt_addrs.add(addr)
+            del plain_funcs
             func_count += len(addrs) + len(records)
             fm.bulk_add_stored_functions(
                 items, addrs, records, lambda created: builder.register_records(index, created)
