@@ -9,7 +9,7 @@ use pyo3::prelude::*;
 use rustc_hash::FxHashSet;
 
 use super::cx::{IrSpec, ResolveCx};
-use super::fcp::{Decline, int, int_from_le_bytes, mask, wrapping_add};
+use super::fcp::{Decline, INT_BITS, SAME_WIDTH, int_from_le_bytes, mask};
 use crate::ailment::vex_ffi::JumpKind;
 use crate::ailment::vex_ffi::{
     ICO_F32, ICO_F32I, ICO_F64, ICO_F64I, ICO_U128, ICO_V128, ICO_V256, ICO_V512,
@@ -100,8 +100,10 @@ pub fn sim_slicer(
     let mut stack: FxHashSet<BitVec> = target_stack_offsets.clone();
 
     // alias analysis: a forward pass with sp and bp mocked
-    let sp = int(arch.initial_sp);
-    let bp = wrapping_add(&sp, &int(0x2000));
+    let sp = BitVec::from((arch.initial_sp, INT_BITS));
+    let bp = sp
+        .wrapping_add(&BitVec::from((0x2000, INT_BITS)))
+        .expect(SAME_WIDTH);
     let mut temps: rustc_hash::FxHashMap<u32, Alias> = Default::default();
     let mut aliases: rustc_hash::FxHashMap<u32, Alias> = Default::default();
     fn fwd(
@@ -134,7 +136,7 @@ pub fn sim_slicer(
                     Alias::Int(int_from_le_bytes(&bytes).ok_or("wide_const")?)
                 }
                 ICO_V512 | ICO_U128 => return Err("wide_const"),
-                _ => Alias::Int(int(c.raw)),
+                _ => Alias::Int(BitVec::from((c.raw, INT_BITS))),
             }),
             Some(Expr::Binop { op, args }) => {
                 let bits = match op_name(*op) {
@@ -145,9 +147,10 @@ pub fn sim_slicer(
                 let a = fwd(ir, args[0], temps, sp_off, bp_off, sp, bp)?;
                 let b = fwd(ir, args[1], temps, sp_off, bp_off, sp, bp)?;
                 match (a, b) {
-                    (Some(Alias::Int(a)), Some(Alias::Int(b))) => {
-                        Some(Alias::Int(mask(&wrapping_add(&a, &b), bits)))
-                    }
+                    (Some(Alias::Int(a)), Some(Alias::Int(b))) => Some(Alias::Int(mask(
+                        &a.wrapping_add(&b).expect(SAME_WIDTH),
+                        bits,
+                    ))),
                     (Some(_), Some(_)) => return Err("float_alias"),
                     _ => None,
                 }

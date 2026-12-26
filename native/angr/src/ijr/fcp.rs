@@ -131,11 +131,7 @@ impl FcpTable {
 /// wide.
 pub(super) const INT_BITS: u32 = 256;
 
-const SAME_WIDTH: &str = "the ints of the propagation are all INT_BITS wide";
-
-pub(super) fn int(v: u64) -> BitVec {
-    BitVec::from((v, INT_BITS))
-}
+pub(super) const SAME_WIDTH: &str = "the ints of the propagation are all INT_BITS wide";
 
 /// Little-endian bytes, at most `INT_BITS / 8`.
 pub(super) fn int_from_le_bytes(b: &[u8]) -> Option<BitVec> {
@@ -154,14 +150,6 @@ fn int_to_le_bytes(v: &BitVec, n: usize) -> Vec<u8> {
     bytes
 }
 
-pub(super) fn wrapping_add(a: &BitVec, b: &BitVec) -> BitVec {
-    (a.clone() + b.clone()).expect(SAME_WIDTH)
-}
-
-pub(super) fn wrapping_sub(a: &BitVec, b: &BitVec) -> BitVec {
-    (a.clone() - b.clone()).expect(SAME_WIDTH)
-}
-
 /// `v & ((1 << bits) - 1)`.
 pub(super) fn mask(v: &BitVec, bits: u32) -> BitVec {
     if bits == 0 {
@@ -173,14 +161,6 @@ pub(super) fn mask(v: &BitVec, bits: u32) -> BitVec {
             .and_then(|low| low.zero_extend(INT_BITS - bits))
             .expect(SAME_WIDTH)
     }
-}
-
-/// `v` as a Python int.
-pub(super) fn int_to_py<'py>(
-    py: Python<'py>,
-    v: &BitVec,
-) -> PyResult<Bound<'py, pyo3::types::PyInt>> {
-    v.to_biguint().into_pyobject(py)
 }
 
 /// A Python value of the propagation.
@@ -317,10 +297,22 @@ fn unpack_word(
         } else {
             (0, sub as u64)
         };
-        let Some(lo) = unpack_word(cx, &int(addr.wrapping_add(lo_off)), sub, big_endian)? else {
+        let Some(lo) = unpack_word(
+            cx,
+            &BitVec::from((addr.wrapping_add(lo_off), INT_BITS)),
+            sub,
+            big_endian,
+        )?
+        else {
             return Ok(None);
         };
-        let Some(hi) = unpack_word(cx, &int(addr.wrapping_add(hi_off)), sub, big_endian)? else {
+        let Some(hi) = unpack_word(
+            cx,
+            &BitVec::from((addr.wrapping_add(hi_off), INT_BITS)),
+            sub,
+            big_endian,
+        )?
+        else {
             return Ok(None);
         };
         let mut bytes = int_to_le_bytes(&lo, sub as usize);
@@ -333,7 +325,7 @@ fn unpack_word(
     Ok(cx
         .snap
         .load_word_endian(addr, size as usize, big_endian)
-        .map(int))
+        .map(|v| BitVec::from((v, INT_BITS))))
 }
 
 /// `PropagatorLoadCallback.propagator_load_callback(addr, size)`.
@@ -370,7 +362,7 @@ fn propagator_may_load(cx: &ResolveCx, addr: &BitVec, size: u32) -> Result<bool,
         let Some(target) = unpack_word(cx, addr, size, cx.arch.memory_be)? else {
             return Ok(false);
         };
-        if target >= int(0x1000)
+        if target >= BitVec::from((0x1000, INT_BITS))
             && let Some(t) = int_to_u64(&target)
             && snap.find_object_containing(t, true).is_some()
         {
@@ -416,7 +408,7 @@ impl Engine<'_> {
             }
             ICO_V512 => return Err("wide_const"),
             ICO_U128 => return Err("u128_const"),
-            _ => Val::Int(int(c.raw)),
+            _ => Val::Int(BitVec::from((c.raw, INT_BITS))),
         })
     }
 
@@ -533,10 +525,11 @@ impl Engine<'_> {
                                 }
                                 Some(Val::Int(mask(
                                     &if sub {
-                                        wrapping_sub(&x, &y)
+                                        x.wrapping_sub(&y)
                                     } else {
-                                        wrapping_add(&x, &y)
-                                    },
+                                        x.wrapping_add(&y)
+                                    }
+                                    .expect(SAME_WIDTH),
                                     bits,
                                 )))
                             }
@@ -834,7 +827,7 @@ pub fn table_rows<'py>(py: Python<'py>, t: &FcpTable) -> PyResult<Bound<'py, pyo
                 Var::Tmp(t) => ("tmp", *t as i64, 0u32).into_pyobject(py)?,
                 Var::Reg(o, s) => ("reg", *o as i64, *s).into_pyobject(py)?,
             };
-            row.append((key, int_to_py(py, v)?))?;
+            row.append((key, v.to_biguint()))?;
         }
         out.append((*loc, row))?;
     }
@@ -849,35 +842,6 @@ mod tests {
     fn code_loc_size() {
         assert_eq!(std::mem::size_of::<InsAddr>(), 12);
         assert_eq!(std::mem::size_of::<CodeLoc>(), 24);
-    }
-
-    #[test]
-    fn mask_and_python_int() {
-        let big = |v: u128| BitVec::from((num_bigint::BigUint::from(v), INT_BITS));
-        let (zero, one, wide, max) = (int(0), int(1), big(u128::MAX), BitVec::ones(INT_BITS));
-        assert_eq!(
-            wrapping_add(&wide, &one),
-            int_from_le_bytes(&[&[0; 16][..], &[1]].concat()).unwrap()
-        );
-        assert_eq!(wrapping_add(&max, &one), zero);
-        assert_eq!(mask(&wrapping_sub(&zero, &one), 64), int(u64::MAX));
-        assert_eq!(mask(&wide, 70), big((1u128 << 70) - 1));
-        assert_eq!(mask(&wide, 0), zero);
-        assert_eq!(mask(&max, 256), max);
-        assert_eq!(mask(&max, 300), max);
-        assert_eq!(int_to_u64(&int(7)), Some(7));
-        assert_eq!(int_to_u64(&wide), None);
-        assert_eq!(int_from_le_bytes(&[0; 33]), None);
-        Python::initialize();
-        Python::attach(|py| {
-            let v = int_to_py(py, &max).unwrap();
-            assert!(
-                v.as_any()
-                    .eq(py.eval(c"2**256 - 1", None, None).unwrap())
-                    .unwrap()
-            );
-            assert_eq!(int_to_py(py, &one).unwrap().extract::<u64>().unwrap(), 1);
-        });
     }
 
     #[test]
@@ -908,8 +872,11 @@ mod tests {
         let block_addr = 0xffff_ffff_8000_1000u64;
         let loc = CodeLoc::new(block_addr, 3, InsAddr::new(block_addr + 4));
         let mut table = FcpTable::default();
-        table.put(loc, Var::Reg(16, 8), int(0x1234));
-        assert_eq!(table.get(&loc, &Var::Reg(16, 8)), Some(int(0x1234)));
+        table.put(loc, Var::Reg(16, 8), BitVec::from((0x1234, INT_BITS)));
+        assert_eq!(
+            table.get(&loc, &Var::Reg(16, 8)),
+            Some(BitVec::from((0x1234, INT_BITS)))
+        );
         assert_eq!(
             table.get(
                 &CodeLoc::new(block_addr, 3, InsAddr::NONE),

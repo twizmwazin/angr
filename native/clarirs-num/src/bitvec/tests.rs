@@ -483,3 +483,22 @@ fn test_serde_roundtrip_recomputes_final_word_mask() -> Result<(), BitVecError> 
 
     Ok(())
 }
+
+#[test]
+fn test_wrapping_add_sub() -> Result<(), BitVecError> {
+    let one = BitVec::from((1, 256));
+    let max = BitVec::ones(256);
+    assert_eq!(max.wrapping_add(&one)?, BitVec::zeros(256));
+    assert_eq!(BitVec::zeros(256).wrapping_sub(&one)?, max);
+    assert_eq!(
+        BitVec::from((u64::MAX, 256)).wrapping_add(&one)?,
+        BitVec::from((BigUint::from(1u8) << 64, 256u32))
+    );
+    assert_eq!(
+        BitVec::from((5, 8)).wrapping_sub(&BitVec::from((7, 8)))?,
+        BitVec::from((0xfe, 8))
+    );
+    assert!(one.wrapping_add(&BitVec::from((1, 8))).is_err());
+    assert!(one.wrapping_sub(&BitVec::from((1, 8))).is_err());
+    Ok(())
+}

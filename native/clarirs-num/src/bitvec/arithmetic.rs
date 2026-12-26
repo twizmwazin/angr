@@ -18,7 +18,14 @@ impl Add for BitVec {
     type Output = Result<Self, BitVecError>;
 
     fn add(self, rhs: Self) -> Self::Output {
-        self.check_same_length(&rhs)?;
+        self.wrapping_add(&rhs)
+    }
+}
+
+impl BitVec {
+    /// `self + rhs` modulo `2^len`, without consuming the operands.
+    pub fn wrapping_add(&self, rhs: &Self) -> Result<Self, BitVecError> {
+        self.check_same_length(rhs)?;
 
         let mut result = SmallVec::with_capacity(self.words.len());
         let mut carry = 0u64;
@@ -52,7 +59,14 @@ impl Sub for BitVec {
     type Output = Result<Self, BitVecError>;
 
     fn sub(self, rhs: Self) -> Self::Output {
-        self.clone() + (-rhs)?
+        self + (-rhs)?
+    }
+}
+
+impl BitVec {
+    /// `self - rhs` modulo `2^len`, without consuming the operands.
+    pub fn wrapping_sub(&self, rhs: &Self) -> Result<Self, BitVecError> {
+        self.wrapping_add(&(-rhs.clone())?)
     }
 }
 

@@ -15,8 +15,8 @@ use rustc_hash::FxHashMap;
 use super::blade::{BladeParams, DEFAULT_STATEMENT, SliceGraph, SliceLoc, blade};
 use super::cx::IrSpec;
 use super::fcp::{
-    CodeLoc, FcpRequest, FcpTable, InsAddr, LoadPolicy, Var, int, int_from_le_bytes, int_to_u64,
-    run_fcp, table_rows,
+    CodeLoc, FcpRequest, FcpTable, INT_BITS, InsAddr, LoadPolicy, Var, int_from_le_bytes,
+    int_to_u64, run_fcp, table_rows,
 };
 use super::memload::{const_word_load, is_boring_or_call};
 use super::{Decision, Effects, JumpSite, Outcome, ResolveCx, Resolver};
@@ -172,7 +172,7 @@ fn py_int(v: &Bound<'_, PyAny>) -> PyResult<Option<BitVec>> {
         return Ok(None);
     }
     if let Ok(x) = v.extract::<u64>() {
-        return Ok(Some(int(x)));
+        return Ok(Some(BitVec::from((x, INT_BITS))));
     }
     match v.call_method1(intern!(v.py(), "to_bytes"), (32, "little")) {
         Ok(b) => Ok(int_from_le_bytes(b.extract::<&[u8]>()?)),
