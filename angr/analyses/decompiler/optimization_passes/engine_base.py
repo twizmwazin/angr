@@ -209,8 +209,9 @@ class SimplifierAILEngine(
     def _handle_expr_IRegister(self, expr):
         # Pass unresolved IRegisters through, rewriting only the index expression. IRegReplacer overrides this to
         # resolve constant indices to concrete Registers.
-        reg_offset = self._expr(expr.reg_offset)
-        if reg_offset is not expr.reg_offset:
+        reg_offset_in = expr.reg_offset
+        reg_offset = self._expr(reg_offset_in)
+        if reg_offset != reg_offset_in:
             return expr.copy_with(reg_offset=reg_offset)
         return expr
 

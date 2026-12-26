@@ -94,6 +94,8 @@ class CleanupCodeRemover(OptimizationPass, CFGTransformationMixin, CFAMixin, SRD
     def _clean_return_exprs(self):
         for block in self._graph.nodes:
             if block.statements and isinstance(last_stmt := block.statements[-1], Return):
+                if not last_stmt.ret_exprs:
+                    continue
                 call = find_call(last_stmt)
                 last_stmt = last_stmt.copy_with(ret_exprs=[])
                 block.statements[-1] = last_stmt

@@ -30,7 +30,6 @@ from .similarity import longest_ail_graph_subseq
 from .utils import (
     copy_graph_and_nodes,
     correct_jump_targets,
-    deepcopy_ail_anyjump,
     find_block_in_successors_by_addr,
     replace_node_in_graph,
 )
@@ -414,8 +413,10 @@ class DuplicationReverter(StructuringOptimizationPass):
                 successor = next(iter(graph.successors(node)))
                 if isinstance(last_stmt, Jump):
                     if last_stmt.target.value != successor.addr:
-                        new_last_stmt = deepcopy_ail_anyjump(last_stmt, idx=last_stmt.idx).copy_with(
-                            target=Const(self.manager.next_atom(), successor.addr, self.project.arch.bits)
+                        new_last_stmt = Jump(
+                            last_stmt.idx,
+                            Const(self.manager.next_atom(), successor.addr, self.project.arch.bits),
+                            **last_stmt.tags,
                         )
                         node.statements[-1] = last_stmt.copy_with(target_idx=successor.idx)
                         new_node = node.copy()

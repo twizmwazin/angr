@@ -165,7 +165,7 @@ def correct_jump_targets(stmt, replacement_map: dict[int, int]):
                 **false_target.tags,
             )
 
-        return cond_stmt.copy_with(**updates)
+        return cond_stmt.copy_with(**updates) if updates else cond_stmt
     if isinstance(stmt, Jump) and isinstance(stmt.target, Const):
         jump_stmt = deepcopy_ail_jump(stmt)
         target = jump_stmt.target
