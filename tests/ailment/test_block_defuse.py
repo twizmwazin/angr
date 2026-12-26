@@ -36,7 +36,6 @@ from angr.ailment.statement import (
     Store,
 )
 from angr.rustylib.ailment import (
-    StatementList,
     UsesDefs,
     block_defuse_is_cached,
     block_has_ccalls,
@@ -138,6 +137,8 @@ class TestBlockDefUse(unittest.TestCase):
 
         for mutate in (
             lambda: stmts.append(extra),
+            # behind the list's back
+            lambda: list.append(stmts, extra),
             lambda: stmts.insert(0, extra),
             lambda: stmts.extend([extra]),
             setitem,
@@ -171,13 +172,25 @@ class TestBlockDefUse(unittest.TestCase):
     def test_statements_is_a_list_owned_by_the_block(self):
         given: list[Statement] = [Return(60, [])]
         block = Block(0x1000, 4, statements=given)
-        assert isinstance(block.statements, StatementList)
+        assert type(block.statements) is list
         assert block.statements == given
-        # the block keeps its own list; a StatementList is shared as is
+        # the block keeps its own list, also when the items come from another block
         assert block.statements is not given
-        assert Block(0x2000, 4, statements=block.statements).statements is block.statements
-        assert type(block.statements[:]) is list
+        assert Block(0x2000, 4, statements=block.statements).statements is not block.statements
         assert block.copy().statements is not block.statements
+        assert block.copy(statements=given).statements is not given
+        other = Block(0x2000, 4)
+        other.statements = block.statements
+        assert other.statements == given
+        assert other.statements is not block.statements
+        # any iterable will do
+        other.statements = iter(given)  # type: ignore[assignment]
+        assert other.statements == given
+        # an augmented assignment extends the block's list in place
+        stmts = block.statements
+        block.statements += [Return(61, [])]
+        assert block.statements is stmts
+        assert len(stmts) == 2
 
     def test_phi_stmt_counts(self):
         b0, b1 = make_blocks()

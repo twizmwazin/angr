@@ -2182,7 +2182,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
         Ok(Block {
             addr,
             original_size: self.reader.block_size(),
-            statements: crate::ailment::stmt_list::StatementList::of(py_stmts.as_any())?.unbind(),
+            statements: py_stmts.unbind(),
             idx: 0,
             cached_hash: OnceLock::new(),
             defuse: std::sync::Mutex::new(None),

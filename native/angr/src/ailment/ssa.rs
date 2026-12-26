@@ -1,9 +1,8 @@
 //! Per-block SSA def/use lists.
 //!
 //! Each [`Block`] memoizes the vvar/tmp definitions and uses of its statements (`BlockDefUse`) as plain Rust
-//! data. `Block.statements` is a [`StatementList`], which takes a new version on every mutation, and
-//! statements are immutable from Python, so the memo is valid for as long as the list keeps the version it was
-//! scanned at: a read checks one integer.
+//! data. Statements are immutable from Python, so the memo is valid for as long as `Block.statements` holds the
+//! very objects that were scanned, in order: a read compares one pointer per statement ([`DefUseMemo`]).
 //!
 //! `collect_uses_defs` builds the Python values of a block sequence into the caller's containers with exactly
 //! the insertion order and overwrite semantics of the original whole-graph scan in `angr.utils.ssa`.
@@ -28,7 +27,6 @@ use crate::ailment::block::Block;
 use crate::ailment::const_value::ConstValue;
 use crate::ailment::enums::VirtualVariableCategory;
 use crate::ailment::ops::{AilBinaryOp, AilUnaryOp};
-use crate::ailment::stmt_list::StatementList;
 use crate::ailment::tags::{TagExtra, TagKey, Tags};
 
 fn py_class<'py>(
@@ -1106,8 +1104,6 @@ impl VexHelperFinder {
 pub struct BlockDefUse {
     pub(crate) addr: i64,
     pub(crate) idx: i64,
-    /// version of the statements list the sites were taken from
-    version: u64,
     /// ``ins_addr`` of every statement
     pub(crate) ins_addrs: Vec<Option<i64>>,
     /// vvar definitions in traversal order
@@ -1144,10 +1140,21 @@ pub struct BlockDefUse {
     fp_stmts: Vec<(usize, u8)>,
 }
 
-impl BlockDefUse {
+/// The def/use sites of a block together with the statements they were taken from.
+#[derive(Debug)]
+pub struct DefUseMemo {
+    /// The scanned statements. Held strongly, so that no new statement can take the address of a scanned one.
+    stmts: Vec<Py<PyAny>>,
+    sites: Arc<BlockDefUse>,
+}
+
+impl DefUseMemo {
     /// True iff the block still holds the statements that were scanned.
     fn matches(&self, addr: i64, idx: i64, stmts: &Bound<'_, PyList>) -> bool {
-        addr == self.addr && idx == self.idx && StatementList::version_of(stmts) == self.version
+        addr == self.sites.addr
+            && idx == self.sites.idx
+            && stmts.len() == self.stmts.len()
+            && stmts.iter().zip(&self.stmts).all(|(a, b)| a.is(b))
     }
 }
 
@@ -1226,15 +1233,13 @@ fn is_kept_for_side_effects(stmt: &AilStatement, has_call: bool) -> bool {
     )
 }
 
-/// Scan a block from scratch. ``cacheable`` is false for a statements list that has no version. A non-``Statement``
-/// entry contributes nothing.
+/// Scan a block from scratch. A non-``Statement`` entry contributes nothing.
 fn scan_block(
     py: Python<'_>,
     addr: i64,
     idx: i64,
-    stmts: &Bound<'_, PyList>,
-) -> PyResult<(BlockDefUse, bool)> {
-    let version = StatementList::version_of(stmts);
+    stmts: &[Bound<'_, PyAny>],
+) -> PyResult<BlockDefUse> {
     let mut raw = Raw::default();
     let mut uses = Uses {
         py,
@@ -1242,7 +1247,6 @@ fn scan_block(
         tmp_uses: Vec::new(),
         phi_dst_varid: None,
     };
-    let cacheable = version != 0;
     let mut ins_addrs: Vec<Option<i64>> = Vec::with_capacity(stmts.len());
     let mut argless_calls = Vec::new();
     let mut assign_dsts: Vec<Option<i64>> = Vec::with_capacity(stmts.len());
@@ -1332,34 +1336,30 @@ fn scan_block(
         }
     }
 
-    Ok((
-        BlockDefUse {
-            addr,
-            idx,
-            version,
-            ins_addrs,
-            vvar_defs: raw.vvar_defs,
-            vvar_uses: raw.vvar_uses,
-            phis: raw.phis,
-            extra_declared: raw.extra_declared,
-            tmp_defs: raw.tmp_defs,
-            tmp_use_groups,
-            argless_calls,
-            assign_dsts,
-            has_call,
-            has_effects,
-            stack_copy_srcs,
-            dirty_dsts,
-            kept_for_side_effects,
-            has_ccall: vex_helpers.ccall,
-            has_dirty_or_reinterpret: vex_helpers.dirty_or_reinterpret,
-            fp_stmts,
-        },
-        cacheable,
-    ))
+    Ok(BlockDefUse {
+        addr,
+        idx,
+        ins_addrs,
+        vvar_defs: raw.vvar_defs,
+        vvar_uses: raw.vvar_uses,
+        phis: raw.phis,
+        extra_declared: raw.extra_declared,
+        tmp_defs: raw.tmp_defs,
+        tmp_use_groups,
+        argless_calls,
+        assign_dsts,
+        has_call,
+        has_effects,
+        stack_copy_srcs,
+        dirty_dsts,
+        kept_for_side_effects,
+        has_ccall: vex_helpers.ccall,
+        has_dirty_or_reinterpret: vex_helpers.dirty_or_reinterpret,
+        fp_stmts,
+    })
 }
 
-/// The block's current def/use lists: the memo when the statements list is unchanged, else a fresh scan.
+/// The block's current def/use lists: the memo when the statements are unchanged, else a fresh scan.
 pub fn block_defuse(block: &Bound<'_, Block>) -> PyResult<Arc<BlockDefUse>> {
     let py = block.py();
     let b = block.borrow();
@@ -1369,15 +1369,18 @@ pub fn block_defuse(block: &Bound<'_, Block>) -> PyResult<Arc<BlockDefUse>> {
         if let Some(c) = cached.as_ref()
             && c.matches(b.addr, b.idx, stmts)
         {
-            return Ok(c.clone());
+            return Ok(c.sites.clone());
         }
     }
-    let (scan, cacheable) = scan_block(py, b.addr, b.idx, stmts)?;
-    let scan = Arc::new(scan);
-    if cacheable {
-        *b.defuse.lock().expect("defuse lock") = Some(scan.clone());
-    }
-    Ok(scan)
+    let stmts: Vec<_> = stmts.iter().collect();
+    let sites = Arc::new(scan_block(py, b.addr, b.idx, &stmts)?);
+    let memo = Arc::new(DefUseMemo {
+        stmts: stmts.into_iter().map(Bound::unbind).collect(),
+        sites: sites.clone(),
+    });
+    // the old memo may hold the last references to its statements: drop it after the lock is released
+    let _old = b.defuse.lock().expect("defuse lock").replace(memo);
+    Ok(sites)
 }
 
 // ---------------------------------------------------------------------------

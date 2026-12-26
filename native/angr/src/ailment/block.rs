@@ -9,8 +9,7 @@ use pyo3::types::{PyBytes, PyList, PyType};
 
 use crate::ailment::ail_stmt::{AilStatement, Statement, StmtInner};
 use crate::ailment::hash_of;
-use crate::ailment::ssa::BlockDefUse;
-use crate::ailment::stmt_list::StatementList;
+use crate::ailment::ssa::DefUseMemo;
 
 #[pyclass(
     name = "Block",
@@ -24,14 +23,23 @@ pub struct Block {
     pub addr: i64,
     #[pyo3(get, set)]
     pub original_size: Option<i64>,
-    /// Always a [`StatementList`].
+    /// A plain list. One that is passed in or assigned is copied, so that blocks do not share theirs.
     #[pyo3(get)]
     pub statements: Py<PyList>,
     #[pyo3(get)]
     pub idx: i64,
     pub cached_hash: OnceLock<i64>,
-    /// Memoized def/use lists, valid while the statements list keeps its version (see ``ssa.rs``).
-    pub defuse: Mutex<Option<Arc<BlockDefUse>>>,
+    /// Memoized def/use lists, valid while the block holds the statements they were taken from (see ``ssa.rs``).
+    pub defuse: Mutex<Option<Arc<DefUseMemo>>>,
+}
+
+/// A new list with the items of ``statements`` (any iterable).
+fn new_list<'py>(statements: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
+    Ok(statements
+        .py()
+        .get_type::<PyList>()
+        .call1((statements,))?
+        .cast_into::<PyList>()?)
 }
 
 /// ``hash((Block, self.addr, self.idx))`` -- the "Block" marker keeps
@@ -71,8 +79,8 @@ impl Block {
         idx: i64,
     ) -> PyResult<Self> {
         let stmts_list = match statements {
-            Some(s) if !s.is_none() => StatementList::of(&s)?,
-            _ => StatementList::of(PyList::empty(py).as_any())?,
+            Some(s) if !s.is_none() => new_list(&s)?,
+            _ => PyList::empty(py),
         };
         Ok(Self {
             addr,
@@ -86,8 +94,10 @@ impl Block {
 
     #[setter]
     fn set_statements(&mut self, value: &Bound<'_, PyAny>) -> PyResult<()> {
-        let py = value.py();
-        self.statements = StatementList::replacing(value, self.statements.bind(py))?.unbind();
+        // ``block.statements += items`` assigns the block's own list back to it
+        if !value.is(&self.statements) {
+            self.statements = new_list(value)?.unbind();
+        }
         Ok(())
     }
     #[setter]
@@ -106,9 +116,8 @@ impl Block {
     #[pyo3(signature = (statements=None))]
     fn copy(&self, py: Python<'_>, statements: Option<Bound<'_, PyAny>>) -> PyResult<Self> {
         let stmts_list = match statements {
-            Some(s) if !s.is_none() => StatementList::replacing(&s, self.statements.bind(py))?,
-            // Shallow copy of self.statements; same items, so same version
-            _ => StatementList::copy_of(self.statements.bind(py))?,
+            Some(s) if !s.is_none() => new_list(&s)?,
+            _ => new_list(self.statements.bind(py))?,
         };
         Ok(Self {
             addr: self.addr,
@@ -121,19 +130,19 @@ impl Block {
     }
 
     fn deep_copy(&self, py: Python<'_>, manager: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let new_list = PyList::empty(py);
+        let stmts_list = PyList::empty(py);
         for stmt in self.statements.bind(py).iter() {
             if stmt.is_none() {
-                new_list.append(&stmt)?;
+                stmts_list.append(&stmt)?;
             } else {
                 let st = stmt.cast::<Statement>()?;
-                new_list.append(st.borrow().stmt.deep_copy_ail_stmt(manager)?)?;
+                stmts_list.append(st.borrow().stmt.deep_copy_ail_stmt(manager)?)?;
             }
         }
         Ok(Self {
             addr: self.addr,
             original_size: self.original_size,
-            statements: StatementList::of(new_list.as_any())?.unbind(),
+            statements: stmts_list.unbind(),
             idx: self.idx,
             cached_hash: OnceLock::new(),
             defuse: Mutex::new(None),
@@ -321,7 +330,7 @@ impl Block {
             Self {
                 addr,
                 original_size,
-                statements: StatementList::of(list.as_any())?.unbind(),
+                statements: list.unbind(),
                 idx,
                 cached_hash: OnceLock::new(),
                 defuse: Mutex::new(None),
