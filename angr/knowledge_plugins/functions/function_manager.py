@@ -677,7 +677,7 @@ class SpillingFunctionDict(UserDict[K, Function], FunctionDictBase[K]):
                         if value is None:
                             missing.append(addr)
                         else:
-                            cmsg = function_pb2.Function()  # type: ignore  # pylint:disable=no-member
+                            cmsg = function_pb2.Function()
                             cmsg.ParseFromString(value)
                             cmsg.alignment = True
                             txn.put(key, cmsg.SerializeToString())
