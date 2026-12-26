@@ -180,12 +180,7 @@ class SimulationManager:
     one_found: SimState
 
     def __dir__(self):
-        return (
-            list(self.__dict__)
-            + dir(type(self))
-            + list(self._stashes)
-            + ["one_" + stash for stash in self._stashes]
-        )
+        return list(self.__dict__) + dir(type(self)) + list(self._stashes) + ["one_" + stash for stash in self._stashes]
 
     @property
     def errored(self) -> list[ErrorRecord]:
