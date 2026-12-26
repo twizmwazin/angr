@@ -443,10 +443,31 @@ class CallSiteMaker:
         tags.pop("arg_vvars", None)
         if func is not None:
             tags["is_prototype_guessed"] = func.is_prototype_guessed_for(self.flavor)
+        stack_result = self._stack_result_slot(cc, prototype, call_expr)
+        hidden_result = self._hidden_result_pointer(cc, prototype)
+        if hidden_result is not None and ret_expr is not None:
+            hidden_ptr_bits = self.project.arch.registers[hidden_result[0].reg_name][1] * self.project.arch.byte_width
+            if not isinstance(ret_expr, Expr.Register) or ret_expr.bits != hidden_ptr_bits:
+                hidden_result = None
+
+        # the width of the call is the width of what the new statement takes from it
+        if isinstance(last_stmt, Stmt.Assignment):
+            call_bits = last_stmt.src.bits
+        elif stack_result is not None:
+            call_bits = stack_result[1] * self.project.arch.byte_width
+        elif hidden_result is not None:
+            call_bits = hidden_result[1] * self.project.arch.byte_width
+        elif ret_expr is not None:
+            call_bits = ret_expr.bits
+        elif fp_ret_expr is not None:
+            call_bits = fp_ret_expr.bits
+        else:
+            call_bits = None
         new_call = Expr.Call(
             call_expr.idx,
             call_expr.target,
             args=args,
+            bits=call_bits,
             arg_vvars=arg_vvars,
             **tags,
         )
@@ -455,20 +476,11 @@ class CallSiteMaker:
         vm = variable_map_of(self._ail_manager)
         vm.set_calling_convention(new_call, cc)
         vm.set_prototype(new_call, prototype)
-        stack_result = self._stack_result_slot(cc, prototype, call_expr)
-        hidden_result = self._hidden_result_pointer(cc, prototype)
-        if hidden_result is not None and ret_expr is not None:
-            hidden_ptr_bits = self.project.arch.registers[hidden_result[0].reg_name][1] * self.project.arch.byte_width
-            if not isinstance(ret_expr, Expr.Register) or ret_expr.bits != hidden_ptr_bits:
-                hidden_result = None
         if isinstance(last_stmt, Stmt.Assignment):
-            if not new_call.bits:
-                new_call = new_call.copy_with(bits=last_stmt.src.bits)
             new_stmt = Stmt.Assignment(last_stmt.idx, last_stmt.dst, new_call, **last_stmt.tags)
         elif stack_result is not None:
             # the callee leaves its result in the caller's frame (Go's ABI0): the call defines that slot
             sp_offset, size = stack_result
-            new_call = new_call.copy_with(bits=size * self.project.arch.byte_width)
             new_stmt = Stmt.Store(
                 call_expr.idx,
                 Expr.StackBaseOffset(self._atom_idx(), self.project.arch.bits, sp_offset),
@@ -482,7 +494,6 @@ class CallSiteMaker:
             ptr_loc, size = hidden_result
             if ret_expr is not None:
                 new_stmts.append(Stmt.Assignment(self._atom_idx(), ret_expr, self._reg_expr(ptr_loc, tags), **tags))
-            new_call = new_call.copy_with(bits=size * self.project.arch.byte_width)
             new_stmt = Stmt.Store(
                 call_expr.idx,
                 self._reg_expr(ptr_loc, tags),
@@ -492,11 +503,6 @@ class CallSiteMaker:
                 **stmt_tags,
             )
         else:
-            if not new_call.bits:
-                if ret_expr is not None:
-                    new_call = new_call.copy_with(bits=ret_expr.bits)
-                elif fp_ret_expr is not None:
-                    new_call = new_call.copy_with(bits=fp_ret_expr.bits)
             new_stmt = Stmt.SideEffectStatement(
                 call_expr.idx,
                 new_call,
