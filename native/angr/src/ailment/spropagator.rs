@@ -24,7 +24,8 @@ use crate::ailment::enums::{ConvertType, ExpressionKind, VirtualVariableCategory
 use crate::ailment::manager::Manager;
 use crate::ailment::ops::{AilBinaryOp, AilUnaryOp};
 use crate::ailment::ssa::{
-    BlockDefUse, TmpSite, VVarSite, ail_code_location, block_defuse, tag_truthy, tmp_use_set,
+    BlockDefUse, MergedSites, SiteRef, TmpSite, VVarSite, ail_code_location, block_defuse,
+    tag_truthy, tmp_use_groups_set,
 };
 use crate::ailment::tags::{TagKey, Tags};
 
@@ -43,8 +44,6 @@ impl From<PyErr> for Stop {
 
 pub(crate) type ResultAndReason<T> = Result<T, Stop>;
 
-/// `(block, site)` position of a vvar use site.
-type SiteRef = (u32, u32);
 /// `(block, statement index)`.
 type StmtRef = (u32, usize);
 
@@ -479,11 +478,10 @@ struct Run<'a, 'py> {
     func_graph: Option<&'a Bound<'py, PyAny>>,
     block_objs: Vec<Bound<'py, PyAny>>,
     graph: Option<Graph>,
-    /// Definitions in the blocks. A later definition of a vvar replaces an earlier one.
-    site_defs: IndexMap<i64, SiteRef>,
+    /// The definitions and uses in the blocks.
+    sites: MergedSites,
     /// Function arguments. They are defined outside the blocks.
     arg_defs: HashMap<i64, AilExpression>,
-    uses: IndexMap<i64, Vec<SiteRef>>,
     only_consts: bool,
     stack_arg_offsets: Option<HashSet<i64>>,
     const_vvars: HashMap<i64, ConstVal<'py>>,
@@ -521,7 +519,8 @@ impl<'a, 'py> Run<'a, 'py> {
         if let Some(arg) = self.arg_defs.get(&varid) {
             return Some(Def::Extern(arg));
         }
-        self.site_defs
+        self.sites
+            .defs
             .get(&varid)
             .map(|(b, i)| Def::Site(*b, &self.blocks[*b as usize].du.vvar_defs[*i as usize]))
     }
@@ -634,7 +633,7 @@ impl<'a, 'py> Run<'a, 'py> {
 
     /// Replace a vvar with a value at every use site, in the order of the use list.
     fn replace_at_uses(&mut self, varid: i64, value: &Bound<'py, PyAny>) -> ResultAndReason<()> {
-        let Some(uses) = self.uses.get(&varid).cloned() else {
+        let Some(uses) = self.sites.uses.get(&varid).cloned() else {
             return Ok(());
         };
         for at in uses {
@@ -909,9 +908,10 @@ impl<'a, 'py> Run<'a, 'py> {
         // find constant and other propagatable assignments
         // mapping from phi_varid to source var IDs
         let mut phi_varids: IndexMap<i64, Vec<Option<i64>>> = IndexMap::new();
-        for i in 0..self.site_defs.len() {
+        for i in 0..self.sites.defs.len() {
             let (varid, (b, site_idx)) = self
-                .site_defs
+                .sites
+                .defs
                 .get_index(i)
                 .map(|(k, v)| (*k, *v))
                 .expect("in range");
@@ -1147,13 +1147,14 @@ impl<'a, 'py> Run<'a, 'py> {
             }
         }
 
-        for i in 0..self.site_defs.len() {
+        for i in 0..self.sites.defs.len() {
             let (varid, (b, site_idx)) = self
-                .site_defs
+                .sites
+                .defs
                 .get_index(i)
                 .map(|(k, v)| (*k, *v))
                 .expect("in range");
-            let Some(uses) = self.uses.get(&varid) else {
+            let Some(uses) = self.sites.uses.get(&varid) else {
                 continue;
             };
             if self.const_vvars.contains_key(&varid) || self.arg_defs.contains_key(&varid) {
@@ -1348,33 +1349,6 @@ impl<'a, 'py> Run<'a, 'py> {
         Ok(())
     }
 
-    /// The used varids, in first-use order, that are function arguments or that a register in `reg_offsets` holds.
-    /// Port of `UsesDefs.register_use_ids`.
-    fn register_use_ids(&self, reg_offsets: &[i64]) -> Vec<i64> {
-        let is_reg = |site: &VVarSite| {
-            matches!(
-                &site.expr.inner,
-                ExprInner::VirtualVariable {
-                    category: Register,
-                    oident: OIdent::Int(offset),
-                    ..
-                } if reg_offsets.contains(offset)
-            )
-        };
-        let mut ids = Vec::new();
-        for (varid, sites) in &self.uses {
-            let hit = self.arg_defs.contains_key(varid)
-                || is_reg(self.use_site(sites[0]))
-                || self.site_defs.get(varid).is_some_and(|(b, i)| {
-                    is_reg(&self.blocks[*b as usize].du.vvar_defs[*i as usize])
-                });
-            if hit {
-                ids.push(*varid);
-            }
-        }
-        ids
-    }
-
     fn is_last_reg_write_in_insn(
         &self,
         def: StmtRef,
@@ -1475,8 +1449,11 @@ impl<'a, 'py> Run<'a, 'py> {
         let mut bp_as_gpr_value: Option<bool> = None;
         // only uses of sp and bp are rewritten. function arguments are looked at as well: they replace the
         // definitions in the blocks
-        for varid in self.register_use_ids(&reg_offsets) {
-            let uses = self.uses[&varid].clone();
+        let ids = self
+            .sites
+            .register_use_ids(&reg_offsets, |varid| self.arg_defs.contains_key(varid));
+        for varid in ids {
+            let uses = self.sites.uses[&varid].clone();
             let known = self.def(varid).map(|d| d.vvar()).filter(|e| {
                 vvar_of(e).is_some_and(|v| v.is(Register) || v.is(Parameter) || v.is(TmpCategory))
             });
@@ -1561,7 +1538,7 @@ impl<'a, 'py> Run<'a, 'py> {
     /// The distinct uses of a tmp in the iteration order of the Python set of `(Tmp, statement index)` pairs.
     fn ordered_tmp_uses(
         &self,
-        groups: &[&Vec<TmpSite>],
+        groups: &[&[TmpSite]],
         n_distinct: usize,
     ) -> ResultAndReason<Vec<(Bound<'py, PyAny>, usize)>> {
         let py = self.py;
@@ -1569,10 +1546,7 @@ impl<'a, 'py> Run<'a, 'py> {
             let site = &groups[0][0];
             return Ok(vec![(wrap(py, &site.expr())?, site.stmt_idx)]);
         }
-        let set = tmp_use_set(py, groups[0])?;
-        for g in &groups[1..] {
-            set.call_method1(intern!(py, "__ior__"), (tmp_use_set(py, g)?,))?;
-        }
+        let set = tmp_use_groups_set(py, groups)?;
         if set.len() != n_distinct {
             return Err(Stop::Unsupported(
                 "tmp uses do not deduplicate like a Python set",
@@ -1590,20 +1564,8 @@ impl<'a, 'py> Run<'a, 'py> {
         let py = self.py;
         for b in 0..self.blocks.len() {
             let du = self.blocks[b].du.clone();
-            if du.tmp_defs.is_empty() || du.tmp_use_groups.is_empty() {
-                continue;
-            }
-            // the last definition of a tmp counts, and the uses of a tmp of every width are one entry
-            let defs: HashMap<i64, usize> = du.tmp_defs.iter().map(|(t, _, s)| (*t, *s)).collect();
-            let mut merged: IndexMap<i64, Vec<&Vec<TmpSite>>> = IndexMap::new();
-            for ((tmp_idx, _), sites) in &du.tmp_use_groups {
-                if defs.contains_key(tmp_idx) {
-                    merged.entry(*tmp_idx).or_default().push(sites);
-                }
-            }
-            for (tmp_idx, groups) in merged {
+            for (def_idx, groups) in du.tmp_defs_uses() {
                 // take a look at the definition and propagate the definition if supported
-                let def_idx = defs[&tmp_idx];
                 let src = {
                     let Some((_, src)) = assignment(self.blocks[b].stmt(def_idx)?) else {
                         continue;
@@ -1804,9 +1766,8 @@ fn run<'py>(
         func_graph,
         block_objs: Vec::new(),
         graph: None,
-        site_defs: IndexMap::new(),
+        sites: MergedSites::default(),
         arg_defs: HashMap::new(),
-        uses: IndexMap::new(),
         only_consts,
         stack_arg_offsets: None,
         const_vvars: HashMap::new(),
@@ -1832,22 +1793,8 @@ fn run<'py>(
             ));
         }
         let list = block.borrow().statements.bind(py).clone();
-        let bi = this.blocks.len() as u32;
-        for (i, site) in du.vvar_defs.iter().enumerate() {
-            this.site_defs.insert(site.varid, (bi, i as u32));
-        }
-        if du
-            .extra_declared
-            .iter()
-            .any(|varid| !this.site_defs.contains_key(varid))
-        {
+        if this.sites.push(du.clone()).is_err() {
             return Err(Stop::Unsupported("an extra_def tag was dropped"));
-        }
-        for (i, site) in du.vvar_uses.iter().enumerate() {
-            this.uses
-                .entry(site.varid)
-                .or_default()
-                .push((bi, i as u32));
         }
         this.blocks.push(BlockInfo {
             du,

@@ -16,6 +16,7 @@ use std::sync::{Arc, OnceLock};
 
 use indexmap::IndexMap;
 use pyo3::exceptions::{PyAssertionError, PyTypeError};
+use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyList, PySet, PyTuple};
@@ -1493,7 +1494,109 @@ pub(crate) fn tmp_use_set<'py>(py: Python<'py>, sites: &[TmpSite]) -> PyResult<B
 // ---------------------------------------------------------------------------
 
 /// ``(block, site)`` position of a vvar site.
-type SiteRef = (u32, u32);
+pub(crate) type SiteRef = (u32, u32);
+
+/// The def/use sites of a sequence of blocks, merged like ``collect_uses_defs`` merges them: a later definition of
+/// a vvar replaces an earlier one and keeps its position; the uses of a vvar are in block order.
+#[derive(Default)]
+pub(crate) struct MergedSites {
+    pub(crate) blocks: Vec<Arc<BlockDefUse>>,
+    pub(crate) defs: IndexMap<i64, SiteRef>,
+    pub(crate) uses: IndexMap<i64, Vec<SiteRef>>,
+}
+
+/// An ``extra_defs`` statement tag of a block declares a varid that no block so far defines.
+pub(crate) struct ExtraDefDropped;
+
+impl MergedSites {
+    /// Merge the sites of the next block.
+    pub(crate) fn push(&mut self, du: Arc<BlockDefUse>) -> Result<(), ExtraDefDropped> {
+        let bi = self.blocks.len() as u32;
+        for (i, site) in du.vvar_defs.iter().enumerate() {
+            self.defs.insert(site.varid, (bi, i as u32));
+        }
+        if du
+            .extra_declared
+            .iter()
+            .any(|varid| !self.defs.contains_key(varid))
+        {
+            return Err(ExtraDefDropped);
+        }
+        for (i, site) in du.vvar_uses.iter().enumerate() {
+            self.uses
+                .entry(site.varid)
+                .or_default()
+                .push((bi, i as u32));
+        }
+        self.blocks.push(du);
+        Ok(())
+    }
+
+    /// The used varids, in first-use order, that ``also`` accepts or whose definition or first use is a register
+    /// vvar of one of ``reg_offsets``.
+    pub(crate) fn register_use_ids(
+        &self,
+        reg_offsets: &[i64],
+        also: impl Fn(&i64) -> bool,
+    ) -> Vec<i64> {
+        let is_reg = |site: &VVarSite| {
+            matches!(
+                &site.expr.inner,
+                ExprInner::VirtualVariable {
+                    category: VirtualVariableCategory::Register,
+                    oident: OIdent::Int(offset),
+                    ..
+                } if reg_offsets.contains(offset)
+            )
+        };
+        let mut ids = Vec::new();
+        for (varid, sites) in &self.uses {
+            let (bi, i) = sites[0];
+            let hit = also(varid)
+                || is_reg(&self.blocks[bi as usize].vvar_uses[i as usize])
+                || self.defs.get(varid).is_some_and(|(bi, i)| {
+                    is_reg(&self.blocks[*bi as usize].vvar_defs[*i as usize])
+                });
+            if hit {
+                ids.push(*varid);
+            }
+        }
+        ids
+    }
+}
+
+impl BlockDefUse {
+    /// ``(def stmt_idx, use groups)`` of every tmp that the block defines and uses, in first-use order.
+    /// Tmps are told apart by ``tmp_idx`` alone: the last definition counts, and the use groups of every width are
+    /// one entry.
+    pub(crate) fn tmp_defs_uses(&self) -> Vec<(usize, Vec<&[TmpSite]>)> {
+        if self.tmp_defs.is_empty() || self.tmp_use_groups.is_empty() {
+            return Vec::new();
+        }
+        let defs: HashMap<i64, usize> = self.tmp_defs.iter().map(|(t, _, s)| (*t, *s)).collect();
+        let mut merged: IndexMap<i64, (usize, Vec<&[TmpSite]>)> = IndexMap::new();
+        for ((tmp_idx, _), sites) in &self.tmp_use_groups {
+            if let Some(def_idx) = defs.get(tmp_idx) {
+                let entry = merged.entry(*tmp_idx).or_insert((*def_idx, Vec::new()));
+                entry.1.push(sites);
+            }
+        }
+        merged.into_values().collect()
+    }
+}
+
+/// The ``set`` of ``(Tmp, stmt_idx)`` of the use groups of one tmp: the set of the first group, updated with the
+/// set of each other group in turn.
+pub(crate) fn tmp_use_groups_set<'py>(
+    py: Python<'py>,
+    groups: &[&[TmpSite]],
+) -> PyResult<Bound<'py, PySet>> {
+    let set = tmp_use_set(py, groups[0])?;
+    for g in &groups[1..] {
+        set.call_method1(intern!(py, "__ior__"), (tmp_use_set(py, g)?,))?;
+    }
+    Ok(set)
+}
 /// (base register offset, size) -> (statement index, varid)
 type RegDefs = IndexMap<(i64, u32), (usize, i64)>;
 
@@ -1502,11 +1605,9 @@ type RegDefs = IndexMap<(i64, u32), (usize, i64)>;
 /// not change it. Blocks are expected to have distinct ``(addr, idx)``.
 #[pyclass(name = "UsesDefs", module = "angr.rustylib.ailment")]
 pub struct UsesDefs {
-    blocks: Vec<Arc<BlockDefUse>>,
-    /// ``(addr, idx)`` of each block -> its index in ``blocks``
+    sites: MergedSites,
+    /// ``(addr, idx)`` of each block -> its index in ``sites.blocks``
     block_index: HashMap<(i64, i64), u32>,
-    defs: IndexMap<i64, SiteRef>,
-    uses: IndexMap<i64, Vec<SiteRef>>,
     /// ``AILCodeLocation`` of the statements asked about so far, per block
     locs: Vec<Vec<Option<Py<PyAny>>>>,
     /// varid -> the list ``vvar_uses`` returned
@@ -1522,7 +1623,7 @@ impl UsesDefs {
         block: u32,
         stmt_idx: usize,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let du = &self.blocks[block as usize];
+        let du = &self.sites.blocks[block as usize];
         let locs = &mut self.locs[block as usize];
         if locs.is_empty() {
             locs.resize_with(du.ins_addrs.len(), || None);
@@ -1543,7 +1644,7 @@ impl UsesDefs {
         at: SiteRef,
         is_def: bool,
     ) -> PyResult<Bound<'py, PyTuple>> {
-        let du = self.blocks[at.0 as usize].clone();
+        let du = self.sites.blocks[at.0 as usize].clone();
         let site = if is_def {
             &du.vvar_defs[at.1 as usize]
         } else {
@@ -1558,7 +1659,7 @@ impl UsesDefs {
     fn phis(&self) -> &IndexMap<i64, SiteRef> {
         self.phi_index.get_or_init(|| {
             let mut index = IndexMap::new();
-            for (bi, du) in self.blocks.iter().enumerate() {
+            for (bi, du) in self.sites.blocks.iter().enumerate() {
                 for (i, (dst, _)) in du.phis.iter().enumerate() {
                     index.insert(*dst, (bi as u32, i as u32));
                 }
@@ -1574,7 +1675,7 @@ impl UsesDefs {
         with_unknown: bool,
     ) -> PyResult<Bound<'py, PySet>> {
         let s = PySet::empty(py)?;
-        for v in &self.blocks[at.0 as usize].phis[at.1 as usize].1 {
+        for v in &self.sites.blocks[at.0 as usize].phis[at.1 as usize].1 {
             if with_unknown || v.is_some() {
                 s.add(*v)?;
             }
@@ -1611,36 +1712,20 @@ impl UsesDefs {
     /// Merge the sites of a sequence of blocks.
     fn from_sites(py: Python<'_>, sites: Vec<Arc<BlockDefUse>>) -> PyResult<Self> {
         let mut this = Self {
-            blocks: Vec::with_capacity(sites.len()),
+            sites: MergedSites::default(),
             block_index: HashMap::with_capacity(sites.len()),
-            defs: IndexMap::new(),
-            uses: IndexMap::new(),
             locs: Vec::new(),
             use_lists: PyDict::new(py).unbind(),
             phi_index: OnceLock::new(),
         };
         for du in sites {
-            let bi = this.blocks.len() as u32;
-            for (i, site) in du.vvar_defs.iter().enumerate() {
-                this.defs.insert(site.varid, (bi, i as u32));
-            }
-            if du
-                .extra_declared
-                .iter()
-                .any(|varid| !this.defs.contains_key(varid))
-            {
-                return Err(PyAssertionError::new_err("extra_def tag was dropped"));
-            }
-            for (i, site) in du.vvar_uses.iter().enumerate() {
-                this.uses
-                    .entry(site.varid)
-                    .or_default()
-                    .push((bi, i as u32));
-            }
-            this.block_index.insert((du.addr, du.idx), bi);
-            this.blocks.push(du);
+            this.block_index
+                .insert((du.addr, du.idx), this.sites.blocks.len() as u32);
+            this.sites.push(du).map_err(|ExtraDefDropped| {
+                PyAssertionError::new_err("extra_def tag was dropped")
+            })?;
         }
-        this.locs.resize_with(this.blocks.len(), Vec::new);
+        this.locs.resize_with(this.sites.blocks.len(), Vec::new);
         Ok(this)
     }
 }
@@ -1658,9 +1743,11 @@ impl UsesDefs {
         has_implicit_use: &dyn Fn(i64) -> PyResult<bool>,
     ) -> PyResult<Vec<i64>> {
         let was_reg_or_tmp = |varid: i64| -> bool {
-            self.defs.get(&varid).is_some_and(|(bi, i)| {
+            self.sites.defs.get(&varid).is_some_and(|(bi, i)| {
                 matches!(
-                    self.blocks[*bi as usize].vvar_defs[*i as usize].expr.inner,
+                    self.sites.blocks[*bi as usize].vvar_defs[*i as usize]
+                        .expr
+                        .inner,
                     ExprInner::VirtualVariable {
                         category: VirtualVariableCategory::Register | VirtualVariableCategory::Tmp,
                         ..
@@ -1692,14 +1779,14 @@ impl UsesDefs {
         // phi and dirty vvars that are alive
         let mut phi_srcs: HashMap<i64, &Vec<Option<i64>>> = HashMap::new();
         let mut roots: Vec<i64> = Vec::new();
-        for du in &self.blocks {
+        for du in &self.sites.blocks {
             for (dst, srcs) in &du.phis {
                 if phi_srcs.insert(*dst, srcs).is_none() {
                     roots.push(*dst);
                 }
             }
         }
-        for du in &self.blocks {
+        for du in &self.sites.blocks {
             for dst in &du.dirty_dsts {
                 if !phi_srcs.contains_key(dst) {
                     roots.push(*dst);
@@ -1715,9 +1802,9 @@ impl UsesDefs {
                 if has_implicit_use(varid)? {
                     out.push(OTHER);
                 }
-                if let Some(sites) = self.uses.get(&varid) {
+                if let Some(sites) = self.sites.uses.get(&varid) {
                     for (bi, i) in sites {
-                        let du = &self.blocks[*bi as usize];
+                        let du = &self.sites.blocks[*bi as usize];
                         match du.assign_dsts[du.vvar_uses[*i as usize].stmt_idx] {
                             Some(dst) => {
                                 if !is_dead(dst)? {
@@ -1768,10 +1855,10 @@ impl UsesDefs {
                 continue;
             }
             let varid = nodes[n as usize];
-            let Some((bi, i)) = self.defs.get(&varid) else {
+            let Some((bi, i)) = self.sites.defs.get(&varid) else {
                 continue;
             };
-            let du = &self.blocks[*bi as usize];
+            let du = &self.sites.blocks[*bi as usize];
             let site = &du.vvar_defs[*i as usize];
             let is_reg_or_tmp = matches!(
                 site.expr.inner,
@@ -1860,10 +1947,13 @@ impl UsesDefs {
                 });
                 // We keep a cycle when a statement that is kept for its side effects defines a member
                 let kept = members.iter().any(|m| {
-                    self.defs.get(&nodes[*m as usize]).is_some_and(|(bi, i)| {
-                        let du = &self.blocks[*bi as usize];
-                        du.kept_for_side_effects[du.vvar_defs[*i as usize].stmt_idx]
-                    })
+                    self.sites
+                        .defs
+                        .get(&nodes[*m as usize])
+                        .is_some_and(|(bi, i)| {
+                            let du = &self.sites.blocks[*bi as usize];
+                            du.kept_for_side_effects[du.vvar_defs[*i as usize].stmt_idx]
+                        })
                 });
                 if closed
                     && !kept
@@ -1905,8 +1995,9 @@ impl UsesDefs {
         phi_vvars: Option<&Bound<'py, PyDict>>,
     ) -> PyResult<Bound<'py, PyDict>> {
         let d = PyDict::new(py);
-        for i in 0..self.defs.len() {
+        for i in 0..self.sites.defs.len() {
             let (varid, at) = self
+                .sites
                 .defs
                 .get_index(i)
                 .map(|(k, v)| (*k, *v))
@@ -1923,7 +2014,7 @@ impl UsesDefs {
     /// returns of a call.
     fn argless_call_stmts<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
         let out = PyList::empty(py);
-        for du in &self.blocks {
+        for du in &self.sites.blocks {
             if du.argless_calls.is_empty() {
                 continue;
             }
@@ -1945,8 +2036,8 @@ impl UsesDefs {
         let mut bases: HashMap<(i64, u32), i64> = HashMap::new();
         // block -> (base, size) -> (stmt_idx, varid), both in first-seen order
         let mut by_block: IndexMap<u32, RegDefs> = IndexMap::new();
-        for (varid, (bi, i)) in &self.defs {
-            let site = &self.blocks[*bi as usize].vvar_defs[*i as usize];
+        for (varid, (bi, i)) in &self.sites.defs {
+            let site = &self.sites.blocks[*bi as usize].vvar_defs[*i as usize];
             let ExprInner::VirtualVariable {
                 category: VirtualVariableCategory::Register,
                 oident: OIdent::Int(reg_offset),
@@ -1978,7 +2069,7 @@ impl UsesDefs {
         }
         let out = PyDict::new(py);
         for (bi, defs) in by_block {
-            let du = &self.blocks[bi as usize];
+            let du = &self.sites.blocks[bi as usize];
             let d = PyDict::new(py);
             for ((base, size), (_, varid)) in defs {
                 d.set_item((base, size), varid)?;
@@ -1990,31 +2081,32 @@ impl UsesDefs {
 
     /// The varids that are used, in first-use order.
     fn vvar_use_ids(&self) -> Vec<i64> {
-        self.uses.keys().copied().collect()
+        self.sites.uses.keys().copied().collect()
     }
 
     fn has_vvar_uses(&self, varid: i64) -> bool {
-        self.uses.contains_key(&varid)
+        self.sites.uses.contains_key(&varid)
     }
 
     fn has_vvar_def(&self, varid: i64) -> bool {
-        self.defs.contains_key(&varid)
+        self.sites.defs.contains_key(&varid)
     }
 
     fn vvar_def_count(&self) -> usize {
-        self.defs.len()
+        self.sites.defs.len()
     }
 
     /// The varids that are defined, in definition order.
     fn vvar_def_ids(&self) -> Vec<i64> {
-        self.defs.keys().copied().collect()
+        self.sites.defs.keys().copied().collect()
     }
 
     /// The varids that are used and not defined, in first-use order.
     fn undefined_vvar_use_ids(&self) -> Vec<i64> {
-        self.uses
+        self.sites
+            .uses
             .keys()
-            .filter(|varid| !self.defs.contains_key(*varid))
+            .filter(|varid| !self.sites.defs.contains_key(*varid))
             .copied()
             .collect()
     }
@@ -2025,8 +2117,8 @@ impl UsesDefs {
             return Vec::new();
         };
         let mut out = Vec::new();
-        for (i, site) in self.blocks[*bi as usize].vvar_defs.iter().enumerate() {
-            if self.defs.get(&site.varid) == Some(&(*bi, i as u32)) {
+        for (i, site) in self.sites.blocks[*bi as usize].vvar_defs.iter().enumerate() {
+            if self.sites.defs.get(&site.varid) == Some(&(*bi, i as u32)) {
                 out.push(site.varid);
             }
         }
@@ -2035,10 +2127,10 @@ impl UsesDefs {
 
     /// ``VirtualVariable`` at the definition of one vvar. None if no block defines it.
     fn vvar<'py>(&self, py: Python<'py>, varid: i64) -> PyResult<Option<Bound<'py, Expression>>> {
-        let Some(at) = self.defs.get(&varid) else {
+        let Some(at) = self.sites.defs.get(&varid) else {
             return Ok(None);
         };
-        let site = &self.blocks[at.0 as usize].vvar_defs[at.1 as usize];
+        let site = &self.sites.blocks[at.0 as usize].vvar_defs[at.1 as usize];
         Bound::new(py, Expression::wrap(site.expr.clone())).map(Some)
     }
 
@@ -2048,10 +2140,10 @@ impl UsesDefs {
         py: Python<'py>,
         varid: i64,
     ) -> PyResult<Option<Bound<'py, Expression>>> {
-        let Some(at) = self.uses.get(&varid).and_then(|sites| sites.first()) else {
+        let Some(at) = self.sites.uses.get(&varid).and_then(|sites| sites.first()) else {
             return Ok(None);
         };
-        let site = &self.blocks[at.0 as usize].vvar_uses[at.1 as usize];
+        let site = &self.sites.blocks[at.0 as usize].vvar_uses[at.1 as usize];
         Bound::new(py, Expression::wrap(site.expr.clone())).map(Some)
     }
 
@@ -2061,7 +2153,7 @@ impl UsesDefs {
         py: Python<'py>,
         varid: i64,
     ) -> PyResult<Option<Bound<'py, PyTuple>>> {
-        match self.defs.get(&varid).copied() {
+        match self.sites.defs.get(&varid).copied() {
             Some(at) => self.entry(py, at, true).map(Some),
             None => Ok(None),
         }
@@ -2073,19 +2165,19 @@ impl UsesDefs {
         py: Python<'py>,
         varid: i64,
     ) -> PyResult<Option<Bound<'py, PyAny>>> {
-        let Some(at) = self.defs.get(&varid).copied() else {
+        let Some(at) = self.sites.defs.get(&varid).copied() else {
             return Ok(None);
         };
-        let stmt_idx = self.blocks[at.0 as usize].vvar_defs[at.1 as usize].stmt_idx;
+        let stmt_idx = self.sites.blocks[at.0 as usize].vvar_defs[at.1 as usize].stmt_idx;
         self.loc(py, at.0, stmt_idx).map(Some)
     }
 
     /// ``[AILCodeLocation]`` of the uses of one vvar, in the order of ``vvar_uses``.
     fn vvar_use_locs<'py>(&mut self, py: Python<'py>, varid: i64) -> PyResult<Bound<'py, PyList>> {
-        let sites = self.uses.get(&varid).cloned().unwrap_or_default();
+        let sites = self.sites.uses.get(&varid).cloned().unwrap_or_default();
         let list = PyList::empty(py);
         for at in sites {
-            let stmt_idx = self.blocks[at.0 as usize].vvar_uses[at.1 as usize].stmt_idx;
+            let stmt_idx = self.sites.blocks[at.0 as usize].vvar_uses[at.1 as usize].stmt_idx;
             list.append(self.loc(py, at.0, stmt_idx)?)?;
         }
         Ok(list)
@@ -2097,7 +2189,7 @@ impl UsesDefs {
             return Vec::new();
         };
         // the uses of a block are in statement order
-        let uses = &self.blocks[*bi as usize].vvar_uses;
+        let uses = &self.sites.blocks[*bi as usize].vvar_uses;
         let start = uses.partition_point(|site| site.stmt_idx < stmt_idx);
         uses[start..]
             .iter()
@@ -2112,14 +2204,16 @@ impl UsesDefs {
             return Vec::new();
         };
         // the definitions of a block are in statement order
-        let defs = &self.blocks[*bi as usize].vvar_defs;
+        let defs = &self.sites.blocks[*bi as usize].vvar_defs;
         let start = defs.partition_point(|site| site.stmt_idx < stmt_idx);
         let mut out = Vec::new();
         for (i, site) in defs.iter().enumerate().skip(start) {
             if site.stmt_idx != stmt_idx {
                 break;
             }
-            if self.defs.get(&site.varid) == Some(&(*bi, i as u32)) && !out.contains(&site.varid) {
+            if self.sites.defs.get(&site.varid) == Some(&(*bi, i as u32))
+                && !out.contains(&site.varid)
+            {
                 out.push(site.varid);
             }
         }
@@ -2168,7 +2262,7 @@ impl UsesDefs {
         if let Some(list) = self.use_lists.bind(py).get_item(varid)? {
             return Ok(list.cast_into::<PyList>()?);
         }
-        let sites = self.uses.get(&varid).cloned().unwrap_or_default();
+        let sites = self.sites.uses.get(&varid).cloned().unwrap_or_default();
         let list = self.use_list(py, &sites)?;
         self.use_lists.bind(py).set_item(varid, &list)?;
         Ok(list)
@@ -2177,8 +2271,9 @@ impl UsesDefs {
     /// ``{varid: [(VirtualVariable, AILCodeLocation)]}`` of every use.
     fn all_vvar_uses<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let d = PyDict::new(py);
-        for i in 0..self.uses.len() {
+        for i in 0..self.sites.uses.len() {
             let (varid, sites) = self
+                .sites
                 .uses
                 .get_index(i)
                 .map(|(k, v)| (*k, v.clone()))
@@ -2195,7 +2290,7 @@ impl UsesDefs {
         py: Python<'_>,
         edited_blocks: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
-        let mut blocks = self.blocks.clone();
+        let mut blocks = self.sites.blocks.clone();
         let mut added: HashMap<(i64, i64), usize> = HashMap::new();
         for item in edited_blocks.try_iter()? {
             let item = item?;
@@ -2285,14 +2380,14 @@ impl UsesDefs {
         }
 
         // the vvars the model has definitions for: the ones defined in blocks, then the extern ones
-        let n_block_defs = self.defs.len();
+        let n_block_defs = self.sites.defs.len();
         let mut varids: Vec<i64> = Vec::with_capacity(n_block_defs);
         let mut infos: Vec<(VirtualVariableCategory, Option<i64>)> =
             Vec::with_capacity(n_block_defs);
-        for (varid, (bi, i)) in &self.defs {
+        for (varid, (bi, i)) in &self.sites.defs {
             varids.push(*varid);
             infos.push(vvar_info(
-                &self.blocks[*bi as usize].vvar_defs[*i as usize].expr,
+                &self.sites.blocks[*bi as usize].vvar_defs[*i as usize].expr,
             ));
         }
         let mut externs: HashMap<i64, usize> = HashMap::new();
@@ -2303,7 +2398,7 @@ impl UsesDefs {
                 let ExprInner::VirtualVariable { varid, .. } = &arg.get().expr.inner else {
                     continue;
                 };
-                if self.defs.contains_key(varid) || externs.contains_key(varid) {
+                if self.sites.defs.contains_key(varid) || externs.contains_key(varid) {
                     continue;
                 }
                 externs.insert(*varid, varids.len());
@@ -2311,8 +2406,8 @@ impl UsesDefs {
                 infos.push(vvar_info(&arg.get().expr));
             }
         }
-        for (varid, sites) in &self.uses {
-            if self.defs.contains_key(varid) || externs.contains_key(varid) {
+        for (varid, sites) in &self.sites.uses {
+            if self.sites.defs.contains_key(varid) || externs.contains_key(varid) {
                 continue;
             }
             let Some((bi, i)) = sites.first() else {
@@ -2321,27 +2416,28 @@ impl UsesDefs {
             externs.insert(*varid, varids.len());
             varids.push(*varid);
             infos.push(vvar_info(
-                &self.blocks[*bi as usize].vvar_uses[*i as usize].expr,
+                &self.sites.blocks[*bi as usize].vvar_uses[*i as usize].expr,
             ));
         }
         let var_of = |varid: i64| -> Option<usize> {
-            self.defs
+            self.sites
+                .defs
                 .get_index_of(&varid)
                 .or_else(|| externs.get(&varid).copied())
         };
         // the statement that defines a vvar in a block
         let site_of = |var: usize| -> Option<(usize, usize)> {
-            let (bi, i) = self.defs.get_index(var)?.1;
+            let (bi, i) = self.sites.defs.get_index(var)?.1;
             Some((
                 *bi as usize,
-                self.blocks[*bi as usize].vvar_defs[*i as usize].stmt_idx,
+                self.sites.blocks[*bi as usize].vvar_defs[*i as usize].stmt_idx,
             ))
         };
 
         // statements are numbered across blocks
-        let mut stmt_base: Vec<usize> = Vec::with_capacity(self.blocks.len());
+        let mut stmt_base: Vec<usize> = Vec::with_capacity(self.sites.blocks.len());
         let mut n_stmts = 0;
-        for du in &self.blocks {
+        for du in &self.sites.blocks {
             stmt_base.push(n_stmts);
             n_stmts += du.ins_addrs.len();
         }
@@ -2352,6 +2448,7 @@ impl UsesDefs {
         let mut implicit_ids: HashSet<i64> = HashSet::new();
         if !implicit_uses.is_empty() {
             let block_of: HashMap<(i64, i64), usize> = self
+                .sites
                 .blocks
                 .iter()
                 .enumerate()
@@ -2364,7 +2461,7 @@ impl UsesDefs {
                 };
                 implicit_counts[var] += 1;
                 if let Some(bi) = block_of.get(&(*addr, *idx))
-                    && *stmt_idx < self.blocks[*bi].ins_addrs.len()
+                    && *stmt_idx < self.sites.blocks[*bi].ins_addrs.len()
                 {
                     implicit_at
                         .entry(stmt_base[*bi] + *stmt_idx)
@@ -2389,7 +2486,7 @@ impl UsesDefs {
         };
 
         let mut phi_srcs: HashMap<i64, &Vec<Option<i64>>> = HashMap::new();
-        for du in &self.blocks {
+        for du in &self.sites.blocks {
             for (dst, srcs) in &du.phis {
                 phi_srcs.insert(*dst, srcs);
             }
@@ -2416,7 +2513,7 @@ impl UsesDefs {
                 ) || (category == VirtualVariableCategory::Stack
                     && stack_offset.is_some()
                     && site.is_some_and(|(bi, stmt_idx)| {
-                        self.blocks[bi].stack_copy_srcs[stmt_idx] == stack_offset
+                        self.sites.blocks[bi].stack_copy_srcs[stmt_idx] == stack_offset
                     }));
             }
             let count = if counted {
@@ -2425,7 +2522,7 @@ impl UsesDefs {
                 if !remove_dead_memdefs && !phi_srcs.contains_key(varid) {
                     let at_retpoint = match site {
                         Some((bi, _)) => {
-                            let du = &self.blocks[bi];
+                            let du = &self.sites.blocks[bi];
                             retpoints.contains((du.addr, du.idx))?
                         }
                         None => false,
@@ -2442,7 +2539,11 @@ impl UsesDefs {
                 false
             };
             let n = if count {
-                self.uses.get(varid).map_or(0, |sites| sites.len() as u32) + implicit_counts[var]
+                self.sites
+                    .uses
+                    .get(varid)
+                    .map_or(0, |sites| sites.len() as u32)
+                    + implicit_counts[var]
             } else {
                 0
             };
@@ -2453,7 +2554,8 @@ impl UsesDefs {
         }
 
         // retire the vvars without uses. A dead definition no longer uses the vvars its statement reads
-        let mut users_by_block: Vec<Option<Vec<(usize, i64)>>> = vec![None; self.blocks.len()];
+        let mut users_by_block: Vec<Option<Vec<(usize, i64)>>> =
+            vec![None; self.sites.blocks.len()];
         while let Some(var) = worklist.pop_front() {
             if dead[var] {
                 continue;
@@ -2468,7 +2570,7 @@ impl UsesDefs {
                 continue;
             }
             flags[stmt] |= DEAD_SITE;
-            let du = &self.blocks[bi];
+            let du = &self.sites.blocks[bi];
             if du.has_effects[stmt_idx] {
                 continue;
             }
@@ -2566,7 +2668,7 @@ impl UsesDefs {
 
         let to_remove = PyDict::new(py);
         let to_keep = PyDict::new(py);
-        for (bi, du) in self.blocks.iter().enumerate() {
+        for (bi, du) in self.sites.blocks.iter().enumerate() {
             let block_flags = &flags[stmt_base[bi]..stmt_base[bi] + du.ins_addrs.len()];
             for (bit, out) in [(REMOVE, &to_remove), (KEEP, &to_keep)] {
                 if block_flags.iter().any(|f| f & bit != 0) {
@@ -2593,29 +2695,8 @@ impl UsesDefs {
     /// The used varids, in first-use order, that are in ``also`` or whose definition or first use is a register vvar
     /// of one of ``reg_offsets``.
     fn register_use_ids(&self, reg_offsets: Vec<i64>, also: HashSet<i64>) -> Vec<i64> {
-        let is_reg = |site: &VVarSite| {
-            matches!(
-                &site.expr.inner,
-                ExprInner::VirtualVariable {
-                    category: VirtualVariableCategory::Register,
-                    oident: OIdent::Int(offset),
-                    ..
-                } if reg_offsets.contains(offset)
-            )
-        };
-        let mut ids = Vec::new();
-        for (varid, sites) in &self.uses {
-            let (bi, i) = sites[0];
-            let hit = also.contains(varid)
-                || is_reg(&self.blocks[bi as usize].vvar_uses[i as usize])
-                || self.defs.get(varid).is_some_and(|(bi, i)| {
-                    is_reg(&self.blocks[*bi as usize].vvar_defs[*i as usize])
-                });
-            if hit {
-                ids.push(*varid);
-            }
-        }
-        ids
+        self.sites
+            .register_use_ids(&reg_offsets, |varid| also.contains(varid))
     }
 
     /// ``[((addr, idx), def stmt_idx, {(Tmp, use stmt_idx)})]`` of every tmp that is defined and used in the same
@@ -2623,29 +2704,10 @@ impl UsesDefs {
     /// one entry.
     fn tmp_defs_uses<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
         let out = PyList::empty(py);
-        for du in &self.blocks {
-            if du.tmp_defs.is_empty() || du.tmp_use_groups.is_empty() {
-                continue;
-            }
-            let defs: HashMap<i64, usize> = du.tmp_defs.iter().map(|(t, _, s)| (*t, *s)).collect();
-            let mut merged: IndexMap<i64, Bound<'py, PySet>> = IndexMap::new();
-            for ((tmp_idx, _), sites) in &du.tmp_use_groups {
-                if !defs.contains_key(tmp_idx) {
-                    continue;
-                }
-                let s = tmp_use_set(py, sites)?;
-                match merged.get(tmp_idx) {
-                    Some(existing) => {
-                        existing.call_method1("__ior__", (s,))?;
-                    }
-                    None => {
-                        merged.insert(*tmp_idx, s);
-                    }
-                }
-            }
+        for du in &self.sites.blocks {
             let block_loc = PyTuple::new(py, [du.addr, du.idx])?;
-            for (tmp_idx, s) in merged {
-                out.append((&block_loc, defs[&tmp_idx], s))?;
+            for (def_idx, groups) in du.tmp_defs_uses() {
+                out.append((&block_loc, def_idx, tmp_use_groups_set(py, &groups)?))?;
             }
         }
         Ok(out)
