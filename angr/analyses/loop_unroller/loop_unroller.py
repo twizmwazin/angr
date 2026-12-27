@@ -150,7 +150,7 @@ class LoopUnroller(Analysis):
                     Phi(stmt.src.idx, stmt.src.bits, new_src_and_vvars, **stmt.src.tags),
                     **stmt.tags,
                 )
-                block.statements[idx] = new_stmt
+                block.statements = [*block.statements[:idx], new_stmt, *block.statements[idx + 1 :]]
             elif isinstance(stmt, ConditionalJump):
                 # update jump targets if necessary
                 true_target = stmt.true_target
@@ -184,7 +184,7 @@ class LoopUnroller(Analysis):
                         false_target_idx=new_false_target[1] if new_false_target is not None else stmt.false_target_idx,
                         **stmt.tags,
                     )
-                    block.statements[idx] = new_stmt
+                    block.statements = [*block.statements[:idx], new_stmt, *block.statements[idx + 1 :]]
             elif isinstance(stmt, Jump):
                 target = stmt.target
                 new_target = None
@@ -199,7 +199,7 @@ class LoopUnroller(Analysis):
                         target_idx=new_target[1],
                         **stmt.tags,
                     )
-                    block.statements[idx] = new_stmt
+                    block.statements = [*block.statements[:idx], new_stmt, *block.statements[idx + 1 :]]
 
     @staticmethod
     def _find_missing_loop_body_nodes(existing_nodes: set, graph):

@@ -124,12 +124,16 @@ class TestSwitchHeadLabelWidth(TestCase):
         original = list(stmt.case_addrs)
         try:
             for value in (-(2**63), -2, 0, 1, 2**63 - 1, 2**63, 2**64 - 1):
-                block.statements[i] = stmt.copy_with(
-                    case_addrs=[
-                        case if isinstance(case[1], str) else (case[0], value, case[2], case[3], case[4])
-                        for case in original
-                    ]
-                )
+                block.statements = [
+                    *block.statements[:i],
+                    stmt.copy_with(
+                        case_addrs=[
+                            case if isinstance(case[1], str) else (case[0], value, case[2], case[3], case[4])
+                            for case in original
+                        ]
+                    ),
+                    *block.statements[i + 1 :],
+                ]
                 msg = pack_graph(graph)
                 back = parse_graph(type(msg).FromString(msg.SerializeToString()))
                 labels = {
@@ -140,7 +144,7 @@ class TestSwitchHeadLabelWidth(TestCase):
                 }
                 assert labels == {value}, f"label {value} came back as {labels}"
         finally:
-            block.statements[i] = stmt
+            block.statements = [*block.statements[:i], stmt, *block.statements[i + 1 :]]
 
 
 if __name__ == "__main__":

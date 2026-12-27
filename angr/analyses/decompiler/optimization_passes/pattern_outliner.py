@@ -295,7 +295,7 @@ class PatternOutliner(OptimizationPass):
                 stmt = new_stmt
                 hoisted[name] = (vvar, const)
             if stmt is not block.statements[loc.stmt_idx]:
-                block.statements[loc.stmt_idx] = stmt
+                block.statements = [*block.statements[: loc.stmt_idx], stmt, *block.statements[loc.stmt_idx + 1 :]]
         return hoisted
 
     def _rename_call(
@@ -328,9 +328,17 @@ class PatternOutliner(OptimizationPass):
             ]
             new_call = Call(call.idx, name, args=args, bits=call.bits, **call.tags)
             if isinstance(stmt, Assignment):
-                block.statements[i] = Assignment(stmt.idx, stmt.dst, new_call, **stmt.tags)
+                block.statements = [
+                    *block.statements[:i],
+                    Assignment(stmt.idx, stmt.dst, new_call, **stmt.tags),
+                    *block.statements[i + 1 :],
+                ]
             else:
-                block.statements[i] = Return(stmt.idx, [new_call], **stmt.tags)
+                block.statements = [
+                    *block.statements[:i],
+                    Return(stmt.idx, [new_call], **stmt.tags),
+                    *block.statements[i + 1 :],
+                ]
             return new_call
         return None
 

@@ -611,6 +611,8 @@ class FormatMacroSimplifier(OptimizationPass, CFAMixin, DFAMixin, SRDAMixin, SSA
         for block in self._graph.nodes:
             CallRewriter(self.replace_call).walk(block)
         for block, stmts in self._stmts_to_remove.items():
+            new_stmts = list(block.statements)
             for stmt in stmts:
-                if stmt in block.statements:
-                    block.statements.remove(stmt)
+                if stmt in new_stmts:
+                    new_stmts.remove(stmt)
+            block.statements = new_stmts

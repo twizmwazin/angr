@@ -153,9 +153,10 @@ class UnwrapOutliner(OptimizationPass, CFAMixin, SRDAMixin, DFAMixin, CFGTransfo
                         vm.set_prototype(replacement, replacement_prototype)
                         replacement = replacement.copy_with(bits=dst_vvar.bits)
                         if second_block is not None:
-                            second_block.statements[-1] = Assignment(
-                                self.manager.next_atom(), dst_vvar, replacement, **last_stmt.tags
-                            )
+                            second_block.statements = [
+                                *second_block.statements[:-1],
+                                Assignment(self.manager.next_atom(), dst_vvar, replacement, **last_stmt.tags),
+                            ]
                         return
                 # Outline unwrap without knowing the enum type
                 unwrap_func_name = UNWRAP_FUNCTIONS[unwrap_failed_func_name]
@@ -175,9 +176,10 @@ class UnwrapOutliner(OptimizationPass, CFAMixin, SRDAMixin, DFAMixin, CFGTransfo
                     ),
                 )
                 if second_block is not None:
-                    second_block.statements[-1] = SideEffectStatement(
-                        self.manager.next_atom(), replacement, **last_stmt.tags
-                    )
+                    second_block.statements = [
+                        *second_block.statements[:-1],
+                        SideEffectStatement(self.manager.next_atom(), replacement, **last_stmt.tags),
+                    ]
 
     def _analyze(self, cache=None):
         for block in list(self._graph.nodes):

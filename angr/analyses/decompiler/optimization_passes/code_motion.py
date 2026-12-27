@@ -172,6 +172,7 @@ class CodeMotionOptimization(OptimizationPass):
         changed, new_b0, new_b1 = self._make_stmts_end_similar(b0, b1, up=True)
         if not changed:
             return False, None
+        assert new_b0 is not None and new_b1 is not None
 
         # move the longest common suffix to the parent
         new_b0_stmts = new_b0.statements
@@ -185,9 +186,9 @@ class CodeMotionOptimization(OptimizationPass):
         if not common_len:
             raise ValueError("No common statements found, this is unexpected")
 
-        common_stmts = [new_b0_stmts.pop(0) for _ in range(common_len)]
-        for _ in range(common_len):
-            new_b1_stmts.pop(0)
+        common_stmts = new_b0_stmts[:common_len]
+        new_b0.statements = new_b0_stmts[common_len:]
+        new_b1.statements = new_b1_stmts[common_len:]
 
         parent_stmts = parent.statements.copy() or []
         if isinstance(parent_stmts[-1], (ConditionalJump, Jump)):
@@ -200,6 +201,7 @@ class CodeMotionOptimization(OptimizationPass):
         changed, new_b0, new_b1 = self._make_stmts_end_similar(b0, b1, down=True)
         if not changed:
             return False, None
+        assert new_b0 is not None and new_b1 is not None
 
         # move the longest common suffix to the parent
         new_b0_stmts = new_b0.statements
@@ -214,12 +216,12 @@ class CodeMotionOptimization(OptimizationPass):
         if not common_len:
             raise ValueError("No common statements found, this is unexpected")
 
-        common_stmts = [new_b0_stmts.pop() for _ in range(common_len)]
-        for _ in range(common_len):
-            new_b1_stmts.pop()
+        common_stmts = new_b0_stmts[-common_len:]
+        new_b0.statements = new_b0_stmts[:-common_len]
+        new_b1.statements = new_b1_stmts[:-common_len]
 
         child_stmts = child.statements.copy() or []
-        new_child = child.copy(statements=common_stmts[::-1] + child_stmts)
+        new_child = child.copy(statements=common_stmts + child_stmts)
 
         return True, {b0: new_b0, b1: new_b1, child: new_child}
 

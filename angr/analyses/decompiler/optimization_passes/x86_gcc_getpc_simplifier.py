@@ -51,12 +51,16 @@ class X86GccGetPcSimplifier(OptimizationPass):
             old_block = self.blocks_by_addr_and_idx[block_key]
             block = old_block.copy()
             old_stmt = block.statements[stmt_idx]
-            block.statements[stmt_idx] = ailment.Stmt.Assignment(
-                old_stmt.idx,
-                ailment.Expr.Register(self.manager.next_atom(), pcreg_offset, 32, reg_name=getpc_reg),
-                ailment.Expr.Const(self.manager.next_atom(), getpc_reg_value, 32),
-                **old_stmt.tags,
-            )
+            block.statements = [
+                *block.statements[:stmt_idx],
+                ailment.Stmt.Assignment(
+                    old_stmt.idx,
+                    ailment.Expr.Register(self.manager.next_atom(), pcreg_offset, 32, reg_name=getpc_reg),
+                    ailment.Expr.Const(self.manager.next_atom(), getpc_reg_value, 32),
+                    **old_stmt.tags,
+                ),
+                *block.statements[stmt_idx + 1 :],
+            ]
             # remove the statement that pushes return address onto the stack
             if stmt_idx > 0 and isinstance(block.statements[stmt_idx - 1], ailment.Stmt.Store):
                 block.statements = block.statements[: stmt_idx - 1] + block.statements[stmt_idx:]

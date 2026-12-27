@@ -2465,7 +2465,11 @@ class KnownPatternFinder(Analysis):
                 stale = [(src, vvar) for src, vvar in phi.src_and_vvars if src in removed]
                 kept.append((new_src, stale[0][1]))
             new_phi = Phi(self._next_idx(), phi.bits, kept, **phi.tags)
-            block.statements[i] = Assignment(self._next_idx(), stmt.dst, new_phi, **stmt.tags)
+            block.statements = [
+                *block.statements[:i],
+                Assignment(self._next_idx(), stmt.dst, new_phi, **stmt.tags),
+                *block.statements[i + 1 :],
+            ]
 
     def _check_gap_statements(self, stmts: list, span: list[int], consumed) -> list[int]:
         """Whether the unmatched statements inside a matched span may be moved
@@ -2709,7 +2713,7 @@ class KnownPatternFinder(Analysis):
                 blk = nodes_dict.get(loc)
                 if blk is None:
                     raise UnsupportedOutlineError("stale match: a matched block is gone from the graph")
-                blk.statements[:] = self._apply_bases(list(blk.statements), rebases, match.base_aliases)
+                blk.statements = self._apply_bases(list(blk.statements), rebases, match.base_aliases)
 
         src_loc = entry_loc
         if entry_residue or base_stmts:
@@ -2885,7 +2889,11 @@ class KnownPatternFinder(Analysis):
         else:
             assert old_stmt.dst is not None
             new_stmt = Assignment(self._next_idx(), old_stmt.dst, new_call, **old_stmt.tags)
-        call_block.statements[call_stmt_idx] = new_stmt
+        call_block.statements = [
+            *call_block.statements[:call_stmt_idx],
+            new_stmt,
+            *call_block.statements[call_stmt_idx + 1 :],
+        ]
         return new_stmt
 
     def _next_idx(self) -> int:

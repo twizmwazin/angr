@@ -298,9 +298,10 @@ class Outliner(Analysis):
             ret_node_succs = list(subgraph.successors(ret_node))
             if len(ret_node_succs) == 0:
                 # we can modify the ret_node directly
-                if ret_node.statements and isinstance(ret_node.statements[-1], (ConditionalJump, Jump)):
-                    del ret_node.statements[-1]
-                ret_node.statements.append(ret_stmt)
+                stmts = ret_node.statements
+                if stmts and isinstance(stmts[-1], (ConditionalJump, Jump)):
+                    stmts = stmts[:-1]
+                ret_node.statements = [*stmts, ret_stmt]
             else:
                 # we will have to create a new node and act as the successor of ret_node
                 new_ret_node = Block(self._next_block_addr(), 0, statements=[ret_stmt])
@@ -315,7 +316,7 @@ class Outliner(Analysis):
                         _, cond_jump = cond_jump.replace(
                             cond_jump.false_target, Const(None, new_ret_node.addr, self.project.arch.bits)
                         )
-                    ret_node.statements[-1] = cond_jump
+                    ret_node.statements = [*ret_node.statements[:-1], cond_jump]
                     subgraph.add_edge(ret_node, new_ret_node)
 
         if frontier:
@@ -390,7 +391,7 @@ class Outliner(Analysis):
                 call_expr = Call(None, call_expr.target, args=call_expr.args, bits=ret_bits, ins_addr=src_node.addr)
                 new_src_node.statements = [*head_phis, Return(None, [call_expr], ins_addr=src_node.addr)]
             else:
-                new_src_node.statements.append(Return(None, [], ins_addr=src_node.addr))
+                new_src_node.statements = [*new_src_node.statements, Return(None, [], ins_addr=src_node.addr)]
 
         return callee_func, subgraph, callee_arg_vvars
 
@@ -437,7 +438,11 @@ class Outliner(Analysis):
                 )
                 caller_phis.append(Assignment(None, value, Phi(None, stmt.src.bits, out_pairs), ins_addr=head.addr))
             new_phi = Phi(stmt.src.idx, stmt.src.bits, [*in_pairs, (entry_loc, value)], **stmt.src.tags)
-            head.statements[i] = Assignment(stmt.idx, stmt.dst, new_phi, **stmt.tags)
+            head.statements = [
+                *head.statements[:i],
+                Assignment(stmt.idx, stmt.dst, new_phi, **stmt.tags),
+                *head.statements[i + 1 :],
+            ]
         return entry_block
 
     def _update_phi_stmts(self, block: Block, collapsed_loc=None, ret_vvar=None):
@@ -473,7 +478,11 @@ class Outliner(Analysis):
             # else:  several new predecessors at once; nothing here knows which arm reaches which
             if new_src_and_vvars is not None:
                 new_phi = Phi(stmt.src.idx, stmt.src.bits, new_src_and_vvars, **stmt.src.tags)
-                block.statements[i] = Assignment(stmt.idx, stmt.dst, new_phi, **stmt.tags)
+                block.statements = [
+                    *block.statements[:i],
+                    Assignment(stmt.idx, stmt.dst, new_phi, **stmt.tags),
+                    *block.statements[i + 1 :],
+                ]
 
     @staticmethod
     def _node_addr_to_str(addr: tuple[int, int]) -> str:

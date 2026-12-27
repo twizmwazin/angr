@@ -97,9 +97,13 @@ class ErrorsFolder:
             self._drop_fallback(check, chain + ([join_copy] if join_copy is not None else []), join)
             # keep the target (prototype, variadic args); only the printed name changes
             tags = {**call.tags, CALLEE_NAME_TAG: "fmt.Errorf"}
-            block.statements[i] = Assignment(
-                stmt.idx, combo, Call(call.idx, call.target, list(call.args), bits=call.bits, **tags), **stmt.tags
-            )
+            block.statements = [
+                *block.statements[:i],
+                Assignment(
+                    stmt.idx, combo, Call(call.idx, call.target, list(call.args), bits=call.bits, **tags), **stmt.tags
+                ),
+                *block.statements[i + 1 :],
+            ]
             return True
         return False
 
@@ -310,7 +314,11 @@ class ErrorsFolder:
                     **ptr.tags,
                 )
             new = self.p.builtin(stmt.src, "errors.New", [s], go_result_type=f"*{ERROR_STRING}", arg_types=["string"])
-            block.statements[i] = Assignment(stmt.idx, stmt.dst, new, **stmt.tags)
+            block.statements = [
+                *block.statements[:i],
+                Assignment(stmt.idx, stmt.dst, new, **stmt.tags),
+                *block.statements[i + 1 :],
+            ]
             for blk, j in sorted(stores.values(), key=lambda x: -x[1]):
                 blk.statements = blk.statements[:j] + blk.statements[j + 1 :]
             return True

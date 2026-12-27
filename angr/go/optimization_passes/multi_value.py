@@ -169,7 +169,7 @@ class GoCallResultBinder(OptimizationPass):
                 stmt = block.statements[idx]
                 new = self._bind(stmt, live, applier)
                 if new is not None:
-                    block.statements[idx] = new
+                    block.statements = [*block.statements[:idx], new, *block.statements[idx + 1 :]]
                     changed = True
         if changed:
             self.out_graph = self._graph

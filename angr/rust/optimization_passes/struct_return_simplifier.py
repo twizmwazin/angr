@@ -152,10 +152,12 @@ class StructReturnSimplifier(OptimizationPass, SRDAMixin, CFGTransformationMixin
                     blocks_to_remove.add(block)
                 head_block = path[0]
                 ret = Return(self.manager.next_atom(), [ret_expr], **head_block.statements[-1].tags)
-                head_block.statements[-1] = ret
+                head_block.statements = [*head_block.statements[:-1], ret]
                 for block, stmts in stmts_to_remove.items():
+                    new_stmts = list(block.statements)
                     for stmt in stmts:
-                        if stmt in block.statements:
-                            block.statements.remove(stmt)
+                        if stmt in new_stmts:
+                            new_stmts.remove(stmt)
+                    block.statements = new_stmts
         for block in blocks_to_remove:
             self.remove_block(block)

@@ -138,16 +138,16 @@ class SimEngineSSARewriting(
             self.out_block = block
             return
 
-        self.out_block = Block(block.addr, block.original_size, idx=block.idx)
+        stmts: list[Statement] = []
         for stmt_idx, new_stmt in enumerate(stmt_data):
             if new_stmt is not None:
                 if isinstance(new_stmt, tuple):
-                    for stmt_ in new_stmt:
-                        self.out_block.statements.append(stmt_)
+                    stmts.extend(new_stmt)
                 else:
-                    self.out_block.statements.append(new_stmt)
+                    stmts.append(new_stmt)
             else:
-                self.out_block.statements.append(block.statements[stmt_idx])
+                stmts.append(block.statements[stmt_idx])
+        self.out_block = Block(block.addr, block.original_size, statements=stmts, idx=block.idx)
 
     def _stmt(self, stmt: Statement):
         self._extra_defs = []

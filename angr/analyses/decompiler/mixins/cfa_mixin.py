@@ -46,9 +46,10 @@ class CFAMixin:
     @staticmethod
     def replace_stmt(block, stmts, replacement):
         idx = max(block.statements.index(stmt) for stmt in stmts)
-        block.statements.insert(idx, replacement)
+        new_stmts = [*block.statements[:idx], replacement, *block.statements[idx:]]
         for stmt in stmts:
-            block.statements.remove(stmt)
+            new_stmts.remove(stmt)
+        block.statements = new_stmts
 
     def terminal_call(self, block) -> Call | None:
         stmt = self.last_stmt(block)

@@ -161,11 +161,19 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
                     continue
                 sources = [(src, vvar) for src, vvar in stmt.src.src_and_vvars if src in preds and vvar is not None]
                 if len(sources) == 1:
-                    block.statements[i] = Assignment(stmt.idx, stmt.dst, sources[0][1], **stmt.tags)
+                    block.statements = [
+                        *block.statements[:i],
+                        Assignment(stmt.idx, stmt.dst, sources[0][1], **stmt.tags),
+                        *block.statements[i + 1 :],
+                    ]
                 elif len(sources) != len(stmt.src.src_and_vvars):
-                    block.statements[i] = Assignment(
-                        stmt.idx, stmt.dst, Phi(stmt.src.idx, stmt.src.bits, sources, **stmt.src.tags), **stmt.tags
-                    )
+                    block.statements = [
+                        *block.statements[:i],
+                        Assignment(
+                            stmt.idx, stmt.dst, Phi(stmt.src.idx, stmt.src.bits, sources, **stmt.src.tags), **stmt.tags
+                        ),
+                        *block.statements[i + 1 :],
+                    ]
 
     #
     # Hash search trees
@@ -458,7 +466,10 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
         # the root keeps its statements and jumps straight to the first descriptor test
         first = leaves[0]
         last = root.statements[-1]
-        root.statements[-1] = Jump(last.idx, Const(0, first.addr, self.project.arch.bits), first.idx, **last.tags)
+        root.statements = [
+            *root.statements[:-1],
+            Jump(last.idx, Const(0, first.addr, self.project.arch.bits), first.idx, **last.tags),
+        ]
         for succ in list(self._graph.successors(root)):
             self._graph.remove_edge(root, succ)
         self._graph.add_edge(root, first)
@@ -473,25 +484,31 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
             old = self._block_by_addr_and_idx.get((fail.value, fail_idx)) if isinstance(fail, Const) else None
             nxt_const = Const(0, nxt.addr, self.project.arch.bits)
             if cast(BinaryOp, jump.condition).op == BinaryOpKind.CmpNE:
-                leaf.statements[-1] = ConditionalJump(
-                    jump.idx,
-                    jump.condition,
-                    nxt_const,
-                    jump.false_target,
-                    true_target_idx=nxt.idx,
-                    false_target_idx=jump.false_target_idx,
-                    **jump.tags,
-                )
+                leaf.statements = [
+                    *leaf.statements[:-1],
+                    ConditionalJump(
+                        jump.idx,
+                        jump.condition,
+                        nxt_const,
+                        jump.false_target,
+                        true_target_idx=nxt.idx,
+                        false_target_idx=jump.false_target_idx,
+                        **jump.tags,
+                    ),
+                ]
             else:
-                leaf.statements[-1] = ConditionalJump(
-                    jump.idx,
-                    jump.condition,
-                    jump.true_target,
-                    nxt_const,
-                    true_target_idx=jump.true_target_idx,
-                    false_target_idx=nxt.idx,
-                    **jump.tags,
-                )
+                leaf.statements = [
+                    *leaf.statements[:-1],
+                    ConditionalJump(
+                        jump.idx,
+                        jump.condition,
+                        jump.true_target,
+                        nxt_const,
+                        true_target_idx=jump.true_target_idx,
+                        false_target_idx=nxt.idx,
+                        **jump.tags,
+                    ),
+                ]
             if old is not None and old in self._graph and self._graph.has_edge(leaf, old):
                 self._graph.remove_edge(leaf, old)
             self._graph.add_edge(leaf, nxt)

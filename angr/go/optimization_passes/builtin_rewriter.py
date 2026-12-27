@@ -541,7 +541,11 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                 if uses <= 0:
                     # the code generator reads render tags off the statement
                     tags = {**stmt.tags, **{k: v for k, v in stmt.src.tags.items() if k.startswith("go_")}}
-                    block.statements[i] = SideEffectStatement(stmt.idx, stmt.src, **tags)
+                    block.statements = [
+                        *block.statements[:i],
+                        SideEffectStatement(stmt.idx, stmt.src, **tags),
+                        *block.statements[i + 1 :],
+                    ]
                     changed = True
         return changed
 

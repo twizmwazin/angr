@@ -196,9 +196,7 @@ class ErrorPropagationSimplifier(SequenceOptimizationPass):
         updates = {id(original): new for original, new in self.assignment_updates.values()}
 
         def callback(block, **_kwargs):
-            for idx, stmt in enumerate(block.statements):
-                if id(stmt) in updates:
-                    block.statements[idx] = updates[id(stmt)]
+            block.statements = [updates.get(id(stmt), stmt) for stmt in block.statements]
 
         SequenceWalker(handlers={Block: callback}).walk(self.seq)
         for block in self._graph.nodes:

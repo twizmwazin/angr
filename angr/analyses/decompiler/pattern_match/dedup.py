@@ -299,12 +299,16 @@ def normalize_call_width(graph: networkx.DiGraph[Block], call_loc: Address) -> b
         if stmt.dst.bits == stmt.src.bits:
             return True
         call = stmt.src
-        block.statements[i] = Assignment(
-            stmt.idx,
-            stmt.dst,
-            Call(call.idx, call.target, args=call.args, bits=stmt.dst.bits, **call.tags),
-            **stmt.tags,
-        )
+        block.statements = [
+            *block.statements[:i],
+            Assignment(
+                stmt.idx,
+                stmt.dst,
+                Call(call.idx, call.target, args=call.args, bits=stmt.dst.bits, **call.tags),
+                **stmt.tags,
+            ),
+            *block.statements[i + 1 :],
+        ]
         return True
     return False
 
@@ -711,9 +715,17 @@ class PatternDeduplicator(Analysis):
                 **call.tags,
             )
             if isinstance(stmt, Assignment):
-                block.statements[i] = Assignment(stmt.idx, stmt.dst, new_call, **stmt.tags)
+                block.statements = [
+                    *block.statements[:i],
+                    Assignment(stmt.idx, stmt.dst, new_call, **stmt.tags),
+                    *block.statements[i + 1 :],
+                ]
             else:
-                block.statements[i] = Return(stmt.idx, [new_call], **stmt.tags)
+                block.statements = [
+                    *block.statements[:i],
+                    Return(stmt.idx, [new_call], **stmt.tags),
+                    *block.statements[i + 1 :],
+                ]
             return True
         _l.warning("fuzzy dedup: no call statement at %s", member.call_loc)
         return False

@@ -39,12 +39,13 @@ def _tmp(varid: int) -> VirtualVariable:
 def _tmp_loop_blocks(middle_src=None, exit_stmts: list | None = None) -> dict[tuple[int, int], Block]:
     # v1 = phi(v0, v3); t2 = v1 & 0x0fffffff | 1; v3 = t2 & 0x0fffffff | 2, where t2 is a temporary
     blocks = _loop_blocks(exit_stmts if exit_stmts is not None else [Return(None, [], ins_addr=EXIT)])
-    stmts = blocks[(LOOP, 0)].statements
+    stmts = list(blocks[(LOOP, 0)].statements)
     stmts[1] = Assignment(None, _tmp(2), middle_src if middle_src is not None else stmts[1].src, ins_addr=LOOP + 4)
     masked = BinaryOp(None, BinaryOpKind.And, [_tmp(2), Const(None, 0x0FFFFFFF, 32)], False, bits=32)
     stmts[2] = Assignment(
         None, _reg(3), BinaryOp(None, BinaryOpKind.Or, [masked, Const(None, 2, 32)], False, bits=32), ins_addr=LOOP + 8
     )
+    blocks[(LOOP, 0)].statements = stmts
     return blocks
 
 
@@ -109,7 +110,12 @@ EDGES = [(ENTRY, LOOP), (LOOP, LOOP), (LOOP, EXIT)]
 def _last_blocks(last_src) -> dict[tuple[int, int], Block]:
     # v1 = phi(v0, v3); v2 = v1 & 0x0fffffff | 1; v3 = last_src(v2)
     blocks = _loop_blocks([Return(None, [], ins_addr=EXIT)])
-    blocks[(LOOP, 0)].statements[2] = Assignment(None, _reg(3), last_src(_reg(2)), ins_addr=LOOP + 8)
+    loop = blocks[(LOOP, 0)]
+    loop.statements = [
+        *loop.statements[:2],
+        Assignment(None, _reg(3), last_src(_reg(2)), ins_addr=LOOP + 8),
+        *loop.statements[3:],
+    ]
     return blocks
 
 
@@ -207,7 +213,7 @@ class TestCyclicDeadAssignments(unittest.TestCase):
         assert not _cyclic_dead_vvars(blocks, EDGES, model=model)
 
         exit_block = blocks[(EXIT, 0)]
-        exit_block.statements[0] = Return(None, [], ins_addr=EXIT)
+        exit_block.statements = [Return(None, [], ins_addr=EXIT), *exit_block.statements[1:]]
         model.update_after_block_edits([exit_block])
         assert _cyclic_dead_vvars(blocks, EDGES, model=model) == {1, 2, 3}
 
@@ -232,7 +238,12 @@ class TestCyclicDeadAssignments(unittest.TestCase):
         # v1 = phi(v0, v3); v3 = call(v1), the shape of `p = next(p)` in a loop
         blocks = _loop_blocks([Return(None, [], ins_addr=EXIT)])
         call = Call(None, Const(None, 0x400500, 32), args=[_reg(1)], bits=32)
-        blocks[(LOOP, 0)].statements[1:3] = [Assignment(None, _reg(3), call, ins_addr=LOOP + 4)]
+        loop = blocks[(LOOP, 0)]
+        loop.statements = [
+            *loop.statements[:1],
+            Assignment(None, _reg(3), call, ins_addr=LOOP + 4),
+            *loop.statements[3:],
+        ]
         assert not _cyclic_dead_vvars(blocks, EDGES)
 
     def test_cycle_through_a_call_inside_an_expression_is_kept(self):
@@ -245,10 +256,13 @@ class TestCyclicDeadAssignments(unittest.TestCase):
     def test_cycle_beside_a_cycle_through_a_call_is_dead(self):
         # v11 = phi(v0, v13); v12 = v11 & 0x0fffffff | 1; v13 = v12 & 0x0fffffff | 2 has no call
         blocks = _last_blocks(lambda v2: Call(None, Const(None, 0x400500, 32), args=[v2], bits=32))
-        blocks[(LOOP, 0)].statements[3:3] = [
+        loop = blocks[(LOOP, 0)]
+        loop.statements = [
+            *loop.statements[:3],
             Assignment(None, _reg(11), Phi(None, 32, [((ENTRY, 0), _reg(0)), ((LOOP, 0), _reg(13))]), ins_addr=LOOP),
             _update(12, 11, 1, LOOP + 4),
             _update(13, 12, 2, LOOP + 8),
+            *loop.statements[3:],
         ]
         assert _cyclic_dead_vvars(blocks, EDGES) == {11, 12, 13}
 

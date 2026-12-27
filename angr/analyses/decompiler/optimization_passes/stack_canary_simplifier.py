@@ -147,11 +147,14 @@ class StackCanarySimplifier(OptimizationPass):
             for pred, _canary_check_stmt_idx, stack_chk_fail_caller, ret_node in nodes_to_process:
                 # Patch the pred so that it jumps to the one that is not stack_chk_fail_caller
                 pred_copy = pred.copy()
-                pred_copy.statements[-1] = ailment.Stmt.Jump(
-                    len(pred_copy.statements) - 1,
-                    ailment.Expr.Const(self.manager.next_atom(), ret_node.addr, self.project.arch.bits),
-                    ins_addr=pred_copy.statements[-1].tags["ins_addr"],
-                )
+                pred_copy.statements = [
+                    *pred_copy.statements[:-1],
+                    ailment.Stmt.Jump(
+                        len(pred_copy.statements) - 1,
+                        ailment.Expr.Const(self.manager.next_atom(), ret_node.addr, self.project.arch.bits),
+                        ins_addr=pred_copy.statements[-1].tags["ins_addr"],
+                    ),
+                ]
 
                 self._graph.remove_edge(pred, stack_chk_fail_caller)
                 self._update_block(pred, pred_copy)
@@ -164,8 +167,9 @@ class StackCanarySimplifier(OptimizationPass):
 
         if found_endpoints:
             # Remove the statement that loads the stack canary from fs
-            first_block_copy = first_block.copy()
-            first_block_copy.statements.pop(stmt_idx)
+            first_block_copy = first_block.copy(
+                statements=first_block.statements[:stmt_idx] + first_block.statements[stmt_idx + 1 :]
+            )
             self._update_block(first_block, first_block_copy)
 
             # update stack_items

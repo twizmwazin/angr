@@ -56,8 +56,10 @@ class SimplifierAILEngine(
             if not same_statements(stmt_data, block.statements):
                 block.statements = stmt_data
         else:
+            stmts = list(block.statements)
             for stmt_idx, stmt in zip(sorted(whitelist), stmt_data):
-                block.statements[stmt_idx] = stmt
+                stmts[stmt_idx] = stmt
+            block.statements = stmts
         return block
 
     def _top(self, bits):

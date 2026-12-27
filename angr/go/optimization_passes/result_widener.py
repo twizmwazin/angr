@@ -142,7 +142,7 @@ class GoResultWidener(OptimizationPass):
                 )
             tags = dict(stmt.tags)
             tags[RET_FLOOR_TAG] = floor
-            block.statements[idx] = Return(stmt.idx, exprs, **tags)
+            block.statements = [*block.statements[:idx], Return(stmt.idx, exprs, **tags), *block.statements[idx + 1 :]]
             changed = True
             l.debug("Widened return at %#x of %s to %d words", block.addr, self._func.name, extent)
         if changed:
@@ -178,7 +178,11 @@ class GoResultWidener(OptimizationPass):
             if dropped & self._own_transfer(block, self._own_in(block, own), stop=idx):
                 return False
         for block, idx, stmt, _ in sites:
-            block.statements[idx] = Return(stmt.idx, list(stmt.ret_exprs)[:words], **stmt.tags)
+            block.statements = [
+                *block.statements[:idx],
+                Return(stmt.idx, list(stmt.ret_exprs)[:words], **stmt.tags),
+                *block.statements[idx + 1 :],
+            ]
         new_proto = proto.copy()
         new_proto.returnty = SimTypeNum(words * arch.bits, signed=False)
         # with_arch copies, keeping the type

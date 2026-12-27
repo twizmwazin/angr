@@ -298,7 +298,10 @@ class DuplicationReverter(StructuringOptimizationPass):
                     self.write_graph.add_edge(orig_pred, new_target)
 
                 new_pred = orig_pred.copy()
-                new_pred.statements[-1] = correct_jump_targets(new_pred.statements[-1], replacement_map)
+                new_pred.statements = [
+                    *new_pred.statements[:-1],
+                    correct_jump_targets(new_pred.statements[-1], replacement_map),
+                ]
                 if new_pred != orig_pred:
                     replace_node_in_graph(self.write_graph, orig_pred, new_pred)
             else:
@@ -366,12 +369,14 @@ class DuplicationReverter(StructuringOptimizationPass):
                 new_node.idx = 0
                 new_addr = self.new_block_addr()
                 new_node.addr = new_addr
+                new_stmts = list(new_node.statements)
                 for i, stmt in enumerate(new_node.statements):
                     if stmt.tags and "ins_addr" in stmt.tags:
                         tags = dict(stmt.tags)
                         tags.setdefault("orig_ins_addr", tags["ins_addr"])
                         tags["ins_addr"] = new_addr + i + 1
-                        new_node.statements[i] = stmt.copy_with(tags=tags)
+                        new_stmts[i] = stmt.copy_with(tags=tags)
+                new_node.statements = new_stmts
 
                 new_nodes[duplicate_node] = new_node
 
@@ -380,7 +385,7 @@ class DuplicationReverter(StructuringOptimizationPass):
             new_node = new_nodes[node] if node in new_nodes else node.copy()
             new_node.idx = 0
             if new_node.statements and isinstance(new_node.statements[-1], Jump):
-                new_node.statements[-1] = new_node.statements[-1].copy_with(target_idx=0)
+                new_node.statements = [*new_node.statements[:-1], new_node.statements[-1].copy_with(target_idx=0)]
 
             new_nodes[node] = new_node
 
@@ -392,7 +397,7 @@ class DuplicationReverter(StructuringOptimizationPass):
                 new_new_src = new_src.copy()
                 last_stmt = correct_jump_targets(new_new_src.statements[-1], {dst.addr: new_dst.addr})
                 if last_stmt is not new_new_src.statements[-1]:
-                    new_new_src.statements[-1] = last_stmt
+                    new_new_src.statements = [*new_new_src.statements[:-1], last_stmt]
                 new_nodes[src] = new_new_src
 
         # add all the nodes in the same order back to the graph
@@ -417,9 +422,9 @@ class DuplicationReverter(StructuringOptimizationPass):
                         new_last_stmt = deepcopy_ail_anyjump(last_stmt, idx=last_stmt.idx).copy_with(
                             target=Const(self.manager.next_atom(), successor.addr, self.project.arch.bits)
                         )
-                        node.statements[-1] = last_stmt.copy_with(target_idx=successor.idx)
+                        node.statements = [*node.statements[:-1], last_stmt.copy_with(target_idx=successor.idx)]
                         new_node = node.copy()
-                        new_node.statements[-1] = new_last_stmt
+                        new_node.statements = [*new_node.statements[:-1], new_last_stmt]
                 # the last statement is not a jump, but this node should have one, so add it
                 else:
                     new_node = node.copy()
@@ -430,7 +435,7 @@ class DuplicationReverter(StructuringOptimizationPass):
                         target_idx=successor.idx,
                         ins_addr=new_node.addr + 1,
                     )
-                    new_node.statements.append(new_last_stmt)
+                    new_node.statements = [*new_node.statements, new_last_stmt]
 
             elif graph.out_degree(node) == 2:
                 last_stmt = node.statements[-1] if node.statements else None
@@ -450,7 +455,7 @@ class DuplicationReverter(StructuringOptimizationPass):
                         addr_map[unmapped_addrs[0]] = real_successor_addrs[0]
                         new_last_stmt = correct_jump_targets(last_stmt, addr_map)
                         new_node = node.copy()
-                        new_node.statements[-1] = new_last_stmt
+                        new_node.statements = [*new_node.statements[:-1], new_last_stmt]
 
             new_nodes[node] = new_node
             new_graph.add_node(new_node)
@@ -643,8 +648,10 @@ class DuplicationReverter(StructuringOptimizationPass):
                             b2_stmt, b2, lcs_idx_by_block[b2] + search_offset, io_finder=io_finder_by_block[b2]
                         ):
                             # prev_stmts = b2.statements.copy()
-                            b2.statements.remove(b2_stmt)
-                            b2.statements.insert(lcs_idx_by_block[b2] + search_offset, b2_stmt)
+                            b2_stmts = list(b2.statements)
+                            b2_stmts.remove(b2_stmt)
+                            b2_stmts.insert(lcs_idx_by_block[b2] + search_offset, b2_stmt)
+                            b2.statements = b2_stmts
                             prev_moved.add(b2_stmt)
                             prev_moved.add(b1_unmatched)
 
@@ -735,7 +742,7 @@ class DuplicationReverter(StructuringOptimizationPass):
                 cond_jump = set_conditional_jump_targets(cond_jump, base_successor.addr, other_successor.addr)
             else:
                 cond_jump = set_conditional_jump_targets(cond_jump, other_successor.addr, base_successor.addr)
-            conditional_block.statements[-1] = cond_jump
+            conditional_block.statements = [*conditional_block.statements[:-1], cond_jump]
 
             ail_merge_graph.graph.add_edge(new_node, conditional_block)
             return ail_merge_graph
@@ -819,7 +826,10 @@ class DuplicationReverter(StructuringOptimizationPass):
                 assert isinstance(src_jump, ConditionalJump)
                 target = src_jump.true_target if target_type == "true_target" else src_jump.false_target
                 assert isinstance(target, Const)
-                src.statements[-1] = src_jump.copy_with(**{target_type: const_with_value(target, nop_blk.addr)})
+                src.statements = [
+                    *src.statements[:-1],
+                    src_jump.copy_with(**{target_type: const_with_value(target, nop_blk.addr)}),
+                ]
 
         return True
 

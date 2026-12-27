@@ -84,7 +84,7 @@ class TestPhoenixSwitchLoopExitDefault(unittest.TestCase):
             ],
             ins_addr=0x400010,
         )
-        switch_head.statements.append(switch_stmt)
+        switch_head.statements = [*switch_head.statements, switch_stmt]
         ret0 = self._ret(0x400030, 0)
         exit_check = self._cond_block(
             0x400040, self._cmp(BinaryOpKind.CmpNE, 24, 0), 0x400050, 0x400060, before=[self._assign(0x400040, 24, 3)]

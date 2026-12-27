@@ -77,7 +77,7 @@ class TestCallImplicitUses(unittest.TestCase):
         # the first call clobbers rdi
         assert model.all_vvar_uses[1] == [(None, first)]
 
-        head.statements[1] = NoOp(4, ins_addr=ADDR + 4)
+        head.statements = [*head.statements[:1], NoOp(4, ins_addr=ADDR + 4), *head.statements[2:]]
         model.update_after_block_edits([head])
         assert model.all_vvar_uses[1] == [(None, first)]
         refresh_call_implicit_uses(model, project, ADDR)
@@ -85,7 +85,7 @@ class TestCallImplicitUses(unittest.TestCase):
         assert model.implicit_uses == [(1, ADDR + 8, 0, 0)]
         assert model.canonical_form() == self._build(project, graph).canonical_form()
 
-        tail.statements[0] = NoOp(7, ins_addr=ADDR + 8)
+        tail.statements = [NoOp(7, ins_addr=ADDR + 8), *tail.statements[1:]]
         model.update_after_block_edits([tail])
         refresh_call_implicit_uses(model, project, ADDR)
         assert 1 not in model.all_vvar_uses

@@ -540,7 +540,7 @@ class SmallMapFolder(_StackScan):
             touched.add(loop.exit)
             touched.add(loop.pred)
         m = self._make_call(seed, map_name)
-        seed_block.statements[seed_i] = m
+        seed_block.statements = [*seed_block.statements[:seed_i], m, *seed_block.statements[seed_i + 1 :]]
         for block, idxs in drop.items():
             block.statements = [st for k, st in enumerate(block.statements) if k not in idxs]
         if loop is not None:
@@ -661,11 +661,19 @@ class SmallMapFolder(_StackScan):
         new_args = [args[0], args[1], Const(self.p.manager.next_atom(), 0, args[2].bits)]
         new_call = Call(call.idx, call.target, new_args, bits=call.bits, **call.tags)
         if isinstance(stmt, Assignment):
-            call_block.statements[call_i] = Assignment(stmt.idx, stmt.dst, new_call, **stmt.tags)
+            call_block.statements = [
+                *call_block.statements[:call_i],
+                Assignment(stmt.idx, stmt.dst, new_call, **stmt.tags),
+                *call_block.statements[call_i + 1 :],
+            ]
         else:
-            call_block.statements[call_i] = SideEffectStatement(
-                stmt.idx, new_call, ret_expr=stmt.ret_expr, fp_ret_expr=stmt.fp_ret_expr, **stmt.tags
-            )
+            call_block.statements = [
+                *call_block.statements[:call_i],
+                SideEffectStatement(
+                    stmt.idx, new_call, ret_expr=stmt.ret_expr, fp_ret_expr=stmt.fp_ret_expr, **stmt.tags
+                ),
+                *call_block.statements[call_i + 1 :],
+            ]
         for block, idxs in drop.items():
             block.statements = [st for k, st in enumerate(block.statements) if k not in idxs]
         if loop is not None:

@@ -445,13 +445,17 @@ class StructInstantiationSimplifier(OptimizationPass, SRDAMixin, CFAMixin, DFAMi
             self._simplify_struct_instantiation(block)
 
         for block in self._stmts_to_replace:
+            stmts = list(block.statements)
             for stmt_idx, replacement in self._stmts_to_replace[block]:
-                block.statements[stmt_idx] = replacement
+                stmts[stmt_idx] = replacement
+            block.statements = stmts
 
         for block in self._stmts_to_remove:
+            stmts = list(block.statements)
             for stmt in self._stmts_to_remove[block]:
-                if stmt in block.statements:
-                    block.statements.remove(stmt)
+                if stmt in stmts:
+                    stmts.remove(stmt)
+            block.statements = stmts
 
         self.fix_stack_vvar_uses()
         self.out_graph = self._graph

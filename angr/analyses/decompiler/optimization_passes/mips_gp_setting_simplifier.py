@@ -41,8 +41,7 @@ class MipsGpSettingSimplifier(OptimizationPass):
             return
 
         block, stmt_idx = gp_stmt
-        block_copy = block.copy()
-        block_copy.statements.pop(stmt_idx)
+        block_copy = block.copy(statements=block.statements[:stmt_idx] + block.statements[stmt_idx + 1 :])
         self._update_block(block, block_copy)
 
     def _find_gp_setting_stmt(self) -> tuple[ailment.Block, int] | None:

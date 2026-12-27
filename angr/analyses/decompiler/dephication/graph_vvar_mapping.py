@@ -337,7 +337,11 @@ class GraphDephicationVVarMapping(Analysis):  # pylint:disable=abstract-method
                             assert isinstance(phi_stmt.dst, VirtualVariable)
                             assert replaced
                             replaced_vvars.add(varid)
-                    phi_block.statements[phidef_stmt_idx] = phi_stmt
+                    phi_block.statements = [
+                        *phi_block.statements[:phidef_stmt_idx],
+                        phi_stmt,
+                        *phi_block.statements[phidef_stmt_idx + 1 :],
+                    ]
 
                     new_vvar_info.add((src, varid, new_vvar_id))
 
@@ -369,7 +373,11 @@ class GraphDephicationVVarMapping(Analysis):  # pylint:disable=abstract-method
 
             phi_stmt = the_block.statements[phidef_stmt_idx]
             replaced, phi_stmt = phi_stmt.replace(phi_vvar, new_vvar)
-            the_block.statements[phidef_stmt_idx] = phi_stmt
+            the_block.statements = [
+                *the_block.statements[:phidef_stmt_idx],
+                phi_stmt,
+                *the_block.statements[phidef_stmt_idx + 1 :],
+            ]
 
             self._record_stmt_for_prepending(the_block, assignment)
 
@@ -397,7 +405,7 @@ class GraphDephicationVVarMapping(Analysis):  # pylint:disable=abstract-method
             )
 
         if block.statements and isinstance(block.statements[-1], (Jump, ConditionalJump)):
-            block.statements.insert(len(block.statements) - 1, stmt)
+            block.statements = [*block.statements[:-1], stmt, block.statements[-1]]
 
             # replace the vvar usage in the last statement if it's used there
             if old_vvarid is not None and new_vvarid is not None:
@@ -405,10 +413,10 @@ class GraphDephicationVVarMapping(Analysis):  # pylint:disable=abstract-method
                 replacer.expr_handlers[VirtualVariable] = _handle_VirtualVariable
                 new_stmt = replacer.walk_statement(block.statements[-1])
                 if new_stmt is not None and new_stmt is not block.statements[-1]:
-                    block.statements[-1] = new_stmt
+                    block.statements = [*block.statements[:-1], new_stmt]
 
         else:
-            block.statements.append(stmt)
+            block.statements = [*block.statements, stmt]
 
     def _record_stmt_for_prepending(self, block, stmt):
         self._stmts_to_prepend[block].append(stmt)
@@ -420,7 +428,11 @@ class GraphDephicationVVarMapping(Analysis):  # pylint:disable=abstract-method
             if not isinstance(s, Label) and not is_phi_assignment(s):
                 first_nonlabel_nonphi_idx = i
                 break
-        block.statements.insert(first_nonlabel_nonphi_idx, stmt)
+        block.statements = [
+            *block.statements[:first_nonlabel_nonphi_idx],
+            stmt,
+            *block.statements[first_nonlabel_nonphi_idx:],
+        ]
 
     @staticmethod
     def _used_in_phi(dst_block, src_block, vvar_id: int) -> bool:

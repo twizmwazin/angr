@@ -65,8 +65,7 @@ class BasePointerSaveSimplifier(OptimizationPass):
 
         # update the first block
         block, stmt_idx, save_dst = save_stmt
-        block_copy = block.copy()
-        block_copy.statements.pop(stmt_idx)
+        block_copy = block.copy(statements=block.statements[:stmt_idx] + block.statements[stmt_idx + 1 :])
         self._update_block(block, block_copy)
 
         # update stack_items
@@ -77,8 +76,7 @@ class BasePointerSaveSimplifier(OptimizationPass):
         # update all endpoint blocks
         if restore_stmts:
             for block, stmt_idx, _ in restore_stmts:
-                block_copy = block.copy()
-                block_copy.statements.pop(stmt_idx)
+                block_copy = block.copy(statements=block.statements[:stmt_idx] + block.statements[stmt_idx + 1 :])
                 self._update_block(block, block_copy)
 
     def _find_baseptr_save_stmt(self) -> tuple[ailment.Block, int, ailment.Expr.VirtualVariable] | None:

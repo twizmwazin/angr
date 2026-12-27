@@ -374,15 +374,18 @@ class StringCompareFolder:
             else BinaryOpKind.CmpNE
         )
         cond = self._r.compare(op, s, lit, None, cj.condition.tags)
-        top.statements[-1] = ConditionalJump(
-            cj.idx,
-            cond,
-            cj.true_target,
-            cj.false_target,
-            true_target_idx=cj.true_target_idx,
-            false_target_idx=cj.false_target_idx,
-            **cj.tags,
-        )
+        top.statements = [
+            *top.statements[:-1],
+            ConditionalJump(
+                cj.idx,
+                cond,
+                cj.true_target,
+                cj.false_target,
+                true_target_idx=cj.true_target_idx,
+                false_target_idx=cj.false_target_idx,
+                **cj.tags,
+            ),
+        ]
         self._touched += [top, *(wc.block for wc in jumped)]
         for wc in jumped:
             self._r.remove_jump_target(wc.block, wc.mismatch.addr, wc.mismatch.idx)

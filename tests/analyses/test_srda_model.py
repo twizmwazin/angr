@@ -209,17 +209,17 @@ class TestSRDAModelViews(unittest.TestCase):
         definitions = model.all_vvar_definitions
         phi_sources = model.phivarid_to_varids
         b0, b1 = blocks[(0x1000, 0)], blocks[(0x1010, 0)]
-        b0.statements[2] = NoOp(3, ins_addr=0x1008)
+        b0.statements = [*b0.statements[:2], NoOp(3, ins_addr=0x1008), *b0.statements[3:]]
         model.update_after_block_edits([b0])
         self._check(model, blocks)
         assert 4 not in definitions
         # the definition of vvar 3 goes away while the phis still use it
-        b1.statements[1] = NoOp(5, ins_addr=0x1010)
+        b1.statements = [*b1.statements[:1], NoOp(5, ins_addr=0x1010), *b1.statements[2:]]
         model.update_after_block_edits([b1])
         self._check(model, blocks)
         assert definitions[3] == AILCodeLocation.make_extern(3)
         assert phi_sources[5] == {2, 3}
-        b1.statements[0] = NoOp(4)
+        b1.statements = [NoOp(4), *b1.statements[1:]]
         model.update_after_block_edits([b1])
         self._check(model, blocks)
         assert 5 not in phi_sources
@@ -244,7 +244,7 @@ class TestSRDAModelViews(unittest.TestCase):
         model.add_implicit_use(8, loc)
         assert model.all_vvar_uses[8] == [(_vv(29, 8), loc), (None, loc)]
         b1 = blocks[(0x1010, 0)]
-        b1.statements[3] = Return(7, [_vv(28, 3)], ins_addr=0x1014)
+        b1.statements = [*b1.statements[:3], Return(7, [_vv(28, 3)], ins_addr=0x1014), *b1.statements[4:]]
         model.update_after_block_edits([b1])
         self._check(model, blocks)
         assert 8 not in model.all_vvar_uses

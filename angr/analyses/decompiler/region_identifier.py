@@ -1300,13 +1300,13 @@ class RegionIdentifier(Analysis):
         if isinstance(node, Block):
             assert node.original_size is not None
             if not node.statements:
-                node.statements.append(
+                node.statements = [
                     Jump(
                         self.ail_manager.next_atom(),
                         Const(self.ail_manager.next_atom(), node.addr + node.original_size, self.project.arch.bits),
                         ins_addr=node.addr,
-                    )
-                )
+                    ),
+                ]
             else:
                 if not isinstance(first_nonlabel_nonphi_statement(node), ConditionalJump) and not isinstance(
                     node.statements[-1],
@@ -1316,7 +1316,8 @@ class RegionIdentifier(Analysis):
                         IncompleteSwitchCaseHeadStatement,
                     ),
                 ):
-                    node.statements.append(
+                    node.statements = [
+                        *node.statements,
                         Jump(
                             self.ail_manager.next_atom(),
                             Const(
@@ -1325,8 +1326,8 @@ class RegionIdentifier(Analysis):
                                 self.project.arch.bits,
                             ),
                             ins_addr=node.addr,
-                        )
-                    )
+                        ),
+                    ]
         elif isinstance(node, MultiNode) and node.nodes:
             self._ensure_jump_at_loop_exit_ends(node.nodes[-1])
 

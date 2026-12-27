@@ -368,7 +368,11 @@ class _AddZeroToConstants(OptimizationPass):
                         self.manager.next_atom(), BinaryOpKind.Add, [stmt.src, zero], bits=stmt.src.bits, **stmt.tags
                     )
                     new_block = block.copy()
-                    new_block.statements[idx] = Assignment(stmt.idx, stmt.dst, src, **stmt.tags)
+                    new_block.statements = [
+                        *new_block.statements[:idx],
+                        Assignment(stmt.idx, stmt.dst, src, **stmt.tags),
+                        *new_block.statements[idx + 1 :],
+                    ]
                     self._update_block(block, new_block)
                     type(self).rewritten += 1
                     break

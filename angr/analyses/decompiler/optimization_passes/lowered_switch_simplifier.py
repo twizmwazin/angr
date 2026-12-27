@@ -384,7 +384,7 @@ class LoweredSwitchSimplifier(StructuringOptimizationPass):
                 )
                 new_head = original_head.copy()
                 # replace the last instruction of the head node with switch_node
-                new_head.statements[-1] = switch_stmt
+                new_head.statements = [*new_head.statements[:-1], switch_stmt]
                 # update the block
                 self._update_block(original_head, new_head)
                 modified = True
@@ -464,7 +464,7 @@ class LoweredSwitchSimplifier(StructuringOptimizationPass):
                         if target_addr == succ_node.addr and target_idx == succ_node.idx:
                             # update the block ID
                             case_addrs[idx] = cmp_node, case_value, target_addr, node_copy.idx, next_addr
-                    head.statements[-1] = last_stmt.copy_with(case_addrs=case_addrs)
+                    head.statements = [*head.statements[:-1], last_stmt.copy_with(case_addrs=case_addrs)]
 
                     # update the graph
                     graph_copy.add_edge(head, node_copy)

@@ -80,10 +80,13 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
     def _is_top(self, expr):
         return False
 
-    def append_statement(self, stmt: Statement) -> None:
+    def append_statements(self, stmts: list[Statement]) -> None:
+        if not stmts:
+            return
         if self.out_block is None:
-            self.out_block = Block(self.block.addr, self.block.original_size, statements=[], idx=self.block.idx)
-        self.out_block.statements.append(stmt)
+            self.out_block = Block(self.block.addr, self.block.original_size, statements=stmts, idx=self.block.idx)
+        else:
+            self.out_block.statements = [*self.out_block.statements, *stmts]
 
     #
     # Handlers
@@ -100,8 +103,7 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
                     stmts.append(new_stmt)
             else:
                 stmts.append(block.statements[stmt_idx])
-        for stmt in self._remove_redundant_copies(stmts):
-            self.append_statement(stmt)
+        self.append_statements(self._remove_redundant_copies(stmts))
 
     def _storage_key(self, vvar: VirtualVariable) -> object:
         # the storage a (rewritten) vvar denotes: its unified variable when known, otherwise the vvar itself

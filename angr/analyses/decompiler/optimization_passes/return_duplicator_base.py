@@ -604,7 +604,11 @@ class ReturnDuplicatorBase:
                     new_name = stmt.name
                 new_name += f"__{block.idx}"
 
-                block.statements[i] = Label(stmt.idx, new_name, **(stmt.tags | {"block_idx": block.idx}))
+                block.statements = [
+                    *block.statements[:i],
+                    Label(stmt.idx, new_name, **(stmt.tags | {"block_idx": block.idx})),
+                    *block.statements[i + 1 :],
+                ]
 
     @staticmethod
     def unwrap_conv(expr):

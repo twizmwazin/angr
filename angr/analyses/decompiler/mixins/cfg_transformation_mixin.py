@@ -67,7 +67,7 @@ class CFGTransformationMixin:
                     new_target_idx,
                     **last_stmt.tags,
                 )
-                block.statements[-1] = new_stmt
+                block.statements = [*block.statements[:-1], new_stmt]
                 removed = True
         if removed:
             target_block = self._block_by_addr_and_idx.get((jump_target, jump_target_idx), None)
@@ -119,7 +119,11 @@ class CFGTransformationMixin:
                     # make it a list
                     new_src_and_vvars_lst = list(new_src_and_vvars.items())
                     new_phi = Phi(stmt.src.idx, stmt.src.bits, new_src_and_vvars_lst, **stmt.src.tags)
-                    block.statements[idx] = Assignment(stmt.idx, stmt.dst, new_phi, **stmt.tags)
+                    block.statements = [
+                        *block.statements[:idx],
+                        Assignment(stmt.idx, stmt.dst, new_phi, **stmt.tags),
+                        *block.statements[idx + 1 :],
+                    ]
 
     def replace_jump_target(
         self,
@@ -140,9 +144,10 @@ class CFGTransformationMixin:
                 and last_stmt.target.value_int == old_target
                 and last_stmt.target_idx == old_target_idx
             ):
-                block.statements[-1] = last_stmt.copy_with(
-                    target=Const(0, new_target, last_stmt.target.bits), target_idx=new_target_idx
-                )
+                block.statements = [
+                    *block.statements[:-1],
+                    last_stmt.copy_with(target=Const(0, new_target, last_stmt.target.bits), target_idx=new_target_idx),
+                ]
         elif isinstance(last_stmt, ConditionalJump):
             true_tgt = last_stmt.true_target
             false_tgt = last_stmt.false_target
@@ -160,42 +165,51 @@ class CFGTransformationMixin:
                         new_target_idx = last_stmt.false_target_idx
                     else:
                         new_target_idx = last_stmt.true_target_idx
-                    block.statements[-1] = Jump(
-                        last_stmt.idx,
-                        target,
-                        new_target_idx,
-                        **last_stmt.tags,
-                    )
+                    block.statements = [
+                        *block.statements[:-1],
+                        Jump(
+                            last_stmt.idx,
+                            target,
+                            new_target_idx,
+                            **last_stmt.tags,
+                        ),
+                    ]
             elif (
                 isinstance(last_stmt.true_target, Const)
                 and last_stmt.true_target.value_int == old_target
                 and last_stmt.true_target_idx == old_target_idx
             ):
                 old_tgt = last_stmt.true_target
-                block.statements[-1] = ConditionalJump(
-                    last_stmt.idx,
-                    last_stmt.condition,
-                    Const(old_tgt.idx, new_target, old_tgt.bits, **old_tgt.tags),
-                    last_stmt.false_target,
-                    true_target_idx=new_target_idx,
-                    false_target_idx=last_stmt.false_target_idx,
-                    **last_stmt.tags,
-                )
+                block.statements = [
+                    *block.statements[:-1],
+                    ConditionalJump(
+                        last_stmt.idx,
+                        last_stmt.condition,
+                        Const(old_tgt.idx, new_target, old_tgt.bits, **old_tgt.tags),
+                        last_stmt.false_target,
+                        true_target_idx=new_target_idx,
+                        false_target_idx=last_stmt.false_target_idx,
+                        **last_stmt.tags,
+                    ),
+                ]
             elif (
                 isinstance(last_stmt.false_target, Const)
                 and last_stmt.false_target.value_int == old_target
                 and last_stmt.false_target_idx == old_target_idx
             ):
                 old_tgt = last_stmt.false_target
-                block.statements[-1] = ConditionalJump(
-                    last_stmt.idx,
-                    last_stmt.condition,
-                    last_stmt.true_target,
-                    Const(old_tgt.idx, new_target, old_tgt.bits, **old_tgt.tags),
-                    true_target_idx=last_stmt.true_target_idx,
-                    false_target_idx=new_target_idx,
-                    **last_stmt.tags,
-                )
+                block.statements = [
+                    *block.statements[:-1],
+                    ConditionalJump(
+                        last_stmt.idx,
+                        last_stmt.condition,
+                        last_stmt.true_target,
+                        Const(old_tgt.idx, new_target, old_tgt.bits, **old_tgt.tags),
+                        true_target_idx=last_stmt.true_target_idx,
+                        false_target_idx=new_target_idx,
+                        **last_stmt.tags,
+                    ),
+                ]
 
         if old_target:
             try:

@@ -116,7 +116,7 @@ class StringCmpOutliner(OptimizationPass):
                 # )
                 # call.bits = 1
                 new_stmt = stmt.copy_with(condition=new_cond)
-                block.statements[stmt_idx] = new_stmt
+                block.statements = [*block.statements[:stmt_idx], new_stmt, *block.statements[stmt_idx + 1 :]]
                 return new_stmt
         return stmt
 

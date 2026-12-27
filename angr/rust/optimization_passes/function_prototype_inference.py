@@ -253,12 +253,16 @@ class FunctionPrototypeInference(OptimizationPass, CFAMixin, SSAVariableMixin):
                 old_prototype = vm.prototype(call_expr)
                 new_stmt = self._rewrite_retbuf_call(call_expr)
                 if new_stmt is not None:
-                    block.statements[stmt_idx] = new_stmt
+                    block.statements = [*block.statements[:stmt_idx], new_stmt, *block.statements[stmt_idx + 1 :]]
                     rewrites.append((block, stmt_idx, stmt, old_prototype, new_stmt))
                 elif isinstance(stmt, Assignment):
                     hinted_stmt = self._apply_return_type_hint(call_expr, stmt)
                     if hinted_stmt is not stmt:
-                        block.statements[stmt_idx] = hinted_stmt
+                        block.statements = [
+                            *block.statements[:stmt_idx],
+                            hinted_stmt,
+                            *block.statements[stmt_idx + 1 :],
+                        ]
 
         # arg0 is not a pure out-buffer if the slot's earlier value still reaches a use the call also reaches (e.g.,
         # a &mut self method); without a phi no single vvar holds that value, so keep the call writing through &slot
@@ -266,7 +270,7 @@ class FunctionPrototypeInference(OptimizationPass, CFAMixin, SSAVariableMixin):
         for block, stmt_idx, old_stmt, old_prototype, new_stmt in rewrites:
             assert isinstance(new_stmt.dst, VirtualVariable)
             if new_stmt.dst.varid in ambiguous:
-                block.statements[stmt_idx] = old_stmt
+                block.statements = [*block.statements[:stmt_idx], old_stmt, *block.statements[stmt_idx + 1 :]]
                 vm.set_prototype(new_stmt.src, old_prototype)
                 del self._new_stack_vvars[new_stmt.dst.varid]
             else:

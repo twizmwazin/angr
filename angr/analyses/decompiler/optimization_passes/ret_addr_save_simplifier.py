@@ -76,15 +76,13 @@ class RetAddrSaveSimplifier(OptimizationPass):
 
         # update the first block
         block, stmt_idx, _ = save_stmt
-        block_copy = block.copy()
-        block_copy.statements.pop(stmt_idx)
+        block_copy = block.copy(statements=block.statements[:stmt_idx] + block.statements[stmt_idx + 1 :])
         self._update_block(block, block_copy)
 
         # update all endpoint blocks
         if restore_stmts:
             for block, stmt_idx, _ in restore_stmts:
-                block_copy = block.copy()
-                block_copy.statements.pop(stmt_idx)
+                block_copy = block.copy(statements=block.statements[:stmt_idx] + block.statements[stmt_idx + 1 :])
                 self._update_block(block, block_copy)
 
     def _find_retaddr_save_stmt(self) -> tuple[Any, int, ailment.Expr.StackBaseOffset] | None:

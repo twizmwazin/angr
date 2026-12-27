@@ -201,9 +201,6 @@ class RewritingAnalysis:
                 break
             idx += 1
 
-        if idx >= len(node.statements):
-            node.statements += phi_stmts
-            return idx
         node.statements = node.statements[:idx] + phi_stmts + node.statements[idx:]
         return idx
 

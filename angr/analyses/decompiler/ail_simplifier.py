@@ -2346,7 +2346,7 @@ class AILSimplifier(Analysis):
         replaced, new_stmt = stmt.replace(src_expr, dst_expr)
         if replaced:
             new_block = block.copy()
-            new_block.statements[stmt_idx] = new_stmt
+            new_block.statements = [*new_block.statements[:stmt_idx], new_stmt, *new_block.statements[stmt_idx + 1 :]]
             return True, new_block
 
         return False, None

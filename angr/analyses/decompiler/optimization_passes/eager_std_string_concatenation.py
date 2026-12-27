@@ -149,17 +149,21 @@ class EagerStdStringConcatenationPass(OptimizationPass):
             old_stmt = block.statements[last_stmt_idx]
             str_const = Const(self.manager.next_atom(), str_id, self.project.arch.bits)
             variable_map_of(self.manager).set_custom_string(str_const)
-            block.statements[last_stmt_idx] = WeakAssignment(
-                old_stmt.idx,
-                old_stmt.dst,
-                Load(
-                    self.manager.next_atom(),
-                    str_const,
-                    len(final_str),
-                    Endness.BE,
+            block.statements = [
+                *block.statements[:last_stmt_idx],
+                WeakAssignment(
+                    old_stmt.idx,
+                    old_stmt.dst,
+                    Load(
+                        self.manager.next_atom(),
+                        str_const,
+                        len(final_str),
+                        Endness.BE,
+                    ),
+                    **old_stmt.tags,
                 ),
-                **old_stmt.tags,
-            )
+                *block.statements[last_stmt_idx + 1 :],
+            ]
             self._update_block(old_block, block)
 
             # remove all other statements
@@ -167,7 +171,7 @@ class EagerStdStringConcatenationPass(OptimizationPass):
                 old_block = self._get_block(stmt_block_loc[0], idx=stmt_block_loc[1])
                 assert old_block is not None
                 block = old_block.copy()
-                del block.statements[stmt_idx]
+                block.statements = block.statements[:stmt_idx] + block.statements[stmt_idx + 1 :]
                 self._update_block(old_block, block)
 
         return traversed, succs

@@ -106,12 +106,15 @@ class DeadblockRemover(OptimizationPass):
         unreachable: set = cache["unreachable"]
         for src, dead_succ in cache["dead_edges"]:
             other_successor = next(s for s in self._graph.successors(src) if s is not dead_succ)
-            src.statements[-1] = Jump(
-                self.manager.next_atom(),
-                Const(self.manager.next_atom(), other_successor.addr, self.project.arch.bits),
-                other_successor.idx,
-                **src.statements[-1].tags,
-            )
+            src.statements = [
+                *src.statements[:-1],
+                Jump(
+                    self.manager.next_atom(),
+                    Const(self.manager.next_atom(), other_successor.addr, self.project.arch.bits),
+                    other_successor.idx,
+                    **src.statements[-1].tags,
+                ),
+            ]
             self._graph.remove_edge(src, dead_succ)
         if cache["dead_edges"]:
             # drop whatever is now only reachable through the removed edges
@@ -142,12 +145,15 @@ class DeadblockRemover(OptimizationPass):
                 if self._graph.out_degree(p) != 2:
                     continue
                 other_successor = next(s for s in self._graph.successors(p) if s != b)
-                p.statements[-1] = Jump(
-                    self.manager.next_atom(),
-                    Const(self.manager.next_atom(), other_successor.addr, self.project.arch.bits),
-                    other_successor.idx,
-                    **p.statements[-1].tags,
-                )
+                p.statements = [
+                    *p.statements[:-1],
+                    Jump(
+                        self.manager.next_atom(),
+                        Const(self.manager.next_atom(), other_successor.addr, self.project.arch.bits),
+                        other_successor.idx,
+                        **p.statements[-1].tags,
+                    ),
+                ]
 
         for n in to_remove:
             self._graph.remove_node(n)

@@ -83,8 +83,8 @@ def replace_statement(block: ailment.Block, old_stmt: ailment.Stmt.Statement, ne
     Put ``new_stmt`` where ``block`` holds the statement object ``old_stmt``. Statements are immutable, and blocks and
     their copies share them, so a changed statement is written into one block at a time.
     """
-    stmts = block.statements
-    stmts[next(i for i, stmt in enumerate(stmts) if stmt is old_stmt)] = new_stmt
+    idx = next(i for i, stmt in enumerate(block.statements) if stmt is old_stmt)
+    block.statements = [*block.statements[:idx], new_stmt, *block.statements[idx + 1 :]]
 
 
 def update_jump_target(stmt: ailment.Stmt.Jump, old_addr: int, new_addr: int) -> ailment.Stmt.Jump | None:
@@ -134,7 +134,10 @@ def update_jump_target_idx(block: ailment.Block, addr: int, old_idx: int | None,
             and target.value == addr
             and (old_idx is None or stmt.target_idx == old_idx)
         ):
-            block.statements[-1] = ailment.Stmt.Jump(stmt.idx, target, target_idx=new_idx, **stmt.tags)
+            block.statements = [
+                *block.statements[:-1],
+                ailment.Stmt.Jump(stmt.idx, target, target_idx=new_idx, **stmt.tags),
+            ]
             return True
     elif isinstance(stmt, ailment.Stmt.ConditionalJump):
         tt, ft = stmt.true_target, stmt.false_target
@@ -144,15 +147,18 @@ def update_jump_target_idx(block: ailment.Block, addr: int, old_idx: int | None,
         if isinstance(ft, ailment.Expr.Const) and ft.value == addr and (old_idx is None or false_idx == old_idx):
             false_idx = new_idx
         if (true_idx, false_idx) != (stmt.true_target_idx, stmt.false_target_idx):
-            block.statements[-1] = ailment.Stmt.ConditionalJump(
-                stmt.idx,
-                stmt.condition,
-                tt,
-                ft,
-                true_target_idx=true_idx,
-                false_target_idx=false_idx,
-                **stmt.tags,
-            )
+            block.statements = [
+                *block.statements[:-1],
+                ailment.Stmt.ConditionalJump(
+                    stmt.idx,
+                    stmt.condition,
+                    tt,
+                    ft,
+                    true_target_idx=true_idx,
+                    false_target_idx=false_idx,
+                    **stmt.tags,
+                ),
+            ]
             return True
     return False
 
@@ -229,7 +235,7 @@ def append_statement(node, stmt):
         append_statement(node.node, stmt)
         return
     if type(node) is ailment.Block:
-        node.statements.append(stmt)
+        node.statements = [*node.statements, stmt]
         return
     if type(node) is MultiNode:
         if node.nodes:
@@ -253,7 +259,7 @@ def replace_last_statement(node, old_stmt, new_stmt):
         return
     if type(node) is ailment.Block:
         if node.statements[-1] is old_stmt:
-            node.statements[-1] = new_stmt
+            node.statements = [*node.statements[:-1], new_stmt]
         return
     if type(node) is MultiNode:
         if node.nodes:
@@ -905,7 +911,7 @@ def _merge_ail_nodes(graph, node_a: ailment.Block, node_b: ailment.Block) -> ail
     # remove jumps in the middle of nodes when merging
     if new_node.statements and isinstance(new_node.statements[-1], ailment.Stmt.Jump):
         new_node.statements = new_node.statements[:-1]
-    new_node.statements += old_node.statements
+    new_node.statements = [*new_node.statements, *old_node.statements]
     if new_node.original_size is not None and old_node.original_size is not None:
         new_node.original_size += old_node.original_size
 

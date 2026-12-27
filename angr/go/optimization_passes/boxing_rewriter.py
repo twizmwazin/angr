@@ -1073,11 +1073,12 @@ class _BoxingRewriter:
 
     def walk(self, block: Block):
         self._block = block
-        for stmt_idx, stmt in enumerate(list(block.statements)):
+        for stmt_idx, stmt in enumerate(block.statements):
             self._stmt = stmt
             new_stmt = self._rewrite_stmt(stmt)
             if new_stmt is not None and new_stmt is not stmt:
-                block.statements[stmt_idx] = new_stmt
+                # write each statement at once: rewriting a later one looks up definitions in the block
+                block.statements = [*block.statements[:stmt_idx], new_stmt, *block.statements[stmt_idx + 1 :]]
                 self.changed = True
 
     def _rewrite_stmt(self, stmt: Statement) -> Statement | None:

@@ -146,9 +146,9 @@ class WinStackCanarySimplifier(OptimizationPass):
 
         if found_endpoints:
             # Remove the statement that loads the stack canary from fs
-            first_block_copy = first_block.copy()
-            for stmt_idx in sorted(canary_init_stmt_ids, reverse=True):
-                first_block_copy.statements.pop(stmt_idx)
+            first_block_copy = first_block.copy(
+                statements=[stmt for i, stmt in enumerate(first_block.statements) if i not in canary_init_stmt_ids]
+            )
             self._update_block(first_block, first_block_copy)
 
             # update stack_items

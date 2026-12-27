@@ -88,7 +88,10 @@ class ReturnDeduplicator(OptimizationPass):
         if_stmt = region_head.statements[-1]
         assert isinstance(if_stmt, ConditionalJump)
         new_head = region_head.copy()
-        new_head.statements[-1] = set_conditional_jump_targets(if_stmt, super_true.addr, super_false.addr)
+        new_head.statements = [
+            *new_head.statements[:-1],
+            set_conditional_jump_targets(if_stmt, super_true.addr, super_false.addr),
+        ]
         # assures that preds still point to this block
         self._update_block(region_head, new_head)
 

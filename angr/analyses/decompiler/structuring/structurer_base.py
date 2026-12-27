@@ -355,29 +355,35 @@ class StructurerBase(Analysis):
                             and jump_stmt.true_target.value == next_node.addr
                         ):
                             # remove the true target
-                            this_node.statements[-1] = ailment.Stmt.ConditionalJump(
-                                jump_stmt.idx,
-                                ailment.Expr.UnaryOp(
-                                    ail_manager.next_atom(), ailment.Expr.UnaryOpKind.Not, jump_stmt.condition
+                            this_node.statements = [
+                                *this_node.statements[:-1],
+                                ailment.Stmt.ConditionalJump(
+                                    jump_stmt.idx,
+                                    ailment.Expr.UnaryOp(
+                                        ail_manager.next_atom(), ailment.Expr.UnaryOpKind.Not, jump_stmt.condition
+                                    ),
+                                    jump_stmt.false_target,
+                                    None,
+                                    true_target_idx=jump_stmt.false_target_idx,
+                                    **jump_stmt.tags,
                                 ),
-                                jump_stmt.false_target,
-                                None,
-                                true_target_idx=jump_stmt.false_target_idx,
-                                **jump_stmt.tags,
-                            )
+                            ]
                         elif (
                             isinstance(jump_stmt.false_target, ailment.Expr.Const)
                             and jump_stmt.false_target.value == next_node.addr
                         ):
                             # remove the false target
-                            this_node.statements[-1] = ailment.Stmt.ConditionalJump(
-                                jump_stmt.idx,
-                                jump_stmt.condition,
-                                jump_stmt.true_target,
-                                None,
-                                true_target_idx=jump_stmt.true_target_idx,
-                                **jump_stmt.tags,
-                            )
+                            this_node.statements = [
+                                *this_node.statements[:-1],
+                                ailment.Stmt.ConditionalJump(
+                                    jump_stmt.idx,
+                                    jump_stmt.condition,
+                                    jump_stmt.true_target,
+                                    None,
+                                    true_target_idx=jump_stmt.true_target_idx,
+                                    **jump_stmt.tags,
+                                ),
+                            ]
 
             return walker._handle_Sequence(node, **kwargs)
 
@@ -421,29 +427,35 @@ class StructurerBase(Analysis):
                             and jump_stmt.true_target.value == next_node.addr
                         ):
                             # remove the true target
-                            this_node.statements[-1] = ailment.Stmt.ConditionalJump(
-                                jump_stmt.idx,
-                                ailment.Expr.UnaryOp(
-                                    ail_manager.next_atom(), ailment.Expr.UnaryOpKind.Not, jump_stmt.condition
+                            this_node.statements = [
+                                *this_node.statements[:-1],
+                                ailment.Stmt.ConditionalJump(
+                                    jump_stmt.idx,
+                                    ailment.Expr.UnaryOp(
+                                        ail_manager.next_atom(), ailment.Expr.UnaryOpKind.Not, jump_stmt.condition
+                                    ),
+                                    jump_stmt.false_target,
+                                    None,
+                                    true_target_idx=jump_stmt.false_target_idx,
+                                    **jump_stmt.tags,
                                 ),
-                                jump_stmt.false_target,
-                                None,
-                                true_target_idx=jump_stmt.false_target_idx,
-                                **jump_stmt.tags,
-                            )
+                            ]
                         elif (
                             isinstance(jump_stmt.false_target, ailment.Expr.Const)
                             and jump_stmt.false_target.value == next_node.addr
                         ):
                             # remove the false target
-                            this_node.statements[-1] = ailment.Stmt.ConditionalJump(
-                                jump_stmt.idx,
-                                jump_stmt.condition,
-                                jump_stmt.true_target,
-                                None,
-                                true_target_idx=jump_stmt.false_target_idx,
-                                **jump_stmt.tags,
-                            )
+                            this_node.statements = [
+                                *this_node.statements[:-1],
+                                ailment.Stmt.ConditionalJump(
+                                    jump_stmt.idx,
+                                    jump_stmt.condition,
+                                    jump_stmt.true_target,
+                                    None,
+                                    true_target_idx=jump_stmt.false_target_idx,
+                                    **jump_stmt.tags,
+                                ),
+                            ]
 
             return walker._handle_MultiNode(node, **kwargs)
 
@@ -1093,7 +1105,7 @@ class StructurerBase(Analysis):
                         true_target_idx=last_stmt.false_target_idx,
                         **last_stmt.tags,
                     )
-                    last_node.statements[-1] = new_stmt
+                    last_node.statements = [*last_node.statements[:-1], new_stmt]
                 elif (
                     isinstance(last_stmt.false_target, ailment.Expr.Const)
                     and last_stmt.false_target.value == node_1.addr
@@ -1106,7 +1118,7 @@ class StructurerBase(Analysis):
                         true_target_idx=last_stmt.true_target_idx,
                         **last_stmt.tags,
                     )
-                    last_node.statements[-1] = new_stmt
+                    last_node.statements = [*last_node.statements[:-1], new_stmt]
 
         if isinstance(node_0, SequenceNode):
             if isinstance(node_1, SequenceNode):

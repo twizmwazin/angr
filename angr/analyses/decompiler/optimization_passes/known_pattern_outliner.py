@@ -185,7 +185,7 @@ class KnownPatternOutliner(OptimizationPass):
             replaced, new_user = user.replace(use, stmt.src)
             if not replaced:
                 continue
-            succ.statements[user_idx] = new_user
+            succ.statements = [*succ.statements[:user_idx], new_user, *succ.statements[user_idx + 1 :]]
             block.statements = block.statements[:-1]
 
     @staticmethod

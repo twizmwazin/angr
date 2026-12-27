@@ -443,7 +443,7 @@ class ConstPropOptReverter(OptimizationPass):
                 )
             else:
                 continue
-            blk.statements[i] = new_stmt
+            blk.statements = [*blk.statements[:i], new_stmt, *blk.statements[i + 1 :]]
             return
 
     @staticmethod

@@ -210,7 +210,11 @@ class GoStdlibFolder(OptimizationPass, CFGTransformationMixin):
                 if len(matched) != 3:
                     continue
                 new_call = self._call(stmt.src.idx, "container/list.New", [], "*" + _LIST, stmt.src.tags)
-                block.statements[i] = Assignment(stmt.idx, stmt.dst, new_call, **stmt.tags)
+                block.statements = [
+                    *block.statements[:i],
+                    Assignment(stmt.idx, stmt.dst, new_call, **stmt.tags),
+                    *block.statements[i + 1 :],
+                ]
                 self._remove_stmts(list(matched.values()))
                 changed = True
         return changed
@@ -336,7 +340,11 @@ class GoStdlibFolder(OptimizationPass, CFGTransformationMixin):
             return False
         cond_block, init_path, lst = lazy
         call = self._call(alloc.src.idx, name, [lst, value], "*" + _ELEMENT, alloc.src.tags)
-        block.statements[i] = Assignment(alloc.idx, alloc.dst, call, **alloc.tags)
+        block.statements = [
+            *block.statements[:i],
+            Assignment(alloc.idx, alloc.dst, call, **alloc.tags),
+            *block.statements[i + 1 :],
+        ]
         self._remove_stmts(list(roles.values()))
         if at_def is not None:
             # at = l.root.prev is read by the call itself now
@@ -447,7 +455,11 @@ class GoStdlibFolder(OptimizationPass, CFGTransformationMixin):
                     and counts[st.dst.varid] <= 1
                 ):
                     tags = {**st.tags, **{t: v for t, v in st.src.tags.items() if t.startswith("go_")}}
-                    b.statements[k] = SideEffectStatement(st.idx, st.src, **tags)
+                    b.statements = [
+                        *b.statements[:k],
+                        SideEffectStatement(st.idx, st.src, **tags),
+                        *b.statements[k + 1 :],
+                    ]
 
     #
     # Element.Next / Element.Prev
