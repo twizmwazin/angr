@@ -1,7 +1,122 @@
+use std::mem::discriminant;
+
+use clarirs_num::BitVecError;
 use num_bigint::{BigInt, BigUint};
 use num_traits::{Num, One, ToPrimitive, Zero};
 
 use crate::{algorithms::simplify::SimplifyError, prelude::*};
+
+enum Dedup {
+    Keep,
+    /// `x op x = x` and `x op ¬x = absorber`
+    Idempotent,
+    /// `x op x = identity`
+    Cancel,
+}
+
+struct NaryOp {
+    fold: fn(BitVec, BitVec) -> Result<BitVec, BitVecError>,
+    identity: BitVec,
+    is_identity: fn(&BitVec) -> bool,
+    absorber: Option<BitVec>,
+    dedup: Dedup,
+}
+
+/// Flattens nested applications of the same op, folds the constants into one trailing
+/// argument and applies `op`'s identity, absorber and dedup rules. `rebuild` receives the
+/// remaining two or more arguments and whether they differ from the simplified children.
+fn simplify_nary<'c>(
+    state: &super::SimplifyState<'c>,
+    op: NaryOp,
+    rebuild: impl FnOnce(Vec<AstRef<'c>>, bool) -> Result<AstRef<'c>, SimplifyError<'c>>,
+) -> Result<AstRef<'c>, SimplifyError<'c>> {
+    let ctx = state.expr.context();
+    let simplified = state.get_all_simplified()?;
+
+    let mut constant: Option<BitVec> = None;
+    let mut sym_args: Vec<AstRef<'c>> = Vec::new();
+    for arg in &simplified {
+        let nested = discriminant(arg.op()) == discriminant(state.expr.op());
+        let flattened = if nested {
+            arg.child_iter().cloned().collect()
+        } else {
+            vec![arg.clone()]
+        };
+        for arg in flattened {
+            match arg.op() {
+                AstOp::BVV(v) => {
+                    constant = Some(match constant {
+                        Some(acc) => (op.fold)(acc, v.clone())?,
+                        None => v.clone(),
+                    });
+                }
+                _ => sym_args.push(arg),
+            }
+        }
+    }
+
+    let mut complementary = false;
+    match op.dedup {
+        Dedup::Keep => {}
+        Dedup::Idempotent => {
+            let mut seen = ahash::AHashSet::with_capacity(sym_args.len());
+            sym_args.retain(|arg| seen.insert(arg.hash()));
+            complementary = sym_args
+                .iter()
+                .any(|arg| matches!(arg.op(), AstOp::Not(inner) if seen.contains(&inner.hash())));
+        }
+        Dedup::Cancel => {
+            let mut counts: ahash::AHashMap<u64, usize> =
+                ahash::AHashMap::with_capacity(sym_args.len());
+            for arg in &sym_args {
+                *counts.entry(arg.hash()).or_insert(0) += 1;
+            }
+            let mut seen = ahash::AHashSet::with_capacity(sym_args.len());
+            sym_args.retain(|arg| counts[&arg.hash()] % 2 == 1 && seen.insert(arg.hash()));
+        }
+    }
+
+    if let Some(absorber) = op.absorber
+        && (complementary || constant.as_ref() == Some(&absorber))
+    {
+        return Ok(ctx.bvv(absorber)?);
+    }
+    if let Some(constant) = constant
+        && !(op.is_identity)(&constant)
+    {
+        sym_args.push(ctx.bvv(constant)?);
+    }
+
+    let changed = sym_args.len() != simplified.len()
+        || sym_args
+            .iter()
+            .zip(simplified.iter())
+            .any(|(a, b)| a.hash() != b.hash());
+
+    match sym_args.len() {
+        0 => Ok(ctx.bvv(op.identity)?),
+        1 => Ok(sym_args.pop().unwrap()),
+        _ => rebuild(sym_args, changed),
+    }
+}
+
+fn distribute_over_concat<'c>(
+    ctx: &'c Context<'c>,
+    const_val: &BitVec,
+    concat_args: &[AstRef<'c>],
+    op: impl Fn(AstRef<'c>, &AstRef<'c>) -> Result<AstRef<'c>, ClarirsError>,
+) -> Result<AstRef<'c>, ClarirsError> {
+    let mut parts = Vec::with_capacity(concat_args.len());
+    let mut offset = 0u32;
+    for arg in concat_args.iter().rev() {
+        let arg_size = arg.size();
+        let const_part = const_val.extract(offset, offset + arg_size - 1)?;
+        parts.push(op(ctx.bvv(const_part)?, arg)?);
+        offset += arg_size;
+    }
+    parts.reverse();
+    ctx.concat(parts)
+}
 
 pub(crate) fn simplify_bv<'c>(
     state: &mut super::SimplifyState<'c>,
@@ -9,6 +124,7 @@ pub(crate) fn simplify_bv<'c>(
 ) -> Result<AstRef<'c>, SimplifyError<'c>> {
     let ctx = state.expr.context();
     let bv_expr = state.expr.clone();
+    let size = bv_expr.size();
 
     match bv_expr.op() {
         AstOp::BVS(..) | AstOp::BVV(..) => Ok(bv_expr),
@@ -19,107 +135,27 @@ pub(crate) fn simplify_bv<'c>(
                 _ => Ok(ctx.not(inner)?),
             }
         }
-        AstOp::And(_) => {
-            // Simplify all children in one batch to avoid quadratic re-runs.
-            let simplified = state.get_all_simplified()?;
-
-            let size = simplified[0].size();
-
-            // Flatten nested Ands, fold constants, remove identities, detect absorber
-            let mut bvv_acc: Option<BitVec> = None;
-            let mut sym_args: Vec<AstRef<'c>> = Vec::new();
-
-            for arg in &simplified {
-                match arg.op() {
-                    AstOp::And(inner_args) => {
-                        for inner in inner_args {
-                            match inner.op() {
-                                AstOp::BVV(v) if v.is_zero() => {
-                                    return Ok(ctx.bvv(BitVec::zeros(size))?);
-                                }
-                                AstOp::BVV(v) if v.is_all_ones() => {}
-                                AstOp::BVV(v) => {
-                                    bvv_acc = Some(match bvv_acc {
-                                        Some(acc) => (acc & v.clone())?,
-                                        None => v.clone(),
-                                    });
-                                }
-                                _ => sym_args.push(inner.clone()),
-                            }
-                        }
-                    }
-                    AstOp::BVV(v) if v.is_zero() => {
-                        return Ok(ctx.bvv(BitVec::zeros(size))?);
-                    }
-                    AstOp::BVV(v) if v.is_all_ones() => {}
-                    AstOp::BVV(v) => {
-                        bvv_acc = Some(match bvv_acc {
-                            Some(acc) => (acc & v.clone())?,
-                            None => v.clone(),
-                        });
-                    }
-                    _ => sym_args.push(arg.clone()),
-                }
-            }
-
-            // Deduplicate (And is idempotent: x & x = x)
-            {
-                let mut seen = ahash::AHashSet::with_capacity(sym_args.len());
-                sym_args.retain(|arg| seen.insert(arg.hash()));
-            }
-
-            // Check for x & ¬x = 0 using a hash set for O(n) lookup
-            {
-                let hashes: ahash::AHashSet<u64> = sym_args.iter().map(|a| a.hash()).collect();
-                for arg in &sym_args {
-                    if let AstOp::Not(inner) = arg.op()
-                        && hashes.contains(&inner.hash())
-                    {
-                        return Ok(ctx.bvv(BitVec::zeros(size))?);
-                    }
-                }
-            }
-
-            // Check folded BVV for absorber/identity
-            if let Some(ref bvv) = bvv_acc {
-                if bvv.is_zero() {
-                    return Ok(ctx.bvv(BitVec::zeros(size))?);
-                }
-                if !bvv.is_all_ones() {
-                    sym_args.push(ctx.bvv(bvv.clone())?);
-                }
-            }
-
-            // Check if anything changed
-            let changed = sym_args.len() != simplified.len()
-                || sym_args
-                    .iter()
-                    .zip(simplified.iter())
-                    .any(|(a, b)| a.hash() != b.hash());
-
-            match sym_args.len() {
-                0 => Ok(ctx.bvv(BitVec::from((
-                    (BigUint::one() << size) - BigUint::one(),
-                    size,
-                )))?),
-                1 => Ok(sym_args.into_iter().next().unwrap()),
-                2 => {
-                    let (a, b) = (&sym_args[0], &sym_args[1]);
+        AstOp::And(_) => simplify_nary(
+            state,
+            NaryOp {
+                fold: |a, b| a & b,
+                identity: BitVec::ones(size),
+                is_identity: BitVec::is_all_ones,
+                absorber: Some(BitVec::zeros(size)),
+                dedup: Dedup::Idempotent,
+            },
+            |sym_args, changed| {
+                if let [a, b] = sym_args.as_slice() {
                     match (a.op(), b.op()) {
                         // Distribute AND over CONCAT when one operand is constant
                         (AstOp::BVV(const_val), AstOp::Concat(concat_args))
                         | (AstOp::Concat(concat_args), AstOp::BVV(const_val)) => {
-                            let mut parts = Vec::with_capacity(concat_args.len());
-                            let mut offset = 0u32;
-                            for arg in concat_args.iter().rev() {
-                                let arg_size = arg.size();
-                                let const_part =
-                                    const_val.extract(offset, offset + arg_size - 1)?;
-                                parts.push(ctx.and2(&ctx.bvv(const_part)?, arg)?);
-                                offset += arg_size;
-                            }
-                            parts.reverse();
-                            state.rerun(ctx.concat(parts)?)
+                            return state.rerun(distribute_over_concat(
+                                ctx,
+                                const_val,
+                                concat_args,
+                                |c, arg| ctx.and2(c, arg),
+                            )?);
                         }
 
                         // Distribute AND over zero-extend when one operand is constant
@@ -129,7 +165,7 @@ pub(crate) fn simplify_bv<'c>(
                             let const_inner = const_val.extract(0, inner_size - 1)?;
                             let inner_and = ctx.and2(&ctx.bvv(const_inner)?, inner)?;
                             let zero_extended = ctx.zero_ext(&inner_and, *ext_size)?;
-                            state.rerun(zero_extended)
+                            return state.rerun(zero_extended);
                         }
 
                         // rotate_shift_mask: ((A << a) | (A >> (N - a))) & mask
@@ -137,322 +173,110 @@ pub(crate) fn simplify_bv<'c>(
                         | (AstOp::BVV(mask_val), AstOp::Or(or_args))
                             if or_args.len() == 2 =>
                         {
-                            let (or_lhs, or_rhs) = (&or_args[0], &or_args[1]);
-                            match (or_lhs.op(), or_rhs.op()) {
-                                (
-                                    AstOp::ShL(shl_inner, shl_amt),
-                                    AstOp::LShR(lshr_inner, lshr_amt),
-                                )
-                                | (
-                                    AstOp::LShR(lshr_inner, lshr_amt),
-                                    AstOp::ShL(shl_inner, shl_amt),
-                                ) if shl_inner.hash() == lshr_inner.hash() => {
-                                    if let (AstOp::BVV(shl_val), AstOp::BVV(lshr_val)) =
-                                        (shl_amt.op(), lshr_amt.op())
-                                    {
-                                        if let (Some(lshift), Some(rshift)) =
-                                            (shl_val.to_u64(), lshr_val.to_u64())
-                                        {
-                                            let bitwidth = a.size() as u64;
-                                            if lshift.checked_add(rshift) == Some(bitwidth)
-                                                && (bitwidth == 32 || bitwidth == 64)
-                                            {
-                                                let mask_big = mask_val.to_biguint();
-                                                let full_mask = if bitwidth == 64 {
-                                                    BigUint::from(u64::MAX)
-                                                } else {
-                                                    BigUint::from(u32::MAX)
-                                                };
-                                                let unrotated = ((&mask_big >> lshift as usize)
-                                                    | ((&mask_big << rshift as usize)
-                                                        & &full_mask))
-                                                    & &full_mask;
+                            let bitwidth = size as u64;
+                            if let (
+                                AstOp::ShL(shl_inner, shl_amt),
+                                AstOp::LShR(lshr_inner, lshr_amt),
+                            )
+                            | (
+                                AstOp::LShR(lshr_inner, lshr_amt),
+                                AstOp::ShL(shl_inner, shl_amt),
+                            ) = (or_args[0].op(), or_args[1].op())
+                                && shl_inner.hash() == lshr_inner.hash()
+                                && let (AstOp::BVV(shl_val), AstOp::BVV(lshr_val)) =
+                                    (shl_amt.op(), lshr_amt.op())
+                                && let (Some(lshift), Some(rshift)) =
+                                    (shl_val.to_u64(), lshr_val.to_u64())
+                                && lshift.checked_add(rshift) == Some(bitwidth)
+                                && (bitwidth == 32 || bitwidth == 64)
+                            {
+                                let mask_big = mask_val.to_biguint();
+                                let full_mask = if bitwidth == 64 {
+                                    BigUint::from(u64::MAX)
+                                } else {
+                                    BigUint::from(u32::MAX)
+                                };
+                                let unrotated = ((&mask_big >> lshift as usize)
+                                    | ((&mask_big << rshift as usize) & &full_mask))
+                                    & &full_mask;
 
-                                                let unrotated_bvv = ctx.bvv(BitVec::from((
-                                                    unrotated,
-                                                    bitwidth as u32,
-                                                )))?;
-                                                let masked_a =
-                                                    ctx.and2(shl_inner.clone(), unrotated_bvv)?;
-                                                let new_shl =
-                                                    ctx.shl(&masked_a, shl_amt.clone())?;
-                                                let new_lshr =
-                                                    ctx.lshr(&masked_a, lshr_amt.clone())?;
-                                                let result = ctx.or2(new_shl, new_lshr)?;
-                                                state.rerun(result)
-                                            } else if changed {
-                                                state.rerun(ctx.and(sym_args)?)
-                                            } else {
-                                                Ok(ctx.and(sym_args)?)
-                                            }
-                                        } else if changed {
-                                            state.rerun(ctx.and(sym_args)?)
-                                        } else {
-                                            Ok(ctx.and(sym_args)?)
-                                        }
-                                    } else if changed {
-                                        state.rerun(ctx.and(sym_args)?)
-                                    } else {
-                                        Ok(ctx.and(sym_args)?)
-                                    }
-                                }
-                                _ => {
-                                    if changed {
-                                        state.rerun(ctx.and(sym_args)?)
-                                    } else {
-                                        Ok(ctx.and(sym_args)?)
-                                    }
-                                }
+                                let unrotated_bvv = ctx.bvv(BitVec::from((unrotated, size)))?;
+                                let masked_a = ctx.and2(shl_inner.clone(), unrotated_bvv)?;
+                                let new_shl = ctx.shl(&masked_a, shl_amt.clone())?;
+                                let new_lshr = ctx.lshr(&masked_a, lshr_amt.clone())?;
+                                return state.rerun(ctx.or2(new_shl, new_lshr)?);
                             }
                         }
 
-                        _ => {
-                            if changed {
-                                state.rerun(ctx.and(sym_args)?)
-                            } else {
-                                Ok(ctx.and(sym_args)?)
-                            }
-                        }
+                        _ => {}
                     }
                 }
-                _ => {
-                    if changed {
-                        state.rerun(ctx.and(sym_args)?)
-                    } else {
-                        Ok(ctx.and(sym_args)?)
-                    }
-                }
-            }
-        }
-        AstOp::Or(_) => {
-            // Simplify all children in one batch to avoid quadratic re-runs.
-            let simplified = state.get_all_simplified()?;
-
-            let size = simplified[0].size();
-            let all_ones = BitVec::from(((BigUint::one() << size) - BigUint::one(), size));
-
-            // Flatten nested Ors, fold constants, remove identities, detect absorber
-            let mut bvv_acc: Option<BitVec> = None;
-            let mut sym_args: Vec<AstRef<'c>> = Vec::new();
-
-            for arg in &simplified {
-                match arg.op() {
-                    AstOp::Or(inner_args) => {
-                        for inner in inner_args {
-                            match inner.op() {
-                                AstOp::BVV(v) if v.is_all_ones() => {
-                                    return Ok(ctx.bvv(all_ones)?);
-                                }
-                                AstOp::BVV(v) if v.is_zero() => {}
-                                AstOp::BVV(v) => {
-                                    bvv_acc = Some(match bvv_acc {
-                                        Some(acc) => (acc | v.clone())?,
-                                        None => v.clone(),
-                                    });
-                                }
-                                _ => sym_args.push(inner.clone()),
-                            }
-                        }
-                    }
-                    AstOp::BVV(v) if v.is_all_ones() => {
-                        return Ok(ctx.bvv(all_ones)?);
-                    }
-                    AstOp::BVV(v) if v.is_zero() => {}
-                    AstOp::BVV(v) => {
-                        bvv_acc = Some(match bvv_acc {
-                            Some(acc) => (acc | v.clone())?,
-                            None => v.clone(),
-                        });
-                    }
-                    _ => sym_args.push(arg.clone()),
-                }
-            }
-
-            // Deduplicate (Or is idempotent: x | x = x)
-            {
-                let mut seen = ahash::AHashSet::with_capacity(sym_args.len());
-                sym_args.retain(|arg| seen.insert(arg.hash()));
-            }
-
-            // Check for x | ¬x = all-ones using a hash set for O(n) lookup
-            {
-                let hashes: ahash::AHashSet<u64> = sym_args.iter().map(|a| a.hash()).collect();
-                for arg in &sym_args {
-                    if let AstOp::Not(inner) = arg.op()
-                        && hashes.contains(&inner.hash())
-                    {
-                        return Ok(ctx.bvv(all_ones)?);
-                    }
-                }
-            }
-
-            // Check folded BVV for absorber/identity
-            if let Some(ref bvv) = bvv_acc {
-                if bvv.is_all_ones() {
-                    return Ok(ctx.bvv(all_ones)?);
-                }
-                if !bvv.is_zero() {
-                    sym_args.push(ctx.bvv(bvv.clone())?);
-                }
-            }
-
-            let changed = sym_args.len() != simplified.len()
-                || sym_args
-                    .iter()
-                    .zip(simplified.iter())
-                    .any(|(a, b)| a.hash() != b.hash());
-
-            match sym_args.len() {
-                0 => Ok(ctx.bvv(BitVec::zeros(size))?),
-                1 => Ok(sym_args.into_iter().next().unwrap()),
-                2 => {
-                    let (a, b) = (&sym_args[0], &sym_args[1]);
+                let ast = ctx.and(sym_args)?;
+                if changed { state.rerun(ast) } else { Ok(ast) }
+            },
+        ),
+        AstOp::Or(_) => simplify_nary(
+            state,
+            NaryOp {
+                fold: |a, b| a | b,
+                identity: BitVec::zeros(size),
+                is_identity: BitVec::is_zero,
+                absorber: Some(BitVec::ones(size)),
+                dedup: Dedup::Idempotent,
+            },
+            |sym_args, changed| {
+                if let [a, b] = sym_args.as_slice() {
                     match (a.op(), b.op()) {
                         // Distribute OR over CONCAT when one operand is constant
                         (AstOp::BVV(const_val), AstOp::Concat(concat_args))
                         | (AstOp::Concat(concat_args), AstOp::BVV(const_val)) => {
-                            let mut parts = Vec::with_capacity(concat_args.len());
-                            let mut offset = 0u32;
-                            for arg in concat_args.iter().rev() {
-                                let arg_size = arg.size();
-                                let const_part =
-                                    const_val.extract(offset, offset + arg_size - 1)?;
-                                parts.push(ctx.or2(&ctx.bvv(const_part)?, arg)?);
-                                offset += arg_size;
-                            }
-                            parts.reverse();
-                            state.rerun(ctx.concat(parts)?)
+                            return state.rerun(distribute_over_concat(
+                                ctx,
+                                const_val,
+                                concat_args,
+                                |c, arg| ctx.or2(c, arg),
+                            )?);
                         }
-                        _ => {
-                            if changed {
-                                state.rerun(ctx.or(sym_args)?)
-                            } else {
-                                Ok(ctx.or(sym_args)?)
-                            }
-                        }
+                        _ => {}
                     }
                 }
-                _ => {
-                    if changed {
-                        state.rerun(ctx.or(sym_args)?)
-                    } else {
-                        Ok(ctx.or(sym_args)?)
-                    }
-                }
-            }
-        }
-        AstOp::Xor(_) => {
-            // Simplify all children in one batch to avoid quadratic re-runs.
-            let simplified = state.get_all_simplified()?;
-
-            let size = simplified[0].size();
-
-            // Flatten nested Xors, fold constants, remove identities
-            let mut bvv_acc: Option<BitVec> = None;
-            let mut sym_args: Vec<AstRef<'c>> = Vec::new();
-
-            for arg in &simplified {
-                match arg.op() {
-                    AstOp::Xor(inner_args) => {
-                        for inner in inner_args {
-                            match inner.op() {
-                                AstOp::BVV(v) if v.is_zero() => {}
-                                AstOp::BVV(v) => {
-                                    bvv_acc = Some(match bvv_acc {
-                                        Some(acc) => (acc ^ v.clone())?,
-                                        None => v.clone(),
-                                    });
-                                }
-                                _ => sym_args.push(inner.clone()),
-                            }
-                        }
-                    }
-                    AstOp::BVV(v) if v.is_zero() => {}
-                    AstOp::BVV(v) => {
-                        bvv_acc = Some(match bvv_acc {
-                            Some(acc) => (acc ^ v.clone())?,
-                            None => v.clone(),
-                        });
-                    }
-                    _ => sym_args.push(arg.clone()),
-                }
-            }
-
-            // Cancel pairs: x ^ x = 0
-            // Count occurrences by hash; odd count means the term survives
-            {
-                let mut counts: ahash::AHashMap<u64, usize> =
-                    ahash::AHashMap::with_capacity(sym_args.len());
-                for arg in &sym_args {
-                    *counts.entry(arg.hash()).or_insert(0) += 1;
-                }
-                let mut seen = ahash::AHashSet::with_capacity(sym_args.len());
-                sym_args.retain(|arg| {
-                    let h = arg.hash();
-                    let count = counts.get(&h).copied().unwrap_or(0);
-                    // Keep only one copy if odd count, none if even
-                    if count % 2 == 1 {
-                        seen.insert(h) // true on first insert, false on duplicates
-                    } else {
-                        false
-                    }
-                });
-            }
-
-            // Check folded BVV
-            if let Some(ref bvv) = bvv_acc
-                && !bvv.is_zero()
-            {
-                sym_args.push(ctx.bvv(bvv.clone())?);
-            }
-
-            let changed = sym_args.len() != simplified.len()
-                || sym_args
-                    .iter()
-                    .zip(simplified.iter())
-                    .any(|(a, b)| a.hash() != b.hash());
-
-            match sym_args.len() {
-                0 => Ok(ctx.bvv(BitVec::zeros(size))?),
-                1 => Ok(sym_args.into_iter().next().unwrap()),
-                2 => {
-                    let (a, b) = (&sym_args[0], &sym_args[1]);
+                let ast = ctx.or(sym_args)?;
+                if changed { state.rerun(ast) } else { Ok(ast) }
+            },
+        ),
+        AstOp::Xor(_) => simplify_nary(
+            state,
+            NaryOp {
+                fold: |a, b| a ^ b,
+                identity: BitVec::zeros(size),
+                is_identity: BitVec::is_zero,
+                absorber: None,
+                dedup: Dedup::Cancel,
+            },
+            |sym_args, changed| {
+                if let [a, b] = sym_args.as_slice() {
                     match (a.op(), b.op()) {
                         // ¬a ^ ¬b = a ^ b
-                        (AstOp::Not(lhs), AstOp::Not(rhs)) => state.rerun(ctx.xor2(lhs, rhs)?),
+                        (AstOp::Not(lhs), AstOp::Not(rhs)) => {
+                            return state.rerun(ctx.xor2(lhs, rhs)?);
+                        }
                         // Distribute XOR over CONCAT when one operand is constant
                         (AstOp::BVV(const_val), AstOp::Concat(concat_args))
                         | (AstOp::Concat(concat_args), AstOp::BVV(const_val)) => {
-                            let mut parts = Vec::with_capacity(concat_args.len());
-                            let mut offset = 0u32;
-                            for arg in concat_args.iter().rev() {
-                                let arg_size = arg.size();
-                                let const_part =
-                                    const_val.extract(offset, offset + arg_size - 1)?;
-                                parts.push(ctx.xor2(&ctx.bvv(const_part)?, arg)?);
-                                offset += arg_size;
-                            }
-                            parts.reverse();
-                            state.rerun(ctx.concat(parts)?)
+                            return state.rerun(distribute_over_concat(
+                                ctx,
+                                const_val,
+                                concat_args,
+                                |c, arg| ctx.xor2(c, arg),
+                            )?);
                         }
-                        _ => {
-                            if changed {
-                                state.rerun(ctx.xor(sym_args)?)
-                            } else {
-                                Ok(ctx.xor(sym_args)?)
-                            }
-                        }
+                        _ => {}
                     }
                 }
-                _ => {
-                    if changed {
-                        state.rerun(ctx.xor(sym_args)?)
-                    } else {
-                        Ok(ctx.xor(sym_args)?)
-                    }
-                }
-            }
-        }
+                let ast = ctx.xor(sym_args)?;
+                if changed { state.rerun(ast) } else { Ok(ast) }
+            },
+        ),
         AstOp::Neg(..) => {
             let inner = state.get_child_simplified(0)?;
             match inner.op() {
@@ -462,114 +286,66 @@ pub(crate) fn simplify_bv<'c>(
                 _ => Ok(ctx.neg(inner)?),
             }
         }
-        AstOp::Add(_) => {
-            // Simplify all children in one batch to avoid quadratic re-runs.
-            let simplified = state.get_all_simplified()?;
-
-            let size = simplified[0].size();
-
-            // Flatten nested Adds, fold constants, remove identities
-            let mut bvv_acc: Option<BitVec> = None;
-            let mut sym_args: Vec<AstRef<'c>> = Vec::new();
-
-            for arg in &simplified {
-                match arg.op() {
-                    AstOp::Add(inner_args) => {
-                        for inner in inner_args {
-                            match inner.op() {
-                                AstOp::BVV(v) if v.is_zero() => {}
-                                AstOp::BVV(v) => {
-                                    bvv_acc = Some(match bvv_acc {
-                                        Some(acc) => (acc + v.clone())?,
-                                        None => v.clone(),
-                                    });
-                                }
-                                _ => sym_args.push(inner.clone()),
+        AstOp::Add(_) => simplify_nary(
+            state,
+            NaryOp {
+                fold: |a, b| a + b,
+                identity: BitVec::zeros(size),
+                is_identity: BitVec::is_zero,
+                absorber: None,
+                dedup: Dedup::Keep,
+            },
+            |mut sym_args, changed| {
+                if let [a, b] = sym_args.as_slice() {
+                    match (a.op(), b.op()) {
+                        // v + (bvv - other) => (v + bvv) - other
+                        (AstOp::BVV(v), AstOp::Sub(bvv, other))
+                        | (AstOp::Sub(bvv, other), AstOp::BVV(v))
+                            if matches!(bvv.op(), AstOp::BVV(_)) =>
+                        {
+                            if let AstOp::BVV(bvv_value) = bvv.op() {
+                                let combined_value = (v.clone() + bvv_value.clone())?;
+                                let combined_bvv = ctx.bvv(combined_value)?;
+                                return state.rerun(ctx.sub(combined_bvv, other.clone())?);
                             }
+                            unreachable!()
                         }
-                    }
-                    AstOp::BVV(v) if v.is_zero() => {}
-                    AstOp::BVV(v) => {
-                        bvv_acc = Some(match bvv_acc {
-                            Some(acc) => (acc + v.clone())?,
-                            None => v.clone(),
-                        });
-                    }
-                    _ => sym_args.push(arg.clone()),
-                }
-            }
-
-            // Check folded BVV
-            if let Some(ref bvv) = bvv_acc
-                && !bvv.is_zero()
-            {
-                sym_args.push(ctx.bvv(bvv.clone())?);
-            }
-
-            let changed = sym_args.len() != simplified.len()
-                || sym_args
-                    .iter()
-                    .zip(simplified.iter())
-                    .any(|(a, b)| a.hash() != b.hash());
-
-            if let [a, b] = sym_args.as_slice() {
-                match (a.op(), b.op()) {
-                    // v + (bvv - other) => (v + bvv) - other
-                    (AstOp::BVV(v), AstOp::Sub(bvv, other))
-                    | (AstOp::Sub(bvv, other), AstOp::BVV(v))
-                        if matches!(bvv.op(), AstOp::BVV(_)) =>
-                    {
-                        if let AstOp::BVV(bvv_value) = bvv.op() {
-                            let combined_value = (v.clone() + bvv_value.clone())?;
-                            let combined_bvv = ctx.bvv(combined_value)?;
-                            return state.rerun(ctx.sub(combined_bvv, other.clone())?);
+                        (AstOp::BVV(v), AstOp::Sub(other, bvv))
+                        | (AstOp::Sub(other, bvv), AstOp::BVV(v))
+                            if matches!(bvv.op(), AstOp::BVV(_)) =>
+                        {
+                            if let AstOp::BVV(bvv_value) = bvv.op() {
+                                let combined_value = (v.clone() - bvv_value.clone())?;
+                                let combined_bvv = ctx.bvv(combined_value)?;
+                                return state.rerun(ctx.add(other.clone(), combined_bvv)?);
+                            }
+                            unreachable!()
                         }
-                        unreachable!()
-                    }
-                    (AstOp::BVV(v), AstOp::Sub(other, bvv))
-                    | (AstOp::Sub(other, bvv), AstOp::BVV(v))
-                        if matches!(bvv.op(), AstOp::BVV(_)) =>
-                    {
-                        if let AstOp::BVV(bvv_value) = bvv.op() {
-                            let combined_value = (v.clone() - bvv_value.clone())?;
-                            let combined_bvv = ctx.bvv(combined_value)?;
-                            return state.rerun(ctx.add(other.clone(), combined_bvv)?);
-                        }
-                        unreachable!()
-                    }
-                    _ => {}
-                }
-            }
-
-            match sym_args.len() {
-                0 => Ok(ctx.bvv(BitVec::zeros(size))?),
-                1 => Ok(sym_args.into_iter().next().unwrap()),
-                _ => {
-                    // x + c with the sign bit of c set is x - (-c), so that one value has one
-                    // form. The smallest signed value is its own negation and stays an Add.
-                    if let AstOp::BVV(c) = sym_args[sym_args.len() - 1].op()
-                        && c.len() > 1
-                        && c.sign()
-                    {
-                        let negated = -c.clone();
-                        if !negated.sign() {
-                            sym_args.pop();
-                            let sum = if sym_args.len() == 1 {
-                                sym_args.pop().unwrap()
-                            } else {
-                                ctx.add_many(sym_args)?
-                            };
-                            return state.rerun(ctx.sub(sum, ctx.bvv(negated)?)?);
-                        }
-                    }
-                    if changed {
-                        state.rerun(ctx.add_many(sym_args)?)
-                    } else {
-                        Ok(ctx.add_many(sym_args)?)
+                        _ => {}
                     }
                 }
-            }
-        }
+
+                // x + c with the sign bit of c set is x - (-c), so that one value has one
+                // form. The smallest signed value is its own negation and stays an Add.
+                if let AstOp::BVV(c) = sym_args[sym_args.len() - 1].op()
+                    && c.len() > 1
+                    && c.sign()
+                {
+                    let negated = -c.clone();
+                    if !negated.sign() {
+                        sym_args.pop();
+                        let sum = if sym_args.len() == 1 {
+                            sym_args.pop().unwrap()
+                        } else {
+                            ctx.add_many(sym_args)?
+                        };
+                        return state.rerun(ctx.sub(sum, ctx.bvv(negated)?)?);
+                    }
+                }
+                let ast = ctx.add_many(sym_args)?;
+                if changed { state.rerun(ast) } else { Ok(ast) }
+            },
+        ),
         AstOp::Sub(..) => {
             let lhs = state.get_child_simplified(0)?;
             let rhs = state.get_child_simplified(1)?;
@@ -620,77 +396,20 @@ pub(crate) fn simplify_bv<'c>(
                 _ => Ok(ctx.sub(lhs, rhs)?),
             }
         }
-        AstOp::Mul(_) => {
-            // Simplify all children in one batch to avoid quadratic re-runs.
-            let simplified = state.get_all_simplified()?;
-
-            let size = simplified[0].size();
-
-            // Flatten nested Muls, fold constants, remove identities, detect absorber
-            let mut bvv_acc: Option<BitVec> = None;
-            let mut sym_args: Vec<AstRef<'c>> = Vec::new();
-
-            for arg in &simplified {
-                match arg.op() {
-                    AstOp::Mul(inner_args) => {
-                        for inner in inner_args {
-                            match inner.op() {
-                                AstOp::BVV(v) if v.is_zero() => {
-                                    return Ok(ctx.bvv(BitVec::zeros(size))?);
-                                }
-                                AstOp::BVV(v) if v.to_u64() == Some(1) => {}
-                                AstOp::BVV(v) => {
-                                    bvv_acc = Some(match bvv_acc {
-                                        Some(acc) => (acc * v.clone())?,
-                                        None => v.clone(),
-                                    });
-                                }
-                                _ => sym_args.push(inner.clone()),
-                            }
-                        }
-                    }
-                    AstOp::BVV(v) if v.is_zero() => {
-                        return Ok(ctx.bvv(BitVec::zeros(size))?);
-                    }
-                    AstOp::BVV(v) if v.to_u64() == Some(1) => {}
-                    AstOp::BVV(v) => {
-                        bvv_acc = Some(match bvv_acc {
-                            Some(acc) => (acc * v.clone())?,
-                            None => v.clone(),
-                        });
-                    }
-                    _ => sym_args.push(arg.clone()),
-                }
-            }
-
-            // Check folded BVV
-            if let Some(ref bvv) = bvv_acc {
-                if bvv.is_zero() {
-                    return Ok(ctx.bvv(BitVec::zeros(size))?);
-                }
-                if bvv.to_u64() != Some(1) {
-                    sym_args.push(ctx.bvv(bvv.clone())?);
-                }
-            }
-
-            let changed = sym_args.len() != simplified.len()
-                || sym_args
-                    .iter()
-                    .zip(simplified.iter())
-                    .any(|(a, b)| a.hash() != b.hash());
-
-            match sym_args.len() {
-                0 => Ok(ctx.bvv(BitVec::from((1, size)))?),
-                1 => Ok(sym_args.into_iter().next().unwrap()),
-                _ => {
-                    if changed {
-                        state.rerun(ctx.mul_many(sym_args)?)
-                    } else {
-                        Ok(ctx.mul_many(sym_args)?)
-                    }
-                }
-            }
-        }
+        AstOp::Mul(_) => simplify_nary(
+            state,
+            NaryOp {
+                fold: |a, b| a * b,
+                identity: BitVec::from((1, size)),
+                is_identity: |v| v.to_u64() == Some(1),
+                absorber: Some(BitVec::zeros(size)),
+                dedup: Dedup::Keep,
+            },
+            |sym_args, changed| {
+                let ast = ctx.mul_many(sym_args)?;
+                if changed { state.rerun(ast) } else { Ok(ast) }
+            },
+        ),
         AstOp::UDiv(..) => {
             let lhs = state.get_child_simplified(0)?;
             let rhs = state.get_child_simplified(1)?;
