@@ -249,10 +249,21 @@ impl Drop for AstNode<'_> {
         // Evict this node's (now expired) interning entry so the cache doesn't
         // accumulate dead hashes and pinned allocations. `remove_if_expired`
         // verifies liveness, so a throwaway duplicate built by a racing
-        // thread leaves the live entry untouched. This body runs
-        // before `op`'s child references drop, so the cache lock is never held
-        // across the recursive child drops.
+        // thread leaves the live entry untouched. This runs before any child
+        // reference drops, so the cache lock is never held across child drops.
         self.ctx.ast_cache.remove_if_expired(self.hash);
+
+        // Children are torn down with a worklist rather than by recursion,
+        // which overflows the stack on deep ASTs.
+        let mut worklist = Vec::new();
+        let mut op = std::mem::replace(&mut self.op, AstOp::BoolV(false));
+        loop {
+            op.into_children(|child| worklist.extend(Arc::into_inner(child)));
+            let Some(mut node) = worklist.pop() else {
+                break;
+            };
+            op = std::mem::replace(&mut node.op, AstOp::BoolV(false));
+        }
     }
 }
 
@@ -318,5 +329,22 @@ mod tests {
         )?;
         assert!(k.variables().is_empty());
         Ok(())
+    }
+
+    #[test]
+    fn test_drop_deep_chain_does_not_overflow_stack() {
+        let ctx = Context::new();
+        std::thread::scope(|s| {
+            std::thread::Builder::new()
+                .stack_size(256 * 1024)
+                .spawn_scoped(s, || {
+                    let mut a = ctx.bvs("x", 8).unwrap();
+                    for _ in 0..2_000_000 {
+                        a = ctx.not(&a).unwrap();
+                    }
+                })
+                .unwrap();
+        });
+        assert_eq!(ctx.ast_cache.len(), 0);
     }
 }

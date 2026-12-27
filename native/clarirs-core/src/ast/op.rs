@@ -192,6 +192,24 @@ macro_rules! ast_op_arity {
                 }
             }
 
+            /// Consumes this operation, passing each child to `f`.
+            pub(crate) fn into_children(self, mut f: impl FnMut(AstRef<'c>)) {
+                match self {
+                    $(AstOp::$leaf(..))|* => {}
+                    $(AstOp::$nary(v))|* => v.into_iter().for_each(f),
+                    $(AstOp::$un(a, ..))|* => f(a),
+                    $(AstOp::$bin(a, b, ..))|* => {
+                        f(a);
+                        f(b);
+                    }
+                    $(AstOp::$ter(a, b, c, ..))|* => {
+                        f(a);
+                        f(b);
+                        f(c);
+                    }
+                }
+            }
+
             /// Returns this operation with `children` substituted for its own
             pub fn with_children(&self, children: &[AstRef<'c>]) -> AstOp<'c> {
                 let c = |i: usize| children[i].clone();
