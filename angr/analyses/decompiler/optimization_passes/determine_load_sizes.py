@@ -35,7 +35,7 @@ class LoadSizeRewriter(AILBlockRewriter):
             bs = self._project.loader.memory.load_null_terminated_bytes(expr.addr.value, max_size=4096)
             if bs:
                 self.changed = True
-                return Load(expr.idx, expr.addr, len(bs), expr.endness, guard=expr.guard, alt=expr.alt, **expr.tags)
+                return Load(expr.idx, expr.addr, len(bs), expr.endness, guard=expr.guard, alt=expr.alt, tags=expr.tags)
         return super()._handle_Load(expr_idx, expr, stmt_idx, stmt, block)
 
 

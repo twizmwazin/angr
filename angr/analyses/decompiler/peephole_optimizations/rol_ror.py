@@ -78,7 +78,7 @@ class RolRorRewriter(PeepholeOptimizationStmtBase):
                 and (shiftleft_amount := get_expr_shift_left_amount(stmt_1.src)) is not None
                 and shiftleft_amount + stmt2_op1.value == stmt.dst.bits
             ):
-                rol_amount = Const(self.manager.next_atom(), shiftleft_amount, 8, **stmt1_op1.tags)
+                rol_amount = Const(self.manager.next_atom(), shiftleft_amount, 8, tags=stmt1_op1.tags)
                 self.fixpoint_reached = True
                 return Assignment(
                     stmt.idx,
@@ -89,9 +89,9 @@ class RolRorRewriter(PeepholeOptimizationStmtBase):
                         [stmt1_op0, rol_amount],
                         False,
                         bits=stmt.dst.bits,
-                        **stmt_1.src.tags,
+                        tags=stmt_1.src.tags,
                     ),
-                    **stmt.tags,
+                    tags=stmt.tags,
                 )
             if (
                 stmt_1.src.op == BinaryOpKind.Shr
@@ -109,9 +109,9 @@ class RolRorRewriter(PeepholeOptimizationStmtBase):
                         [stmt1_op0, stmt1_op1],
                         False,
                         bits=stmt.dst.bits,
-                        **stmt_1.src.tags,
+                        tags=stmt_1.src.tags,
                     ),
-                    **stmt.tags,
+                    tags=stmt.tags,
                 )
         elif (
             isinstance(op0, BinaryOp)
@@ -132,7 +132,7 @@ class RolRorRewriter(PeepholeOptimizationStmtBase):
                 and (op0_shiftamount := get_expr_shift_left_amount(op0)) is not None
                 and op0_shiftamount + op1_v == stmt.dst.bits
             ):
-                shiftamount = Const(self.manager.next_atom(), op0_shiftamount, 8, **op0.operands[1].tags)
+                shiftamount = Const(self.manager.next_atom(), op0_shiftamount, 8, tags=op0.operands[1].tags)
                 return Assignment(
                     stmt.idx,
                     stmt.dst,
@@ -142,9 +142,9 @@ class RolRorRewriter(PeepholeOptimizationStmtBase):
                         [op0.operands[0], shiftamount],
                         False,
                         bits=stmt.dst.bits,
-                        **op0.tags,
+                        tags=op0.tags,
                     ),
-                    **stmt.tags,
+                    tags=stmt.tags,
                 )
             if (
                 op0.op == BinaryOpKind.Shr
@@ -162,9 +162,9 @@ class RolRorRewriter(PeepholeOptimizationStmtBase):
                         [op0.operands[0], shiftamount],
                         False,
                         bits=stmt.dst.bits,
-                        **op0.tags,
+                        tags=op0.tags,
                     ),
-                    **stmt.tags,
+                    tags=stmt.tags,
                 )
 
         return None

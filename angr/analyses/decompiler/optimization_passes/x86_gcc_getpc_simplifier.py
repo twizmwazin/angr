@@ -55,7 +55,7 @@ class X86GccGetPcSimplifier(OptimizationPass):
                 old_stmt.idx,
                 ailment.Expr.Register(self.manager.next_atom(), pcreg_offset, 32, reg_name=getpc_reg),
                 ailment.Expr.Const(self.manager.next_atom(), getpc_reg_value, 32),
-                **old_stmt.tags,
+                tags=old_stmt.tags,
             )
             # remove the statement that pushes return address onto the stack
             if stmt_idx > 0 and isinstance(block.statements[stmt_idx - 1], ailment.Stmt.Store):

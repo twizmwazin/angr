@@ -327,7 +327,7 @@ class ExpressionNarrower(AILBlockRewriter):
                         category=vvar.category,
                         oident=vvar.oident,
                         reg_vvars=vvar.reg_vvars,
-                        **vvar.tags,
+                        tags=vvar.tags,
                     )
 
                     self.replacement_core_vvars[new_var.varid].append(new_var)
@@ -336,7 +336,7 @@ class ExpressionNarrower(AILBlockRewriter):
 
                 src_and_vvars.append((src, new_var))
 
-            new_src = Phi(src_in.idx, src_in.bits, src_and_vvars, **src_in.tags)
+            new_src = Phi(src_in.idx, src_in.bits, src_and_vvars, tags=src_in.tags)
 
         else:
             new_src = self._handle_expr(1, src_in, stmt_idx, stmt, block)
@@ -351,7 +351,7 @@ class ExpressionNarrower(AILBlockRewriter):
                 category=dst_in.category,
                 oident=dst_in.oident,
                 reg_vvars=dst_in.reg_vvars,
-                **dst_in.tags,
+                tags=dst_in.tags,
             )
 
             self.replacement_core_vvars[new_dst.varid].append(new_dst)
@@ -361,7 +361,7 @@ class ExpressionNarrower(AILBlockRewriter):
                     new_src.idx,
                     self.new_vvar_sizes[dst_in.varid] * self.project.arch.byte_width,
                     new_src.src_and_vvars,
-                    **new_src.tags,
+                    tags=new_src.tags,
                 )
             else:
                 new_src = Convert(
@@ -370,7 +370,7 @@ class ExpressionNarrower(AILBlockRewriter):
                     self.new_vvar_sizes[dst_in.varid] * self.project.arch.byte_width,
                     False,
                     new_src,
-                    **new_src.tags,
+                    tags=new_src.tags,
                 )
         else:
             new_dst = self._handle_expr(0, dst_in, stmt_idx, stmt, block)
@@ -379,7 +379,7 @@ class ExpressionNarrower(AILBlockRewriter):
         if changed:
             self.narrowed_any = True
             assert isinstance(new_dst, Atom)
-            return Assignment(stmt.idx, new_dst, new_src, **stmt.tags)
+            return Assignment(stmt.idx, new_dst, new_src, tags=stmt.tags)
 
         return stmt
 
@@ -395,7 +395,7 @@ class ExpressionNarrower(AILBlockRewriter):
                 category=expr.category,
                 oident=expr.oident,
                 reg_vvars=expr.reg_vvars,
-                **expr.tags,
+                tags=expr.tags,
             )
 
             self.replacement_core_vvars[expr.varid].append(new_expr)
@@ -412,7 +412,7 @@ class ExpressionNarrower(AILBlockRewriter):
                 new_expr,
                 from_type=Convert.TYPE_FP if is_fp else Convert.TYPE_INT,
                 to_type=Convert.TYPE_FP if is_fp else Convert.TYPE_INT,
-                **new_expr.tags,
+                tags=new_expr.tags,
             )
         return expr
 
@@ -433,7 +433,7 @@ class ExpressionNarrower(AILBlockRewriter):
                 and f.from_bits < f.to_bits
                 and t.from_bits == f.from_bits
             ):
-                return ITE(result.idx, result.cond, t.operand, f.operand, bits=t.from_bits, **result.tags)
+                return ITE(result.idx, result.cond, t.operand, f.operand, bits=t.from_bits, tags=result.tags)
         return result
 
     def _handle_SideEffectStatement(
@@ -464,11 +464,11 @@ class ExpressionNarrower(AILBlockRewriter):
                 category=stmt.ret_expr.category,
                 oident=stmt.ret_expr.oident,
                 reg_vvars=stmt.ret_expr.reg_vvars,
-                **tags,
+                tags=tags,
             )
             self.replacement_core_vvars[new_ret_expr.varid].append(new_ret_expr)
             new_stmt = SideEffectStatement(
-                new_stmt.idx, new_stmt.expr, ret_expr=new_ret_expr, fp_ret_expr=new_stmt.fp_ret_expr, **new_stmt.tags
+                new_stmt.idx, new_stmt.expr, ret_expr=new_ret_expr, fp_ret_expr=new_stmt.fp_ret_expr, tags=new_stmt.tags
             )
 
         if changed:

@@ -380,7 +380,7 @@ class DuplicationReverter(StructuringOptimizationPass):
             new_node.idx = 0
             if new_node.statements and isinstance(new_node.statements[-1], Jump):
                 new_node.statements[-1] = Jump(
-                    new_node.statements[-1].idx, new_node.statements[-1].target, 0, **new_node.statements[-1].tags
+                    new_node.statements[-1].idx, new_node.statements[-1].target, 0, tags=new_node.statements[-1].tags
                 )
 
             new_nodes[node] = new_node
@@ -418,9 +418,9 @@ class DuplicationReverter(StructuringOptimizationPass):
                         new_last_stmt = Jump(
                             last_stmt.idx,
                             Const(self.manager.next_atom(), successor.addr, self.project.arch.bits),
-                            **last_stmt.tags,
+                            tags=last_stmt.tags,
                         )
-                        node.statements[-1] = Jump(last_stmt.idx, last_stmt.target, successor.idx, **last_stmt.tags)
+                        node.statements[-1] = Jump(last_stmt.idx, last_stmt.target, successor.idx, tags=last_stmt.tags)
                         new_node = node.copy()
                         new_node.statements[-1] = new_last_stmt
                 # the last statement is not a jump, but this node should have one, so add it
@@ -497,7 +497,7 @@ class DuplicationReverter(StructuringOptimizationPass):
             best_condition.copy() if best_condition is not None else None,
             Const(self.manager.next_atom(), 0, self.project.arch.bits),
             Const(self.manager.next_atom(), 0, self.project.arch.bits),
-            **old_stmt_tags,
+            tags=old_stmt_tags,
         )
         cond_block.statements = [cond_jump]
 
@@ -834,7 +834,7 @@ class DuplicationReverter(StructuringOptimizationPass):
                     false_target,
                     true_target_idx=src_jump.true_target_idx,
                     false_target_idx=src_jump.false_target_idx,
-                    **src_jump.tags,
+                    tags=src_jump.tags,
                 )
 
         return True

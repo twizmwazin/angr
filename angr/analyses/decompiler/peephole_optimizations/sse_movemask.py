@@ -134,12 +134,12 @@ class SSEMoveMask(PeepholeOptimizationExprBase):
             # the 32-bit word holding the lane's sign bit
             if off != (i + 1) * lane_bytes - 4 or not b.likes(base):
                 return None
-        return UnaryOp(expr.idx, MOVEMASK_OPS[lane_bytes], base, bits=expr.bits, **expr.tags)
+        return UnaryOp(expr.idx, MOVEMASK_OPS[lane_bytes], base, bits=expr.bits, tags=expr.tags)
 
     def _sign_bit(self, expr: BinaryOp, vec: Expression, lane_bytes: int) -> Convert:
         lane = lane0(vec, lane_bytes * 8, self.manager)
-        sign = UnaryOp(self.manager.next_atom(), UnaryOpKind.SignBit, lane, bits=1, **expr.tags)
-        return Convert(expr.idx, 1, expr.bits, False, sign, **expr.tags)
+        sign = UnaryOp(self.manager.next_atom(), UnaryOpKind.SignBit, lane, bits=1, tags=expr.tags)
+        return Convert(expr.idx, 1, expr.bits, False, sign, tags=expr.tags)
 
     def _lane0_sign(self, expr: BinaryOp) -> Expression | None:
         inner = expr.operands[0]
@@ -172,4 +172,6 @@ class SSEMoveMask(PeepholeOptimizationExprBase):
             lane_bytes = m[2] + 4
             if lane_bytes in MOVEMASK_OPS and m[1].bits >= lane_bytes * 8:
                 return self._sign_bit(expr, m[1], lane_bytes)
-        return BinaryOp(expr.idx, BinaryOpKind.And, [term, expr.operands[1]], expr.signed, bits=expr.bits, **expr.tags)
+        return BinaryOp(
+            expr.idx, BinaryOpKind.And, [term, expr.operands[1]], expr.signed, bits=expr.bits, tags=expr.tags
+        )

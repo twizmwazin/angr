@@ -112,7 +112,7 @@ class DefortifyCalls(OptimizationPass):
                 return expr
             args.append(arg)
         args += expr.args[fixed_args:]
-        call = Call(self.manager.next_atom(), plain_name, args=args, bits=expr.bits, **expr.tags)
+        call = Call(self.manager.next_atom(), plain_name, args=args, bits=expr.bits, tags=expr.tags)
         variable_map_of(self.manager).set_prototype(call, prototype)
         return call
 

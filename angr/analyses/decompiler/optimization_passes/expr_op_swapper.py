@@ -69,7 +69,7 @@ class OuterWalker(SequenceWalker):
     def _swap_expr_op(new_op: BinaryOpKind, atom: BinaryOp) -> Expression:
         # swap
         return BinaryOp(
-            atom.idx, new_op, (atom.operands[1], atom.operands[0]), atom.signed, bits=atom.bits, **atom.tags
+            atom.idx, new_op, (atom.operands[1], atom.operands[0]), atom.signed, bits=atom.bits, tags=atom.tags
         )
 
 

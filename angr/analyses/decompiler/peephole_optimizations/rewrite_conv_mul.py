@@ -34,9 +34,9 @@ class RewriteConvMul(PeepholeOptimizationExprBase):
                 and isinstance(operand_expr.operands[1], Const)
                 and operand_expr.operands[1].bits == 64
             ):
-                new_op1 = Convert(op1.idx, op1.bits, op0.from_bits, False, op1, **op1.tags)
+                new_op1 = Convert(op1.idx, op1.bits, op0.from_bits, False, op1, tags=op1.tags)
                 new_op0 = op0.operand
-                new_expr = BinaryOp(expr.idx, BinaryOpKind.Mul, [new_op0, new_op1], expr.signed, **expr.tags)
-                return Convert(new_expr.idx, op0.from_bits, op0.to_bits, False, new_expr, **expr.tags)
+                new_expr = BinaryOp(expr.idx, BinaryOpKind.Mul, [new_op0, new_op1], expr.signed, tags=expr.tags)
+                return Convert(new_expr.idx, op0.from_bits, op0.to_bits, False, new_expr, tags=expr.tags)
 
         return None

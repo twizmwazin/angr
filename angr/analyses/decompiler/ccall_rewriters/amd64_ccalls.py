@@ -121,8 +121,8 @@ class AMD64CCallRewriter(CCallRewriterBase):
                             ccall.tags,
                         )
 
-                        r = Expr.BinaryOp(ccall.idx, Expr.BinaryOpKind.CmpLE, (dep_1, dep_2), True, **ccall.tags)
-                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
+                        r = Expr.BinaryOp(ccall.idx, Expr.BinaryOpKind.CmpLE, (dep_1, dep_2), True, tags=ccall.tags)
+                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, tags=ccall.tags)
                     if (
                         op_v
                         in {
@@ -158,9 +158,9 @@ class AMD64CCallRewriter(CCallRewriterBase):
                             Expr.BinaryOpKind.CmpLE,
                             (dep_1, dep_2),
                             True,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
-                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
+                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, tags=ccall.tags)
                 elif cond_v == AMD64_CondTypes["CondNLE"]:
                     if op_v in {
                         AMD64_OpTypes["G_CC_OP_SUBB"],
@@ -186,8 +186,8 @@ class AMD64CCallRewriter(CCallRewriterBase):
                             ccall.tags,
                         )
 
-                        r = Expr.BinaryOp(ccall.idx, Expr.BinaryOpKind.CmpGT, (dep_1, dep_2), True, **ccall.tags)
-                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
+                        r = Expr.BinaryOp(ccall.idx, Expr.BinaryOpKind.CmpGT, (dep_1, dep_2), True, tags=ccall.tags)
+                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, tags=ccall.tags)
                     if (
                         op_v
                         in {
@@ -223,9 +223,9 @@ class AMD64CCallRewriter(CCallRewriterBase):
                             Expr.BinaryOpKind.CmpGT,
                             (dep_1, dep_2),
                             True,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
-                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
+                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, tags=ccall.tags)
                 elif cond_v in {AMD64_CondTypes["CondZ"], AMD64_CondTypes["CondNZ"]}:
                     if op_v in {
                         AMD64_OpTypes["G_CC_OP_SUBB"],
@@ -253,8 +253,8 @@ class AMD64CCallRewriter(CCallRewriterBase):
                         )
                         expr_op = BinaryOpKind.CmpEQ if cond_v == AMD64_CondTypes["CondZ"] else BinaryOpKind.CmpNE
 
-                        r = Expr.BinaryOp(ccall.idx, expr_op, (dep_1, dep_2), False, **ccall.tags)
-                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
+                        r = Expr.BinaryOp(ccall.idx, expr_op, (dep_1, dep_2), False, tags=ccall.tags)
+                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, tags=ccall.tags)
                     if op_v in {
                         AMD64_OpTypes["G_CC_OP_LOGICB"],
                         AMD64_OpTypes["G_CC_OP_LOGICW"],
@@ -278,9 +278,9 @@ class AMD64CCallRewriter(CCallRewriterBase):
                             expr_op,
                             (dep_1, Expr.Const(self.ail_manager.next_atom(), 0, dep_1.bits)),
                             False,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
-                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
+                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, tags=ccall.tags)
                     if op_v in {
                         AMD64_OpTypes["G_CC_OP_SHRB"],
                         AMD64_OpTypes["G_CC_OP_SHRW"],
@@ -300,8 +300,8 @@ class AMD64CCallRewriter(CCallRewriterBase):
                         expr_op = BinaryOpKind.CmpEQ if cond_v == AMD64_CondTypes["CondZ"] else BinaryOpKind.CmpNE
 
                         zero = Expr.Const(self.ail_manager.next_atom(), 0, dep_1.bits)
-                        r = Expr.BinaryOp(ccall.idx, expr_op, (dep_1, zero), False, **ccall.tags)
-                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
+                        r = Expr.BinaryOp(ccall.idx, expr_op, (dep_1, zero), False, tags=ccall.tags)
+                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, tags=ccall.tags)
                     if op_v in {
                         AMD64_OpTypes["G_CC_OP_DECB"],
                         AMD64_OpTypes["G_CC_OP_DECW"],
@@ -320,8 +320,8 @@ class AMD64CCallRewriter(CCallRewriterBase):
                         expr_op = BinaryOpKind.CmpEQ if cond_v == AMD64_CondTypes["CondZ"] else BinaryOpKind.CmpNE
 
                         zero = Expr.Const(self.ail_manager.next_atom(), 0, dep_1.bits)
-                        r = Expr.BinaryOp(ccall.idx, expr_op, (dep_1, zero), False, **ccall.tags)
-                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
+                        r = Expr.BinaryOp(ccall.idx, expr_op, (dep_1, zero), False, tags=ccall.tags)
+                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, tags=ccall.tags)
                 elif cond_v == AMD64_CondTypes["CondL"]:
                     if op_v in {
                         AMD64_OpTypes["G_CC_OP_SUBB"],
@@ -348,8 +348,8 @@ class AMD64CCallRewriter(CCallRewriterBase):
                             ccall.tags,
                         )
 
-                        r = Expr.BinaryOp(ccall.idx, Expr.BinaryOpKind.CmpLT, (dep_1, dep_2), True, **ccall.tags)
-                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
+                        r = Expr.BinaryOp(ccall.idx, Expr.BinaryOpKind.CmpLT, (dep_1, dep_2), True, tags=ccall.tags)
+                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, tags=ccall.tags)
 
                     if op_v in {
                         AMD64_OpTypes["G_CC_OP_LOGICB"],
@@ -369,8 +369,8 @@ class AMD64CCallRewriter(CCallRewriterBase):
                             ccall.tags,
                         )
                         zero = Expr.Const(self.ail_manager.next_atom(), 0, dep_1.bits)
-                        r = Expr.BinaryOp(ccall.idx, Expr.BinaryOpKind.CmpLT, (dep_1, zero), True, **ccall.tags)
-                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
+                        r = Expr.BinaryOp(ccall.idx, Expr.BinaryOpKind.CmpLT, (dep_1, zero), True, tags=ccall.tags)
+                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, tags=ccall.tags)
 
                 elif cond_v == AMD64_CondTypes["CondNL"]:
                     if op_v in {
@@ -398,8 +398,8 @@ class AMD64CCallRewriter(CCallRewriterBase):
                             ccall.tags,
                         )
 
-                        r = Expr.BinaryOp(ccall.idx, Expr.BinaryOpKind.CmpGE, (dep_1, dep_2), True, **ccall.tags)
-                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
+                        r = Expr.BinaryOp(ccall.idx, Expr.BinaryOpKind.CmpGE, (dep_1, dep_2), True, tags=ccall.tags)
+                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, tags=ccall.tags)
 
                     if op_v in {
                         AMD64_OpTypes["G_CC_OP_LOGICB"],
@@ -418,8 +418,8 @@ class AMD64CCallRewriter(CCallRewriterBase):
                             ccall.tags,
                         )
                         zero = Expr.Const(self.ail_manager.next_atom(), 0, dep_1.bits)
-                        r = Expr.BinaryOp(ccall.idx, Expr.BinaryOpKind.CmpGE, (dep_1, zero), True, **ccall.tags)
-                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
+                        r = Expr.BinaryOp(ccall.idx, Expr.BinaryOpKind.CmpGE, (dep_1, zero), True, tags=ccall.tags)
+                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, tags=ccall.tags)
 
                 elif cond_v == AMD64_CondTypes["CondNBE"]:
                     if op_v in {
@@ -447,8 +447,8 @@ class AMD64CCallRewriter(CCallRewriterBase):
                             ccall.tags,
                         )
 
-                        r = Expr.BinaryOp(ccall.idx, Expr.BinaryOpKind.CmpGT, (dep_1, dep_2), False, **ccall.tags)
-                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
+                        r = Expr.BinaryOp(ccall.idx, Expr.BinaryOpKind.CmpGT, (dep_1, dep_2), False, tags=ccall.tags)
+                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, tags=ccall.tags)
                 elif cond_v in {AMD64_CondTypes["CondB"], AMD64_CondTypes["CondBE"]}:
                     # CondB tests CF; CondBE tests CF | ZF
                     is_be = cond_v == AMD64_CondTypes["CondBE"]
@@ -482,7 +482,7 @@ class AMD64CCallRewriter(CCallRewriterBase):
                             "__CFADD__",
                             args=[dep_1, dep_2],
                             bits=ccall.bits,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
                         variable_map_of(self.ail_manager).set_calling_convention(
                             cfadd_call, SimCCUsercall(self.project.arch, [], None)
@@ -519,9 +519,9 @@ class AMD64CCallRewriter(CCallRewriterBase):
                             Expr.BinaryOpKind.CmpLE if is_be else Expr.BinaryOpKind.CmpLT,
                             (dep_1, dep_2),
                             False,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
-                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
+                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, tags=ccall.tags)
                     if op_v in {
                         AMD64_OpTypes["G_CC_OP_LOGICB"],
                         AMD64_OpTypes["G_CC_OP_LOGICW"],
@@ -530,7 +530,7 @@ class AMD64CCallRewriter(CCallRewriterBase):
                     }:
                         # and/or/xor always clear CF, so CondB is never true and CondBE degenerates to ZF
                         if not is_be:
-                            return Expr.Const(self.ail_manager.next_atom(), 0, ccall.bits, **ccall.tags)
+                            return Expr.Const(self.ail_manager.next_atom(), 0, ccall.bits, tags=ccall.tags)
 
                         dep_1 = self._fix_size(
                             dep_1,
@@ -541,8 +541,8 @@ class AMD64CCallRewriter(CCallRewriterBase):
                             ccall.tags,
                         )
                         zero = Expr.Const(self.ail_manager.next_atom(), 0, dep_1.bits)
-                        r = Expr.BinaryOp(ccall.idx, Expr.BinaryOpKind.CmpEQ, (dep_1, zero), False, **ccall.tags)
-                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
+                        r = Expr.BinaryOp(ccall.idx, Expr.BinaryOpKind.CmpEQ, (dep_1, zero), False, tags=ccall.tags)
+                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, tags=ccall.tags)
                 elif cond_v == AMD64_CondTypes["CondNB"]:
                     if op_v in {
                         AMD64_OpTypes["G_CC_OP_ADDB"],
@@ -577,14 +577,16 @@ class AMD64CCallRewriter(CCallRewriterBase):
                             "__CFADD__",
                             args=[dep_1, dep_2],
                             bits=ccall.bits,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
                         variable_map_of(self.ail_manager).set_calling_convention(
                             cfadd_call, SimCCUsercall(self.project.arch, [], None)
                         )
                         zero = Expr.Const(self.ail_manager.next_atom(), 0, cfadd_call.bits)
-                        r = Expr.BinaryOp(ccall.idx, Expr.BinaryOpKind.CmpEQ, (cfadd_call, zero), False, **ccall.tags)
-                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
+                        r = Expr.BinaryOp(
+                            ccall.idx, Expr.BinaryOpKind.CmpEQ, (cfadd_call, zero), False, tags=ccall.tags
+                        )
+                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, tags=ccall.tags)
                     if op_v in {
                         AMD64_OpTypes["G_CC_OP_SUBB"],
                         AMD64_OpTypes["G_CC_OP_SUBW"],
@@ -610,8 +612,8 @@ class AMD64CCallRewriter(CCallRewriterBase):
                             ccall.tags,
                         )
 
-                        r = Expr.BinaryOp(ccall.idx, Expr.BinaryOpKind.CmpGE, (dep_1, dep_2), False, **ccall.tags)
-                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
+                        r = Expr.BinaryOp(ccall.idx, Expr.BinaryOpKind.CmpGE, (dep_1, dep_2), False, tags=ccall.tags)
+                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, tags=ccall.tags)
                     if op_v in {
                         AMD64_OpTypes["G_CC_OP_LOGICB"],
                         AMD64_OpTypes["G_CC_OP_LOGICW"],
@@ -619,7 +621,7 @@ class AMD64CCallRewriter(CCallRewriterBase):
                         AMD64_OpTypes["G_CC_OP_LOGICQ"],
                     }:
                         # and/or/xor always clear CF, so CondNB is always true
-                        return Expr.Const(self.ail_manager.next_atom(), 1, ccall.bits, **ccall.tags)
+                        return Expr.Const(self.ail_manager.next_atom(), 1, ccall.bits, tags=ccall.tags)
                 elif (
                     cond_v == AMD64_CondTypes["CondS"]
                     and op_v
@@ -656,9 +658,9 @@ class AMD64CCallRewriter(CCallRewriterBase):
                         Expr.BinaryOpKind.CmpLT,
                         (dep_1, dep_2),
                         True,
-                        **ccall.tags,
+                        tags=ccall.tags,
                     )
-                    return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
+                    return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, tags=ccall.tags)
 
                 elif (
                     cond_v == AMD64_CondTypes["CondNS"]
@@ -695,9 +697,9 @@ class AMD64CCallRewriter(CCallRewriterBase):
                         Expr.BinaryOpKind.CmpGE,
                         (dep_1, dep_2),
                         True,
-                        **ccall.tags,
+                        tags=ccall.tags,
                     )
-                    return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
+                    return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, tags=ccall.tags)
 
                 elif cond_v in {AMD64_CondTypes["CondO"], AMD64_CondTypes["CondNO"]}:
                     # overflow flag (jo / jno)
@@ -710,7 +712,7 @@ class AMD64CCallRewriter(CCallRewriterBase):
                         AMD64_OpTypes["G_CC_OP_LOGICQ"],
                     }:
                         # and/or/xor always clear OF: CondO -> 0, CondNO -> 1
-                        return Expr.Const(self.ail_manager.next_atom(), 1 if is_no else 0, ccall.bits, **ccall.tags)
+                        return Expr.Const(self.ail_manager.next_atom(), 1 if is_no else 0, ccall.bits, tags=ccall.tags)
 
                     if op_v in {
                         AMD64_OpTypes["G_CC_OP_ADDB"],
@@ -835,8 +837,8 @@ class AMD64CCallRewriter(CCallRewriterBase):
                         )
                         signmin = Expr.Const(self.ail_manager.next_atom(), 1 << (nbits - 1), dep_1.bits)
                         expr_op = BinaryOpKind.CmpNE if is_no else BinaryOpKind.CmpEQ
-                        r = Expr.BinaryOp(ccall.idx, expr_op, (dep_1, signmin), False, **ccall.tags)
-                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
+                        r = Expr.BinaryOp(ccall.idx, expr_op, (dep_1, signmin), False, tags=ccall.tags)
+                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, tags=ccall.tags)
 
                     if op_v in {
                         AMD64_OpTypes["G_CC_OP_DECB"],
@@ -861,8 +863,8 @@ class AMD64CCallRewriter(CCallRewriterBase):
                         )
                         signmax = Expr.Const(self.ail_manager.next_atom(), (1 << (nbits - 1)) - 1, dep_1.bits)
                         expr_op = BinaryOpKind.CmpNE if is_no else BinaryOpKind.CmpEQ
-                        r = Expr.BinaryOp(ccall.idx, expr_op, (dep_1, signmax), False, **ccall.tags)
-                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
+                        r = Expr.BinaryOp(ccall.idx, expr_op, (dep_1, signmax), False, tags=ccall.tags)
+                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, tags=ccall.tags)
 
                     if op_v == AMD64_OpTypes["G_CC_OP_COPY"]:
                         # dep_1 holds the packed flags; test the stored OF bit
@@ -870,12 +872,12 @@ class AMD64CCallRewriter(CCallRewriterBase):
                         assert isinstance(bitmask, int)
                         flag = Expr.Const(self.ail_manager.next_atom(), bitmask, dep_1.bits)
                         masked_dep = Expr.BinaryOp(
-                            self.ail_manager.next_atom(), Expr.BinaryOpKind.And, [dep_1, flag], False, **ccall.tags
+                            self.ail_manager.next_atom(), Expr.BinaryOpKind.And, [dep_1, flag], False, tags=ccall.tags
                         )
                         zero = Expr.Const(self.ail_manager.next_atom(), 0, dep_1.bits)
                         expr_op = BinaryOpKind.CmpEQ if is_no else BinaryOpKind.CmpNE
-                        r = Expr.BinaryOp(ccall.idx, expr_op, (masked_dep, zero), False, **ccall.tags)
-                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
+                        r = Expr.BinaryOp(ccall.idx, expr_op, (masked_dep, zero), False, tags=ccall.tags)
+                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, tags=ccall.tags)
 
         elif ccall.callee == "amd64g_calculate_rflags_c":
             # calculate the carry flag
@@ -931,7 +933,7 @@ class AMD64CCallRewriter(CCallRewriterBase):
                         ),
                         Expr.Const(self.ail_manager.next_atom(), 1, ccall.bits),
                         Expr.Const(self.ail_manager.next_atom(), 0, ccall.bits),
-                        **ccall.tags,
+                        tags=ccall.tags,
                     )
 
                 if op_v in {
@@ -970,7 +972,7 @@ class AMD64CCallRewriter(CCallRewriterBase):
                     )
                     if cf.bits == ccall.bits:
                         return cf
-                    return Expr.Convert(self.ail_manager.next_atom(), cf.bits, ccall.bits, False, cf, **ccall.tags)
+                    return Expr.Convert(self.ail_manager.next_atom(), cf.bits, ccall.bits, False, cf, tags=ccall.tags)
 
                 if op_v in {
                     AMD64_OpTypes["G_CC_OP_DECB"],
@@ -995,7 +997,7 @@ class AMD64CCallRewriter(CCallRewriterBase):
                             Expr.Const(self.ail_manager.next_atom(), bitmask_1, 64),
                         ],
                         False,
-                        **ccall.tags,
+                        tags=ccall.tags,
                     )
 
         return None
@@ -1018,14 +1020,14 @@ class AMD64CCallRewriter(CCallRewriterBase):
             name,
             args=[dep_1, dep_2],
             bits=ccall.bits,
-            **ccall.tags,
+            tags=ccall.tags,
         )
         variable_map_of(self.ail_manager).set_calling_convention(call, SimCCUsercall(self.project.arch, [], None))
         if not is_no:
             return call
         zero = Expr.Const(self.ail_manager.next_atom(), 0, ccall.bits)
-        r = Expr.BinaryOp(self.ail_manager.next_atom(), Expr.BinaryOpKind.CmpEQ, (call, zero), False, **ccall.tags)
-        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
+        r = Expr.BinaryOp(self.ail_manager.next_atom(), Expr.BinaryOpKind.CmpEQ, (call, zero), False, tags=ccall.tags)
+        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, tags=ccall.tags)
 
     def _fix_size(self, expr, op_v: int, type_8bit, type_16bit, type_32bit, tags):
         if op_v == type_8bit:
@@ -1038,6 +1040,6 @@ class AMD64CCallRewriter(CCallRewriterBase):
             bits = 64
         if bits < 64:
             if isinstance(expr, Expr.Const):
-                return Expr.Const(expr.idx, expr.value_int & ((1 << bits) - 1), bits, **tags)
-            return Expr.Convert(self.ail_manager.next_atom(), 64, bits, False, expr, **tags)
+                return Expr.Const(expr.idx, expr.value_int & ((1 << bits) - 1), bits, tags=tags)
+            return Expr.Convert(self.ail_manager.next_atom(), 64, bits, False, expr, tags=tags)
         return expr

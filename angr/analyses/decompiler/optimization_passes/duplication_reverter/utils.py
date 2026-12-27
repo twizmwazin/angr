@@ -111,7 +111,7 @@ def deepcopy_ail_jump(stmt: Jump, idx=1):
     target: Const = stmt.target
     tags = stmt.tags.copy()
 
-    return Jump(idx, Const(1, target.value, target.bits, **target.tags.copy()), **tags)
+    return Jump(idx, Const(1, target.value, target.bits, tags=target.tags), tags=tags)
 
 
 def deepcopy_ail_condjump(stmt: ConditionalJump, idx=1):
@@ -122,9 +122,9 @@ def deepcopy_ail_condjump(stmt: ConditionalJump, idx=1):
     return ConditionalJump(
         idx,
         stmt.condition.copy(),
-        Const(1, true_target.value, true_target.bits, **true_target.tags.copy()),
-        Const(1, false_target.value, false_target.bits, **false_target.tags.copy()),
-        **tags,
+        Const(1, true_target.value, true_target.bits, tags=true_target.tags),
+        Const(1, false_target.value, false_target.bits, tags=false_target.tags),
+        tags=tags,
     )
 
 
@@ -153,7 +153,7 @@ def correct_jump_targets(stmt, replacement_map: dict[int, int]):
                 true_target.idx,
                 replacement_map[true_target.value],
                 true_target.bits,
-                **true_target.tags,
+                tags=true_target.tags,
             )
 
         if isinstance(false_target, Const) and false_target.value in replacement_map:
@@ -161,7 +161,7 @@ def correct_jump_targets(stmt, replacement_map: dict[int, int]):
                 false_target.idx,
                 replacement_map[false_target.value],
                 false_target.bits,
-                **false_target.tags,
+                tags=false_target.tags,
             )
 
         return ConditionalJump(
@@ -171,7 +171,7 @@ def correct_jump_targets(stmt, replacement_map: dict[int, int]):
             false_target,
             true_target_idx=cond_stmt.true_target_idx,
             false_target_idx=cond_stmt.false_target_idx,
-            **cond_stmt.tags,
+            tags=cond_stmt.tags,
         )
     if isinstance(stmt, Jump) and isinstance(stmt.target, Const):
         jump_stmt = deepcopy_ail_jump(stmt)
@@ -180,9 +180,9 @@ def correct_jump_targets(stmt, replacement_map: dict[int, int]):
         if isinstance(target, Const) and target.value in replacement_map:
             jump_stmt = Jump(
                 jump_stmt.idx,
-                Const(target.idx, replacement_map[target.value], target.bits, **target.tags),
+                Const(target.idx, replacement_map[target.value], target.bits, tags=target.tags),
                 jump_stmt.target_idx,
-                **jump_stmt.tags,
+                tags=jump_stmt.tags,
             )
 
         return jump_stmt

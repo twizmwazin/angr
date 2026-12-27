@@ -195,7 +195,7 @@ class SimEngineSSARewriting(
                 stmt.idx,
                 stmt.dst,
                 new_src,
-                **stmt.tags,
+                tags=stmt.tags,
             )
         return None
 
@@ -208,7 +208,7 @@ class SimEngineSSARewriting(
                 stmt.idx,
                 stmt.dst if new_dst is None else new_dst,  # type: ignore
                 stmt.src if new_src is None else new_src,
-                **stmt.tags,
+                tags=stmt.tags,
             )
         return None
 
@@ -242,7 +242,7 @@ class SimEngineSSARewriting(
                 stmt.old_lo if new_old_lo is None else new_old_lo,
                 stmt.old_hi if new_old_hi is None else new_old_hi,
                 stmt.endness,
-                **stmt.tags,
+                tags=stmt.tags,
             )
         return None
 
@@ -266,7 +266,7 @@ class SimEngineSSARewriting(
                 stmt.size,
                 stmt.endness,
                 guard=stmt.guard if new_guard is None else new_guard,
-                **stmt.tags,
+                tags=stmt.tags,
             )
 
         return None
@@ -274,7 +274,7 @@ class SimEngineSSARewriting(
     def _handle_stmt_Jump(self, stmt: Jump) -> Jump | None:
         new_target = self._expr(stmt.target)
         if new_target is not None:
-            return Jump(stmt.idx, new_target, stmt.target_idx, **stmt.tags)
+            return Jump(stmt.idx, new_target, stmt.target_idx, tags=stmt.tags)
         return None
 
     def _handle_stmt_ConditionalJump(self, stmt: ConditionalJump) -> ConditionalJump | None:
@@ -295,7 +295,7 @@ class SimEngineSSARewriting(
                 stmt.false_target if new_false_target is None else new_false_target,
                 true_target_idx=stmt.true_target_idx,
                 false_target_idx=stmt.false_target_idx,
-                **stmt.tags,
+                tags=stmt.tags,
             )
         return None
 
@@ -356,7 +356,7 @@ class SimEngineSSARewriting(
 
         if new_stmt is None and new_expr is not None:
             # only create a new SideEffectStatement if we get a new inner expr
-            new_stmt = SideEffectStatement(self.ail_manager.next_atom(), new_expr, **stmt.tags)
+            new_stmt = SideEffectStatement(self.ail_manager.next_atom(), new_expr, tags=stmt.tags)
 
         return new_stmt
 
@@ -366,7 +366,7 @@ class SimEngineSSARewriting(
         if dirty is None or dirty == dirty_in:
             return None
         assert isinstance(dirty, DirtyExpression)
-        return DirtyStatement(stmt.idx, dirty, **stmt.tags)
+        return DirtyStatement(stmt.idx, dirty, tags=stmt.tags)
 
     def _handle_expr_String(self, expr):
         return expr
@@ -390,7 +390,7 @@ class SimEngineSSARewriting(
     def _handle_expr_IRegister(self, expr: IRegister) -> VirtualVariable | Expression | None:
         offset = expr.concrete_reg_offset()
         if offset is not None:
-            reg = Register(expr.idx, offset, expr.bits, **expr.tags)
+            reg = Register(expr.idx, offset, expr.bits, tags=expr.tags)
             return self._handle_expr_Register(reg)
         return None
 
@@ -407,7 +407,7 @@ class SimEngineSSARewriting(
             expr.bits,
             VirtualVariableCategory.TMP,
             oident=expr.tmp_idx,
-            **(expr.tags | {"ins_addr": self.ins_addr}),
+            tags=expr.tags | {"ins_addr": self.ins_addr},
         )
 
     def _handle_expr_Load(self, expr: Load) -> Expression | None:
@@ -432,7 +432,7 @@ class SimEngineSSARewriting(
 
         new_addr = self._expr(expr.addr)
         if new_addr is not None:
-            return Load(expr.idx, new_addr, expr.size, expr.endness, guard=expr.guard, alt=expr.alt, **expr.tags)
+            return Load(expr.idx, new_addr, expr.size, expr.endness, guard=expr.guard, alt=expr.alt, tags=expr.tags)
         return None
 
     def _handle_expr_Convert(self, expr: Convert) -> Convert | None:
@@ -448,7 +448,7 @@ class SimEngineSSARewriting(
                 to_type=expr.to_type,
                 rounding_mode=expr.rounding_mode,
                 vector_count=expr.vector_count,
-                **expr.tags,
+                tags=expr.tags,
             )
         return None
 
@@ -468,7 +468,7 @@ class SimEngineSSARewriting(
 
         if not updated:
             return None
-        return Return(stmt.idx, new_ret_exprs, **stmt.tags)
+        return Return(stmt.idx, new_ret_exprs, tags=stmt.tags)
 
     def _handle_expr_BinaryOp(self, expr: BinaryOp) -> BinaryOp | None:
         new_op0 = self._expr(expr.operands[0])
@@ -487,7 +487,7 @@ class SimEngineSSARewriting(
                 rounding_mode=expr.rounding_mode,
                 vector_count=expr.vector_count,
                 vector_size=expr.vector_size,
-                **expr.tags,
+                tags=expr.tags,
             )
         return None
 
@@ -499,7 +499,7 @@ class SimEngineSSARewriting(
                 expr.op,
                 new_op,
                 bits=expr.bits,
-                **expr.tags,
+                tags=expr.tags,
             )
         return None
 
@@ -514,7 +514,7 @@ class SimEngineSSARewriting(
                 expr.cond if new_cond is None else new_cond,
                 expr.iftrue if new_iftrue is None else new_iftrue,
                 expr.iffalse if new_iffalse is None else new_iffalse,
-                **expr.tags,
+                tags=expr.tags,
             )
         return None
 
@@ -530,7 +530,7 @@ class SimEngineSSARewriting(
                 new_operands.append(operand)
 
         if updated:
-            return VEXCCallExpression(expr.idx, expr.callee, tuple(new_operands), bits=expr.bits, **expr.tags)
+            return VEXCCallExpression(expr.idx, expr.callee, tuple(new_operands), bits=expr.bits, tags=expr.tags)
         return None
 
     def _handle_expr_BasePointerOffset(self, expr):
@@ -555,7 +555,7 @@ class SimEngineSSARewriting(
                 expr.target if new_target is None else new_target,
                 args=new_args if new_args is not None else expr.args,
                 bits=expr.bits,
-                **expr.tags,
+                tags=expr.tags,
             )
         return None
 
@@ -589,7 +589,7 @@ class SimEngineSSARewriting(
                 maddr=expr.maddr,
                 msize=expr.msize,
                 bits=expr.bits,
-                **expr.tags,
+                tags=expr.tags,
             )
         return None
 
@@ -609,7 +609,7 @@ class SimEngineSSARewriting(
                 expr.to_bits,
                 expr.to_type,
                 new_operand,
-                **expr.tags,
+                tags=expr.tags,
             )
         return None
 
@@ -627,7 +627,7 @@ class SimEngineSSARewriting(
         tags = expr.tags.copy()
         if expr in self.def_to_udef:
             tags["extra_def"] = True
-        refers = UnaryOp(expr.idx, UnaryOpKind.Reference, vvar, bits=expr.bits, **tags)
+        refers = UnaryOp(expr.idx, UnaryOpKind.Reference, vvar, bits=expr.bits, tags=tags)
         if expr in self.def_to_udef:
             self._extra_defs.append(vvar.varid)
         if vvar.stack_offset == expr.offset:
@@ -646,7 +646,7 @@ class SimEngineSSARewriting(
         offset = self._expr(offset_in) or offset_in
 
         if base != base_in or offset != offset_in:
-            return Extract(expr.idx, expr.bits, base, offset, expr.endness, **expr.tags)
+            return Extract(expr.idx, expr.bits, base, offset, expr.endness, tags=expr.tags)
         return None
 
     def _handle_expr_Insert(self, expr: Insert):
@@ -658,7 +658,7 @@ class SimEngineSSARewriting(
         value = self._expr(value_in) or value_in
 
         if base != base_in or offset != offset_in or value != value_in:
-            return Insert(expr.idx, base, offset, value, expr.endness, **expr.tags)
+            return Insert(expr.idx, base, offset, value, expr.endness, tags=expr.tags)
         return None
 
     #
@@ -675,7 +675,7 @@ class SimEngineSSARewriting(
             offset = thing.concrete_reg_offset()
             if offset is None:
                 return None
-            reg = Register(thing.idx, offset, thing.bits, **thing.tags)
+            reg = Register(thing.idx, offset, thing.bits, tags=thing.tags)
             return self._replace_def_reg(reg, value, orig_tags)
         if isinstance(thing, Tmp) and self.rewrite_tmps:
             return self._replace_def_tmp(thing, value, orig_tags)
@@ -704,7 +704,7 @@ class SimEngineSSARewriting(
                 reg.bits,
                 VirtualVariableCategory.REGISTER,
                 oident=reg.reg_offset,
-                **(reg.tags | {"ins_addr": self.ins_addr}),
+                tags=reg.tags | {"ins_addr": self.ins_addr},
             )
             for suboff in range(reg.reg_offset, reg.reg_offset + reg.size):
                 self.state.registers[suboff] = reg_vvar
@@ -719,11 +719,11 @@ class SimEngineSSARewriting(
             VirtualVariableCategory.COMBO_REGISTER,
             oident=tuple(reg.reg_offset for reg in expr.registers),
             reg_vvars=reg_vvars,
-            **expr.tags,
+            tags=expr.tags,
         )
         for reg_vvar in result.reg_vvars:
             self._varid_to_combo_reg[reg_vvar.varid] = result
-        return Assignment(self.ail_manager.next_atom(), result, value, **orig_tags.tags)
+        return Assignment(self.ail_manager.next_atom(), result, value, tags=orig_tags.tags)
 
     def _returns_scalar(self, call: Expression) -> bool:
         if not isinstance(call, Call):
@@ -745,9 +745,9 @@ class SimEngineSSARewriting(
             VirtualVariableCategory.COMBO_REGISTER,
             oident=tuple(reg.reg_offset for reg in expr.registers),
             reg_vvars=[],
-            **expr.tags,
+            tags=expr.tags,
         )
-        stmts = [Assignment(self.ail_manager.next_atom(), combo, value, **orig_tags.tags)]
+        stmts = [Assignment(self.ail_manager.next_atom(), combo, value, tags=orig_tags.tags)]
         shift = 0
         for reg in expr.registers:
             assert isinstance(reg, Register)
@@ -758,9 +758,9 @@ class SimEngineSSARewriting(
                     BinaryOpKind.Shr,
                     [combo, Const(self.ail_manager.next_atom(), shift, 8)],
                     bits=combo.bits,
-                    **orig_tags.tags,
+                    tags=orig_tags.tags,
                 )
-            src = Convert(self.ail_manager.next_atom(), combo.bits, reg.bits, False, src, **orig_tags.tags)
+            src = Convert(self.ail_manager.next_atom(), combo.bits, reg.bits, False, src, tags=orig_tags.tags)
             reg_vvar = self._replace_def_reg(reg, src, orig_tags)
             stmts.append(reg_vvar)
             shift += reg.bits
@@ -775,7 +775,7 @@ class SimEngineSSARewriting(
 
     def _replace_def_tmp(self, expr: Tmp, value: Expression, orig_tags: Expression | Statement) -> Assignment:
         if not self.rewrite_tmps:
-            return Assignment(orig_tags.idx, expr, value, **orig_tags.tags)
+            return Assignment(orig_tags.idx, expr, value, tags=orig_tags.tags)
         vvar = self._handle_expr_Tmp(expr)
         assert vvar is not None
         return self._vvar_update(vvar, 0, value, orig_tags)
@@ -838,7 +838,7 @@ class SimEngineSSARewriting(
             # limit the stack variable size
             size = MAX_STACK_VAR_SIZE
 
-        vvar = VirtualVariable(idx, varid, size * 8, category, oident, **(expr.tags | {"ins_addr": self.ins_addr}))
+        vvar = VirtualVariable(idx, varid, size * 8, category, oident, tags=expr.tags | {"ins_addr": self.ins_addr})
         if def_is_implicit:
             if kind == "stack":
                 self.state.stackvars.assign(offset, offset + size, vvar)
@@ -883,7 +883,7 @@ class SimEngineSSARewriting(
                 vvar,
                 from_type=Convert.TYPE_FP,
                 to_type=Convert.TYPE_FP,
-                **orig_tags.tags,
+                tags=orig_tags.tags,
             )
         return Extract(
             self.ail_manager.next_atom(),
@@ -891,7 +891,7 @@ class SimEngineSSARewriting(
             vvar,
             Const(self.ail_manager.next_atom(), offset, 64),
             endness,
-            **orig_tags.tags,
+            tags=orig_tags.tags,
         )
 
     def _vvar_update(
@@ -947,7 +947,7 @@ class SimEngineSSARewriting(
                     value,
                     from_type=Convert.TYPE_FP,
                     to_type=Convert.TYPE_FP,
-                    **orig_tags.tags,
+                    tags=orig_tags.tags,
                 )
             else:
                 combined = Insert(
@@ -963,7 +963,7 @@ class SimEngineSSARewriting(
         elif vvar.category == VirtualVariableCategory.REGISTER:
             for suboff in range(vvar.reg_offset, vvar.reg_offset + vvar.size):
                 self.state.registers[suboff] = vvar
-        return Assignment(self.ail_manager.next_atom(), vvar, combined, **orig_tags.tags)
+        return Assignment(self.ail_manager.next_atom(), vvar, combined, tags=orig_tags.tags)
 
     @ail_binop_handler
     @ail_unop_handler

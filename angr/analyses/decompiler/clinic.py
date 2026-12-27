@@ -952,8 +952,8 @@ class Clinic(Analysis, Serializable):
                     (None if src_block_addr is None else (src_block_addr[0], new_block_idx), vvar)
                     for src_block_addr, vvar in stmt.src.src_and_vvars
                 ]
-                new_src = ailment.Expr.Phi(stmt.src.idx, stmt.src.bits, new_src_and_vvars, **stmt.src.tags)
-                new_stmt = ailment.Stmt.Assignment(stmt.idx, stmt.dst, new_src, **stmt.tags)
+                new_src = ailment.Expr.Phi(stmt.src.idx, stmt.src.bits, new_src_and_vvars, tags=stmt.src.tags)
+                new_stmt = ailment.Stmt.Assignment(stmt.idx, stmt.dst, new_src, tags=stmt.tags)
                 block.statements[idx] = new_stmt
 
     def _inline_call(self, ail_graph: networkx.DiGraph, caller_block: ailment.Block, call_idx: int, callee: Function):
@@ -1005,7 +1005,7 @@ class Clinic(Analysis, Serializable):
                                 self.project.arch.bits,
                             ),
                             stmt.ret_exprs[0],
-                            **stmt.tags,
+                            tags=stmt.tags,
                         )
                         blk.statements.insert(idx, assign_to_retreg)
                         idx += 1
@@ -1143,10 +1143,10 @@ class Clinic(Analysis, Serializable):
                         vvar.bits,
                         ailment.Expr.VirtualVariableCategory.REGISTER,
                         oident=vvar.reg_offset,
-                        **vvar.tags,
+                        tags=vvar.tags,
                     )
                     self.vvar_id_start += 1
-                    copy_stmt = ailment.Stmt.Assignment(self._ail_manager.next_atom(), fresh, load, **stmt.tags)
+                    copy_stmt = ailment.Stmt.Assignment(self._ail_manager.next_atom(), fresh, load, tags=stmt.tags)
                     last = pred.statements[-1] if pred.statements else None
                     if isinstance(last, (ailment.Stmt.Jump, ailment.Stmt.ConditionalJump)):
                         pred.statements.insert(len(pred.statements) - 1, copy_stmt)
@@ -1158,8 +1158,8 @@ class Clinic(Analysis, Serializable):
                     block.statements[i] = ailment.Stmt.Assignment(
                         stmt.idx,
                         stmt.dst,
-                        ailment.Expr.Phi(stmt.src.idx, stmt.src.bits, new_sources, **stmt.src.tags),
-                        **stmt.tags,
+                        ailment.Expr.Phi(stmt.src.idx, stmt.src.bits, new_sources, tags=stmt.src.tags),
+                        tags=stmt.tags,
                     )
         return ail_graph
 
@@ -1846,7 +1846,7 @@ class Clinic(Analysis, Serializable):
                                     last_stmt.expr,
                                     ret_expr=ret_expr,
                                     fp_ret_expr=last_stmt.fp_ret_expr,
-                                    **last_stmt.tags,
+                                    tags=last_stmt.tags,
                                 )
 
         # finally, recover the calling convention of the current function
@@ -2299,9 +2299,9 @@ class Clinic(Analysis, Serializable):
             block.statements[-1] = ailment.Stmt.ConditionalJump(
                 last_stmt.idx,
                 cond,
-                ailment.Expr.Const(self._ail_manager.next_atom(), entries[1], bits, **last_stmt.tags),
-                ailment.Expr.Const(self._ail_manager.next_atom(), entries[0], bits, **last_stmt.tags),
-                **last_stmt.tags,
+                ailment.Expr.Const(self._ail_manager.next_atom(), entries[1], bits, tags=last_stmt.tags),
+                ailment.Expr.Const(self._ail_manager.next_atom(), entries[0], bits, tags=last_stmt.tags),
+                tags=last_stmt.tags,
             )
 
     def _boolean_jump_table_index(self, block: ailment.Block, table_addr: int, entry_size: int) -> Tmp | None:
@@ -2440,14 +2440,14 @@ class Clinic(Analysis, Serializable):
                             ailment.Expr.Const(self._ail_manager.next_atom(), successors[0].addr, old_call.target.bits),
                             args=old_call.args,
                             bits=old_call.bits,
-                            **old_call.tags,
+                            tags=old_call.tags,
                         )
                         new_last_stmt = ailment.Stmt.SideEffectStatement(
                             self._ail_manager.next_atom(),
                             new_call,
                             ret_expr=last_stmt.ret_expr,
                             fp_ret_expr=last_stmt.fp_ret_expr,
-                            **last_stmt.tags,
+                            tags=last_stmt.tags,
                         )
                         if old_cc is not None:
                             self.variable_map.set_calling_convention(new_call, old_cc)
@@ -2471,7 +2471,7 @@ class Clinic(Analysis, Serializable):
                         last_stmt.idx,
                         ailment.Expr.Const(self._ail_manager.next_atom(), successors[0].addr, last_stmt.target.bits),
                         last_stmt.target_idx,
-                        **last_stmt.tags,
+                        tags=last_stmt.tags,
                     )
 
         return ail_graph
@@ -2517,7 +2517,7 @@ class Clinic(Analysis, Serializable):
                         ret_reg_offset,
                         self.project.arch.bits,
                         reg_name=self.project.arch.translate_register_name(ret_reg_offset, size=self.project.arch.bits),
-                        **tags,
+                        tags=tags,
                     )
                 else:
                     ret_expr = None
@@ -2527,10 +2527,10 @@ class Clinic(Analysis, Serializable):
                     ailment.Expr.Call(
                         self._ail_manager.next_atom(),
                         target.copy(),
-                        **last_stmt.tags,
+                        tags=last_stmt.tags,
                     ),
                     ret_expr=ret_expr,
-                    **last_stmt.tags,
+                    tags=last_stmt.tags,
                 )
 
                 if replace_last_stmt:
@@ -2540,7 +2540,7 @@ class Clinic(Analysis, Serializable):
                     call_block = ailment.Block(self.new_block_addr(), 1, statements=[call_stmt])
                     ail_graph.add_edge(block, call_block)
                     assert isinstance(last_stmt, ailment.Stmt.ConditionalJump)
-                    new_target = ailment.Expr.Const(target.idx, call_block.addr, target.bits, **target.tags)
+                    new_target = ailment.Expr.Const(target.idx, call_block.addr, target.bits, tags=target.tags)
                     last_stmt = ailment.Stmt.ConditionalJump(
                         last_stmt.idx,
                         last_stmt.condition,
@@ -2548,12 +2548,12 @@ class Clinic(Analysis, Serializable):
                         new_target if slot_name == "false_target" else last_stmt.false_target,
                         true_target_idx=last_stmt.true_target_idx,
                         false_target_idx=last_stmt.false_target_idx,
-                        **last_stmt.tags,
+                        tags=last_stmt.tags,
                     )
                     block.statements[-1] = last_stmt
 
                 if target_func.returning:
-                    ret_stmt = ailment.Stmt.Return(self._ail_manager.next_atom(), [], **last_stmt.tags)
+                    ret_stmt = ailment.Stmt.Return(self._ail_manager.next_atom(), [], tags=last_stmt.tags)
                     ret_block = ailment.Block(self.new_block_addr(), 1, statements=[ret_stmt])
                     ail_graph.add_edge(call_block, ret_block, type="fake_return")
 
@@ -2634,7 +2634,7 @@ class Clinic(Analysis, Serializable):
                 if self.project.arch.branch_delay_slot:
                     # the jump's delay slot (e.g., the epilogue's `addiu $sp`) runs before the callee
                     call_tags["sp_after_ins_addr"] = call_tags["ins_addr"] + self.project.arch.instruction_alignment
-                call_expr = ailment.Expr.Call(self._ail_manager.next_atom(), target.copy(), **call_tags)
+                call_expr = ailment.Expr.Call(self._ail_manager.next_atom(), target.copy(), tags=call_tags)
                 ret_vvar = None
                 if target_func.returning and returns_value and ret_reg_offset is not None:
                     ret_vvar = ailment.Expr.VirtualVariable(
@@ -2643,15 +2643,15 @@ class Clinic(Analysis, Serializable):
                         self.project.arch.bits,
                         ailment.Expr.VirtualVariableCategory.REGISTER,
                         oident=ret_reg_offset,
-                        **last_stmt.tags,
+                        tags=last_stmt.tags,
                     )
                     self.vvar_id_start += 1
                     call_stmt = ailment.Stmt.Assignment(
-                        self._ail_manager.next_atom(), ret_vvar, call_expr, **last_stmt.tags
+                        self._ail_manager.next_atom(), ret_vvar, call_expr, tags=last_stmt.tags
                     )
                 else:
                     call_stmt = ailment.Stmt.SideEffectStatement(
-                        self._ail_manager.next_atom(), call_expr, **last_stmt.tags
+                        self._ail_manager.next_atom(), call_expr, tags=last_stmt.tags
                     )
 
                 if isinstance(last_stmt, ailment.Stmt.Jump):
@@ -2663,13 +2663,13 @@ class Clinic(Analysis, Serializable):
                     setattr(
                         last_stmt,
                         slot_name,
-                        ailment.Expr.Const(target.idx, call_block.addr, target.bits, **target.tags),
+                        ailment.Expr.Const(target.idx, call_block.addr, target.bits, tags=target.tags),
                     )
 
                 call_blocks.add((call_block.addr, call_block.idx))
                 if target_func.returning:
                     ret_exprs = [ret_vvar.copy()] if ret_vvar is not None else []
-                    ret_stmt = ailment.Stmt.Return(self._ail_manager.next_atom(), ret_exprs, **last_stmt.tags)
+                    ret_stmt = ailment.Stmt.Return(self._ail_manager.next_atom(), ret_exprs, tags=last_stmt.tags)
                     ret_block = ailment.Block(self.new_block_addr(), 1, statements=[ret_stmt])
                     ail_graph.add_edge(call_block, ret_block, type="fake_return")
 
@@ -2799,7 +2799,7 @@ class Clinic(Analysis, Serializable):
             self._ail_manager.next_atom(),
             arg_offset,
             arg_bits * self.project.arch.byte_width,
-            **last_stmt.tags,
+            tags=last_stmt.tags,
         )
         IntCls = SimTypeInt if self.project.arch.bits == 32 else SimTypeLongLong
         call_tags = {**last_stmt.tags, "is_prototype_guessed": False}
@@ -2807,7 +2807,7 @@ class Clinic(Analysis, Serializable):
             self._ail_manager.next_atom(),
             last_stmt.expr.target.copy(),
             args=[arg_expr],
-            **call_tags,
+            tags=call_tags,
         )
         self.variable_map.set_calling_convention(new_call, SimCCUsercall(self.project.arch, [arg], []))
         self.variable_map.set_prototype(
@@ -2818,7 +2818,7 @@ class Clinic(Analysis, Serializable):
             self._ail_manager.next_atom(),
             new_call,
             ret_expr=None,
-            **last_stmt.tags,
+            tags=last_stmt.tags,
         )
 
     def _apply_callsite_prototype_and_calling_convention(self, ail_graph: networkx.DiGraph) -> networkx.DiGraph:
@@ -2886,7 +2886,7 @@ class Clinic(Analysis, Serializable):
                 copy_expr_with_tags(last_stmt.expr, is_prototype_guessed=is_proto_guessed),
                 ret_expr=last_stmt.ret_expr,
                 fp_ret_expr=last_stmt.fp_ret_expr,
-                **{**last_stmt.tags, "is_prototype_guessed": is_proto_guessed},
+                tags=last_stmt.tags | {"is_prototype_guessed": is_proto_guessed},
             )
 
         return ail_graph
@@ -3625,7 +3625,7 @@ class Clinic(Analysis, Serializable):
                 ins_addr=last_stmt.tags.get("ins_addr"),
             )
             block.statements[-1] = ailment.Stmt.SideEffectStatement(
-                last_stmt.idx, last_stmt.expr, ret_expr=None, fp_ret_expr=fp_ret_expr, **last_stmt.tags
+                last_stmt.idx, last_stmt.expr, ret_expr=None, fp_ret_expr=fp_ret_expr, tags=last_stmt.tags
             )
 
     @staticmethod
@@ -4941,7 +4941,7 @@ class Clinic(Analysis, Serializable):
             ] + body.statements[cond_stmt_idx + 1 :]
 
             body_target = ailment.Expr.Const(
-                self._ail_manager.next_atom(), body_addr, exit_target.bits, **exit_target.tags
+                self._ail_manager.next_atom(), body_addr, exit_target.bits, tags=exit_target.tags
             )
             new_guard = ailment.Stmt.ConditionalJump(
                 cond_stmt.idx,
@@ -4950,7 +4950,7 @@ class Clinic(Analysis, Serializable):
                 cond_stmt.false_target if exit_is_false_target else body_target,
                 true_target_idx=cond_stmt.true_target_idx,
                 false_target_idx=cond_stmt.false_target_idx,
-                **cond_stmt.tags,
+                tags=cond_stmt.tags,
             )
             head = block.copy(statements=[*head_stmts, new_guard])
 
@@ -5073,7 +5073,7 @@ class Clinic(Analysis, Serializable):
                         self._ail_manager.next_atom(),
                         cond_stmt.false_target,
                         target_idx=cond_stmt.false_target_idx,
-                        **cond_stmt.tags,
+                        tags=cond_stmt.tags,
                     ),
                 ],
             )
@@ -5081,7 +5081,7 @@ class Clinic(Analysis, Serializable):
                 self._insert_block_label(tail)
 
             tail_target = ailment.Expr.Const(
-                self._ail_manager.next_atom(), tail_addr, cond_stmt.false_target.bits, **cond_stmt.false_target.tags
+                self._ail_manager.next_atom(), tail_addr, cond_stmt.false_target.bits, tags=cond_stmt.false_target.tags
             )
             head = block.copy(
                 statements=[
@@ -5092,7 +5092,7 @@ class Clinic(Analysis, Serializable):
                         cond_stmt.true_target,
                         tail_target,
                         true_target_idx=cond_stmt.true_target_idx,
-                        **cond_stmt.tags,
+                        tags=cond_stmt.tags,
                     ),
                 ]
             )
@@ -5160,11 +5160,11 @@ class Clinic(Analysis, Serializable):
                                 args=old_call.args,
                                 arg_vvars=old_call.arg_vvars,
                                 bits=old_call.bits,
-                                **old_call.tags,
+                                tags=old_call.tags,
                             ),
                             ret_expr=last_stmt.ret_expr,
                             fp_ret_expr=last_stmt.fp_ret_expr,
-                            **last_stmt.tags,
+                            tags=last_stmt.tags,
                         )
                         if old_cc is not None:
                             self.variable_map.set_calling_convention(call_stmt.expr, old_cc)
@@ -5264,9 +5264,9 @@ class Clinic(Analysis, Serializable):
                     continue
                 cond = ite.cond
                 if arms == (0, 1):
-                    cond = ailment.Expr.UnaryOp(cond.idx, ailment.Expr.UnaryOpKind.Not, cond, bits=1, **cond.tags)
-                conv = ailment.Expr.Convert(ite.idx, 1, ite.bits, False, cond, **ite.tags)
-                stmts[i] = ailment.Stmt.Assignment(stmt.idx, stmt.dst, conv, **stmt.tags)
+                    cond = ailment.Expr.UnaryOp(cond.idx, ailment.Expr.UnaryOpKind.Not, cond, bits=1, tags=cond.tags)
+                conv = ailment.Expr.Convert(ite.idx, 1, ite.bits, False, cond, tags=ite.tags)
+                stmts[i] = ailment.Stmt.Assignment(stmt.idx, stmt.dst, conv, tags=stmt.tags)
                 changed = True
             if changed:
                 block.statements = stmts
@@ -5279,22 +5279,24 @@ class Clinic(Analysis, Serializable):
         for idx, stmt in enumerate(block.statements):
             if isinstance(stmt, ailment.Stmt.Store) and stmt.guard is not None:
                 old_value = ailment.Expr.Load(
-                    self._ail_manager.next_atom(), stmt.addr, stmt.size, stmt.endness, **stmt.tags
+                    self._ail_manager.next_atom(), stmt.addr, stmt.size, stmt.endness, tags=stmt.tags
                 )
-                data = ailment.Expr.ITE(self._ail_manager.next_atom(), stmt.guard, stmt.data, old_value, **stmt.tags)
+                data = ailment.Expr.ITE(self._ail_manager.next_atom(), stmt.guard, stmt.data, old_value, tags=stmt.tags)
                 block.statements[idx] = ailment.Stmt.Store(
-                    stmt.idx, stmt.addr, data, stmt.size, stmt.endness, **stmt.tags
+                    stmt.idx, stmt.addr, data, stmt.size, stmt.endness, tags=stmt.tags
                 )
             elif isinstance(stmt, Assignment):
                 src = stmt.src
                 load = src.operand if isinstance(src, ailment.Expr.Convert) else src
                 if not (isinstance(load, ailment.Expr.Load) and load.guard is not None and load.alt is not None):
                     continue
-                value: Expression = ailment.Expr.Load(load.idx, load.addr, load.size, load.endness, **stmt.tags)
+                value: Expression = ailment.Expr.Load(load.idx, load.addr, load.size, load.endness, tags=stmt.tags)
                 if isinstance(src, ailment.Expr.Convert):
-                    value = ailment.Expr.Convert(src.idx, src.from_bits, src.to_bits, src.is_signed, value, **stmt.tags)
-                ite = ailment.Expr.ITE(self._ail_manager.next_atom(), load.guard, value, load.alt, **stmt.tags)
-                block.statements[idx] = Assignment(stmt.idx, stmt.dst, ite, **stmt.tags)
+                    value = ailment.Expr.Convert(
+                        src.idx, src.from_bits, src.to_bits, src.is_signed, value, tags=stmt.tags
+                    )
+                ite = ailment.Expr.ITE(self._ail_manager.next_atom(), load.guard, value, load.alt, tags=stmt.tags)
+                block.statements[idx] = Assignment(stmt.idx, stmt.dst, ite, tags=stmt.tags)
 
     def _rewrite_thumb_skip_exits(self, ail_graph) -> None:
         """
@@ -5335,12 +5337,12 @@ class Clinic(Analysis, Serializable):
                     assert isinstance(s, Assignment)
                     if isinstance(s.dst, ailment.Expr.Register):
                         old_value = ailment.Expr.Register(
-                            self._ail_manager.next_atom(), s.dst.reg_offset, s.dst.bits, **s.dst.tags
+                            self._ail_manager.next_atom(), s.dst.reg_offset, s.dst.bits, tags=s.dst.tags
                         )
                         ite = ailment.Expr.ITE(
-                            self._ail_manager.next_atom(), stmt.condition, old_value, s.src, **s.tags
+                            self._ail_manager.next_atom(), stmt.condition, old_value, s.src, tags=s.tags
                         )
-                        s = Assignment(s.idx, s.dst, ite, **s.tags)
+                        s = Assignment(s.idx, s.dst, ite, tags=s.tags)
                     new_stmts.append(s)
                 block.statements = block.statements[: idx - 1] + new_stmts + block.statements[end:]
                 idx -= 1
@@ -5588,13 +5590,13 @@ class Clinic(Analysis, Serializable):
                     continue
             value = ite.iftrue if same == take_true else ite.iffalse
             if isinstance(stmt, Assignment):
-                block.statements[idx] = Assignment(stmt.idx, stmt.dst, value, **stmt.tags)
+                block.statements[idx] = Assignment(stmt.idx, stmt.dst, value, tags=stmt.tags)
             elif isinstance(value, ailment.Expr.Load) and value.addr.likes(stmt.addr):
                 # the store writes the old value back in this arm
                 dropped.add(idx)
             else:
                 block.statements[idx] = ailment.Stmt.Store(
-                    stmt.idx, stmt.addr, value, stmt.size, stmt.endness, **stmt.tags
+                    stmt.idx, stmt.addr, value, stmt.size, stmt.endness, tags=stmt.tags
                 )
         if dropped:
             block.statements = [stmt for idx, stmt in enumerate(block.statements) if idx not in dropped]
@@ -5733,14 +5735,14 @@ class Clinic(Analysis, Serializable):
             ite_expr_stmt.idx,
             ite_expr.cond,
             ailment.Expr.Const(
-                self._ail_manager.next_atom(), true_block_addr, self.project.arch.bits, **ite_expr_stmt.tags
+                self._ail_manager.next_atom(), true_block_addr, self.project.arch.bits, tags=ite_expr_stmt.tags
             ),
             ailment.Expr.Const(
-                self._ail_manager.next_atom(), false_block_addr, self.project.arch.bits, **ite_expr_stmt.tags
+                self._ail_manager.next_atom(), false_block_addr, self.project.arch.bits, tags=ite_expr_stmt.tags
             ),
             true_target_idx=block_idx,
             false_target_idx=false_block_idx,
-            **ite_expr_stmt.tags,
+            tags=ite_expr_stmt.tags,
         )
         new_head_ail.statements.append(cond_jump_stmt)
 
@@ -6114,7 +6116,7 @@ class Clinic(Analysis, Serializable):
                         new_head.statements[-1].idx,
                         ailment.Expr.Const(self._ail_manager.next_atom(), intended_head_1.addr, self.project.arch.bits),
                         target_idx=intended_head_1.idx,
-                        **new_head.statements[-1].tags,
+                        tags=new_head.statements[-1].tags,
                     )
 
             # adjust the graph accordingly
@@ -6251,7 +6253,7 @@ class Clinic(Analysis, Serializable):
                 new_block.statements[-1].idx,
                 patched_block.statements[-1].target,
                 new_block.statements[-1].target_idx,
-                **new_block.statements[-1].tags,
+                tags=new_block.statements[-1].tags,
             )
         if (
             isinstance(patched_block.statements[-1], ailment.Stmt.ConditionalJump)
@@ -6269,7 +6271,7 @@ class Clinic(Analysis, Serializable):
                 patched_block.statements[-1].false_target,
                 true_target_idx=new_block.statements[-1].true_target_idx,
                 false_target_idx=new_block.statements[-1].false_target_idx,
-                **new_block.statements[-1].tags,
+                tags=new_block.statements[-1].tags,
             )
 
         return True
@@ -6821,8 +6823,8 @@ class Clinic(Analysis, Serializable):
             statements: list[ailment.Statement] = [
                 ailment.Stmt.SideEffectStatement(
                     stmt0.idx,
-                    ailment.Expr.Call(stmt0.idx, "alloca", args=[sp_equal_to], **stmt0.tags),
-                    **stmt0.tags,
+                    ailment.Expr.Call(stmt0.idx, "alloca", args=[sp_equal_to], tags=stmt0.tags),
+                    tags=stmt0.tags,
                 )
             ]
             new_node = ailment.Block(alloca_node.addr, alloca_node.original_size, statements=statements)
@@ -6997,7 +6999,7 @@ class Clinic(Analysis, Serializable):
                     and cj.true_target.value == cj.false_target.value
                 ):
                     node.statements[-1] = ailment.Stmt.Jump(
-                        cj.idx, cj.true_target, target_idx=cj.true_target_idx, **cj.tags
+                        cj.idx, cj.true_target, target_idx=cj.true_target_idx, tags=cj.tags
                     )
 
         # record for _bind_vla (post variable-recovery). The size Load is stored as-is: codegen resolves its

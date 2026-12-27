@@ -656,7 +656,7 @@ class ExpressionReplacer(AILBlockRewriter):
             if not new_statements:
                 # it is no longer a multi-statement expression
                 return new_expr  # type: ignore
-            return MultiStatementExpression(expr.idx, new_statements, new_expr, **expr.tags)
+            return MultiStatementExpression(expr.idx, new_statements, new_expr, tags=expr.tags)
         return expr
 
     def _handle_Assignment(self, stmt_idx: int, stmt: Assignment, block: Block | None):
@@ -687,7 +687,7 @@ class ExpressionReplacer(AILBlockRewriter):
             src = src_in
 
         if changed:
-            return Assignment(stmt.idx, dst, src, **stmt.tags)
+            return Assignment(stmt.idx, dst, src, tags=stmt.tags)
         return stmt
 
     def _handle_expr(

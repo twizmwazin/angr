@@ -95,8 +95,8 @@ class TestStructMemberAccess(unittest.TestCase):
             for stmt in block.statements
             if isinstance(stmt, ailment.Stmt.Assignment) and isinstance(stmt.src, ailment.Expr.Const)
         )
-        src = ailment.Expr.Const(None, 0, stmt.src.bits, type=ty.with_arch(proj.arch), **stmt.src.tags)
-        typed = ailment.Stmt.Assignment(None, stmt.dst, src, **stmt.tags)
+        src = ailment.Expr.Const(None, 0, stmt.src.bits, type=ty.with_arch(proj.arch), tags=stmt.src.tags)
+        typed = ailment.Stmt.Assignment(None, stmt.dst, src, tags=stmt.tags)
         return dec.codegen._handle_Stmt_Assignment(typed).c_repr().strip()
 
     def test_read_leading_member_of_stack_struct(self):

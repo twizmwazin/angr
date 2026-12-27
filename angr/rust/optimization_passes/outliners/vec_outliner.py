@@ -41,7 +41,7 @@ class VecOutliner(OptimizationPass):
                         args=[],
                         bits=3 * self.project.arch.bits,
                         ret_expr=None,
-                        **stmt.src.tags,
+                        tags=stmt.src.tags,
                     )
                     variable_map_of(self.manager).set_prototype(
                         call,
@@ -51,7 +51,7 @@ class VecOutliner(OptimizationPass):
                         .with_arch(self.project.arch)
                         .normalize(),
                     )
-                    new_stmt = Assignment(stmt.idx, stmt.dst, call, **stmt.tags)
+                    new_stmt = Assignment(stmt.idx, stmt.dst, call, tags=stmt.tags)
                     block.statements[stmt_idx] = new_stmt
                     return new_stmt
             return stmt

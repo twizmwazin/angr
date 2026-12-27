@@ -149,7 +149,7 @@ class TestGeneratePattern(unittest.TestCase):
         stmts = [
             s for b in self.dec.ail_graph for s in b.statements if isinstance(s, Assignment) and not s.tags.get("dephi")
         ][:2]
-        copy = Assignment(stmts[0].idx, stmts[0].dst, stmts[0].src, **{**stmts[0].tags, "dephi": True})
+        copy = Assignment(stmts[0].idx, stmts[0].dst, stmts[0].src, tags=stmts[0].tags, dephi=True)
         pattern = self.gen.generate_pattern_from_statements([copy, stmts[1]], "x")
         assert len(list(iter_stmt_patterns(pattern.pattern))) == 1
 

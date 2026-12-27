@@ -98,7 +98,7 @@ class ErrorsFolder:
             # keep the target (prototype, variadic args); only the printed name changes
             tags = {**call.tags, CALLEE_NAME_TAG: "fmt.Errorf"}
             block.statements[i] = Assignment(
-                stmt.idx, combo, Call(call.idx, call.target, list(call.args), bits=call.bits, **tags), **stmt.tags
+                stmt.idx, combo, Call(call.idx, call.target, list(call.args), bits=call.bits, tags=tags), tags=stmt.tags
             )
             return True
         return False
@@ -252,7 +252,10 @@ class ErrorsFolder:
                         replacements[cast(VirtualVariable, stmt.dst).varid] = entries[0][1]
                         continue
                     stmt = Assignment(
-                        stmt.idx, stmt.dst, Phi(stmt.src.idx, stmt.src.bits, entries, **stmt.src.tags), **stmt.tags
+                        stmt.idx,
+                        stmt.dst,
+                        Phi(stmt.src.idx, stmt.src.bits, entries, tags=stmt.src.tags),
+                        tags=stmt.tags,
                     )
             new_stmts.append(stmt)
         join.statements = new_stmts
@@ -307,10 +310,10 @@ class ErrorsFolder:
                     OrderedDict(((0, ptr), (self.ws, length))),
                     OrderedDict((("ptr", 0), ("len", self.ws))),
                     2 * self.p.project.arch.bits,
-                    **ptr.tags,
+                    tags=ptr.tags,
                 )
             new = self.p.builtin(stmt.src, "errors.New", [s], go_result_type=f"*{ERROR_STRING}", arg_types=["string"])
-            block.statements[i] = Assignment(stmt.idx, stmt.dst, new, **stmt.tags)
+            block.statements[i] = Assignment(stmt.idx, stmt.dst, new, tags=stmt.tags)
             for blk, j in sorted(stores.values(), key=lambda x: -x[1]):
                 blk.statements = blk.statements[:j] + blk.statements[j + 1 :]
             return True

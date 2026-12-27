@@ -48,7 +48,7 @@ class EvaluateConstConversions(PeepholeOptimizationExprBase):
         if signed and value >= 1 << (expr.bits - 1):
             value -= 1 << expr.bits  # re-adds sign
 
-        return Const(inner.idx, value, expr.bits, **inner.tags)
+        return Const(inner.idx, value, expr.bits, tags=inner.tags)
 
     @staticmethod
     def _try_evaluate_fp_convert(expr: Convert, inner: Const) -> Const | None:
@@ -68,7 +68,7 @@ class EvaluateConstConversions(PeepholeOptimizationExprBase):
                 (bits64,) = struct.unpack("<Q", struct.pack("<d", f32))
                 tags = dict(inner.tags)
                 tags["display_hint"] = "double"
-                return Const(inner.idx, bits64, 64, **tags)
+                return Const(inner.idx, bits64, 64, tags=tags)
             if expr.from_bits == 64 and expr.to_bits == 32:
                 bits64 = int(inner.value) & 0xFFFFFFFFFFFFFFFF
                 (f64,) = struct.unpack("<d", struct.pack("<Q", bits64))
@@ -78,7 +78,7 @@ class EvaluateConstConversions(PeepholeOptimizationExprBase):
                     # beyond FLT_MAX the result is an infinity or FLT_MAX depending on the rounding mode
                     return None
                 (bits32,) = struct.unpack("<I", packed)
-                return Const(inner.idx, bits32, 32, **inner.tags)
+                return Const(inner.idx, bits32, 32, tags=inner.tags)
 
         if not from_fp and to_fp and expr.to_bits == 64:
             # Int->Float (e.g., fild: 32I->s64F)
@@ -88,7 +88,7 @@ class EvaluateConstConversions(PeepholeOptimizationExprBase):
             (bits64,) = struct.unpack("<Q", struct.pack("<d", float(value)))
             tags = dict(inner.tags)
             tags["display_hint"] = "double"
-            return Const(inner.idx, bits64, 64, **tags)
+            return Const(inner.idx, bits64, 64, tags=tags)
 
         return None
 
@@ -104,6 +104,6 @@ class EvaluateConstConversions(PeepholeOptimizationExprBase):
         to_fp = expr.to_type == Convert.TYPE_FP
 
         if from_fp and to_fp and expr.from_bits != expr.to_bits:
-            return Const(inner.idx, inner.value, expr.to_bits, **inner.tags)
+            return Const(inner.idx, inner.value, expr.to_bits, tags=inner.tags)
 
         return None

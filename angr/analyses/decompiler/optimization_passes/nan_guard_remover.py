@@ -58,7 +58,9 @@ class NaNGuardRemover(OptimizationPass):
             preds = list(self._graph.predecessors(block))
             if not preds or not all(self._rules_out_nan(pred, block, terms, nan_target) for pred in preds):
                 continue
-            new_block = block.copy(statements=[*block.statements[:-1], Jump(jump.idx, target, target_idx, **jump.tags)])
+            new_block = block.copy(
+                statements=[*block.statements[:-1], Jump(jump.idx, target, target_idx, tags=jump.tags)]
+            )
             self._update_block(block, new_block)
             assert self.out_graph is not None
             for succ in list(self.out_graph.successors(new_block)):

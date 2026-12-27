@@ -112,8 +112,8 @@ class RedundantBlockRemover(OptimizationPass, CFAMixin, CFGTransformationMixin):
             src_and_vvars: list[tuple[tuple[int, int] | None, VirtualVariable | None]] = list(phi.src.src_and_vvars)
             src_and_vvars += [(src, phi.dst) for src in sorted(self_fed)]
             src_and_vvars += [(src, None) for src in sorted(undefined)]
-            new_phi = Phi(phi.src.idx, phi.src.bits, src_and_vvars, **phi.src.tags)
-            moved.append(Assignment(phi.idx, phi.dst, new_phi, **phi.tags))
+            new_phi = Phi(phi.src.idx, phi.src.bits, src_and_vvars, tags=phi.src.tags)
+            moved.append(Assignment(phi.idx, phi.dst, new_phi, tags=phi.tags))
         succ.statements = moved + list(succ.statements)
         return True
 

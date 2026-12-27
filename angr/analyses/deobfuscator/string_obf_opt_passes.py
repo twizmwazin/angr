@@ -89,12 +89,12 @@ class StringObfType3Rewriter(OptimizationPass):
                 Const(None, len(deobf_content), self.project.arch.bits),
             ],
             bits=old_call_expr.bits,
-            **old_call_expr.tags,
+            tags=old_call_expr.tags,
         )
         if isinstance(old_stmt, Assignment):
-            new_stmt = Assignment(old_stmt.idx, old_stmt.dst, new_call, **old_stmt.tags)
+            new_stmt = Assignment(old_stmt.idx, old_stmt.dst, new_call, tags=old_stmt.tags)
         else:
-            new_stmt = SideEffectStatement(old_stmt.idx, new_call, ret_expr=old_stmt.ret_expr, **old_stmt.tags)
+            new_stmt = SideEffectStatement(old_stmt.idx, new_call, ret_expr=old_stmt.ret_expr, tags=old_stmt.tags)
 
         statements = [*block.statements[:-1], new_stmt]
 

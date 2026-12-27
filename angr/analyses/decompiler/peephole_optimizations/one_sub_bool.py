@@ -28,8 +28,8 @@ class OneSubBool(PeepholeOptimizationExprBase):
                     1,
                     conv_expr.to_bits,
                     conv_expr.is_signed,
-                    UnaryOp(self.manager.next_atom(), UnaryOpKind.Not, conv_expr.operand, **conv_expr.operand.tags),
-                    **conv_expr.tags,
+                    UnaryOp(self.manager.next_atom(), UnaryOpKind.Not, conv_expr.operand, tags=conv_expr.operand.tags),
+                    tags=conv_expr.tags,
                 )
 
         return None

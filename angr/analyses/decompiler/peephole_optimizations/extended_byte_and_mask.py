@@ -31,7 +31,7 @@ class ExtendedByteAndMask(PeepholeOptimizationExprBase):
                 if conv.from_bits <= to_bits:
                     # this masking is useless
                     return Convert(
-                        self.manager.next_atom(), conv.from_bits, expr.bits, conv.is_signed, atom, **conv.tags
+                        self.manager.next_atom(), conv.from_bits, expr.bits, conv.is_signed, atom, tags=conv.tags
                     )
 
             elif (
@@ -50,10 +50,10 @@ class ExtendedByteAndMask(PeepholeOptimizationExprBase):
                         binop_expr.op,
                         (atom, binop_expr.operands[1]),
                         binop_expr.signed,
-                        **binop_expr.tags,
+                        tags=binop_expr.tags,
                     )
                     return Convert(
-                        self.manager.next_atom(), conv.from_bits, expr.bits, conv.is_signed, atom, **conv.tags
+                        self.manager.next_atom(), conv.from_bits, expr.bits, conv.is_signed, atom, tags=conv.tags
                     )
 
         return None

@@ -186,7 +186,7 @@ class TestNonConstRoundingMode(unittest.TestCase):
             from_type=conv.from_type,
             to_type=conv.to_type,
             rounding_mode=rm,
-            **dict(conv.tags),
+            tags=conv.tags,
         )
         assert rebuilt == conv
         # serde round-trip keeps the expression form
@@ -494,11 +494,11 @@ class TestVectorConversions(unittest.TestCase):
             to_type=f2i.to_type,
             rounding_mode=f2i.rounding_mode,
             vector_count=f2i.vector_count,
-            **f2i.tags,
+            tags=f2i.tags,
         )
         assert rebuilt == f2i and hash(rebuilt) == hash(f2i)
         scalar = ailment.Expr.Convert(
-            f2i.idx, f2i.from_bits, f2i.to_bits, f2i.is_signed, f2i.operand, f2i.from_type, f2i.to_type, **f2i.tags
+            f2i.idx, f2i.from_bits, f2i.to_bits, f2i.is_signed, f2i.operand, f2i.from_type, f2i.to_type, tags=f2i.tags
         )
         assert scalar != f2i
         assert pickle.loads(pickle.dumps(f2i)) == f2i

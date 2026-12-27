@@ -63,7 +63,7 @@ class ConcatSimplifier(PeepholeOptimizationExprBase):
                 expr.bits,
                 False,  # unsigned
                 low,
-                **expr.tags,
+                tags=expr.tags,
             )
 
         # Pattern: (a >> (bits-1)) CONCAT a  =>  Convert(a, signed, 2*bits)
@@ -80,7 +80,7 @@ class ConcatSimplifier(PeepholeOptimizationExprBase):
                 expr.bits,
                 True,  # signed
                 low,
-                **expr.tags,
+                tags=expr.tags,
             )
 
         # Pattern: ((signed)Conv(a) >> (bits-1)) CONCAT a  =>  Convert(a, signed, 2*bits)
@@ -100,7 +100,7 @@ class ConcatSimplifier(PeepholeOptimizationExprBase):
                     expr.bits,
                     True,  # signed
                     low,
-                    **expr.tags,
+                    tags=expr.tags,
                 )
 
         # Pattern: v CONCAT a where v = a >> (bits-1)  =>  Convert(a, signed, 2*bits)
@@ -120,7 +120,7 @@ class ConcatSimplifier(PeepholeOptimizationExprBase):
                     expr.bits,
                     True,  # signed
                     low,
-                    **expr.tags,
+                    tags=expr.tags,
                 )
             # we may start matching once the block changes
             self.fixpoint_reached = False
@@ -162,7 +162,7 @@ class ConcatSimplifier(PeepholeOptimizationExprBase):
                 expr.bits,
                 outer_convert.is_signed if outer_convert is not None else False,
                 result,
-                **expr.tags,
+                tags=expr.tags,
             )
 
         return result
@@ -206,7 +206,7 @@ class ConcatSimplifier(PeepholeOptimizationExprBase):
                     outer_convert.to_bits,
                     False,  # zero-extend since we masked
                     result,
-                    **outer_convert.tags,
+                    tags=outer_convert.tags,
                 )
         elif expr.bits != low.bits:
             result = Convert(
@@ -215,7 +215,7 @@ class ConcatSimplifier(PeepholeOptimizationExprBase):
                 expr.bits,
                 False,  # zero-extend since we masked
                 result,
-                **expr.tags,
+                tags=expr.tags,
             )
 
         return result
@@ -246,7 +246,7 @@ class ConcatSimplifier(PeepholeOptimizationExprBase):
                 expr.to_bits,
                 expr.is_signed,
                 low,
-                **expr.tags,
+                tags=expr.tags,
             )
 
         return None

@@ -59,7 +59,7 @@ class BTRflagsMergeBitExtraction(PeepholeOptimizationExprBase):
                     (bit, expr.operands[1]),
                     False,
                     bits=expr.bits,
-                    **expr.tags,
+                    tags=expr.tags,
                 )
 
         return None

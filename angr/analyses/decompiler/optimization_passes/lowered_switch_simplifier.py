@@ -465,7 +465,7 @@ class LoweredSwitchSimplifier(StructuringOptimizationPass):
                             # update the block ID
                             case_addrs[idx] = cmp_node, case_value, target_addr, node_copy.idx, next_addr
                     head.statements[-1] = IncompleteSwitchCaseHeadStatement(
-                        last_stmt.idx, last_stmt.switch_variable, case_addrs, **last_stmt.tags
+                        last_stmt.idx, last_stmt.switch_variable, case_addrs, tags=last_stmt.tags
                     )
 
                     # update the graph

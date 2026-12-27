@@ -43,11 +43,11 @@ class CoalesceAdjacentShiftRights(PeepholeOptimizationExprBase):
                     expr.op,
                     [inner.operands[0], Const(self.manager.next_atom(), new_shift, 8)],
                     expr.signed,
-                    **expr.tags,
+                    tags=expr.tags,
                 )
                 if convert is not None:
                     return Convert(
-                        convert.idx, convert.from_bits, convert.to_bits, convert.is_signed, r, **convert.tags
+                        convert.idx, convert.from_bits, convert.to_bits, convert.is_signed, r, tags=convert.tags
                     )
                 return r
 

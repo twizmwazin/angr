@@ -900,10 +900,10 @@ class ConditionProcessor:
                 ailment.Expr.BinaryOpKind.Shr,
                 (
                     converted,
-                    ailment.Expr.Const(self.ail_manager.next_atom(), lo, expr.size(), **tags),
+                    ailment.Expr.Const(self.ail_manager.next_atom(), lo, expr.size(), tags=tags),
                 ),
                 False,
-                **tags,
+                tags=tags,
             )
         return ailment.Expr.Convert(
             self.ail_manager.next_atom(),
@@ -911,7 +911,7 @@ class ConditionProcessor:
             hi - lo + 1,
             False,
             converted,
-            **tags,
+            tags=tags,
         )
 
     def convert_claripy_bool_ast(self, cond):
@@ -971,14 +971,14 @@ class ConditionProcessor:
                         op,
                         (r, self.convert_claripy_bool_ast(arg)),
                         signed,
-                        **tags,
+                        tags=tags,
                     )
             return r
 
         def _unary_op_reduce(op: UnaryOpKind, arg, tags):
             r = self.convert_claripy_bool_ast(arg)
             # TODO: Keep track of tags
-            return ailment.Expr.UnaryOp(self.ail_manager.next_atom(), op, r, **tags)
+            return ailment.Expr.UnaryOp(self.ail_manager.next_atom(), op, r, tags=tags)
 
         def _cmp_reduce(op: BinaryOpKind, cond_, tags):
             # A bit test like `(base & 0b100) != 0` is canonicalized by clarirs into
@@ -997,16 +997,16 @@ class ConditionProcessor:
                     masked = ailment.Expr.BinaryOp(
                         self.ail_manager.next_atom(),
                         ailment.Expr.BinaryOpKind.And,
-                        (base_ail, ailment.Expr.Const(self.ail_manager.next_atom(), mask, base.size(), **tags)),
+                        (base_ail, ailment.Expr.Const(self.ail_manager.next_atom(), mask, base.size(), tags=tags)),
                         False,
-                        **tags,
+                        tags=tags,
                     )
                     return ailment.Expr.BinaryOp(
                         self.ail_manager.next_atom(),
                         op,
-                        (masked, ailment.Expr.Const(self.ail_manager.next_atom(), 0, base.size(), **tags)),
+                        (masked, ailment.Expr.Const(self.ail_manager.next_atom(), 0, base.size(), tags=tags)),
                         False,
-                        **tags,
+                        tags=tags,
                     )
             return _binary_op_reduce(op, cond_.args, tags)
 
@@ -1027,7 +1027,7 @@ class ConditionProcessor:
             "fpToIEEEBV": lambda cond_, tags: self.convert_claripy_bool_ast(cond_.args[0]),
             "bvToFP": lambda cond_, tags: self.convert_claripy_bool_ast(cond_.args[0]),
             "FPV": lambda cond_, tags: ailment.Expr.Const(
-                self.ail_manager.next_atom(), cond_.args[0], cond_.size(), **tags
+                self.ail_manager.next_atom(), cond_.args[0], cond_.size(), tags=tags
             ),
             "__neg__": lambda cond_, tags: _unary_op_reduce(UnaryOpKind.Neg, cond_.args[0], tags),
             "__invert__": lambda cond_, tags: _unary_op_reduce(UnaryOpKind.BitwiseNeg, cond_.args[0], tags),
@@ -1061,12 +1061,12 @@ class ConditionProcessor:
             "SMod": lambda cond_, tags: _binary_op_reduce(BinaryOpKind.Mod, cond_.args, tags, signed=True),
             "LShR": lambda cond_, tags: _binary_op_reduce(BinaryOpKind.Shr, cond_.args, tags),
             "BVV": lambda cond_, tags: ailment.Expr.Const(
-                self.ail_manager.next_atom(), cond_.args[0], cond_.size(), **tags
+                self.ail_manager.next_atom(), cond_.args[0], cond_.size(), tags=tags
             ),
             "BoolV": lambda cond_, tags: (
-                ailment.Expr.Const(self.ail_manager.next_atom(), True, 1, **tags)
+                ailment.Expr.Const(self.ail_manager.next_atom(), True, 1, tags=tags)
                 if cond_.args[0] is True
-                else ailment.Expr.Const(self.ail_manager.next_atom(), False, 1, **tags)
+                else ailment.Expr.Const(self.ail_manager.next_atom(), False, 1, tags=tags)
             ),
             "Extract": lambda cond_, tags: self._convert_extract(*cond_.args, tags),
             "ZeroExt": lambda cond_, tags: _binary_op_reduce(

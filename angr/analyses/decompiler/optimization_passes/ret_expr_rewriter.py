@@ -71,7 +71,7 @@ class RetExprRewriter(OptimizationPass):
                             regs.append(reg)
                         ret_expr = ComboRegister(self.manager.next_atom(), regs)
                         return SideEffectStatement(
-                            call_stmt.idx, call_stmt.expr, ret_expr, call_stmt.fp_ret_expr, **call_stmt.tags
+                            call_stmt.idx, call_stmt.expr, ret_expr, call_stmt.fp_ret_expr, tags=call_stmt.tags
                         )
             return call_stmt
 

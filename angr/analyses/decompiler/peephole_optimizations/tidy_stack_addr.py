@@ -95,7 +95,7 @@ class TidyStackAddr(PeepholeOptimizationExprBase):
                     stackbaseoffset_obj.idx,
                     stackbaseoffset_obj.bits,
                     stackbaseoffset_obj.offset + stackbaseoffset_const,
-                    **stackbaseoffset_obj.tags,
+                    tags=stackbaseoffset_obj.tags,
                 )
             stackbaseoffset_objs.append((stackbaseoffset_sign, stackbaseoffset_obj))
 
@@ -107,7 +107,7 @@ class TidyStackAddr(PeepholeOptimizationExprBase):
         while stackbaseoffset_objs:
             sign, obj = stackbaseoffset_objs.pop(0)
             if new_expr is None:
-                new_expr = obj if sign else UnaryOp(self.manager.next_atom(), UnaryOpKind.Neg, obj, **obj.tags)
+                new_expr = obj if sign else UnaryOp(self.manager.next_atom(), UnaryOpKind.Neg, obj, tags=obj.tags)
             else:
                 op = BinaryOpKind.Add if sign else BinaryOpKind.Sub
                 new_expr = BinaryOp(
@@ -118,7 +118,7 @@ class TidyStackAddr(PeepholeOptimizationExprBase):
                         obj,
                     ],
                     False,
-                    **obj.tags,
+                    tags=obj.tags,
                 )
 
         for positive, obj in all_operands:
@@ -136,7 +136,7 @@ class TidyStackAddr(PeepholeOptimizationExprBase):
                         obj,
                     ],
                     False,
-                    **obj.tags,
+                    tags=obj.tags,
                 )
 
         return new_expr

@@ -71,7 +71,7 @@ class RewriteCxxOperatorCalls(PeepholeOptimizationStmtBase):
                     if type_hint is not None:
                         self.type_hints.append((atom, type_hint))
             arg1 = (
-                Load(self.manager.next_atom(), stmt.expr.args[1], UNDETERMINED_SIZE, Endness.BE, **stmt.tags)
+                Load(self.manager.next_atom(), stmt.expr.args[1], UNDETERMINED_SIZE, Endness.BE, tags=stmt.tags)
                 if isinstance(stmt.expr.args[1], Const)
                 else stmt.expr.args[1]
             )
@@ -81,7 +81,7 @@ class RewriteCxxOperatorCalls(PeepholeOptimizationStmtBase):
                 if isinstance(dst_ty, SimTypeReference):
                     dst_ty = dst_ty.refs
                 type_ = {"dst": dst_ty, "src": prototype.args[1]}
-            return WeakAssignment(stmt.idx, stmt.expr.args[0].operand, arg1, type=type_, **stmt.tags)  # type: ignore
+            return WeakAssignment(stmt.idx, stmt.expr.args[0].operand, arg1, type=type_, tags=stmt.tags)  # type: ignore
         return None
 
     def _optimize_operator_add_call(self, stmt: SideEffectStatement) -> WeakAssignment | None:
@@ -95,9 +95,9 @@ class RewriteCxxOperatorCalls(PeepholeOptimizationStmtBase):
             and isinstance(stmt.expr.args[2], Const)
             and isinstance(stmt.ret_expr, VirtualVariable)
         ):
-            arg2 = Load(self.manager.next_atom(), stmt.expr.args[2], UNDETERMINED_SIZE, Endness.BE, **stmt.tags)
+            arg2 = Load(self.manager.next_atom(), stmt.expr.args[2], UNDETERMINED_SIZE, Endness.BE, tags=stmt.tags)
             addition = BinaryOp(
-                self.manager.next_atom(), BinaryOpKind.Add, [stmt.expr.args[1].operand, arg2], **stmt.tags
+                self.manager.next_atom(), BinaryOpKind.Add, [stmt.expr.args[1].operand, arg2], tags=stmt.tags
             )
             type_ = None
             prototype = variable_map_of(self.manager).prototype(stmt.expr)
@@ -106,7 +106,7 @@ class RewriteCxxOperatorCalls(PeepholeOptimizationStmtBase):
                 if isinstance(dst_ty, SimTypeReference):
                     dst_ty = dst_ty.refs
                 type_ = {"dst": dst_ty, "src": prototype.args[1]}
-            return WeakAssignment(stmt.idx, stmt.ret_expr, addition, type=type_, **stmt.tags)
+            return WeakAssignment(stmt.idx, stmt.ret_expr, addition, type=type_, tags=stmt.tags)
         return None
 
     def _optimize_operator_add_assignment(self, stmt: WeakAssignment) -> WeakAssignment | None:
@@ -120,9 +120,9 @@ class RewriteCxxOperatorCalls(PeepholeOptimizationStmtBase):
             and isinstance(stmt.src.args[2], Const)
             and isinstance(stmt.dst, VirtualVariable)
         ):
-            arg2 = Load(self.manager.next_atom(), stmt.src.args[2], UNDETERMINED_SIZE, Endness.BE, **stmt.tags)
+            arg2 = Load(self.manager.next_atom(), stmt.src.args[2], UNDETERMINED_SIZE, Endness.BE, tags=stmt.tags)
             addition = BinaryOp(
-                self.manager.next_atom(), BinaryOpKind.Add, [stmt.src.args[1].operand, arg2], **stmt.tags
+                self.manager.next_atom(), BinaryOpKind.Add, [stmt.src.args[1].operand, arg2], tags=stmt.tags
             )
             type_ = None
             prototype = variable_map_of(self.manager).prototype(stmt.src)
@@ -133,7 +133,7 @@ class RewriteCxxOperatorCalls(PeepholeOptimizationStmtBase):
                 type_ = {"dst": dst_ty, "src": prototype.args[1]}
             stmt_tags = stmt.tags.copy()
             stmt_tags["type"] = type_
-            return WeakAssignment(stmt.idx, stmt.dst, addition, **stmt_tags)
+            return WeakAssignment(stmt.idx, stmt.dst, addition, tags=stmt_tags)
         return None
 
     @staticmethod

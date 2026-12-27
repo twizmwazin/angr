@@ -353,7 +353,7 @@ def extract_partial_expr(base_expr: Expression, off: int, size: int, ail_manager
         [base_expr, base_mask],
         False,
         bits=base_expr.bits,
-        **base_expr.tags,
+        tags=base_expr.tags,
     )
     if off > 0:
         shift_amount = Const(ail_manager.next_atom(), off * byte_width, byte_width)
@@ -365,7 +365,7 @@ def extract_partial_expr(base_expr: Expression, off: int, size: int, ail_manager
                 shift_amount,
             ],
             bits=masked_base_expr.bits,
-            **masked_base_expr.tags,
+            tags=masked_base_expr.tags,
         )
     else:
         shifted_vvar = masked_base_expr
@@ -375,7 +375,7 @@ def extract_partial_expr(base_expr: Expression, off: int, size: int, ail_manager
         bits,
         False,
         shifted_vvar,
-        **shifted_vvar.tags,
+        tags=shifted_vvar.tags,
     )
     assert truncated_expr.bits == bits
     return truncated_expr

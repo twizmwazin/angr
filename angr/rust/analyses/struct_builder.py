@@ -43,8 +43,8 @@ class StructBuilder(Analysis):
                 else:
                     value = bv[bv.size() - 1 : bv.size() - bits].concrete_value
                     leftover_value = bv[bv.size() - bits - 1 : 0].concrete_value
-                leftover = Const(data.idx, leftover_value, bv.size() - bits, **data.tags)
-                return Const(data.idx, value, bits, **data.tags), leftover
+                leftover = Const(data.idx, leftover_value, bv.size() - bits, tags=data.tags)
+                return Const(data.idx, value, bits, tags=data.tags), leftover
             if isinstance(data, Load) and isinstance(data.addr, UnaryOp) and data.addr.op == UnaryOpKind.Reference:
                 size = bits // self.project.arch.byte_width
                 leftover_size = (data.bits - bits) // self.project.arch.byte_width
@@ -55,12 +55,12 @@ class StructBuilder(Analysis):
                     (data.addr, size_expr),
                     signed=False,
                     bits=data.addr.bits,
-                    **data.tags,
+                    tags=data.tags,
                 )
                 leftover = Load(
-                    self.context.manager.next_atom(), leftover_addr, leftover_size, data.endness, **data.tags
+                    self.context.manager.next_atom(), leftover_addr, leftover_size, data.endness, tags=data.tags
                 )
-                new_data = Load(self.context.manager.next_atom(), data.addr, size, data.endness, **data.tags)
+                new_data = Load(self.context.manager.next_atom(), data.addr, size, data.endness, tags=data.tags)
                 return new_data, leftover
         return None, None
 
@@ -107,7 +107,7 @@ class StructBuilder(Analysis):
                         ptr_expr.idx,
                         ptr_expr.value + ele_ty.size // 8 * i,
                         ptr_expr.bits,
-                        **{**ptr_expr.tags, "type": ele_ty},
+                        tags=ptr_expr.tags | {"type": ele_ty},
                     )
                     elements.append(ele_expr)
             elif vvar := unwrap_stack_vvar_reference(ptr_expr):

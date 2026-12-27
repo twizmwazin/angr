@@ -158,7 +158,7 @@ class EagerStdStringConcatenationPass(OptimizationPass):
                     len(final_str),
                     Endness.BE,
                 ),
-                **old_stmt.tags,
+                tags=old_stmt.tags,
             )
             self._update_block(old_block, block)
 

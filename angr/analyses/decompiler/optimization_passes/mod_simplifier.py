@@ -51,10 +51,10 @@ class ModSimplifierAILEngine(SimplifierAILEngine):
                 and x_0.likes(x_1)
                 and c_0.value == c_1.value
             ):
-                return Expr.BinaryOp(expr.idx, Expr.BinaryOpKind.Mod, [x_0, c_0], expr.signed, **expr.tags)
+                return Expr.BinaryOp(expr.idx, Expr.BinaryOpKind.Mod, [x_0, c_0], expr.signed, tags=expr.tags)
 
         if (operand_0, operand_1) != (expr.operands[0], expr.operands[1]):
-            return Expr.BinaryOp(expr.idx, Expr.BinaryOpKind.Sub, [operand_0, operand_1], expr.signed, **expr.tags)
+            return Expr.BinaryOp(expr.idx, Expr.BinaryOpKind.Sub, [operand_0, operand_1], expr.signed, tags=expr.tags)
         return expr
 
 

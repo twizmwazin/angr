@@ -392,7 +392,7 @@ class GraphDephicationVVarMapping(Analysis):  # pylint:disable=abstract-method
                     expr.category,
                     oident=expr.oident,
                     reg_vvars=expr.reg_vvars,
-                    **expr.tags,
+                    tags=expr.tags,
                 )
             )
 

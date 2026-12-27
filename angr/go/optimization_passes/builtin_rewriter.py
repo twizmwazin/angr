@@ -168,7 +168,9 @@ class _Base:
             inner = _Base(combo=self.combo, addr=self.addr, off=self.off).value(manager, arch, 2 * arch.bytes, tags)
             if inner is None:
                 return None
-            return Call(manager.next_atom(), self.conv, [inner], bits=3 * arch.bits, go_result_type="[]uint8", **tags)
+            return Call(
+                manager.next_atom(), self.conv, [inner], bits=3 * arch.bits, go_result_type="[]uint8", tags=tags
+            )
         if self.combo is not None:
             return self.combo if size is None or self.combo.size == size else None
         if self.addr is not None:
@@ -176,17 +178,19 @@ class _Base:
                 return None
             addr = self.address(manager, arch)
             assert addr is not None  # self.addr is set
-            return Load(manager.next_atom(), addr, size, arch.memory_endness, **tags)
+            return Load(manager.next_atom(), addr, size, arch.memory_endness, tags=tags)
         if self.words is not None:
             ws = arch.bytes
             words = self.words if size is None else self.words[: size // ws]
             name = name or self.name or ("string" if len(words) == 2 else "[]byte")
             if all(_const(w) == 0 for w in words):
                 # the nil slice
-                return Struct(manager.next_atom(), name, OrderedDict(), OrderedDict(), len(words) * arch.bits, **tags)
+                return Struct(
+                    manager.next_atom(), name, OrderedDict(), OrderedDict(), len(words) * arch.bits, tags=tags
+                )
             fields = OrderedDict((i * ws, w) for i, w in enumerate(words))
             names = OrderedDict((n, i * ws) for i, n in enumerate(("ptr", "len", "cap")[: len(words)]))
-            return Struct(manager.next_atom(), name, fields, names, len(words) * arch.bits, **tags)
+            return Struct(manager.next_atom(), name, fields, names, len(words) * arch.bits, tags=tags)
         return None
 
 
@@ -391,13 +395,13 @@ class _Values:
         if addr is None or n is None or n < 0 or n > 0x10000:
             return None
         if n == 0:
-            return StringLiteral(self.manager.next_atom(), "", self._string_bits, **ptr.tags)
+            return StringLiteral(self.manager.next_atom(), "", self._string_bits, tags=ptr.tags)
         section = self.project.loader.find_section_containing(addr)
         if section is None or not section.is_readable or section.is_writable:
             return None
         with contextlib.suppress(KeyError, UnicodeDecodeError):
             data = self.project.loader.memory.load(addr, n).decode("utf-8")
-            return StringLiteral(self.manager.next_atom(), data, self._string_bits, **ptr.tags)
+            return StringLiteral(self.manager.next_atom(), data, self._string_bits, tags=ptr.tags)
         return None
 
     def literal_value(self, expr: Expression) -> StringLiteral | None:
@@ -541,7 +545,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                 if uses <= 0:
                     # the code generator reads render tags off the statement
                     tags = {**stmt.tags, **{k: v for k, v in stmt.src.tags.items() if k.startswith("go_")}}
-                    block.statements[i] = SideEffectStatement(stmt.idx, stmt.src, **tags)
+                    block.statements[i] = SideEffectStatement(stmt.idx, stmt.src, tags=tags)
                     changed = True
         return changed
 
@@ -578,7 +582,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             counts = counts if counts is not None else self._use_counts()
             if counts[last.dst.varid] != 2:
                 continue
-            block.statements = [*block.statements[:-1], Return(ret.idx, [src], **ret.tags)]
+            block.statements = [*block.statements[:-1], Return(ret.idx, [src], tags=ret.tags)]
             for dead in [*chain, ret_block]:
                 self._graph.remove_node(dead)
                 self._block_by_addr_and_idx.pop((dead.addr, dead.idx), None)
@@ -620,7 +624,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                     if uses > 0:
                         continue
                 tags = {**stmt.tags, **{k: v for k, v in folded.tags.items() if k.startswith("go_")}}
-                stmts[i] = SideEffectStatement(stmt.idx, folded, **tags)
+                stmts[i] = SideEffectStatement(stmt.idx, folded, tags=tags)
                 changed = True
                 if folded.target.startswith(("log.Fatal", "log.(*Logger).Fatal")):
                     # Fatal* is output followed by os.Exit(1)
@@ -676,7 +680,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         # a slice not spelled as a literal is passed on with v...
         extra = {"go_variadic": True}
         tags = {k: v for k, v in call.tags.items() if not k.startswith("go_")}
-        new_call = Call(call.idx, name, new_args, bits=call.bits, **tags, **extra)
+        new_call = Call(call.idx, name, new_args, bits=call.bits, tags=tags, **extra)
         proto = self.kb.go_signatures.prototype(name)
         if proto is None:
             with contextlib.suppress(Exception):
@@ -734,7 +738,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         result_type = extra.get("go_result_type")
         if result_type is not None:
             tags["is_prototype_guessed"] = False
-        new_call = Call(call.idx, name, args, bits=bits if bits is not None else call.bits, **tags, **extra)
+        new_call = Call(call.idx, name, args, bits=bits if bits is not None else call.bits, tags=tags, **extra)
         if result_type is not None:
             # lets type inference see the result type (and the argument types when given)
             with contextlib.suppress(Exception):
@@ -795,10 +799,10 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
     def to_bits(self, expr: Expression, bits: int | None) -> Expression:
         if bits is None or expr.bits == bits:
             return expr
-        return Convert(self.manager.next_atom(), expr.bits, bits, False, expr, **expr.tags)
+        return Convert(self.manager.next_atom(), expr.bits, bits, False, expr, tags=expr.tags)
 
     def compare(self, op: BinaryOpKind, lhs: Expression, rhs: Expression, bits: int | None, tags) -> Expression:
-        cmp = BinaryOp(self.manager.next_atom(), op, [lhs, rhs], False, bits=1, **tags)
+        cmp = BinaryOp(self.manager.next_atom(), op, [lhs, rhs], False, bits=1, tags=tags)
         return self.to_bits(cmp, bits)
 
     #
@@ -855,7 +859,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                     Const(self.manager.next_atom(), fun, self.project.arch.bits),
                     list(call.args or []),
                     bits=call.bits,
-                    **call.tags,
+                    tags=call.tags,
                 )
         return None
 
@@ -879,7 +883,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         if not size:
             return None
         value = self._key_behind(key, size, key_ty.go_repr() if isinstance(key_ty, GoSimType) else "", block, stmt)
-        return Call(call.idx, call.target, [args[0], value, *args[2:]], bits=call.bits, **call.tags)
+        return Call(call.idx, call.target, [args[0], value, *args[2:]], bits=call.bits, tags=call.tags)
 
     def _map_type_name_of(self, m: Expression) -> str | None:
         """The Go type of a map value: a typed struct field, a parameter, or a ``make`` result."""
@@ -934,7 +938,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             i += 1
         if not changed:
             return None
-        return Call(call.idx, call.target, out, bits=call.bits, **call.tags)
+        return Call(call.idx, call.target, out, bits=call.bits, tags=call.tags)
 
     def _rw_newobject(self, call: Call, args: list) -> Expression | None:
         ty = self.type_name(args[0]) if len(args) == 1 else None
@@ -999,7 +1003,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                 go_result_type="string",
             )
             # each nested concatenation needs its own identity (the prototype is keyed by it)
-            expr = Call(self.manager.next_atom(), concat.target, concat.args, bits=concat.bits, **concat.tags)
+            expr = Call(self.manager.next_atom(), concat.target, concat.args, bits=concat.bits, tags=concat.tags)
             variable_map.set_prototype(expr, variable_map.prototype(concat))
         return expr
 
@@ -1076,7 +1080,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             value = int.from_bytes(
                 lit.data.encode("utf-8"), "little" if self.project.arch.memory_endness == "Iend_LE" else "big"
             )
-            load = Load(self.manager.next_atom(), other, n, self.project.arch.memory_endness, **other.tags)
+            load = Load(self.manager.next_atom(), other, n, self.project.arch.memory_endness, tags=other.tags)
             return self.compare(
                 BinaryOpKind.CmpEQ, load, Const(self.manager.next_atom(), value, n * 8), call.bits, call.tags
             )
@@ -1086,8 +1090,8 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         if len(args) != 2:
             return None
         endness = self.project.arch.memory_endness
-        lhs = Load(self.manager.next_atom(), args[0], size, endness, **args[0].tags)
-        rhs = Load(self.manager.next_atom(), args[1], size, endness, **args[1].tags)
+        lhs = Load(self.manager.next_atom(), args[0], size, endness, tags=args[0].tags)
+        rhs = Load(self.manager.next_atom(), args[1], size, endness, tags=args[1].tags)
         return self.compare(BinaryOpKind.CmpEQ, lhs, rhs, call.bits, call.tags)
 
     def _rw_rename(self, call: Call, args: list, name: str) -> Expression | None:
@@ -1202,7 +1206,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                             [whole, low],
                             bits=self._slice_bits,
                             go_slice="[i:]",
-                            **ptr.tags,
+                            tags=ptr.tags,
                         )
         if isinstance(ptr, UnaryOp) and ptr.op == UnaryOpKind.Reference and _const(length) is not None:
             return Call(
@@ -1211,7 +1215,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                 [ptr.operand, length],
                 bits=self._slice_bits,
                 go_slice="[:j]",
-                **ptr.tags,
+                tags=ptr.tags,
             )
         return self._struct_of(name, [(0, ptr), (self.project.arch.bytes, length)])
 
@@ -1243,7 +1247,9 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         src = self._slice_from_pair(args[3], args[2], name)
         if src is None:
             return None
-        empty = Struct(self.manager.next_atom(), name, OrderedDict(), OrderedDict(), self._slice_bits, **args[3].tags)
+        empty = Struct(
+            self.manager.next_atom(), name, OrderedDict(), OrderedDict(), self._slice_bits, tags=args[3].tags
+        )
         # the compiler keeps the pointer word; the length words are the ones it passed
         return self.builtin(call, "append", [empty, src], go_ellipsis=True, go_result_type="unsafe.Pointer")
 
@@ -1281,7 +1287,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
     def _rw_intstring(self, call: Call, args: list) -> Expression | None:
         if len(args) != 2:
             return None
-        rune = Call(self.manager.next_atom(), "rune", [args[1]], bits=32, go_result_type="rune", **args[1].tags)
+        rune = Call(self.manager.next_atom(), "rune", [args[1]], bits=32, go_result_type="rune", tags=args[1].tags)
         return self.builtin(call, "string", [rune], bits=self._string_bits, go_result_type="string")
 
     def _rw_slicecopy(self, call: Call, args: list) -> Expression | None:
@@ -1353,20 +1359,20 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             size = self.type_size(args[0])
             if size is None:
                 return None
-            src = Load(self.manager.next_atom(), args[2], size, endness, **args[2].tags)
-            return Store(stmt.idx, args[1], src, size, endness, **stmt.tags)
+            src = Load(self.manager.next_atom(), args[2], size, endness, tags=args[2].tags)
+            return Store(stmt.idx, args[1], src, size, endness, tags=stmt.tags)
         if name == "runtime.typedmemclr" and len(args) == 2:
             size, ty = self.type_size(args[0]), self.type_name(args[0])
             if size is None or ty is None:
                 return None
-            zero = Struct(self.manager.next_atom(), ty, OrderedDict(), OrderedDict(), size * 8, **args[1].tags)
-            return Store(stmt.idx, args[1], zero, size, endness, **stmt.tags)
+            zero = Struct(self.manager.next_atom(), ty, OrderedDict(), OrderedDict(), size * 8, tags=args[1].tags)
+            return Store(stmt.idx, args[1], zero, size, endness, tags=stmt.tags)
         if name == "runtime.memclrNoHeapPointers" and len(args) == 2:
             size = _const(args[1])
             if size not in (1, 2, 4, 8, 16):
                 return None
-            zero = Const(self.manager.next_atom(), 0, size * 8, **args[1].tags)
-            return Store(stmt.idx, args[0], zero, size, endness, **stmt.tags)
+            zero = Const(self.manager.next_atom(), 0, size * 8, tags=args[1].tags)
+            return Store(stmt.idx, args[0], zero, size, endness, tags=stmt.tags)
         return None
 
     #
@@ -1405,14 +1411,14 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         contains = self.builtin(
             call, "strings.Contains", list(call.args), bits=1, arg_types=["string", "string"], go_result_type="bool"
         )
-        contains = Call(self.manager.next_atom(), contains.target, contains.args, bits=1, **contains.tags)
+        contains = Call(self.manager.next_atom(), contains.target, contains.args, bits=1, tags=contains.tags)
         with contextlib.suppress(Exception):
             proto = GoSimTypeFunction(
                 [self.kb.go_signatures.type("string")] * 2, self.kb.go_signatures.type("bool")
             ).with_arch(self.project.arch)
             variable_map_of(self.manager).set_prototype(contains, proto)
         if op == BinaryOpKind.CmpLT:
-            contains = UnaryOp(self.manager.next_atom(), UnaryOpKind.Not, contains, bits=1, **expr.tags)
+            contains = UnaryOp(self.manager.next_atom(), UnaryOpKind.Not, contains, bits=1, tags=expr.tags)
         return self.to_bits(contains, expr.bits)
 
     def rewrite_ite(self, expr: ITE) -> Expression | None:
@@ -1532,7 +1538,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             shape, args = "[i:]", [s, low]
         else:
             shape, args = "[i:j]", [s, low, high]
-        return Call(expr.idx, "[:]", args, bits=self._slice_bits, go_slice=shape, **expr.tags)
+        return Call(expr.idx, "[:]", args, bits=self._slice_bits, go_slice=shape, tags=expr.tags)
 
     def _is_guarded_advance(self, advance: Expression, low: Expression) -> bool:
         # i*w masked by (-(cap - i) >> (bits-1)) so an empty result does not point past the array
@@ -1685,7 +1691,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             found = var
         if found is None:
             return None
-        bound = Assignment(stmt.idx, found, stmt.expr, **stmt.tags)
+        bound = Assignment(stmt.idx, found, stmt.expr, tags=stmt.tags)
         block.statements = [bound if st is stmt else st for st in block.statements]
         self.values.defs[found.varid] = stmt.expr
         return bound
@@ -1752,7 +1758,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             return Const(self.manager.next_atom(), n - count, bits)
         if self.values.same(new_len, num):
             return Const(self.manager.next_atom(), 0, bits)
-        return BinaryOp(self.manager.next_atom(), BinaryOpKind.Sub, [new_len, num], False, bits=bits, **new_len.tags)
+        return BinaryOp(self.manager.next_atom(), BinaryOpKind.Sub, [new_len, num], False, bits=bits, tags=new_len.tags)
 
     def _match_diamond(self, g: _Growth, base: _Base, old_cap, new_len) -> None:
         """
@@ -2041,7 +2047,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             return
         if not all(ch.isprintable() for ch in text):
             return
-        g.src = StringLiteral(self.manager.next_atom(), text, self._string_bits, **packed[0][1].tags)
+        g.src = StringLiteral(self.manager.next_atom(), text, self._string_bits, tags=packed[0][1].tags)
         g.stores = [stmt for _, stmt in packed]
 
     def _match_text(self, g: _Growth, window: list[Statement]) -> bool:
@@ -2086,7 +2092,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             return False
         if not _looks_like_text(text):
             return False
-        g.src = StringLiteral(self.manager.next_atom(), text, self._string_bits, **stores[0].tags)
+        g.src = StringLiteral(self.manager.next_atom(), text, self._string_bits, tags=stores[0].tags)
         g.stores = stores
         return True
 
@@ -2190,7 +2196,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             OrderedDict((at, value) for at, value in pieces),
             OrderedDict((names[at], at) for at, _ in pieces),
             bits,
-            **pieces[0][1].tags,
+            tags=pieces[0][1].tags,
         )
 
     def _match_copy(self, g: _Growth, stmt: Statement, call: Call) -> bool:
@@ -2242,12 +2248,17 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             with contextlib.suppress(UnicodeDecodeError):
                 text = raw.decode("utf-8")
                 if _looks_like_text(text):
-                    return StringLiteral(self.manager.next_atom(), text, self._string_bits, **data.tags)
+                    return StringLiteral(self.manager.next_atom(), text, self._string_bits, tags=data.tags)
             return None
         if isinstance(data, Load):
             count = Const(self.manager.next_atom(), g.count, self.project.arch.bits)
             return Call(
-                self.manager.next_atom(), "[:]", [data.addr, count], bits=self._slice_bits, go_slice="[:j]", **data.tags
+                self.manager.next_atom(),
+                "[:]",
+                [data.addr, count],
+                bits=self._slice_bits,
+                go_slice="[:j]",
+                tags=data.tags,
             )
         return None
 
@@ -2461,9 +2472,9 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         src = new_call
         if isinstance(g.call_stmt.src, Insert):
             ins = g.call_stmt.src
-            src = Insert(ins.idx, ins.base, ins.offset, new_call, ins.endness, **ins.tags)
+            src = Insert(ins.idx, ins.base, ins.offset, new_call, ins.endness, tags=ins.tags)
         g.block.statements = [
-            Assignment(stmt.idx, g.call_stmt.dst, src, **stmt.tags) if stmt is g.call_stmt else stmt
+            Assignment(stmt.idx, g.call_stmt.dst, src, tags=stmt.tags) if stmt is g.call_stmt else stmt
             for stmt in g.block.statements
         ]
         touched = [g.block]
@@ -2516,7 +2527,9 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             # ABI0: nothing reads the length word back (it is the constant); spell it as a word of the result
             dst = g.call_stmt.dst
             at = Const(self.manager.next_atom(), g.roff + self._len_off, self.project.arch.bits)
-            len_word = Extract(self.manager.next_atom(), ws * 8, dst, at, self.project.arch.memory_endness, **dst.tags)
+            len_word = Extract(
+                self.manager.next_atom(), ws * 8, dst, at, self.project.arch.memory_endness, tags=dst.tags
+            )
         else:
             return
         for block in blocks:
@@ -2530,7 +2543,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                     and _const(stmt.src) == n
                     and stmt.dst.size == ws
                 ):
-                    stmt = Assignment(stmt.idx, stmt.dst, len_word, **stmt.tags)
+                    stmt = Assignment(stmt.idx, stmt.dst, len_word, tags=stmt.tags)
                 new_stmts.append(stmt)
             block.statements = new_stmts
 
@@ -2542,12 +2555,12 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         ptr, length, cap = base.words
         n, c = _const(length), _const(cap)
         if c == 0:
-            return Struct(self.manager.next_atom(), s.name, OrderedDict(), OrderedDict(), s.bits, **s.tags)
+            return Struct(self.manager.next_atom(), s.name, OrderedDict(), OrderedDict(), s.bits, tags=s.tags)
         if _const(ptr) is not None or n is None or c is None:
             return s
         array = ptr.operand if isinstance(ptr, UnaryOp) and ptr.op == UnaryOpKind.Reference else ptr
         high = Const(self.manager.next_atom(), n, self.project.arch.bits)
-        return Call(self.manager.next_atom(), "[:]", [array, high], bits=self._slice_bits, go_slice="[:j]", **s.tags)
+        return Call(self.manager.next_atom(), "[:]", [array, high], bits=self._slice_bits, go_slice="[:j]", tags=s.tags)
 
     def _collapse_diamond(self, g: _Growth) -> list[Block]:
         """The grow path is now the only path: append itself decides whether to grow."""
@@ -2581,8 +2594,8 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                     replacements[cast(VirtualVariable, stmt.dst).varid] = self.values.resolve(values[0])
                     continue
                 if len(entries) != len(stmt.src.src_and_vvars):
-                    phi = Phi(stmt.src.idx, stmt.src.bits, entries, **stmt.src.tags)
-                    stmt = Assignment(stmt.idx, stmt.dst, phi, **stmt.tags)
+                    phi = Phi(stmt.src.idx, stmt.src.bits, entries, tags=stmt.src.tags)
+                    stmt = Assignment(stmt.idx, stmt.dst, phi, tags=stmt.tags)
             new_stmts.append(stmt)
         join.statements = new_stmts
         if replacements:
@@ -2630,7 +2643,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             result,
             len(pieces) * ws,
             self.project.arch.memory_endness,
-            **last.tags,
+            tags=last.tags,
         )
         dropped = {id(st) for _, st in found.values()}
         touched = []
@@ -2748,7 +2761,10 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                         continue
                     if len(entries) != len(stmt.src.src_and_vvars):
                         stmt = Assignment(
-                            stmt.idx, stmt.dst, Phi(stmt.src.idx, stmt.src.bits, entries, **stmt.src.tags), **stmt.tags
+                            stmt.idx,
+                            stmt.dst,
+                            Phi(stmt.src.idx, stmt.src.bits, entries, tags=stmt.src.tags),
+                            tags=stmt.tags,
                         )
                 new_stmts.append(stmt)
             join.statements = new_stmts
@@ -2837,7 +2853,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                     return self._map_value(key_name, size, pieces)
             if slot.size == size:
                 return slot
-        return Load(self.manager.next_atom(), key, size, self.project.arch.memory_endness, **key.tags)
+        return Load(self.manager.next_atom(), key, size, self.project.arch.memory_endness, tags=key.tags)
 
     def _stack_pieces(self, block: Block, stmt: Statement, base: int, size: int, name: str = "") -> list | None:
         """The stack stores covering ``size`` bytes at stack offset ``base`` that reach ``stmt``, as (offset, value)."""
@@ -2937,8 +2953,8 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         else:
             return []
         tags = {k: v for k, v in stmt.tags.items() if not k.startswith("go_")}
-        assign = Call(self.manager.next_atom(), "mapassign", [m, key, value], bits=None, go_render="assign", **tags)
-        new_stmt = SideEffectStatement(stmt.idx, assign, **dict(assign.tags))
+        assign = Call(self.manager.next_atom(), "mapassign", [m, key, value], bits=None, go_render="assign", tags=tags)
+        new_stmt = SideEffectStatement(stmt.idx, assign, tags=assign.tags)
         block.statements = [new_stmt if st is stmt else st for st in block.statements]
         dropped = {id(st) for _, st, _ in stores}
         touched = [block]
@@ -2997,7 +3013,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             bits=val.bits + (ok.bits if ok is not None else 0),
             go_render="index",
             is_prototype_guessed=False,
-            **tags,
+            tags=tags,
         )
         map_ty = self.kb.go_signatures.type(map_name)
         returnty = GoSimTypeTuple([elem_ty, self.kb.go_signatures.type("bool")]) if two else elem_ty
@@ -3017,7 +3033,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         else:
             result = val
         block.statements = [
-            SideEffectStatement(stmt.idx, index, ret_expr=result, **dict(index.tags)) if st is stmt else st
+            SideEffectStatement(stmt.idx, index, ret_expr=result, tags=index.tags) if st is stmt else st
             for st in block.statements
         ]
         rewriter = _SlotLoadRewriter(self, slot, val, elem_size)
@@ -3368,7 +3384,7 @@ class _BuiltinRewriter(AILBlockRewriter):
                 # the code generator reads render tags off the statement
                 extra = {k: v for k, v in stmt.expr.tags.items() if k.startswith("go_") and k not in stmt.tags}
                 if extra:
-                    new_stmt = SideEffectStatement(stmt.idx, stmt.expr, ret_expr=stmt.ret_expr, **stmt.tags, **extra)
+                    new_stmt = SideEffectStatement(stmt.idx, stmt.expr, ret_expr=stmt.ret_expr, tags=stmt.tags, **extra)
             return self._apply(stmt, new_stmt)
         return new
 
@@ -3418,7 +3434,9 @@ class _SlotLoadRewriter(AILBlockRewriter):
             if at == 0 and expr.size * 8 == self._val.bits:
                 return self._val
             offset = Const(self._pass.manager.next_atom(), at, self._pass.project.arch.bits)
-            return Extract(self._pass.manager.next_atom(), expr.size * 8, self._val, offset, expr.endness, **expr.tags)
+            return Extract(
+                self._pass.manager.next_atom(), expr.size * 8, self._val, offset, expr.endness, tags=expr.tags
+            )
         return super()._handle_Load(expr_idx, expr, stmt_idx, stmt, block)
 
 

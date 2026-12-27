@@ -91,7 +91,7 @@ def make_intrinsic_call(
 ) -> Call:
     tags = dict(tags)
     tags["is_prototype_guessed"] = False
-    call = Call(manager.next_atom(), name, args=args, bits=bits, **tags)
+    call = Call(manager.next_atom(), name, args=args, bits=bits, tags=tags)
     returnty = sim_type.SimTypeNum(bits, signed=False) if bits else sim_type.SimTypeBottom(label="void")
     prototype = sim_type.SimTypeFunction([sim_type.SimTypeNum(arg.bits, signed=False) for arg in args], returnty)
     variable_map_of(manager).set_prototype(call, prototype.with_arch(project.arch))
@@ -133,7 +133,7 @@ def rewrite_system_register_accesses(
                 and ins_addr & ~1 in barrier_insns
             ):
                 call = make_intrinsic_call(project, manager, barrier_insns[ins_addr & ~1], (), None, stmt.tags)
-                statements.append(SideEffectStatement(stmt.idx, call, **stmt.tags))
+                statements.append(SideEffectStatement(stmt.idx, call, tags=stmt.tags))
                 changed = True
                 continue
             if isinstance(stmt, Assignment) and isinstance(stmt.dst, Register) and stmt.dst.reg_offset in reg_names:
@@ -142,7 +142,7 @@ def rewrite_system_register_accesses(
                 assert src is not None
                 name = reg_names[stmt.dst.reg_offset]
                 call = make_intrinsic_call(project, manager, f"__set_{name}", (src,), None, stmt.tags)
-                statements.append(SideEffectStatement(stmt.idx, call, **stmt.tags))
+                statements.append(SideEffectStatement(stmt.idx, call, tags=stmt.tags))
                 changed = True
                 continue
             rewriter.changed = False
@@ -185,7 +185,7 @@ def _fold_getter_tmps(statements: list[Statement]) -> None:
             for later in statements[i + 2 :]:
                 finder.walk_statement(later)
             if not finder.found:
-                statements[i : i + 2] = [Assignment(nxt.idx, nxt.dst, stmt.src, **nxt.tags)]
+                statements[i : i + 2] = [Assignment(nxt.idx, nxt.dst, stmt.src, tags=nxt.tags)]
         i += 1
 
 
@@ -218,5 +218,5 @@ def _cps_calls(
         # instruction addresses in AIL carry the Thumb bit of the block
         tags = {"ins_addr": insn_addr | (block.addr & 1)}
         call = make_intrinsic_call(project, manager, cps_insns[insn_addr], (), None, tags)
-        calls.append((insn_addr, SideEffectStatement(manager.next_atom(), call, **tags)))
+        calls.append((insn_addr, SideEffectStatement(manager.next_atom(), call, tags=tags)))
     return calls

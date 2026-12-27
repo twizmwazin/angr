@@ -76,7 +76,7 @@ class SimplifierAILEngine(
             self.state.store_variable(dst, src)
 
         if (src, dst) != (stmt.src, stmt.dst):
-            return ailment.statement.Assignment(stmt.idx, dst, src, **stmt.tags)  # type: ignore
+            return ailment.statement.Assignment(stmt.idx, dst, src, tags=stmt.tags)  # type: ignore
 
         return stmt
 
@@ -85,7 +85,7 @@ class SimplifierAILEngine(
         dst = self._expr(stmt.dst)
 
         if (src, dst) != (stmt.src, stmt.dst):
-            return ailment.statement.WeakAssignment(stmt.idx, dst, src, **stmt.tags)  # type: ignore
+            return ailment.statement.WeakAssignment(stmt.idx, dst, src, tags=stmt.tags)  # type: ignore
 
         return stmt
 
@@ -100,14 +100,14 @@ class SimplifierAILEngine(
 
         # replace
         if (addr, data) != (stmt.addr, stmt.data):
-            return ailment.statement.Store(stmt.idx, addr, data, stmt.size, stmt.endness, **stmt.tags)
+            return ailment.statement.Store(stmt.idx, addr, data, stmt.size, stmt.endness, tags=stmt.tags)
 
         return stmt
 
     def _handle_stmt_Jump(self, stmt):
         target = self._expr(stmt.target)
 
-        return ailment.statement.Jump(stmt.idx, target, **stmt.tags)
+        return ailment.statement.Jump(stmt.idx, target, tags=stmt.tags)
 
     def _handle_stmt_ConditionalJump(self, stmt):  # pylint: disable=no-self-use
         condition = self._expr(stmt.condition)
@@ -122,7 +122,7 @@ class SimplifierAILEngine(
                 iffalse,
                 true_target_idx=stmt.true_target_idx,
                 false_target_idx=stmt.false_target_idx,
-                **stmt.tags,
+                tags=stmt.tags,
             )
         return stmt
 
@@ -147,11 +147,11 @@ class SimplifierAILEngine(
                 target,
                 args=new_args,
                 bits=stmt.expr.bits,
-                **stmt.tags,
+                tags=stmt.tags,
             ),
             ret_expr=stmt.ret_expr,
             fp_ret_expr=stmt.fp_ret_expr,
-            **stmt.tags,
+            tags=stmt.tags,
         )
 
     def _handle_stmt_Return(self, stmt):
@@ -162,13 +162,13 @@ class SimplifierAILEngine(
                 new_retexprs.append(new_retexpr)
 
             if new_retexprs != stmt.ret_exprs:
-                return ailment.Stmt.Return(stmt.idx, new_retexprs, **stmt.tags)
+                return ailment.Stmt.Return(stmt.idx, new_retexprs, tags=stmt.tags)
         return stmt
 
     def _handle_stmt_DirtyStatement(self, stmt):
         expr = self._expr(stmt.dirty)
         if expr != stmt.dirty:
-            return ailment.statement.DirtyStatement(stmt.idx, expr, **stmt.tags)  # type: ignore
+            return ailment.statement.DirtyStatement(stmt.idx, expr, tags=stmt.tags)  # type: ignore
         return stmt
 
     def _handle_stmt_Label(self, stmt):
@@ -196,7 +196,7 @@ class SimplifierAILEngine(
         # optimization engine.
         addr = self._expr(expr.addr)
         if addr != expr.addr:
-            return ailment.expression.Load(expr.idx, addr, expr.size, expr.endness, **expr.tags)
+            return ailment.expression.Load(expr.idx, addr, expr.size, expr.endness, tags=expr.tags)
         return expr
 
     def _handle_expr_Register(self, expr):  # pylint:disable=no-self-use
@@ -219,7 +219,7 @@ class SimplifierAILEngine(
                 array_bias=expr.array_bias,
                 array_nElems=expr.array_nElems,
                 array_shift=expr.array_shift,
-                **expr.tags,
+                tags=expr.tags,
             )
         return expr
 
@@ -230,7 +230,7 @@ class SimplifierAILEngine(
 
         if (operand_0, operand_1) != (expr.operands[0], expr.operands[1]):
             return ailment.expression.BinaryOp(
-                expr.idx, ailment.expression.BinaryOpKind.Mul, [operand_0, operand_1], expr.signed, **expr.tags
+                expr.idx, ailment.expression.BinaryOpKind.Mul, [operand_0, operand_1], expr.signed, tags=expr.tags
             )
         return expr
 
@@ -241,7 +241,7 @@ class SimplifierAILEngine(
 
         if (operand_0, operand_1) != (expr.operands[0], expr.operands[1]):
             return ailment.expression.BinaryOp(
-                expr.idx, ailment.expression.BinaryOpKind.Mull, [operand_0, operand_1], expr.signed, **expr.tags
+                expr.idx, ailment.expression.BinaryOpKind.Mull, [operand_0, operand_1], expr.signed, tags=expr.tags
             )
         return expr
 
@@ -268,7 +268,7 @@ class SimplifierAILEngine(
                     from_type=operand_expr.from_type,
                     to_type=expr.to_type,
                     rounding_mode=expr.rounding_mode,
-                    **expr.tags,
+                    tags=expr.tags,
                 )
             # type mismatch in the middle (e.g. 32I->64I then 64F->32I) -- keep both
             return ailment.expression.Convert(
@@ -281,7 +281,7 @@ class SimplifierAILEngine(
                 to_type=expr.to_type,
                 rounding_mode=expr.rounding_mode,
                 vector_count=expr.vector_count,
-                **expr.tags,
+                tags=expr.tags,
             )
         if (
             isinstance(operand_expr, ailment.expression.Const)
@@ -292,7 +292,7 @@ class SimplifierAILEngine(
             value = operand_expr.value
             mask = (2**expr.to_bits) - 1
             value &= mask
-            return ailment.expression.Const(expr.idx, value, expr.to_bits, **expr.tags)
+            return ailment.expression.Const(expr.idx, value, expr.to_bits, tags=expr.tags)
         if (
             is_scalar_int_convert(expr)
             and isinstance(operand_expr, ailment.expression.BinaryOp)
@@ -318,14 +318,14 @@ class SimplifierAILEngine(
                         operand_expr.operands[1].idx,
                         operand_expr.operands[1].value,
                         expr.to_bits,
-                        **operand_expr.operands[1].tags,
+                        tags=operand_expr.operands[1].tags,
                     )
                     return ailment.expression.BinaryOp(
                         operand_expr.idx,
                         operand_expr.op,
                         [converted, converted_const],
                         operand_expr.signed,
-                        **expr.tags,
+                        tags=expr.tags,
                     )
                 # TODO: the below optimization was unsound
                 # Conv(32->64, (Conv(64->32, r14<8>) + 0x1<32>)) became Add(r14<8>, 0x1<32>)
@@ -352,7 +352,7 @@ class SimplifierAILEngine(
                     operand_expr.op,
                     [operand_expr.operands[0].operand, operand_expr.operands[1].operand],
                     expr.is_signed and operand_expr.op in {BinaryOpKind.Div, BinaryOpKind.Mod},
-                    **operand_expr.tags,
+                    tags=operand_expr.tags,
                 )
 
         return ailment.expression.Convert(
@@ -365,7 +365,7 @@ class SimplifierAILEngine(
             to_type=expr.to_type,
             rounding_mode=expr.rounding_mode,
             vector_count=expr.vector_count,
-            **expr.tags,
+            tags=expr.tags,
         )
 
     def _handle_expr_Const(self, expr):
@@ -383,7 +383,7 @@ class SimplifierAILEngine(
             self._expr(expr.cond),
             self._expr(expr.iftrue),
             self._expr(expr.iffalse),
-            **expr.tags,
+            tags=expr.tags,
         )
 
     def _handle_expr_Extract(self, expr: ailment.expression.Extract):
@@ -393,7 +393,7 @@ class SimplifierAILEngine(
             self._expr(expr.base),
             self._expr(expr.offset),
             expr.endness,
-            **expr.tags,
+            tags=expr.tags,
         )
 
     def _handle_expr_Insert(self, expr: ailment.expression.Insert):
@@ -403,7 +403,7 @@ class SimplifierAILEngine(
             self._expr(expr.offset),
             self._expr(expr.value),
             expr.endness,
-            **expr.tags,
+            tags=expr.tags,
         )
 
     def _handle_expr_Call(self, expr):
@@ -425,7 +425,7 @@ class SimplifierAILEngine(
     def _handle_unop_Default(self, expr):
         operand = self._expr(expr.operand)
         if operand != expr.operand:
-            return ailment.expression.UnaryOp(expr.idx, expr.op, operand, **expr.tags)
+            return ailment.expression.UnaryOp(expr.idx, expr.op, operand, tags=expr.tags)
         return expr
 
     _handle_unop_Abs = _handle_unop_Default
@@ -454,7 +454,7 @@ class SimplifierAILEngine(
                 rounding_mode=expr.rounding_mode,
                 vector_count=expr.vector_count,
                 vector_size=expr.vector_size,
-                **expr.tags,
+                tags=expr.tags,
             )
         return expr
 

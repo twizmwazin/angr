@@ -56,7 +56,7 @@ class RemoveRedundantBitmasks(PeepholeOptimizationExprBase):
                 expr.offset,
                 expr.value,
                 expr.endness,
-                **expr.tags,
+                tags=expr.tags,
             )
         return None
 
@@ -70,7 +70,7 @@ class RemoveRedundantBitmasks(PeepholeOptimizationExprBase):
             and _MASKS.get(expr.bits) == mask.value
             and is_lsb_extract(expr)
         ):
-            return Convert(expr.idx, expr.base.bits, expr.bits, False, expr.base, **expr.tags)
+            return Convert(expr.idx, expr.base.bits, expr.bits, False, expr.base, tags=expr.tags)
         return None
 
     def _optimize_BinaryOp(self, expr: BinaryOp):
@@ -144,7 +144,7 @@ class RemoveRedundantBitmasks(PeepholeOptimizationExprBase):
                         from_type=expr.from_type,
                         to_type=expr.to_type,
                         rounding_mode=expr.rounding_mode,
-                        **expr.tags,
+                        tags=expr.tags,
                     )
         # Conv(64->32, (expr) - (expr) & 0xffffffff<64>)))
         # => Conv(64->32, (expr - expr))
@@ -171,6 +171,6 @@ class RemoveRedundantBitmasks(PeepholeOptimizationExprBase):
                         from_type=expr.from_type,
                         to_type=expr.to_type,
                         rounding_mode=expr.rounding_mode,
-                        **expr.tags,
+                        tags=expr.tags,
                     )
         return None

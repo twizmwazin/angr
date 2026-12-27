@@ -183,11 +183,11 @@ class InlinedStringCopySimplifierBase(OptimizationPass):
             if isinstance(stmt, Store) and isinstance(stmt.data, Const) and stmt.data.bits in {32, 64}:
                 bits = InlinedStringCopySimplifierBase._float_const_bits(stmt.data)
                 if bits is not None:
-                    view = Store(stmt.idx, stmt.addr, bits, stmt.size, stmt.endness, guard=stmt.guard, **stmt.tags)
+                    view = Store(stmt.idx, stmt.addr, bits, stmt.size, stmt.endness, guard=stmt.guard, tags=stmt.tags)
             elif isinstance(stmt, Assignment) and isinstance(stmt.dst, VirtualVariable) and isinstance(stmt.src, Const):
                 bits = InlinedStringCopySimplifierBase._float_const_bits(stmt.src)
                 if bits is not None:
-                    view = Assignment(stmt.idx, stmt.dst, bits, **stmt.tags)
+                    view = Assignment(stmt.idx, stmt.dst, bits, tags=stmt.tags)
             if view is not stmt:
                 originals[id(view)] = view, stmt
             views.append(view)
@@ -207,7 +207,7 @@ class InlinedStringCopySimplifierBase(OptimizationPass):
             return None
         int_fmt, float_fmt = ("<I", "<f") if c.bits == 32 else ("<Q", "<d")
         (value,) = struct.unpack(int_fmt, struct.pack(float_fmt, c.value))
-        return Const(c.idx, value, c.bits, **c.tags)
+        return Const(c.idx, value, c.bits, tags=c.tags)
 
     def _stmts_removable(self, statements, stmt_indices) -> bool:
         """

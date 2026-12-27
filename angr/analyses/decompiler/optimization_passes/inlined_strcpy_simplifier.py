@@ -131,7 +131,7 @@ class InlinedStrcpySimplifier(InlinedStringCopySimplifierBase):
                 assert s is not None
                 tags = self._tags_with_extra_defs(stmt.tags, strcpy_dst)
                 call = self._make_copy_call(strcpy_dst, s, tags)
-                return SideEffectStatement(self.manager.next_atom(), call, ret_expr=None, fp_ret_expr=None, **tags)
+                return SideEffectStatement(self.manager.next_atom(), call, ret_expr=None, fp_ret_expr=None, tags=tags)
 
             # scan forward to find all consecutive constant stores
             all_constant_stores = self._collect_constant_stores(statements, stmt_idx)
@@ -156,7 +156,7 @@ class InlinedStrcpySimplifier(InlinedStringCopySimplifierBase):
                         statements[sidx] = None
 
                 call = self._make_copy_call(strcpy_dst, s, tags)
-                return SideEffectStatement(self.manager.next_atom(), call, ret_expr=None, fp_ret_expr=None, **tags)
+                return SideEffectStatement(self.manager.next_atom(), call, ret_expr=None, fp_ret_expr=None, tags=tags)
 
         return None
 
@@ -178,7 +178,7 @@ class InlinedStrcpySimplifier(InlinedStringCopySimplifierBase):
                 statements[sidx] = None
         tags = self._tags_with_extra_defs(stmt.tags, dst)
         call = self._make_copy_call(dst, s, tags)
-        return SideEffectStatement(self.manager.next_atom(), call, ret_expr=None, fp_ret_expr=None, **tags)
+        return SideEffectStatement(self.manager.next_atom(), call, ret_expr=None, fp_ret_expr=None, tags=tags)
 
     def _find_string_stride(self, statements, stmt_idx, all_constant_stores, min_length):
         """
@@ -255,7 +255,7 @@ class InlinedStrcpySimplifier(InlinedStringCopySimplifierBase):
         if new_str is not None:
             tags = self._tags_with_extra_defs(stmt.tags, addr_last)
             call = self._make_copy_call(addr_last, new_str, tags)
-            return [SideEffectStatement(self.manager.next_atom(), call, **tags)]
+            return [SideEffectStatement(self.manager.next_atom(), call, tags=tags)]
 
         return None
 
@@ -291,7 +291,7 @@ class InlinedStrcpySimplifier(InlinedStringCopySimplifierBase):
         else:
             # strncpy pads the rest of the destination with zeros
             name, args = "strncpy", [dst, str_const, Const(self.manager.next_atom(), len(data), self.project.arch.bits)]
-        call = Call(self.manager.next_atom(), name, args=args, bits=None, **tags)
+        call = Call(self.manager.next_atom(), name, args=args, bits=None, tags=tags)
         variable_map_of(self.manager).set_prototype(
             call, SIM_LIBRARIES["libc.so"][0].get_prototype(name, arch=self.project.arch)
         )

@@ -66,7 +66,7 @@ def const_with_value(expr: ailment.Expr.Const, value: int) -> ailment.Expr.Const
     """
     Return a copy of ``expr`` carrying ``value``. AIL expressions are immutable.
     """
-    return ailment.Expr.Const(expr.idx, value, expr.bits, **expr.tags)
+    return ailment.Expr.Const(expr.idx, value, expr.bits, tags=expr.tags)
 
 
 def copy_expr_with_tags(expr: ailment.Expr.Expression, **tags) -> ailment.Expr.Expression:
@@ -75,7 +75,7 @@ def copy_expr_with_tags(expr: ailment.Expr.Expression, **tags) -> ailment.Expr.E
 
     AIL expressions are immutable, tags included: this is how an expression gets a tag.
     """
-    return expr.copy_with(tags={**expr.tags, **tags})
+    return expr.copy_with(tags=expr.tags | tags)
 
 
 def replace_statement(block: ailment.Block, old_stmt: ailment.Stmt.Statement, new_stmt: ailment.Stmt.Statement) -> None:
@@ -94,7 +94,7 @@ def update_jump_target(stmt: ailment.Stmt.Jump, old_addr: int, new_addr: int) ->
     """
     target = stmt.target
     if isinstance(target, ailment.Expr.Const) and target.value == old_addr:
-        return ailment.Stmt.Jump(stmt.idx, const_with_value(target, new_addr), stmt.target_idx, **stmt.tags)
+        return ailment.Stmt.Jump(stmt.idx, const_with_value(target, new_addr), stmt.target_idx, tags=stmt.tags)
     return None
 
 
@@ -123,7 +123,7 @@ def update_conditional_jump_target(
         ft,
         true_target_idx=stmt.true_target_idx,
         false_target_idx=stmt.false_target_idx,
-        **stmt.tags,
+        tags=stmt.tags,
     )
 
 
@@ -146,7 +146,7 @@ def update_jump_target_idx(block: ailment.Block, addr: int, old_idx: int | None,
             and target.value == addr
             and (old_idx is None or stmt.target_idx == old_idx)
         ):
-            block.statements[-1] = ailment.Stmt.Jump(stmt.idx, target, target_idx=new_idx, **stmt.tags)
+            block.statements[-1] = ailment.Stmt.Jump(stmt.idx, target, target_idx=new_idx, tags=stmt.tags)
             return True
     elif isinstance(stmt, ailment.Stmt.ConditionalJump):
         tt, ft = stmt.true_target, stmt.false_target
@@ -163,7 +163,7 @@ def update_jump_target_idx(block: ailment.Block, addr: int, old_idx: int | None,
                 ft,
                 true_target_idx=true_idx,
                 false_target_idx=false_idx,
-                **stmt.tags,
+                tags=stmt.tags,
             )
             return True
     return False
@@ -185,7 +185,7 @@ def set_conditional_jump_targets(
         const_with_value(ft, false_addr),
         true_target_idx=stmt.true_target_idx,
         false_target_idx=stmt.false_target_idx,
-        **stmt.tags,
+        tags=stmt.tags,
     )
 
 

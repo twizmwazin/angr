@@ -771,7 +771,7 @@ class InlinedStringTransformationSimplifier(OptimizationPass):
                         self.manager.next_atom(),
                         Const(self.manager.next_atom(), succ.addr, self.project.arch.bits),
                         succ.idx,
-                        **last_stmt.tags,
+                        tags=last_stmt.tags,
                     ),
                 ]
             else:

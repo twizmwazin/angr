@@ -26,6 +26,11 @@ class CoalesceSameCascadingIfs(PeepholeOptimizationStmtBase):
         if new_true_target != true_target_in:
             # it's updated
             return ConditionalJump(
-                stmt.idx, cond, new_true_target, stmt.false_target, false_target_idx=stmt.false_target_idx, **stmt.tags
+                stmt.idx,
+                cond,
+                new_true_target,
+                stmt.false_target,
+                false_target_idx=stmt.false_target_idx,
+                tags=stmt.tags,
             )
         return None

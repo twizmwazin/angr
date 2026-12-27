@@ -36,7 +36,7 @@ class SbbMaskToITE(PeepholeOptimizationExprBase):
     def optimize(self, expr: BinaryOp | ITE, **kwargs):
         if isinstance(expr, ITE):
             if isinstance(expr.cond, UnaryOp) and expr.cond.op == UnaryOpKind.Not:
-                return ITE(expr.idx, expr.cond.operand, expr.iffalse, expr.iftrue, **expr.tags)
+                return ITE(expr.idx, expr.cond.operand, expr.iffalse, expr.iftrue, tags=expr.tags)
             return None
 
         op0, op1 = expr.operands
@@ -48,7 +48,7 @@ class SbbMaskToITE(PeepholeOptimizationExprBase):
             and isinstance(op1, Const)
             and op1.value == 1
         ):
-            return UnaryOp(expr.idx, UnaryOpKind.Not, op0, bits=1, **expr.tags)
+            return UnaryOp(expr.idx, UnaryOpKind.Not, op0, bits=1, tags=expr.tags)
 
         if not (isinstance(op1, Const) and isinstance(op1.value, int)):
             return None
@@ -63,7 +63,7 @@ class SbbMaskToITE(PeepholeOptimizationExprBase):
                 cond,
                 Const(self.manager.next_atom(), op1.value & mask, expr.bits),
                 Const(self.manager.next_atom(), 0, expr.bits),
-                **expr.tags,
+                tags=expr.tags,
             )
 
         if expr.op in {BinaryOpKind.Add, BinaryOpKind.Sub} and isinstance(op0, ITE):
@@ -78,6 +78,6 @@ class SbbMaskToITE(PeepholeOptimizationExprBase):
                 op0.cond,
                 Const(self.manager.next_atom(), (t.value + d) & mask, expr.bits),
                 Const(self.manager.next_atom(), (f.value + d) & mask, expr.bits),
-                **expr.tags,
+                tags=expr.tags,
             )
         return None

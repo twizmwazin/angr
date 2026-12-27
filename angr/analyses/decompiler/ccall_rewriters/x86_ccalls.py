@@ -133,9 +133,9 @@ class X86CCallRewriter(CCallRewriterBase):
                         )
 
                         r = Expr.BinaryOp(
-                            ccall.idx, Expr.BinaryOpKind.CmpLE, (dep_1, dep_2), signed=True, bits=1, **ccall.tags
+                            ccall.idx, Expr.BinaryOpKind.CmpLE, (dep_1, dep_2), signed=True, bits=1, tags=ccall.tags
                         )
-                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, **ccall.tags)
+                        return Expr.Convert(self.ail_manager.next_atom(), r.bits, ccall.bits, False, r, tags=ccall.tags)
                 elif cond_v == X86_CondTypes["CondO"]:
                     op_v = op.value
                     ret_cond = None
@@ -150,13 +150,13 @@ class X86CCallRewriter(CCallRewriterBase):
                             Expr.BinaryOpKind.Mul,
                             (dep_1, dep_2),
                             bits=dep_1.bits * 2,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
                         max_signed = Expr.Const(
                             self.ail_manager.next_atom(),
                             (1 << (dep_1.bits - 1)),
                             bits=dep_1.bits * 2,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
                         ret_cond = Expr.BinaryOp(
                             self.ail_manager.next_atom(),
@@ -164,7 +164,7 @@ class X86CCallRewriter(CCallRewriterBase):
                             (ret, max_signed),
                             signed=False,
                             bits=1,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
                     elif op_v in {
                         X86_OpTypes["G_CC_OP_ADDB"],
@@ -177,13 +177,13 @@ class X86CCallRewriter(CCallRewriterBase):
                             Expr.BinaryOpKind.Add,
                             (dep_1, dep_2),
                             bits=dep_1.bits,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
                         max_signed = Expr.Const(
                             self.ail_manager.next_atom(),
                             (1 << (dep_1.bits - 1)),
                             bits=dep_1.bits,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
                         ret_cond = Expr.BinaryOp(
                             self.ail_manager.next_atom(),
@@ -191,7 +191,7 @@ class X86CCallRewriter(CCallRewriterBase):
                             (ret, max_signed),
                             signed=False,
                             bits=1,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
                     elif op_v in {
                         X86_OpTypes["G_CC_OP_INCB"],
@@ -203,7 +203,7 @@ class X86CCallRewriter(CCallRewriterBase):
                             self.ail_manager.next_atom(),
                             1 << (dep_1.bits - 1),
                             dep_1.bits,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
                         ret_cond = Expr.BinaryOp(
                             self.ail_manager.next_atom(),
@@ -211,16 +211,16 @@ class X86CCallRewriter(CCallRewriterBase):
                             (dep_1, overflowed),
                             signed=False,
                             bits=1,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
 
                     if ret_cond is not None:
                         return Expr.ITE(
                             ccall.idx,
                             ret_cond,
-                            Expr.Const(self.ail_manager.next_atom(), 1, ccall.bits, **ccall.tags),
-                            Expr.Const(self.ail_manager.next_atom(), 0, ccall.bits, **ccall.tags),
-                            **ccall.tags,
+                            Expr.Const(self.ail_manager.next_atom(), 1, ccall.bits, tags=ccall.tags),
+                            Expr.Const(self.ail_manager.next_atom(), 0, ccall.bits, tags=ccall.tags),
+                            tags=ccall.tags,
                         )
                 elif cond_v == X86_CondTypes["CondZ"]:
                     op_v = op.value
@@ -235,13 +235,13 @@ class X86CCallRewriter(CCallRewriterBase):
                             Expr.BinaryOpKind.Add,
                             (dep_1, dep_2),
                             bits=dep_1.bits,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
                         zero = Expr.Const(
                             self.ail_manager.next_atom(),
                             0,
                             dep_1.bits,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
                         cmp = Expr.BinaryOp(
                             ccall.idx,
@@ -249,10 +249,10 @@ class X86CCallRewriter(CCallRewriterBase):
                             (ret, zero),
                             False,
                             bits=1,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
                         return Expr.Convert(
-                            self.ail_manager.next_atom(), cmp.bits, ccall.bits, False, cmp, **ccall.tags
+                            self.ail_manager.next_atom(), cmp.bits, ccall.bits, False, cmp, tags=ccall.tags
                         )
                     if op_v in {
                         X86_OpTypes["G_CC_OP_SUBB"],
@@ -266,10 +266,10 @@ class X86CCallRewriter(CCallRewriterBase):
                             (dep_1, dep_2),
                             False,
                             bits=1,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
                         return Expr.Convert(
-                            self.ail_manager.next_atom(), cmp.bits, ccall.bits, False, cmp, **ccall.tags
+                            self.ail_manager.next_atom(), cmp.bits, ccall.bits, False, cmp, tags=ccall.tags
                         )
                     if op_v in {
                         X86_OpTypes["G_CC_OP_LOGICB"],
@@ -280,13 +280,13 @@ class X86CCallRewriter(CCallRewriterBase):
                         cmp = Expr.BinaryOp(
                             ccall.idx,
                             Expr.BinaryOpKind.CmpEQ,
-                            (dep_1, Expr.Const(self.ail_manager.next_atom(), 0, dep_1.bits, **ccall.tags)),
+                            (dep_1, Expr.Const(self.ail_manager.next_atom(), 0, dep_1.bits, tags=ccall.tags)),
                             False,
                             bits=1,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
                         return Expr.Convert(
-                            self.ail_manager.next_atom(), cmp.bits, ccall.bits, False, cmp, **ccall.tags
+                            self.ail_manager.next_atom(), cmp.bits, ccall.bits, False, cmp, tags=ccall.tags
                         )
                 elif cond_v == X86_CondTypes["CondL"]:
                     op_v = op.value
@@ -302,10 +302,10 @@ class X86CCallRewriter(CCallRewriterBase):
                             (dep_1, dep_2),
                             True,
                             bits=1,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
                         return Expr.Convert(
-                            self.ail_manager.next_atom(), cmp.bits, ccall.bits, False, cmp, **ccall.tags
+                            self.ail_manager.next_atom(), cmp.bits, ccall.bits, False, cmp, tags=ccall.tags
                         )
                     if op_v in {
                         X86_OpTypes["G_CC_OP_LOGICB"],
@@ -316,12 +316,12 @@ class X86CCallRewriter(CCallRewriterBase):
                         cmp = Expr.BinaryOp(
                             ccall.idx,
                             Expr.BinaryOpKind.CmpLT,
-                            (dep_1, Expr.Const(self.ail_manager.next_atom(), 0, dep_1.bits, **ccall.tags)),
+                            (dep_1, Expr.Const(self.ail_manager.next_atom(), 0, dep_1.bits, tags=ccall.tags)),
                             True,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
                         return Expr.Convert(
-                            self.ail_manager.next_atom(), cmp.bits, ccall.bits, False, cmp, **ccall.tags
+                            self.ail_manager.next_atom(), cmp.bits, ccall.bits, False, cmp, tags=ccall.tags
                         )
                 elif cond_v in {
                     X86_CondTypes["CondBE"],
@@ -341,13 +341,13 @@ class X86CCallRewriter(CCallRewriterBase):
                             (dep_1, dep_2),
                             signed=False,
                             bits=dep_1.bits,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
                         zero = Expr.Const(
                             self.ail_manager.next_atom(),
                             0,
                             dep_1.bits,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
                         cmp = Expr.BinaryOp(
                             ccall.idx,
@@ -355,10 +355,10 @@ class X86CCallRewriter(CCallRewriterBase):
                             (ret, zero),
                             False,
                             bits=1,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
                         return Expr.Convert(
-                            self.ail_manager.next_atom(), cmp.bits, ccall.bits, False, cmp, **ccall.tags
+                            self.ail_manager.next_atom(), cmp.bits, ccall.bits, False, cmp, tags=ccall.tags
                         )
                     if op_v in {
                         X86_OpTypes["G_CC_OP_SUBB"],
@@ -387,10 +387,10 @@ class X86CCallRewriter(CCallRewriterBase):
                             (dep_1, dep_2),
                             False,
                             bits=1,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
                         return Expr.Convert(
-                            self.ail_manager.next_atom(), cmp.bits, ccall.bits, False, cmp, **ccall.tags
+                            self.ail_manager.next_atom(), cmp.bits, ccall.bits, False, cmp, tags=ccall.tags
                         )
                     if op_v in {
                         X86_OpTypes["G_CC_OP_LOGICB"],
@@ -402,13 +402,13 @@ class X86CCallRewriter(CCallRewriterBase):
                         cmp = Expr.BinaryOp(
                             ccall.idx,
                             Expr.BinaryOpKind.CmpLE if cond_v == X86_CondTypes["CondBE"] else Expr.BinaryOpKind.CmpLT,
-                            (dep_1, Expr.Const(self.ail_manager.next_atom(), 0, dep_1.bits, **ccall.tags)),
+                            (dep_1, Expr.Const(self.ail_manager.next_atom(), 0, dep_1.bits, tags=ccall.tags)),
                             False,
                             bits=1,
-                            **ccall.tags,
+                            tags=ccall.tags,
                         )
                         return Expr.Convert(
-                            self.ail_manager.next_atom(), cmp.bits, ccall.bits, False, cmp, **ccall.tags
+                            self.ail_manager.next_atom(), cmp.bits, ccall.bits, False, cmp, tags=ccall.tags
                         )
         elif callee == "x86g_use_seg_selector":
             seg_selector = ccall.operands[2]
@@ -428,12 +428,12 @@ class X86CCallRewriter(CCallRewriterBase):
                 outer_idx = ccall.idx if returnty_bits == ccall.bits else self.ail_manager.next_atom()
                 call_idx = outer_idx if offset == 0 else self.ail_manager.next_atom()
                 call_tags = {**ccall.tags, "is_prototype_guessed": False}
-                call_expr = Call(call_idx, accessor_name, args=[], bits=returnty_bits, **call_tags)
+                call_expr = Call(call_idx, accessor_name, args=[], bits=returnty_bits, tags=call_tags)
                 variable_map_of(self.ail_manager).set_prototype(call_expr, prototype)
                 if offset in X86_Win32_TIB_Funcs:
                     # fs:[0x18] and fs:[0x30] hold the TEB and PEB self-pointers: the address is &accessor()
                     addr_expr: Expr.Expression = Expr.UnaryOp(
-                        outer_idx, Expr.UnaryOpKind.Reference, call_expr, **ccall.tags
+                        outer_idx, Expr.UnaryOpKind.Reference, call_expr, tags=ccall.tags
                     )
                 elif offset == 0:
                     addr_expr = call_expr
@@ -444,11 +444,11 @@ class X86CCallRewriter(CCallRewriterBase):
                         Expr.BinaryOpKind.Add,
                         [call_expr, Expr.Const(self.ail_manager.next_atom(), offset, returnty_bits)],
                         False,
-                        **ccall.tags,
+                        tags=ccall.tags,
                     )
                 if returnty_bits == ccall.bits:
                     return addr_expr
-                return Expr.Convert(ccall.idx, returnty_bits, ccall.bits, False, addr_expr, **ccall.tags)
+                return Expr.Convert(ccall.idx, returnty_bits, ccall.bits, False, addr_expr, tags=ccall.tags)
         return None
 
     def _win32_tib_prototype(self, accessor_name: str) -> tuple[SimTypeFunction | None, int]:
@@ -498,7 +498,7 @@ class X86CCallRewriter(CCallRewriterBase):
         pred = fsw_predicate(table, frozenset(true_set), self.ail_manager.next_atom(), self.ail_manager, 1, ccall.tags)
         if pred is None:
             return None
-        return Expr.Convert(ccall.idx, 1, ccall.bits, False, pred, **ccall.tags)
+        return Expr.Convert(ccall.idx, 1, ccall.bits, False, pred, tags=ccall.tags)
 
     def _fix_size(self, expr, op_v: int, type_8bit, type_16bit, tags):
         if op_v == type_8bit:
@@ -509,8 +509,8 @@ class X86CCallRewriter(CCallRewriterBase):
             bits = 32
         if bits < 32:
             if isinstance(expr, Expr.Const):
-                return Expr.Const(expr.idx, expr.value & ((1 << bits) - 1), bits, **tags)
-            return Expr.Convert(self.ail_manager.next_atom(), 32, bits, False, expr, **tags)
+                return Expr.Const(expr.idx, expr.value & ((1 << bits) - 1), bits, tags=tags)
+            return Expr.Convert(self.ail_manager.next_atom(), 32, bits, False, expr, tags=tags)
         return expr
 
 

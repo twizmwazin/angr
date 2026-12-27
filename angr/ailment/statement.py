@@ -78,24 +78,24 @@ else:
 
         _kind = SK.Assignment
 
-        def __new__(cls, idx, dst, src, **tags) -> _Statement:  # type: ignore[misc]
-            return _Statement._new_assignment(idx, dst, src, **tags)
+        def __new__(cls, idx, dst, src, *, tags=None, **kwargs) -> _Statement:  # type: ignore[misc]
+            return _Statement._new_assignment(idx, dst, src, tags=tags, **kwargs)
 
     class WeakAssignment(metaclass=_AilStmtMarkerMeta):
         """Marker for ``Statement`` instances whose variant is ``WeakAssignment``."""
 
         _kind = SK.WeakAssignment
 
-        def __new__(cls, idx, dst, src, **tags) -> _Statement:  # type: ignore[misc]
-            return _Statement._new_weak_assignment(idx, dst, src, **tags)
+        def __new__(cls, idx, dst, src, *, tags=None, **kwargs) -> _Statement:  # type: ignore[misc]
+            return _Statement._new_weak_assignment(idx, dst, src, tags=tags, **kwargs)
 
     class Label(metaclass=_AilStmtMarkerMeta):
         """Marker for ``Statement`` instances whose variant is ``Label``."""
 
         _kind = SK.Label
 
-        def __new__(cls, idx, name, **tags) -> _Statement:  # type: ignore[misc]
-            return _Statement._new_label(idx, name, **tags)
+        def __new__(cls, idx, name, *, tags=None, **kwargs) -> _Statement:  # type: ignore[misc]
+            return _Statement._new_label(idx, name, tags=tags, **kwargs)
 
     class Store(metaclass=_AilStmtMarkerMeta):
         """Marker for ``Statement`` instances whose variant is ``Store``."""
@@ -110,17 +110,19 @@ else:
             size,
             endness,
             guard=None,
-            **tags,
+            *,
+            tags=None,
+            **kwargs,
         ) -> _Statement:
-            return _Statement._new_store(idx, addr, data, size, endness, guard=guard, **tags)
+            return _Statement._new_store(idx, addr, data, size, endness, guard=guard, tags=tags, **kwargs)
 
     class Jump(metaclass=_AilStmtMarkerMeta):
         """Marker for ``Statement`` instances whose variant is ``Jump``."""
 
         _kind = SK.Jump
 
-        def __new__(cls, idx, target, target_idx=0, **tags) -> _Statement:  # type: ignore[misc]
-            return _Statement._new_jump(idx, target, target_idx=target_idx, **tags)
+        def __new__(cls, idx, target, target_idx=0, *, tags=None, **kwargs) -> _Statement:  # type: ignore[misc]
+            return _Statement._new_jump(idx, target, target_idx=target_idx, tags=tags, **kwargs)
 
     class ConditionalJump(metaclass=_AilStmtMarkerMeta):
         """Marker for ``Statement`` instances whose variant is ``ConditionalJump``."""
@@ -136,7 +138,8 @@ else:
             *,
             true_target_idx=0,
             false_target_idx=0,
-            **tags,
+            tags=None,
+            **kwargs,
         ) -> _Statement:
             return _Statement._new_conditional_jump(
                 idx,
@@ -145,7 +148,8 @@ else:
                 false_target,
                 true_target_idx=true_target_idx,
                 false_target_idx=false_target_idx,
-                **tags,
+                tags=tags,
+                **kwargs,
             )
 
     class SideEffectStatement(metaclass=_AilStmtMarkerMeta):
@@ -159,17 +163,21 @@ else:
             expr,
             ret_expr=None,
             fp_ret_expr=None,
-            **tags,
+            *,
+            tags=None,
+            **kwargs,
         ) -> _Statement:
-            return _Statement._new_side_effect_statement(idx, expr, ret_expr=ret_expr, fp_ret_expr=fp_ret_expr, **tags)
+            return _Statement._new_side_effect_statement(
+                idx, expr, ret_expr=ret_expr, fp_ret_expr=fp_ret_expr, tags=tags, **kwargs
+            )
 
     class Return(metaclass=_AilStmtMarkerMeta):
         """Marker for ``Statement`` instances whose variant is ``Return``."""
 
         _kind = SK.Return
 
-        def __new__(cls, idx, ret_exprs, **tags) -> _Statement:  # type: ignore[misc]
-            return _Statement._new_return(idx, ret_exprs, **tags)
+        def __new__(cls, idx, ret_exprs, *, tags=None, **kwargs) -> _Statement:  # type: ignore[misc]
+            return _Statement._new_return(idx, ret_exprs, tags=tags, **kwargs)
 
     class CAS(metaclass=_AilStmtMarkerMeta):
         """Marker for ``Statement`` instances whose variant is ``CAS``."""
@@ -187,17 +195,21 @@ else:
             old_lo,
             old_hi,
             endness,
-            **tags,
+            *,
+            tags=None,
+            **kwargs,
         ) -> _Statement:
-            return _Statement._new_cas(idx, addr, data_lo, data_hi, expd_lo, expd_hi, old_lo, old_hi, endness, **tags)
+            return _Statement._new_cas(
+                idx, addr, data_lo, data_hi, expd_lo, expd_hi, old_lo, old_hi, endness, tags=tags, **kwargs
+            )
 
     class DirtyStatement(metaclass=_AilStmtMarkerMeta):
         """Marker for ``Statement`` instances whose variant is ``DirtyStatement``."""
 
         _kind = SK.DirtyStatement
 
-        def __new__(cls, idx, dirty, **tags) -> _Statement:  # type: ignore[misc]
-            return _Statement._new_dirty_statement(idx, dirty, **tags)
+        def __new__(cls, idx, dirty, *, tags=None, **kwargs) -> _Statement:  # type: ignore[misc]
+            return _Statement._new_dirty_statement(idx, dirty, tags=tags, **kwargs)
 
     class NoOp(metaclass=_AilStmtMarkerMeta):
         """Marker for ``Statement`` instances whose variant is ``NoOp``.
@@ -210,16 +222,18 @@ else:
 
         _kind = SK.NoOp
 
-        def __new__(cls, idx, **tags) -> _Statement:  # type: ignore[misc]
-            return _Statement._new_no_op(idx, **tags)
+        def __new__(cls, idx, *, tags=None, **kwargs) -> _Statement:  # type: ignore[misc]
+            return _Statement._new_no_op(idx, tags=tags, **kwargs)
 
     class IncompleteSwitchCaseHeadStatement(metaclass=_AilStmtMarkerMeta):
         """Describes a switch-case head. This is only created by LoweredSwitchSimplifier."""
 
         _kind = SK.IncompleteSwitchCaseHeadStatement
 
-        def __new__(cls, idx, switch_variable, case_addrs, **tags) -> _Statement:  # type: ignore[misc]
-            return _Statement._new_incomplete_switch_case_head_statement(idx, switch_variable, case_addrs, **tags)
+        def __new__(cls, idx, switch_variable, case_addrs, *, tags=None, **kwargs) -> _Statement:  # type: ignore[misc]
+            return _Statement._new_incomplete_switch_case_head_statement(
+                idx, switch_variable, case_addrs, tags=tags, **kwargs
+            )
 
     class _StatementMeta(type):
         _MEMBERS = (

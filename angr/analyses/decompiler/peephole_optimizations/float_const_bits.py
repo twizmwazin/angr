@@ -49,12 +49,12 @@ class FloatConstBits(PeepholeOptimizationExprBase):
                 expr.from_bits,
                 expr.to_bits,
                 expr.is_signed,
-                Const(operand.idx, bits, operand.bits, **operand.tags),
+                Const(operand.idx, bits, operand.bits, tags=operand.tags),
                 from_type=expr.from_type,
                 to_type=expr.to_type,
                 rounding_mode=expr.rounding_mode,
                 vector_count=expr.vector_count,
-                **expr.tags,
+                tags=expr.tags,
             )
 
         if expr.op not in _BITWISE_OPS:
@@ -65,7 +65,7 @@ class FloatConstBits(PeepholeOptimizationExprBase):
             if isinstance(operand, Const):
                 bits = _float_const_bits(operand)
                 if bits is not None:
-                    operands[i] = Const(operand.idx, bits, operand.bits, **operand.tags)
+                    operands[i] = Const(operand.idx, bits, operand.bits, tags=operand.tags)
                     changed = True
         if not changed:
             return None
@@ -78,7 +78,7 @@ class FloatConstBits(PeepholeOptimizationExprBase):
             rounding_mode=expr.rounding_mode,
             vector_count=expr.vector_count,
             vector_size=expr.vector_size,
-            **expr.tags,
+            tags=expr.tags,
         )
 
 
@@ -128,8 +128,8 @@ class FloatCompareConstBits(PeepholeOptimizationExprBase):
             if isinstance(operand, Const) and operand.bits == operands[1 - i].bits:
                 value = _float_from_bits(operand)
                 if value is not None:
-                    operands[i] = Const(operand.idx, value, operand.bits, **operand.tags)
+                    operands[i] = Const(operand.idx, value, operand.bits, tags=operand.tags)
                     changed = True
         if not changed:
             return None
-        return BinaryOp(expr.idx, expr.op, operands, expr.signed, bits=expr.bits, **expr.tags)
+        return BinaryOp(expr.idx, expr.op, operands, expr.signed, bits=expr.bits, tags=expr.tags)

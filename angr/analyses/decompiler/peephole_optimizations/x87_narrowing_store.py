@@ -32,6 +32,6 @@ class X87NarrowingStore(PeepholeOptimizationStmtBase):
             data,
             from_type=Convert.TYPE_FP,
             to_type=Convert.TYPE_FP,
-            **data.tags,
+            tags=data.tags,
         )
-        return Store(stmt.idx, stmt.addr, narrowed, stmt.size, stmt.endness, guard=stmt.guard, **stmt.tags)
+        return Store(stmt.idx, stmt.addr, narrowed, stmt.size, stmt.endness, guard=stmt.guard, tags=stmt.tags)

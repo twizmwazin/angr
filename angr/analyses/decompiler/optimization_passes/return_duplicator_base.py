@@ -46,10 +46,10 @@ class FreshVirtualVariableRewriter(AILBlockRewriter):
                 dst.category,
                 dst.oident,
                 reg_vvars=dst.reg_vvars,
-                **dst.tags,
+                tags=dst.tags,
             )
 
-            return Assignment(stmt.idx, dst, src, **stmt.tags)
+            return Assignment(stmt.idx, dst, src, tags=stmt.tags)
 
         return new_stmt
 
@@ -64,7 +64,7 @@ class FreshVirtualVariableRewriter(AILBlockRewriter):
                 expr.category,
                 expr.oident,
                 reg_vvars=expr.reg_vvars,
-                **expr.tags,
+                tags=expr.tags,
             )
         return expr
 
@@ -279,7 +279,7 @@ class ReturnDuplicatorBase:
                     # not used in this branch. drop this statement
                     continue
                 else:
-                    new_stmt = Assignment(stmt.idx, stmt.dst, vvar_src, **stmt.tags)
+                    new_stmt = Assignment(stmt.idx, stmt.dst, vvar_src, tags=stmt.tags)
                     stmts.append(new_stmt)
                     continue
             stmts.append(stmt)
@@ -608,7 +608,7 @@ class ReturnDuplicatorBase:
                     new_name = stmt.name
                 new_name += f"__{block.idx}"
 
-                block.statements[i] = Label(stmt.idx, new_name, **(stmt.tags | {"block_idx": block.idx}))
+                block.statements[i] = Label(stmt.idx, new_name, tags=stmt.tags | {"block_idx": block.idx})
 
     @staticmethod
     def unwrap_conv(expr):

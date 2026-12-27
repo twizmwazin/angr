@@ -147,8 +147,8 @@ class LoopUnroller(Analysis):
                 new_stmt = Assignment(
                     stmt.idx,
                     stmt.dst,
-                    Phi(stmt.src.idx, stmt.src.bits, new_src_and_vvars, **stmt.src.tags),
-                    **stmt.tags,
+                    Phi(stmt.src.idx, stmt.src.bits, new_src_and_vvars, tags=stmt.src.tags),
+                    tags=stmt.tags,
                 )
                 block.statements[idx] = new_stmt
             elif isinstance(stmt, ConditionalJump):
@@ -171,18 +171,18 @@ class LoopUnroller(Analysis):
                         stmt.idx,
                         stmt.condition,
                         (
-                            Const(None, new_true_target[0], true_target.bits, **true_target.tags)
+                            Const(None, new_true_target[0], true_target.bits, tags=true_target.tags)
                             if new_true_target is not None
                             else true_target
                         ),
                         (
-                            Const(None, new_false_target[0], stmt.false_target.bits, **false_target.tags)
+                            Const(None, new_false_target[0], stmt.false_target.bits, tags=false_target.tags)
                             if new_false_target is not None
                             else false_target
                         ),
                         true_target_idx=new_true_target[1] if new_true_target is not None else stmt.true_target_idx,
                         false_target_idx=new_false_target[1] if new_false_target is not None else stmt.false_target_idx,
-                        **stmt.tags,
+                        tags=stmt.tags,
                     )
                     block.statements[idx] = new_stmt
             elif isinstance(stmt, Jump):
@@ -195,9 +195,9 @@ class LoopUnroller(Analysis):
                 if new_target is not None:
                     new_stmt = Jump(
                         stmt.idx,
-                        Const(None, new_target[0], target.bits, **target.tags),
+                        Const(None, new_target[0], target.bits, tags=target.tags),
                         target_idx=new_target[1],
-                        **stmt.tags,
+                        tags=stmt.tags,
                     )
                     block.statements[idx] = new_stmt
 

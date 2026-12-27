@@ -103,7 +103,7 @@ class StringCmpOutliner(OptimizationPass):
                     combined_str += decoded_str
                 str_literal = StringLiteral(self.manager.next_atom(), combined_str, str_var.bits)
                 new_cond = BinaryOp(
-                    self.manager.next_atom(), BinaryOpKind.CmpEQ, [str_var, str_literal], **stmt.condition.tags
+                    self.manager.next_atom(), BinaryOpKind.CmpEQ, [str_var, str_literal], tags=stmt.condition.tags
                 )
                 # name = "<alloc::string::String as core::cmp::PartialEq>::eq"
                 # call = Call(
@@ -122,7 +122,7 @@ class StringCmpOutliner(OptimizationPass):
                     stmt.false_target,
                     true_target_idx=stmt.true_target_idx,
                     false_target_idx=stmt.false_target_idx,
-                    **stmt.tags,
+                    tags=stmt.tags,
                 )
                 block.statements[stmt_idx] = new_stmt
                 return new_stmt

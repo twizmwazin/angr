@@ -2557,9 +2557,15 @@ impl Expression {
     // variant rather than going through a tagged ``__new__`` shape.
 
     #[staticmethod]
-    #[pyo3(signature = (idx, value, bits, **kwargs))]
-    fn _new_const(idx: i64, value: ConstValue, bits: u32, kwargs: Option<Tags>) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+    #[pyo3(signature = (idx, value, bits, *, tags=None, **kwargs))]
+    fn _new_const(
+        idx: i64,
+        value: ConstValue,
+        bits: u32,
+        tags: Option<Tags>,
+        kwargs: Option<Tags>,
+    ) -> PyResult<Self> {
+        let tags = Tags::from_ctor_args(tags, kwargs);
         Ok(Self::wrap(AilExpression::new(
             idx,
             0,
@@ -2570,9 +2576,15 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, tmp_idx, bits, **kwargs))]
-    fn _new_tmp(idx: i64, tmp_idx: i64, bits: u32, kwargs: Option<Tags>) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+    #[pyo3(signature = (idx, tmp_idx, bits, *, tags=None, **kwargs))]
+    fn _new_tmp(
+        idx: i64,
+        tmp_idx: i64,
+        bits: u32,
+        tags: Option<Tags>,
+        kwargs: Option<Tags>,
+    ) -> PyResult<Self> {
+        let tags = Tags::from_ctor_args(tags, kwargs);
         Ok(Self::wrap(AilExpression::new(
             idx,
             0,
@@ -2583,7 +2595,7 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, varid, bits, category, oident=None, reg_vvars=None, **kwargs))]
+    #[pyo3(signature = (idx, varid, bits, category, oident=None, reg_vvars=None, *, tags=None, **kwargs))]
     fn _new_virtual_variable(
         idx: i64,
         varid: i64,
@@ -2591,9 +2603,10 @@ impl Expression {
         category: VirtualVariableCategory,
         oident: Option<Bound<'_, PyAny>>,
         reg_vvars: Option<Vec<AilExpression>>,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
         let oident = match oident {
             Some(o) if !o.is_none() => OIdent::from_py(&o, category)?,
             _ => OIdent::None,
@@ -2635,15 +2648,16 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, bits, src_and_vvars, **kwargs))]
+    #[pyo3(signature = (idx, bits, src_and_vvars, *, tags=None, **kwargs))]
     fn _new_phi(
         py: Python<'_>,
         idx: i64,
         bits: u32,
         src_and_vvars: Bound<'_, PyAny>,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
         let entries = extract_phi_entries(py, &src_and_vvars)?;
         Ok(Self::wrap(AilExpression::new(
             idx,
@@ -2657,14 +2671,15 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, registers, *, bits=None, **kwargs))]
+    #[pyo3(signature = (idx, registers, *, bits=None, tags=None, **kwargs))]
     fn _new_combo_register(
         idx: i64,
         registers: Vec<AilExpression>,
         bits: Option<u32>,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
         // Each element must be an AIL Register Expression. ``bits`` defaults to their total width.
         let mut total_bits: u32 = 0;
         for ail in &registers {
@@ -2687,9 +2702,15 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, reg_offset, bits, **kwargs))]
-    fn _new_register(idx: i64, reg_offset: i64, bits: u32, kwargs: Option<Tags>) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+    #[pyo3(signature = (idx, reg_offset, bits, *, tags=None, **kwargs))]
+    fn _new_register(
+        idx: i64,
+        reg_offset: i64,
+        bits: u32,
+        tags: Option<Tags>,
+        kwargs: Option<Tags>,
+    ) -> PyResult<Self> {
+        let tags = Tags::from_ctor_args(tags, kwargs);
         Ok(Self::wrap(AilExpression::new(
             idx,
             0,
@@ -2700,7 +2721,7 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, reg_offset, bits, *, array_base=0, array_bias=0, array_nElems=1, array_shift=0, **kwargs))]
+    #[pyo3(signature = (idx, reg_offset, bits, *, array_base=0, array_bias=0, array_nElems=1, array_shift=0, tags=None, **kwargs))]
     #[expect(non_snake_case, clippy::too_many_arguments)]
     fn _new_iregister(
         idx: i64,
@@ -2710,6 +2731,7 @@ impl Expression {
         array_bias: i64,
         array_nElems: i64,
         array_shift: u32,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
         if array_nElems <= 0 {
@@ -2717,7 +2739,7 @@ impl Expression {
                 "IRegister array_nElems must be positive",
             ));
         }
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
         let depth = reg_offset.depth + 1;
         Ok(Self::wrap(AilExpression::new(
             idx,
@@ -2735,15 +2757,16 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, op, operand, *, bits=None, **kwargs))]
+    #[pyo3(signature = (idx, op, operand, *, bits=None, tags=None, **kwargs))]
     fn _new_unary_op(
         idx: i64,
         op: AilUnaryOp,
         operand: AilExpression,
         bits: Option<u32>,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
         let depth = operand.depth + 1;
         let final_bits = bits.unwrap_or(operand.bits);
         Ok(Self::wrap(AilExpression::new(
@@ -2762,7 +2785,7 @@ impl Expression {
     #[pyo3(signature = (
         idx, from_bits, to_bits, is_signed, operand,
         from_type=None, to_type=None, rounding_mode=None, vector_count=None,
-        **kwargs
+        *, tags=None, **kwargs
     ))]
     #[expect(clippy::too_many_arguments)]
     fn _new_convert(
@@ -2775,9 +2798,10 @@ impl Expression {
         to_type: Option<ConvertType>,
         rounding_mode: Option<RoundingModeOrExpr>,
         vector_count: Option<u32>,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
         let depth = operand.depth + 1;
         Ok(Self::wrap(AilExpression::new(
             idx,
@@ -2798,7 +2822,7 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, from_bits, from_type, to_bits, to_type, operand, **kwargs))]
+    #[pyo3(signature = (idx, from_bits, from_type, to_bits, to_type, operand, *, tags=None, **kwargs))]
     fn _new_reinterpret(
         idx: i64,
         from_bits: u32,
@@ -2806,9 +2830,10 @@ impl Expression {
         to_bits: u32,
         to_type: String,
         operand: AilExpression,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
         let depth = operand.depth + 1;
         Ok(Self::wrap(AilExpression::new(
             idx,
@@ -2829,7 +2854,7 @@ impl Expression {
     #[pyo3(signature = (
         idx, op, operands, signed=false, *,
         bits=None, rounding_mode=None,
-        vector_count=None, vector_size=None, **kwargs
+        vector_count=None, vector_size=None, tags=None, **kwargs
     ))]
     #[expect(clippy::too_many_arguments)]
     fn _new_binary_op(
@@ -2841,9 +2866,10 @@ impl Expression {
         rounding_mode: Option<RoundingModeOrExpr>,
         vector_count: Option<i64>,
         vector_size: Option<i64>,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
 
         let [lhs_ail, rhs_ail] = operands;
 
@@ -2867,15 +2893,16 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, cond, iftrue, iffalse, **kwargs))]
+    #[pyo3(signature = (idx, cond, iftrue, iffalse, *, tags=None, **kwargs))]
     fn _new_ite(
         idx: i64,
         cond: AilExpression,
         iftrue: AilExpression,
         iffalse: AilExpression,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
         let depth = cond.depth.max(iftrue.depth).max(iffalse.depth) + 1;
         let bits = iftrue.bits;
         Ok(Self::wrap(AilExpression::new(
@@ -2892,16 +2919,17 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, bits, base, offset, endness, **kwargs))]
+    #[pyo3(signature = (idx, bits, base, offset, endness, *, tags=None, **kwargs))]
     fn _new_extract(
         idx: i64,
         bits: u32,
         base: AilExpression,
         offset: AilExpression,
         endness: String,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
         let depth = base.depth.max(offset.depth) + 1;
         Ok(Self::wrap(AilExpression::new(
             idx,
@@ -2917,16 +2945,17 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, base, offset, value, endness, **kwargs))]
+    #[pyo3(signature = (idx, base, offset, value, endness, *, tags=None, **kwargs))]
     fn _new_insert(
         idx: i64,
         base: AilExpression,
         offset: AilExpression,
         value: AilExpression,
         endness: String,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
         let depth = base.depth.max(offset.depth) + 1;
         let bits = base.bits;
         Ok(Self::wrap(AilExpression::new(
@@ -2944,14 +2973,15 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, data, bits, **kwargs))]
+    #[pyo3(signature = (idx, data, bits, *, tags=None, **kwargs))]
     fn _new_string_literal(
         idx: i64,
         data: String,
         bits: u32,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
         Ok(Self::wrap(AilExpression::new(
             idx,
             0,
@@ -2962,15 +2992,16 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, bits, base, offset, **kwargs))]
+    #[pyo3(signature = (idx, bits, base, offset, *, tags=None, **kwargs))]
     fn _new_base_pointer_offset(
         idx: i64,
         bits: u8,
         base: String,
         offset: i64,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
         let off = crate::ailment::to_signed_i(offset as i128, bits as u32);
         Ok(Self::wrap(AilExpression::new(
             idx,
@@ -2985,14 +3016,15 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, bits, offset, **kwargs))]
+    #[pyo3(signature = (idx, bits, offset, *, tags=None, **kwargs))]
     fn _new_stack_base_offset(
         idx: i64,
         bits: u8,
         offset: i128,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
         let off = crate::ailment::to_signed_i(offset, bits as u32);
         Ok(Self::wrap(AilExpression::new(
             idx,
@@ -3004,7 +3036,7 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, addr, size, endness, *, guard=None, alt=None, **kwargs))]
+    #[pyo3(signature = (idx, addr, size, endness, *, guard=None, alt=None, tags=None, **kwargs))]
     fn _new_load(
         idx: i64,
         addr: AilExpression,
@@ -3012,9 +3044,10 @@ impl Expression {
         endness: String,
         guard: Option<AilExpression>,
         alt: Option<AilExpression>,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
         let depth = addr.depth + 1;
         // the size is kept as a bit width in an unsigned 32-bit field, so sizes outside [0, 2**32 / 8) do not
         // round-trip through the ``size`` getter -- see ``angr.ailment.constant.UNDETERMINED_SIZE``
@@ -3034,16 +3067,17 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, target, args=None, bits=None, arg_vvars=None, **kwargs))]
+    #[pyo3(signature = (idx, target, args=None, bits=None, arg_vvars=None, *, tags=None, **kwargs))]
     fn _new_call(
         idx: i64,
         target: CFGTarget,
         args: Option<Vec<AilExpression>>,
         bits: Option<u32>,
         arg_vvars: Option<Vec<AilExpression>>,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
         // target depth +1 -- for expression targets, use the operand's
         // depth; for symbol targets (str), depth = 1.
         let target_depth = match &target {
@@ -3068,7 +3102,7 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, callee, operands, *, guard=None, mfx=None, maddr=None, msize=None, bits, **kwargs))]
+    #[pyo3(signature = (idx, callee, operands, *, guard=None, mfx=None, maddr=None, msize=None, bits, tags=None, **kwargs))]
     #[expect(clippy::too_many_arguments)]
     fn _new_dirty_expression(
         idx: i64,
@@ -3079,9 +3113,10 @@ impl Expression {
         maddr: Option<AilExpression>,
         msize: Option<i64>,
         bits: u32,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
         let ops = operands;
         Ok(Self::wrap(AilExpression::new(
             idx,
@@ -3100,15 +3135,16 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, callee, operands, bits, **kwargs))]
+    #[pyo3(signature = (idx, callee, operands, bits, *, tags=None, **kwargs))]
     fn _new_vex_ccall_expression(
         idx: i64,
         callee: String,
         operands: Vec<AilExpression>,
         bits: u32,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
         let depth = operands.iter().map(|o| o.depth).max().unwrap_or(0);
         let ops = operands;
         Ok(Self::wrap(AilExpression::new(
@@ -3124,14 +3160,15 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, stmts, expr, **kwargs))]
+    #[pyo3(signature = (idx, stmts, expr, *, tags=None, **kwargs))]
     fn _new_multi_statement_expression(
         idx: i64,
         stmts: Vec<AilStatement>,
         expr: AilExpression,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
         let stmt_vec = stmts;
         let depth = expr.depth + 1;
         let bits = expr.bits;
@@ -3148,16 +3185,17 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, name, fields, field_offsets, bits, **kwargs))]
+    #[pyo3(signature = (idx, name, fields, field_offsets, bits, *, tags=None, **kwargs))]
     fn _new_struct(
         idx: i64,
         name: String,
         fields: IndexMap<i64, AilExpression>,
         field_offsets: IndexMap<String, i64>,
         bits: u32,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
         let depth = fields.values().map(|f| f.depth).max().unwrap_or(0) + 1;
         let decoded_fields: IndexMap<i64, Arc<AilExpression>> =
             fields.into_iter().map(|(k, v)| (k, Arc::new(v))).collect();
@@ -3180,15 +3218,16 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, name, fields, bits, **kwargs))]
+    #[pyo3(signature = (idx, name, fields, bits, *, tags=None, **kwargs))]
     fn _new_rust_enum(
         idx: i64,
         name: String,
         fields: Vec<AilExpression>,
         bits: u32,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
         let depth = fields.iter().map(|f| f.depth).max().unwrap_or(0) + 1;
         let decoded: Vec<Arc<AilExpression>> = fields.into_iter().map(Arc::new).collect();
         Ok(Self::wrap(AilExpression::new(
@@ -3204,14 +3243,15 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, elements, bits, **kwargs))]
+    #[pyo3(signature = (idx, elements, bits, *, tags=None, **kwargs))]
     fn _new_array(
         idx: i64,
         elements: Vec<AilExpression>,
         bits: u32,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
         let depth = elements.iter().map(|e| e.depth).max().unwrap_or(0) + 1;
         let decoded: Vec<Arc<AilExpression>> = elements.into_iter().map(Arc::new).collect();
         Ok(Self::wrap(AilExpression::new(
@@ -3224,14 +3264,15 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, defs, src, **kwargs))]
+    #[pyo3(signature = (idx, defs, src, *, tags=None, **kwargs))]
     fn _new_let(
         idx: i64,
         defs: Vec<AilStatement>,
         src: AilExpression,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
         let depth = src.depth + 1;
         let bits = src.bits;
         let decoded_defs: Vec<Box<AilStatement>> = defs.into_iter().map(Box::new).collect();
@@ -3248,14 +3289,15 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, name, delimiter=String::from("()"), **kwargs))]
+    #[pyo3(signature = (idx, name, delimiter=String::from("()"), *, tags=None, **kwargs))]
     fn _new_macro(
         idx: i64,
         name: String,
         delimiter: String,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
         Ok(Self::wrap(AilExpression::new(
             idx,
             1,
@@ -3266,16 +3308,17 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, name, args, bits=None, delimiter=String::from("()"), **kwargs))]
+    #[pyo3(signature = (idx, name, args, bits=None, delimiter=String::from("()"), *, tags=None, **kwargs))]
     fn _new_function_like_macro(
         idx: i64,
         name: String,
         args: Option<Vec<AilExpression>>,
         bits: Option<u32>,
         delimiter: String,
+        tags: Option<Tags>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = kwargs.unwrap_or_default();
+        let tags = Tags::from_ctor_args(tags, kwargs);
         let bits = bits.unwrap_or(0);
         let args_decoded = args.map(|a| {
             a.into_iter()

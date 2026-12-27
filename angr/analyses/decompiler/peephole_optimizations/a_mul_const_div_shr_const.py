@@ -37,12 +37,12 @@ class AMulConstDivShrConst(PeepholeOptimizationExprBase):
                             self.manager.next_atom(),
                             N0 // (2**N2),
                             expr.bits,
-                            **expr.operands[0].operands[1].tags,
+                            tags=expr.operands[0].operands[1].tags,
                         ),
                     ],
                     False,
-                    **inner.tags,
+                    tags=inner.tags,
                 )
-                return BinaryOp(expr.idx, BinaryOpKind.Div, [mul, N1], expr.operands[0].signed, **expr.tags)
+                return BinaryOp(expr.idx, BinaryOpKind.Div, [mul, N1], expr.operands[0].signed, tags=expr.tags)
 
         return None

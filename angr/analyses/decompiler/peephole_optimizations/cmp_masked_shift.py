@@ -91,7 +91,7 @@ class CmpMaskedShift(PeepholeOptimizationExprBase):
                 False,
                 bits=expr.bits,
                 rounding_mode=expr.rounding_mode,
-                **expr.tags,
+                tags=expr.tags,
             )
 
         mask = ((1 << width) - 1) << n
@@ -105,7 +105,7 @@ class CmpMaskedShift(PeepholeOptimizationExprBase):
                 Const(self.manager.next_atom(), mask, bits),
             ),
             False,
-            **expr.tags,
+            tags=expr.tags,
         )
         return BinaryOp(
             expr.idx,
@@ -117,5 +117,5 @@ class CmpMaskedShift(PeepholeOptimizationExprBase):
             expr.signed,
             bits=expr.bits,
             rounding_mode=expr.rounding_mode,
-            **expr.tags,
+            tags=expr.tags,
         )

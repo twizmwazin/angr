@@ -524,7 +524,7 @@ class PCodeIRSBConverter(Converter):
                     dest,
                     true_target_idx=last_stmt.true_target_idx,
                     false_target_idx=last_stmt.false_target_idx,
-                    **last_stmt.tags,
+                    tags=last_stmt.tags,
                 )
                 return
 

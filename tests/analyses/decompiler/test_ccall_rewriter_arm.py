@@ -54,7 +54,7 @@ def _make_ccall(callee, cond_n_op_val, dep1=None, dep2=None, dep3=None, bits=32,
         callee=callee,
         operands=(cond_n_op, dep1, dep2, dep3),
         bits=bits,
-        **tags,
+        tags=tags,
     )
 
 

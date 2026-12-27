@@ -107,9 +107,9 @@ class ARMCCallRewriter(CCallRewriterBase):
         cond = (cond_n_op.value_int >> 4) & 0xF
         op = cond_n_op.value_int & 0xF
         if cond == ARMCondAL:
-            return Expr.Const(ccall.idx, 1, ccall.bits, **ccall.tags)
+            return Expr.Const(ccall.idx, 1, ccall.bits, tags=ccall.tags)
         if cond == ARMCondNV:
-            return Expr.Const(ccall.idx, 0, ccall.bits, **ccall.tags)
+            return Expr.Const(ccall.idx, 0, ccall.bits, tags=ccall.tags)
         if op >= ARMG_CC_OP_NUMBER:
             return None
         r = self._condition(ccall, cond, op, *ccall.operands[1:])
@@ -419,12 +419,12 @@ class ARMCCallRewriter(CCallRewriterBase):
         return isinstance(expr, Expr.Const) and expr.value_int == value
 
     def _const(self, ccall: Expr.VEXCCallExpression, value: int, bits: int = 32) -> Expr.Const:
-        return Expr.Const(self.ail_manager.next_atom(), value, bits, **ccall.tags)
+        return Expr.Const(self.ail_manager.next_atom(), value, bits, tags=ccall.tags)
 
     def _binop(
         self, ccall: Expr.VEXCCallExpression, op: BinaryOpKind, a: Expr.Expression, b: Expr.Expression
     ) -> Expr.BinaryOp:
-        return Expr.BinaryOp(self.ail_manager.next_atom(), op, (a, b), False, **ccall.tags)
+        return Expr.BinaryOp(self.ail_manager.next_atom(), op, (a, b), False, tags=ccall.tags)
 
     def _shr(self, ccall: Expr.VEXCCallExpression, a: Expr.Expression, amount: int) -> Expr.BinaryOp:
         return self._binop(ccall, BinaryOpKind.Shr, a, self._const(ccall, amount, 8))
@@ -437,7 +437,7 @@ class ARMCCallRewriter(CCallRewriterBase):
         b: Expr.Expression,
         signed: bool = False,
     ) -> Expr.BinaryOp:
-        return Expr.BinaryOp(self.ail_manager.next_atom(), op, (a, b), signed, bits=1, **ccall.tags)
+        return Expr.BinaryOp(self.ail_manager.next_atom(), op, (a, b), signed, bits=1, tags=ccall.tags)
 
     def _is_nonzero(self, ccall: Expr.VEXCCallExpression, a: Expr.Expression, nonzero: bool) -> Expr.BinaryOp:
         return self._cmp(ccall, BinaryOpKind.CmpNE if nonzero else BinaryOpKind.CmpEQ, a, self._const(ccall, 0, a.bits))
@@ -445,10 +445,10 @@ class ARMCCallRewriter(CCallRewriterBase):
     def _logical(
         self, ccall: Expr.VEXCCallExpression, op: BinaryOpKind, a: Expr.Expression, b: Expr.Expression
     ) -> Expr.BinaryOp:
-        return Expr.BinaryOp(self.ail_manager.next_atom(), op, (a, b), False, bits=1, **ccall.tags)
+        return Expr.BinaryOp(self.ail_manager.next_atom(), op, (a, b), False, bits=1, tags=ccall.tags)
 
     @staticmethod
     def _wrap(ccall: Expr.VEXCCallExpression, r: Expr.Expression) -> Expr.Expression:
         if r.bits == ccall.bits:
             return r
-        return Expr.Convert(ccall.idx, r.bits, ccall.bits, False, r, **ccall.tags)
+        return Expr.Convert(ccall.idx, r.bits, ccall.bits, False, r, tags=ccall.tags)

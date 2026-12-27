@@ -35,26 +35,26 @@ class ConditionalUpdateUnfolder(SequenceWalker):
             ite = stmt.src
             if ite.iffalse.likes(stmt.dst):
                 value = self._value_under(ite.cond, True, ite.iftrue)
-                return ite.cond, Assignment(stmt.idx, stmt.dst, value, **stmt.tags), None
+                return ite.cond, Assignment(stmt.idx, stmt.dst, value, tags=stmt.tags), None
             if ite.iftrue.likes(stmt.dst):
                 value = self._value_under(ite.cond, False, ite.iffalse)
-                return negate(ite.cond, self.manager), Assignment(stmt.idx, stmt.dst, value, **stmt.tags), None
+                return negate(ite.cond, self.manager), Assignment(stmt.idx, stmt.dst, value, tags=stmt.tags), None
             if self._updates(ite.iftrue, stmt.dst.likes) and self._updates(ite.iffalse, stmt.dst.likes):
                 return (
                     ite.cond,
-                    Assignment(stmt.idx, stmt.dst, ite.iftrue, **stmt.tags),
-                    Assignment(self.manager.next_atom(), stmt.dst, ite.iffalse, **stmt.tags),
+                    Assignment(stmt.idx, stmt.dst, ite.iftrue, tags=stmt.tags),
+                    Assignment(self.manager.next_atom(), stmt.dst, ite.iffalse, tags=stmt.tags),
                 )
         elif isinstance(stmt, Store) and isinstance(stmt.data, ITE) and stmt.guard is None:
             ite = stmt.data
             if self._loads_stored_location(ite.iffalse, stmt):
                 value = self._value_under(ite.cond, True, ite.iftrue)
-                return ite.cond, Store(stmt.idx, stmt.addr, value, stmt.size, stmt.endness, **stmt.tags), None
+                return ite.cond, Store(stmt.idx, stmt.addr, value, stmt.size, stmt.endness, tags=stmt.tags), None
             if self._loads_stored_location(ite.iftrue, stmt):
                 value = self._value_under(ite.cond, False, ite.iffalse)
                 return (
                     negate(ite.cond, self.manager),
-                    Store(stmt.idx, stmt.addr, value, stmt.size, stmt.endness, **stmt.tags),
+                    Store(stmt.idx, stmt.addr, value, stmt.size, stmt.endness, tags=stmt.tags),
                     None,
                 )
 
@@ -64,8 +64,8 @@ class ConditionalUpdateUnfolder(SequenceWalker):
             if self._updates(ite.iftrue, loads) and self._updates(ite.iffalse, loads):
                 return (
                     ite.cond,
-                    Store(stmt.idx, stmt.addr, ite.iftrue, stmt.size, stmt.endness, **stmt.tags),
-                    Store(self.manager.next_atom(), stmt.addr, ite.iffalse, stmt.size, stmt.endness, **stmt.tags),
+                    Store(stmt.idx, stmt.addr, ite.iftrue, stmt.size, stmt.endness, tags=stmt.tags),
+                    Store(self.manager.next_atom(), stmt.addr, ite.iffalse, stmt.size, stmt.endness, tags=stmt.tags),
                 )
         return None
 
@@ -78,7 +78,7 @@ class ConditionalUpdateUnfolder(SequenceWalker):
         if isinstance(value, Convert):
             operand = self._value_under(cond, holds, value.operand)
             if operand is not value.operand:
-                return Convert(value.idx, value.from_bits, value.to_bits, value.is_signed, operand, **value.tags)
+                return Convert(value.idx, value.from_bits, value.to_bits, value.is_signed, operand, tags=value.tags)
         return value
 
     @staticmethod

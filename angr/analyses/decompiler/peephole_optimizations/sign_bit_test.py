@@ -43,5 +43,5 @@ class SignBitTest(PeepholeOptimizationExprBase):
             return None
         zero = Const(self.manager.next_atom(), 0, x.bits)
         return BinaryOp(
-            expr.idx, BinaryOpKind.CmpLT if is_neg else BinaryOpKind.CmpGE, [x, zero], True, bits=1, **expr.tags
+            expr.idx, BinaryOpKind.CmpLT if is_neg else BinaryOpKind.CmpGE, [x, zero], True, bits=1, tags=expr.tags
         )

@@ -78,11 +78,11 @@ class SarToSignedDiv(PeepholeOptimizationExprBase):
                                 Const(self.manager.next_atom(), 2**const_value, converted_innerexpr.bits),
                             ],
                             True,
-                            **inner_expr.tags,
+                            tags=inner_expr.tags,
                         )
                         if conv is not None:
                             # wrap it up with a Convert again
-                            r = Convert(conv.idx, conv.from_bits, conv.to_bits, conv.is_signed, r, **conv.tags)
+                            r = Convert(conv.idx, conv.from_bits, conv.to_bits, conv.is_signed, r, tags=conv.tags)
                         # rewritten: the result no longer depends on the block context
                         self.fixpoint_reached = True
                         return r

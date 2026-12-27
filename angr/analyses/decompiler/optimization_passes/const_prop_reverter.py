@@ -226,7 +226,7 @@ class ConstPropOptReverter(OptimizationPass):
             for call, call_args in new_args.items():
                 self._rewrite_call_in_block(
                     blks[call],
-                    Call(call.idx, call.target, call_args, bits=call.bits, arg_vvars=call.arg_vvars, **call.tags),
+                    Call(call.idx, call.target, call_args, bits=call.bits, arg_vvars=call.arg_vvars, tags=call.tags),
                 )
 
     #
@@ -292,7 +292,7 @@ class ConstPropOptReverter(OptimizationPass):
                 const_block = expr_to_blk[const_expr]
 
                 # rax = foo();
-                reg_assign = Assignment(self.manager.next_atom(), symb_expr, const_expr, **const_expr.tags)
+                reg_assign = Assignment(self.manager.next_atom(), symb_expr, const_expr, tags=const_expr.tags)
 
                 # construct new constant block
                 new_const_block = const_block.copy()
@@ -400,7 +400,7 @@ class ConstPropOptReverter(OptimizationPass):
                     updated_call,
                     ret_expr=stmt.ret_expr,
                     fp_ret_expr=stmt.fp_ret_expr,
-                    **stmt.tags,
+                    tags=stmt.tags,
                 )
             elif isinstance(stmt, Assignment):
                 src = stmt.src
@@ -414,11 +414,11 @@ class ConstPropOptReverter(OptimizationPass):
                         from_type=src.from_type,
                         to_type=src.to_type,
                         rounding_mode=src.rounding_mode,
-                        **src.tags,
+                        tags=src.tags,
                     )
                 else:
                     new_inner = updated_call
-                new_stmt = Assignment(stmt.idx, stmt.dst, new_inner, **stmt.tags)
+                new_stmt = Assignment(stmt.idx, stmt.dst, new_inner, tags=stmt.tags)
             elif isinstance(stmt, Store):
                 data = stmt.data
                 if isinstance(data, Convert):
@@ -431,7 +431,7 @@ class ConstPropOptReverter(OptimizationPass):
                         from_type=data.from_type,
                         to_type=data.to_type,
                         rounding_mode=data.rounding_mode,
-                        **data.tags,
+                        tags=data.tags,
                     )
                 else:
                     new_data = updated_call
@@ -442,7 +442,7 @@ class ConstPropOptReverter(OptimizationPass):
                     stmt.size,
                     stmt.endness,
                     guard=stmt.guard,
-                    **stmt.tags,
+                    tags=stmt.tags,
                 )
             else:
                 continue

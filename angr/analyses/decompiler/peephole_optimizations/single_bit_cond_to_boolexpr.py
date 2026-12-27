@@ -21,7 +21,7 @@ class SingleBitCondToBoolExpr(PeepholeOptimizationExprBase):
             return None
 
         if expr.op == BinaryOpKind.Xor and isinstance(expr.operands[1], Const) and expr.operands[1].value == 1:
-            return UnaryOp(self.manager.next_atom(), UnaryOpKind.Not, expr.operands[0], **expr.tags)
+            return UnaryOp(self.manager.next_atom(), UnaryOpKind.Not, expr.operands[0], tags=expr.tags)
         if (
             expr.op in (BinaryOpKind.CmpEQ, BinaryOpKind.CmpNE)
             and isinstance(expr.operands[1], Const)
@@ -29,6 +29,6 @@ class SingleBitCondToBoolExpr(PeepholeOptimizationExprBase):
         ):
             if (expr.operands[1].value == 0) ^ (expr.op == BinaryOpKind.CmpEQ):
                 return expr.operands[0]
-            return UnaryOp(self.manager.next_atom(), UnaryOpKind.Not, expr.operands[0], **expr.tags)
+            return UnaryOp(self.manager.next_atom(), UnaryOpKind.Not, expr.operands[0], tags=expr.tags)
 
         return None

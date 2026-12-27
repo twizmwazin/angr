@@ -32,11 +32,11 @@ class ConvShlShr(PeepholeOptimizationExprBase):
                             self.manager.next_atom(),
                             BinaryOpKind.And,
                             (
-                                Convert(expr_a.idx, m, n, False, expr_a.operand, **expr_a.tags),
+                                Convert(expr_a.idx, m, n, False, expr_a.operand, tags=expr_a.tags),
                                 Const(self.manager.next_atom(), bitmask, n),
                             ),
                             False,
-                            **expr.tags,
+                            tags=expr.tags,
                         )
                         return BinaryOp(
                             self.manager.next_atom(),
@@ -46,7 +46,7 @@ class ConvShlShr(PeepholeOptimizationExprBase):
                                 Const(self.manager.next_atom(), q - p, and_expr.bits),
                             ),
                             False,
-                            **expr.tags,
+                            tags=expr.tags,
                         )
 
         return None

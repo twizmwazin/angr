@@ -65,7 +65,7 @@ class SSEBitwiseSelect(PeepholeOptimizationExprBase):
 
         cond_expr, if_true, if_false = result
 
-        ite = ITE(expr.idx, cond_expr, if_true, if_false, **expr.tags)
+        ite = ITE(expr.idx, cond_expr, if_true, if_false, tags=expr.tags)
 
         # Narrow to target width if the ITE is wider (e.g. 128 -> 64)
         if ite.bits > expr.bits:
@@ -79,9 +79,9 @@ class SSEBitwiseSelect(PeepholeOptimizationExprBase):
             return e
         if isinstance(e, UnaryOp) and e.operand.bits > out_bits:
             inner = SSEBitwiseSelect._narrow_to(e.operand, out_bits, ref_expr)
-            return UnaryOp(e.idx, e.op, inner, **e.tags)
+            return UnaryOp(e.idx, e.op, inner, tags=e.tags)
         off = Const(ref_expr.idx, 0, e.bits)
-        return Extract(ref_expr.idx, out_bits, e, off, "Iend_LE", **ref_expr.tags)
+        return Extract(ref_expr.idx, out_bits, e, off, "Iend_LE", tags=ref_expr.tags)
 
     @staticmethod
     def _narrow_ite(ite, out_bits, ref_expr):
@@ -91,9 +91,13 @@ class SSEBitwiseSelect(PeepholeOptimizationExprBase):
         # scalar comparison operands must keep their width: Extract(8, a) != Extract(8, b) is not a != b
         if isinstance(cond, BinaryOp) and all(op.bits > 64 for op in cond.operands):
             narrow_ops = [n(op, out_bits, ref_expr) for op in cond.operands]
-            cond = BinaryOp(cond.idx, cond.op, narrow_ops, False, **cond.tags)
+            cond = BinaryOp(cond.idx, cond.op, narrow_ops, False, tags=cond.tags)
         return ITE(
-            ref_expr.idx, cond, n(ite.iftrue, out_bits, ref_expr), n(ite.iffalse, out_bits, ref_expr), **ref_expr.tags
+            ref_expr.idx,
+            cond,
+            n(ite.iftrue, out_bits, ref_expr),
+            n(ite.iffalse, out_bits, ref_expr),
+            tags=ref_expr.tags,
         )
 
     @staticmethod
@@ -220,6 +224,6 @@ class SSEBitwiseSelect(PeepholeOptimizationExprBase):
                 op = negate_map.get(op, op)
             # Lower to scalar
             scalar_op = vector_to_scalar.get(op, op)
-            return BinaryOp(expr.idx, scalar_op, list(expr.operands), False, **expr.tags)
+            return BinaryOp(expr.idx, scalar_op, list(expr.operands), False, tags=expr.tags)
 
         return None

@@ -42,12 +42,12 @@ class ADivConstAddAMulNDivConst(PeepholeOptimizationExprBase):
                                     self.manager.next_atom(),
                                     N1 + 1,
                                     expr.bits,
-                                    **expr.operands[0].operands[1].tags,
+                                    tags=expr.operands[0].operands[1].tags,
                                 ),
                             ],
                             False,
-                            **op0.tags,
+                            tags=op0.tags,
                         )
-                        return BinaryOp(expr.idx, BinaryOpKind.Div, [mul, N0], op0.signed, **expr.tags)
+                        return BinaryOp(expr.idx, BinaryOpKind.Div, [mul, N0], op0.signed, tags=expr.tags)
 
         return None

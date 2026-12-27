@@ -33,7 +33,7 @@ class OptimizedDivisionSimplifier(PeepholeOptimizationExprBase):
 
         # keep size
         if r is not None and r.bits != expr.bits:
-            r = Convert(expr.idx, r.bits, expr.bits, False, r, **expr.tags)
+            r = Convert(expr.idx, r.bits, expr.bits, False, r, tags=expr.tags)
 
         return r
 
@@ -113,7 +113,7 @@ class OptimizedDivisionSimplifier(PeepholeOptimizationExprBase):
                                 BinaryOpKind.Div,
                                 [X, new_const],
                                 expr0_operand.signed,
-                                **expr0_operand.tags,
+                                tags=expr0_operand.tags,
                             )
                             return self._reconvert(r, conv_expr) if conv_expr is not None else r
 
@@ -202,7 +202,7 @@ class OptimizedDivisionSimplifier(PeepholeOptimizationExprBase):
                         BinaryOpKind.Div,
                         [X, new_const],
                         expr0.operands[0].signed or sign_corrected,
-                        **expr0.operands[0].tags,
+                        tags=expr0.operands[0].tags,
                     )
 
         return None
@@ -306,9 +306,9 @@ class OptimizedDivisionSimplifier(PeepholeOptimizationExprBase):
         if divisor == 0:
             return None
         divisor_expr = Const(self.manager.next_atom(), divisor, n.bits)
-        div = BinaryOp(expr.idx, BinaryOpKind.Div, [n, divisor_expr], signed=False, **expr.tags)
+        div = BinaryOp(expr.idx, BinaryOpKind.Div, [n, divisor_expr], signed=False, tags=expr.tags)
         if expr.bits != div.bits:
-            div = Convert(expr.idx, div.bits, expr.bits, False, div, **expr.tags)
+            div = Convert(expr.idx, div.bits, expr.bits, False, div, tags=expr.tags)
         return div
 
     def _match_case_c(self, inner, m: int) -> BinaryOp | None:
@@ -329,7 +329,7 @@ class OptimizedDivisionSimplifier(PeepholeOptimizationExprBase):
                 divisor = self._check_divisor(pow(2, V), C, ndigits)
                 if divisor is not None:
                     new_const = Const(self.manager.next_atom(), divisor, X.bits)
-                    return BinaryOp(inner.idx, BinaryOpKind.Div, [X, new_const], inner.signed, **inner.tags)
+                    return BinaryOp(inner.idx, BinaryOpKind.Div, [X, new_const], inner.signed, tags=inner.tags)
         return None
 
     @staticmethod
@@ -360,7 +360,7 @@ class OptimizedDivisionSimplifier(PeepholeOptimizationExprBase):
                 (op0_inner, op1_inner),
                 expr.signed,
                 bits=op0.from_bits,
-                **expr.tags,
+                tags=expr.tags,
             )
             return Convert(
                 op0.idx,
@@ -368,7 +368,7 @@ class OptimizedDivisionSimplifier(PeepholeOptimizationExprBase):
                 op0.to_bits,
                 op0.is_signed,
                 new_expr,
-                **op0.tags,
+                tags=op0.tags,
             )
         return None
 
@@ -383,5 +383,5 @@ class OptimizedDivisionSimplifier(PeepholeOptimizationExprBase):
             from_type=conv.from_type,
             to_type=conv.to_type,
             rounding_mode=conv.rounding_mode,
-            **conv.tags,
+            tags=conv.tags,
         )

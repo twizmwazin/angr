@@ -36,7 +36,7 @@ class CallStatementRewriter(OptimizationPass):
                 stmt = block.statements[idx]
                 if isinstance(stmt, SideEffectStatement) and stmt.ret_expr is not None and stmt.fp_ret_expr is None:
                     src = stmt.expr.copy()
-                    new_stmt = Assignment(stmt.idx, stmt.ret_expr, src, **stmt.tags)
+                    new_stmt = Assignment(stmt.idx, stmt.ret_expr, src, tags=stmt.tags)
                     block.statements[idx] = new_stmt
                     changed = True
 

@@ -145,7 +145,7 @@ class UnwrapOutliner(OptimizationPass, CFAMixin, SRDAMixin, DFAMixin, CFGTransfo
                             args=[cmp_vvar],
                             bits=dst_vvar.bits,
                             ret_expr=None,
-                            **last_stmt.tags,
+                            tags=last_stmt.tags,
                         )
                         replacement_prototype = RustSimTypeFunction(
                             args=[RustSimTypeInt(cmp_vvar.bits)], returnty=variant.type
@@ -154,7 +154,7 @@ class UnwrapOutliner(OptimizationPass, CFAMixin, SRDAMixin, DFAMixin, CFGTransfo
                         vm.set_prototype(replacement, replacement_prototype)
                         if second_block is not None:
                             second_block.statements[-1] = Assignment(
-                                self.manager.next_atom(), dst_vvar, replacement, **last_stmt.tags
+                                self.manager.next_atom(), dst_vvar, replacement, tags=last_stmt.tags
                             )
                         return
                 # Outline unwrap without knowing the enum type
@@ -166,7 +166,7 @@ class UnwrapOutliner(OptimizationPass, CFAMixin, SRDAMixin, DFAMixin, CFGTransfo
                     target=StringLiteral(self.manager.next_atom(), unwrap_func_name, self.project.arch.bits),
                     args=[cmp_vvar],
                     ret_expr=None,
-                    **last_stmt.tags,
+                    tags=last_stmt.tags,
                 )
                 vm.set_prototype(
                     replacement,
@@ -176,7 +176,7 @@ class UnwrapOutliner(OptimizationPass, CFAMixin, SRDAMixin, DFAMixin, CFGTransfo
                 )
                 if second_block is not None:
                     second_block.statements[-1] = SideEffectStatement(
-                        self.manager.next_atom(), replacement, **last_stmt.tags
+                        self.manager.next_atom(), replacement, tags=last_stmt.tags
                     )
 
     def _analyze(self, cache=None):

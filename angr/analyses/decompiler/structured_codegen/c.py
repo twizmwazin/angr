@@ -5432,9 +5432,9 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
                 cas_intrinsic_name(f"cmpxchg{stmt.bits}", os_name),
                 args=[stmt.addr, stmt.data_lo, stmt.expd_lo],
                 bits=stmt.bits,
-                **stmt.tags,
+                tags=stmt.tags,
             )
-            return self._handle(Stmt.Assignment(stmt.idx, stmt.old_lo, call, **stmt.tags), is_expr=False)
+            return self._handle(Stmt.Assignment(stmt.idx, stmt.old_lo, call, tags=stmt.tags), is_expr=False)
         # a double-width CAS writes two destinations, which no single C expression captures
         return CUnsupportedStatement(stmt, codegen=self)
 
@@ -5778,7 +5778,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
             if not isinstance(operand.type, SimTypeFloat):
                 prefix = "_mm256" if expr.operand.bits == 256 else "_mm"
                 name = f"{prefix}_movemask_{'ps' if expr.op == Expr.UnaryOpKind.MovMskPS else 'pd'}"
-        call = Expr.Call(expr.idx, name, args=[expr.operand], bits=max(expr.bits, 32), **expr.tags)
+        call = Expr.Call(expr.idx, name, args=[expr.operand], bits=max(expr.bits, 32), tags=expr.tags)
         return self._handle(call)
 
     def _fp_constant(self, operand: CExpression, ail_operand: Expr.Expression, scalar: bool = True) -> CExpression:
@@ -5830,7 +5830,7 @@ class CStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializab
 
         if expr.op in {BinaryOpKind.CmpEQF, BinaryOpKind.CmpNEF} and expr.operands[0].likes(expr.operands[1]):
             # the self-compare is the NaN test
-            isnan = self._handle(Expr.Call(expr.idx, "isnan", args=[expr.operands[0]], bits=expr.bits, **expr.tags))
+            isnan = self._handle(Expr.Call(expr.idx, "isnan", args=[expr.operands[0]], bits=expr.bits, tags=expr.tags))
             if expr.op == BinaryOpKind.CmpNEF:
                 return isnan
             return CUnaryOp("Not", isnan, tags=expr.tags, codegen=self)

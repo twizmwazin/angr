@@ -302,8 +302,8 @@ def normalize_call_width(graph: networkx.DiGraph[Block], call_loc: Address) -> b
         block.statements[i] = Assignment(
             stmt.idx,
             stmt.dst,
-            Call(call.idx, call.target, args=call.args, bits=stmt.dst.bits, **call.tags),
-            **stmt.tags,
+            Call(call.idx, call.target, args=call.args, bits=stmt.dst.bits, tags=call.tags),
+            tags=stmt.tags,
         )
         return True
     return False
@@ -318,7 +318,9 @@ def _snapshot_stmt(stmt):
     """
     if isinstance(stmt, Assignment) and isinstance(stmt.src, Phi):
         phi = stmt.src
-        return Assignment(stmt.idx, stmt.dst, Phi(phi.idx, phi.bits, list(phi.src_and_vvars), **phi.tags), **stmt.tags)
+        return Assignment(
+            stmt.idx, stmt.dst, Phi(phi.idx, phi.bits, list(phi.src_and_vvars), tags=phi.tags), tags=stmt.tags
+        )
     return stmt
 
 
@@ -708,12 +710,12 @@ class PatternDeduplicator(Analysis):
                 name,
                 args=args + list(extra_args),
                 bits=call.bits,
-                **call.tags,
+                tags=call.tags,
             )
             if isinstance(stmt, Assignment):
-                block.statements[i] = Assignment(stmt.idx, stmt.dst, new_call, **stmt.tags)
+                block.statements[i] = Assignment(stmt.idx, stmt.dst, new_call, tags=stmt.tags)
             else:
-                block.statements[i] = Return(stmt.idx, [new_call], **stmt.tags)
+                block.statements[i] = Return(stmt.idx, [new_call], tags=stmt.tags)
             return True
         _l.warning("fuzzy dedup: no call statement at %s", member.call_loc)
         return False

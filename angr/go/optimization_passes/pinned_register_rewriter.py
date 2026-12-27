@@ -46,7 +46,7 @@ class _ZeroRegisterRewriter(AILBlockRewriter):
     def _handle_Register(self, expr_idx: int, expr: Register, stmt_idx: int, stmt, block):
         if self._lo <= expr.reg_offset < self._hi:
             self.changed = True
-            return Const(self._manager.next_atom(), 0, expr.bits, **expr.tags)
+            return Const(self._manager.next_atom(), 0, expr.bits, tags=expr.tags)
         return expr
 
 
@@ -138,11 +138,11 @@ class GoWideZeroStoreSplitter(OptimizationPass):
                     for k in range(2):
                         # each store needs its own StackBaseOffset: SSA keys stack definitions by that node
                         addr = StackBaseOffset(
-                            self.manager.next_atom(), stmt.addr.bits, base + k * ws, **stmt.addr.tags
+                            self.manager.next_atom(), stmt.addr.bits, base + k * ws, tags=stmt.addr.tags
                         )
-                        zero = Const(self.manager.next_atom(), 0, ws * 8, **stmt.data.tags)
+                        zero = Const(self.manager.next_atom(), 0, ws * 8, tags=stmt.data.tags)
                         idx = stmt.idx if not k else self.manager.next_atom()
-                        new_stmts.append(Store(idx, addr, zero, ws, stmt.endness, **stmt.tags))
+                        new_stmts.append(Store(idx, addr, zero, ws, stmt.endness, tags=stmt.tags))
                     hit = True
                     continue
                 new_stmts.append(stmt)

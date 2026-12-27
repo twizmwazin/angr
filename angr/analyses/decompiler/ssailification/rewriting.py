@@ -356,7 +356,7 @@ class RewritingAnalysis:
                         size * 8,
                         VirtualVariableCategory.PARAMETER,
                         (category, offset),
-                        **arg_vvar.tags,
+                        tags=arg_vvar.tags,
                     )
                     self.resized_func_args[arg_vvar] = vvar
                 else:
@@ -492,7 +492,7 @@ class RewritingAnalysis:
                                 src_and_vvars.append((None, arg_vvar))
                         if all(perfect_matches):
                             phi_var = Phi(stmt.src.idx, stmt.src.bits, src_and_vvars=src_and_vvars)
-                            phi_stmt = Assignment(stmt.idx, stmt.dst, phi_var, **stmt.tags)
+                            phi_stmt = Assignment(stmt.idx, stmt.dst, phi_var, tags=stmt.tags)
                             phi_stmts.append(phi_stmt)
                         else:
                             # different sizes of vvars found; this means the variable is unused from this point on
@@ -524,7 +524,7 @@ class RewritingAnalysis:
                                 src_and_vvars.append((None, arg_vvar))
 
                         phi_var = Phi(stmt.src.idx, stmt.src.bits, src_and_vvars=src_and_vvars)
-                        phi_stmt = Assignment(stmt.idx, stmt.dst, phi_var, **stmt.tags)
+                        phi_stmt = Assignment(stmt.idx, stmt.dst, phi_var, tags=stmt.tags)
                         phi_stmts.append(phi_stmt)
                     else:
                         raise NotImplementedError

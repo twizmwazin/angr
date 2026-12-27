@@ -124,7 +124,7 @@ class _RefReplacer(AILBlockRewriter):
 
     def _handle_VirtualVariable(self, expr_idx, expr, stmt_idx, stmt, block):
         if expr.varid in self._len_ids:
-            return Call(expr.idx, "len", [self._new], bits=expr.bits, go_result_type="int", **expr.tags)
+            return Call(expr.idx, "len", [self._new], bits=expr.bits, go_result_type="int", tags=expr.tags)
         return expr
 
     def _handle_UnaryOp(self, expr_idx, expr, stmt_idx, stmt, block):
@@ -136,7 +136,7 @@ class _RefReplacer(AILBlockRewriter):
     def _handle_Extract(self, expr_idx, expr, stmt_idx, stmt, block):
         v = _first_word(expr)
         if v is not None and v.varid in self._len_ids:
-            return Call(expr.idx, "len", [self._new], bits=64, go_result_type="int", **expr.tags)
+            return Call(expr.idx, "len", [self._new], bits=64, go_result_type="int", tags=expr.tags)
         return super()._handle_Extract(expr_idx, expr, stmt_idx, stmt, block)
 
 
@@ -659,12 +659,12 @@ class SmallMapFolder(_StackScan):
                 group_blocks |= {loop.pred, loop.exit}
 
         new_args = [args[0], args[1], Const(self.p.manager.next_atom(), 0, args[2].bits)]
-        new_call = Call(call.idx, call.target, new_args, bits=call.bits, **call.tags)
+        new_call = Call(call.idx, call.target, new_args, bits=call.bits, tags=call.tags)
         if isinstance(stmt, Assignment):
-            call_block.statements[call_i] = Assignment(stmt.idx, stmt.dst, new_call, **stmt.tags)
+            call_block.statements[call_i] = Assignment(stmt.idx, stmt.dst, new_call, tags=stmt.tags)
         else:
             call_block.statements[call_i] = SideEffectStatement(
-                stmt.idx, new_call, ret_expr=stmt.ret_expr, fp_ret_expr=stmt.fp_ret_expr, **stmt.tags
+                stmt.idx, new_call, ret_expr=stmt.ret_expr, fp_ret_expr=stmt.fp_ret_expr, tags=stmt.tags
             )
         for block, idxs in drop.items():
             block.statements = [st for k, st in enumerate(block.statements) if k not in idxs]
@@ -704,7 +704,7 @@ class SmallMapFolder(_StackScan):
             variable_map_of(p.manager).set_prototype(call, proto)
         rax, _ = p._result_registers()
         dst = VirtualVariable(p.manager.next_atom(), p._new_varid(), 64, VVC.REGISTER, oident=rax)
-        return Assignment(seed.idx, dst, call, **seed.tags)
+        return Assignment(seed.idx, dst, call, tags=seed.tags)
 
     def _map_type(self, base_ids: set[int]) -> tuple[str | None, GoSimTypeMap] | None:
         """The map's type: a map runtime call's descriptor, or the parameter type of a callee &header is passed to."""
@@ -881,9 +881,9 @@ class StackClearFolder(_StackScan):
                 Const(p.manager.next_atom(), end, bits),
             ],
             bits=bits,
-            **ptr_def.tags,
+            tags=ptr_def.tags,
         )
-        stmt = SideEffectStatement(p.manager.next_atom(), call, **ptr_def.tags)
+        stmt = SideEffectStatement(p.manager.next_atom(), call, tags=ptr_def.tags)
         tail_idxs = {i for i, _, _ in tail}
         loop.exit.statements = [st for k, st in enumerate(loop.exit.statements) if k not in tail_idxs]
         self._remove_loop(loop)

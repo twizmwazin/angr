@@ -363,7 +363,7 @@ class StructurerBase(Analysis):
                                 jump_stmt.false_target,
                                 None,
                                 true_target_idx=jump_stmt.false_target_idx,
-                                **jump_stmt.tags,
+                                tags=jump_stmt.tags,
                             )
                         elif (
                             isinstance(jump_stmt.false_target, ailment.Expr.Const)
@@ -376,7 +376,7 @@ class StructurerBase(Analysis):
                                 jump_stmt.true_target,
                                 None,
                                 true_target_idx=jump_stmt.true_target_idx,
-                                **jump_stmt.tags,
+                                tags=jump_stmt.tags,
                             )
 
             return walker._handle_Sequence(node, **kwargs)
@@ -429,7 +429,7 @@ class StructurerBase(Analysis):
                                 jump_stmt.false_target,
                                 None,
                                 true_target_idx=jump_stmt.false_target_idx,
-                                **jump_stmt.tags,
+                                tags=jump_stmt.tags,
                             )
                         elif (
                             isinstance(jump_stmt.false_target, ailment.Expr.Const)
@@ -442,7 +442,7 @@ class StructurerBase(Analysis):
                                 jump_stmt.true_target,
                                 None,
                                 true_target_idx=jump_stmt.false_target_idx,
-                                **jump_stmt.tags,
+                                tags=jump_stmt.tags,
                             )
 
             return walker._handle_MultiNode(node, **kwargs)
@@ -584,7 +584,7 @@ class StructurerBase(Analysis):
                     if other_target is not None:
                         # we need to create a conditional jump if the other_target does not belong to the current node
                         other_cond = claripy.Not(cond)
-                        jumpout_stmt = ailment.Stmt.Jump(stmt.idx, other_target, **stmt.tags)
+                        jumpout_stmt = ailment.Stmt.Jump(stmt.idx, other_target, tags=stmt.tags)
                         jumpout_block = ailment.Block(stmt.tags["ins_addr"], 0, statements=[jumpout_stmt])
                         jumpout_node = ConditionNode(stmt.tags["ins_addr"], None, other_cond, jumpout_block)
                         insert_node(parent, "after", jumpout_node, index, label=label)
@@ -1091,7 +1091,7 @@ class StructurerBase(Analysis):
                         last_stmt.false_target,
                         None,
                         true_target_idx=last_stmt.false_target_idx,
-                        **last_stmt.tags,
+                        tags=last_stmt.tags,
                     )
                     last_node.statements[-1] = new_stmt
                 elif (
@@ -1104,7 +1104,7 @@ class StructurerBase(Analysis):
                         last_stmt.true_target,
                         None,
                         true_target_idx=last_stmt.true_target_idx,
-                        **last_stmt.tags,
+                        tags=last_stmt.tags,
                     )
                     last_node.statements[-1] = new_stmt
 

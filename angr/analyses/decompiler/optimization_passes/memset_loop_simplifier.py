@@ -70,28 +70,28 @@ class MemsetLoopSimplifier(OptimizationPass):
 
         value = loop.value
         if isinstance(value, Const):
-            value = Const(self.manager.next_atom(), value.value_int & 0xFF, 32, **tags)
+            value = Const(self.manager.next_atom(), value.value_int & 0xFF, 32, tags=tags)
         else:
-            value = Convert(self.manager.next_atom(), value.bits, 32, False, value, **tags)
+            value = Convert(self.manager.next_atom(), value.bits, 32, False, value, tags=tags)
         count = loop.count
         if count.bits < bits:
             if isinstance(count, Const):
-                count = Const(self.manager.next_atom(), count.value_int, bits, **tags)
+                count = Const(self.manager.next_atom(), count.value_int, bits, tags=tags)
             else:
-                count = Convert(self.manager.next_atom(), count.bits, bits, False, count, **tags)
-        call = Call(self.manager.next_atom(), "memset", args=[loop.base, value, count], **tags)
+                count = Convert(self.manager.next_atom(), count.bits, bits, False, count, tags=tags)
+        call = Call(self.manager.next_atom(), "memset", args=[loop.base, value, count], tags=tags)
         variable_map_of(self.manager).set_prototype(
             call, SIM_LIBRARIES["libc.so"][0].get_prototype("memset", arch=self.project.arch)
         )
 
         stmts: list[Statement] = [stmt for stmt in block.statements if isinstance(stmt, Label)]
-        stmts.append(SideEffectStatement(self.manager.next_atom(), call, **tags))
+        stmts.append(SideEffectStatement(self.manager.next_atom(), call, tags=tags))
         # the counters hold these values after the loop
-        one = Const(self.manager.next_atom(), 1, loop.count.bits, **tags)
-        last = BinaryOp(self.manager.next_atom(), BinaryOpKind.Sub, [loop.count, one], bits=loop.count.bits, **tags)
-        stmts.append(Assignment(self.manager.next_atom(), loop.index_var, last, **tags))
-        stmts.append(Assignment(self.manager.next_atom(), loop.next_index_var, loop.count, **tags))
-        stmts.append(Jump(self.manager.next_atom(), loop.exit_target, target_idx=loop.exit_target_idx, **tags))
+        one = Const(self.manager.next_atom(), 1, loop.count.bits, tags=tags)
+        last = BinaryOp(self.manager.next_atom(), BinaryOpKind.Sub, [loop.count, one], bits=loop.count.bits, tags=tags)
+        stmts.append(Assignment(self.manager.next_atom(), loop.index_var, last, tags=tags))
+        stmts.append(Assignment(self.manager.next_atom(), loop.next_index_var, loop.count, tags=tags))
+        stmts.append(Jump(self.manager.next_atom(), loop.exit_target, target_idx=loop.exit_target_idx, tags=tags))
 
         new_block = Block(block.addr, block.original_size, statements=stmts, idx=block.idx)
         self._update_block(block, new_block)
@@ -114,8 +114,8 @@ class MemsetLoopSimplifier(OptimizationPass):
         if any(is_phi_assignment(stmt) for stmt in exit_block.statements):
             return
         last = guard.statements[-1]
-        target = Const(self.manager.next_atom(), loop.guarded_key[0], self.project.arch.bits, **last.tags)
-        jump = Jump(self.manager.next_atom(), target, target_idx=loop.guarded_key[1], **last.tags)
+        target = Const(self.manager.next_atom(), loop.guarded_key[0], self.project.arch.bits, tags=last.tags)
+        jump = Jump(self.manager.next_atom(), target, target_idx=loop.guarded_key[1], tags=last.tags)
         new_guard = guard.copy(statements=[*guard.statements[:-1], jump])
         self._update_block(guard, new_guard)
         assert self.out_graph is not None
@@ -264,7 +264,7 @@ class MemsetLoopSimplifier(OptimizationPass):
             stripped = self._strip_index(addr.operands[i], index_var)
             if stripped is not None:
                 operands = [stripped, addr.operands[1]] if i == 0 else [addr.operands[0], stripped]
-                return BinaryOp(self.manager.next_atom(), BinaryOpKind.Add, operands, bits=addr.bits, **addr.tags)
+                return BinaryOp(self.manager.next_atom(), BinaryOpKind.Add, operands, bits=addr.bits, tags=addr.tags)
         return None
 
     def _is_invariant(self, expr: Expression, loop_varids: set[int], block: Block) -> bool:

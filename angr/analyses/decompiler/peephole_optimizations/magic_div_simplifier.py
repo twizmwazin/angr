@@ -74,10 +74,10 @@ class MagicDivisionSimplifier(PeepholeOptimizationExprBase):
             [x, Const(self.manager.next_atom(), divisor, x.bits)],
             signed,
             bits=x.bits,
-            **expr.tags,
+            tags=expr.tags,
         )
         if r.bits != expr.bits:
-            r = Convert(self.manager.next_atom(), r.bits, expr.bits, False, r, **expr.tags)
+            r = Convert(self.manager.next_atom(), r.bits, expr.bits, False, r, tags=expr.tags)
         return r
 
     # signed division by a power of two
@@ -140,7 +140,7 @@ class MagicDivisionSimplifier(PeepholeOptimizationExprBase):
                     [x, Const(self.manager.next_atom(), 1 << k, n)],
                     True,
                     bits=n,
-                    **expr.tags,
+                    tags=expr.tags,
                 )
         return None
 

@@ -164,7 +164,7 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
                 stmt.dst.category,
                 oident=stmt.dst.oident,
                 reg_vvars=stmt.dst.reg_vvars,
-                **stmt.dst.tags,
+                tags=stmt.dst.tags,
             )
 
         # ensure we do not generate vvar_A = vvar_A or var_A = var_A (even if lhs and rhs are different vvars, they
@@ -193,7 +193,7 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
                     return ()
 
         if new_dst is not None or new_src is not None:
-            return Assignment(stmt.idx, dst, src, **stmt.tags)
+            return Assignment(stmt.idx, dst, src, tags=stmt.tags)
         return None
 
     def _handle_stmt_WeakAssignment(self, stmt) -> WeakAssignment | None:
@@ -205,7 +205,7 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
                 stmt.idx,
                 stmt.dst if new_dst is None else new_dst,  # type: ignore
                 stmt.src if new_src is None else new_src,
-                **stmt.tags,
+                tags=stmt.tags,
             )
         return None
 
@@ -239,7 +239,7 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
                 stmt.old_lo if new_old_lo is None else new_old_lo,
                 stmt.old_hi if new_old_hi is None else new_old_hi,
                 stmt.endness,
-                **stmt.tags,
+                tags=stmt.tags,
             )
         return None
 
@@ -255,7 +255,7 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
                 stmt.size,
                 stmt.endness,
                 guard=stmt.guard,
-                **stmt.tags,
+                tags=stmt.tags,
             )
 
         return None
@@ -273,7 +273,7 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
                 stmt.false_target if new_false_target is None else new_false_target,
                 true_target_idx=stmt.true_target_idx,
                 false_target_idx=stmt.false_target_idx,
-                **stmt.tags,
+                tags=stmt.tags,
             )
         return None
 
@@ -288,7 +288,7 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
                 new_expr if new_expr is not None else stmt.expr,
                 ret_expr=stmt.ret_expr if new_ret_expr is None else new_ret_expr,
                 fp_ret_expr=stmt.fp_ret_expr if new_fp_ret_expr is None else new_fp_ret_expr,
-                **stmt.tags,
+                tags=stmt.tags,
             )
         return None
 
@@ -298,12 +298,12 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
         if dirty is None or dirty == dirty_in:
             return None
         assert isinstance(dirty, DirtyExpression)
-        return DirtyStatement(stmt.idx, dirty, **stmt.tags)
+        return DirtyStatement(stmt.idx, dirty, tags=stmt.tags)
 
     def _handle_expr_Load(self, expr):
         new_addr = self._expr(expr.addr)
         if new_addr is not None:
-            return Load(expr.idx, new_addr, expr.size, expr.endness, guard=expr.guard, alt=expr.alt, **expr.tags)
+            return Load(expr.idx, new_addr, expr.size, expr.endness, guard=expr.guard, alt=expr.alt, tags=expr.tags)
         return None
 
     def _handle_expr_Convert(self, expr: Convert) -> Convert | None:
@@ -319,7 +319,7 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
                 to_type=expr.to_type,
                 rounding_mode=expr.rounding_mode,
                 vector_count=expr.vector_count,
-                **expr.tags,
+                tags=expr.tags,
             )
         return None
 
@@ -333,7 +333,7 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
                 expr.to_bits,
                 expr.to_type,
                 new_operand,
-                **expr.tags,
+                tags=expr.tags,
             )
         return None
 
@@ -352,7 +352,7 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
                 expr.category,
                 oident=expr.oident,
                 reg_vvars=expr.reg_vvars,
-                **expr.tags,
+                tags=expr.tags,
             )
         return None
 
@@ -371,13 +371,13 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
                 new_ret_exprs = None
 
         if new_ret_exprs:
-            return Return(stmt.idx, new_ret_exprs, **stmt.tags)
+            return Return(stmt.idx, new_ret_exprs, tags=stmt.tags)
         return None
 
     def _handle_stmt_IncompleteSwitchCaseHeadStatement(self, stmt):
         new_switch_variable = self._expr(stmt.switch_variable)
         if new_switch_variable is not None:
-            return IncompleteSwitchCaseHeadStatement(stmt.idx, new_switch_variable, stmt.case_addrs, **stmt.tags)
+            return IncompleteSwitchCaseHeadStatement(stmt.idx, new_switch_variable, stmt.case_addrs, tags=stmt.tags)
         return None
 
     def _handle_expr_String(self, expr):
@@ -425,7 +425,7 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
                 rounding_mode=expr.rounding_mode,
                 vector_count=expr.vector_count,
                 vector_size=expr.vector_size,
-                **expr.tags,
+                tags=expr.tags,
             )
         return None
 
@@ -438,7 +438,7 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
                 expr.op,
                 expr.operands[0] if new_op0 is None else new_op0,
                 bits=expr.bits,
-                **expr.tags,
+                tags=expr.tags,
             )
         return None
 
@@ -453,7 +453,7 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
                 expr.cond if new_cond is None else new_cond,
                 expr.iftrue if new_iftrue is None else new_iftrue,
                 expr.iffalse if new_iffalse is None else new_iffalse,
-                **expr.tags,
+                tags=expr.tags,
             )
         return None
 
@@ -464,7 +464,7 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
         offset = self._expr(offset_in) or offset_in
 
         if base != base_in or offset != offset_in:
-            return Extract(expr.idx, expr.bits, base, offset, expr.endness, **expr.tags)
+            return Extract(expr.idx, expr.bits, base, offset, expr.endness, tags=expr.tags)
         return None
 
     def _handle_expr_Insert(self, expr):
@@ -476,7 +476,7 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
         value = self._expr(value_in) or value_in
 
         if base != base_in or offset != offset_in or value != value_in:
-            return Insert(expr.idx, base, offset, value, expr.endness, **expr.tags)
+            return Insert(expr.idx, base, offset, value, expr.endness, tags=expr.tags)
         return None
 
     def _handle_VEXCCallExpression(self, expr: VEXCCallExpression) -> VEXCCallExpression | None:
@@ -496,7 +496,7 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
                 expr.callee,
                 tuple(new_operands),
                 bits=expr.bits,
-                **expr.tags,
+                tags=expr.tags,
             )
         return None
 
@@ -527,7 +527,7 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
                 maddr=expr.maddr,
                 msize=expr.msize,
                 bits=expr.bits,
-                **expr.tags,
+                tags=expr.tags,
             )
         return None
 
@@ -546,7 +546,7 @@ class SimEngineDephiRewriting(SimEngineNostmtAIL[None, Expression | None, Statem
                 new_target,
                 args=expr.args,
                 bits=expr.bits,
-                **expr.tags,
+                tags=expr.tags,
             )
         return None
 

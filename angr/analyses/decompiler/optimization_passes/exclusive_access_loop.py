@@ -172,7 +172,7 @@ class ExclusiveAccessLoopSimplifier(OptimizationPass):
         bits = loop.loaded.bits
         tags = dict(load_stmt.tags)
         tags["is_prototype_guessed"] = False
-        call = Call(self.manager.next_atom(), loop.call_name, args=list(loop.args), bits=bits, **tags)
+        call = Call(self.manager.next_atom(), loop.call_name, args=list(loop.args), bits=bits, tags=tags)
         value_ty = sim_type.SimTypeNum(bits, signed=False)
         prototype = sim_type.SimTypeFunction(
             [sim_type.SimTypePointer(value_ty), sim_type.SimTypeNum(loop.args[1].bits, signed=False)], value_ty
@@ -182,11 +182,11 @@ class ExclusiveAccessLoopSimplifier(OptimizationPass):
         uses = get_vvar_uselocs(self._graph)
         statements: list[Statement] = [stmt for stmt in block.statements if isinstance(stmt, Label)]
         if uses.get(loop.loaded.varid):
-            statements.append(Assignment(load_stmt.idx, loop.loaded, call, **load_stmt.tags))
+            statements.append(Assignment(load_stmt.idx, loop.loaded, call, tags=load_stmt.tags))
         else:
-            statements.append(SideEffectStatement(load_stmt.idx, call, **load_stmt.tags))
+            statements.append(SideEffectStatement(load_stmt.idx, call, tags=load_stmt.tags))
         last = block.statements[-1]
-        statements.append(Jump(last.idx, loop.exit_target, target_idx=loop.exit_idx, **last.tags))
+        statements.append(Jump(last.idx, loop.exit_target, target_idx=loop.exit_idx, tags=last.tags))
         new_block = Block(block.addr, block.original_size, statements=statements, idx=block.idx)
         self._update_block(block, new_block)
         assert self.out_graph is not None

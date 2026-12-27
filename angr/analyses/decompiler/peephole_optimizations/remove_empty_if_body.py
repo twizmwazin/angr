@@ -41,7 +41,7 @@ class RemoveEmptyIfBody(PeepholeOptimizationStmtBase):
                 new_false_target,
                 true_target_idx=new_true_idx,
                 false_target_idx=new_false_idx,
-                **stmt.tags,
+                tags=stmt.tags,
             )
 
         return None

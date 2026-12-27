@@ -738,7 +738,7 @@ class RotatedLoopSimplifier(SequenceWalker):
             [counter, bound],
             guard.signed,
             bits=guard.bits,
-            **guard.tags,
+            tags=guard.tags,
         )
 
     @staticmethod

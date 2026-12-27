@@ -141,12 +141,12 @@ class FunctionPrototypeInference(OptimizationPass, CFAMixin, SSAVariableMixin):
             call_expr.args[1:] if call_expr.args is not None else None,
             bits=returnty.size,
             arg_vvars=call_expr.arg_vvars,
-            **call_expr.tags,
+            tags=call_expr.tags,
         )
         # The copy reuses call_expr.idx; the original stmt is being replaced, so updating the shared entry is fine.
         vm.set_prototype(call, prototype)
         dst_vvar = self.new_stack_vvar(arg0.operand.stack_offset, call.bits, {**arg0.operand.tags, "type": returnty})
-        return Assignment(self.manager.next_atom(), dst_vvar, call, **call.tags)
+        return Assignment(self.manager.next_atom(), dst_vvar, call, tags=call.tags)
 
     def _apply_return_type_hint(self, call_expr: Call, stmt):
         """For non-retbuf calls with composite return type in Assignment(dst, Call), add type hint to dst. Returns
@@ -163,7 +163,7 @@ class FunctionPrototypeInference(OptimizationPass, CFAMixin, SSAVariableMixin):
             and isinstance(stmt.dst, VirtualVariable)
             and stmt.dst.was_reg
         ):
-            new_stmt = Assignment(stmt.idx, copy_expr_with_tags(stmt.dst, type=returnty), stmt.src, **stmt.tags)
+            new_stmt = Assignment(stmt.idx, copy_expr_with_tags(stmt.dst, type=returnty), stmt.src, tags=stmt.tags)
             self.project.kb.type_hints.add_type_hint(new_stmt.dst, returnty, self._func.addr)
             return new_stmt
         return stmt

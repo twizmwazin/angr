@@ -31,7 +31,7 @@ class BasePointerOffsetAddN(PeepholeOptimizationExprBase):
 
             base = expr.operands[0]
             if isinstance(base, StackBaseOffset):
-                return StackBaseOffset(base.idx, base.bits, offset, **base.tags)
-            return BasePointerOffset(base.idx, base.bits, base.base, offset, **base.tags)
+                return StackBaseOffset(base.idx, base.bits, offset, tags=base.tags)
+            return BasePointerOffset(base.idx, base.bits, base.base, offset, tags=base.tags)
 
         return None

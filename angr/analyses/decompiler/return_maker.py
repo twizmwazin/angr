@@ -143,7 +143,7 @@ class ReturnMaker(AILGraphWalker):
                 )
                 for ret_expr in new_ret_exprs
             ]
-        return ailment.Stmt.Return(stmt.idx, new_ret_exprs, **stmt.tags)
+        return ailment.Stmt.Return(stmt.idx, new_ret_exprs, tags=stmt.tags)
 
     def _stack_load(self, loc: SimStackArg, stmt) -> ailment.Expr.Load:
         """A result the callee leaves in the caller's frame (Go's ABI0): read it back from the stack slot."""

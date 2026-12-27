@@ -373,7 +373,7 @@ class Outliner(Analysis):
                 self.dropped_return_values = len(ret_exprs) - 1
                 _l.error("Outlined region seems to have multiple return values. Can't represent this correctly.")
             replace_statement(
-                new_src_node, call_stmt, Assignment(call_stmt.idx, ret_exprs[0], call_stmt.src, **call_stmt.tags)
+                new_src_node, call_stmt, Assignment(call_stmt.idx, ret_exprs[0], call_stmt.src, tags=call_stmt.tags)
             )
 
         if self.closed:
@@ -438,8 +438,8 @@ class Outliner(Analysis):
                     ins_addr=head.addr,
                 )
                 caller_phis.append(Assignment(None, value, Phi(None, stmt.src.bits, out_pairs), ins_addr=head.addr))
-            new_phi = Phi(stmt.src.idx, stmt.src.bits, [*in_pairs, (entry_loc, value)], **stmt.src.tags)
-            head.statements[i] = Assignment(stmt.idx, stmt.dst, new_phi, **stmt.tags)
+            new_phi = Phi(stmt.src.idx, stmt.src.bits, [*in_pairs, (entry_loc, value)], tags=stmt.src.tags)
+            head.statements[i] = Assignment(stmt.idx, stmt.dst, new_phi, tags=stmt.tags)
         return entry_block
 
     def _update_phi_stmts(self, block: Block, collapsed_loc=None, ret_vvar=None):
@@ -474,8 +474,8 @@ class Outliner(Analysis):
                     new_src_and_vvars.append((target, value))
             # else:  several new predecessors at once; nothing here knows which arm reaches which
             if new_src_and_vvars is not None:
-                new_phi = Phi(stmt.src.idx, stmt.src.bits, new_src_and_vvars, **stmt.src.tags)
-                block.statements[i] = Assignment(stmt.idx, stmt.dst, new_phi, **stmt.tags)
+                new_phi = Phi(stmt.src.idx, stmt.src.bits, new_src_and_vvars, tags=stmt.src.tags)
+                block.statements[i] = Assignment(stmt.idx, stmt.dst, new_phi, tags=stmt.tags)
 
     @staticmethod
     def _node_addr_to_str(addr: tuple[int, int]) -> str:

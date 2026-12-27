@@ -35,7 +35,7 @@ class TestStatementImmutable(unittest.TestCase):
 
     def test_copy_with(self):
         stmt = Assignment(1, Tmp(2, 0, 64), Const(3, 1, 64), ins_addr=0x1000)
-        new_stmt = stmt.copy_with(src=Const(4, 2, 64), tags={**stmt.tags, "ins_addr": 0x2000})
+        new_stmt = stmt.copy_with(src=Const(4, 2, 64), tags=stmt.tags | {"ins_addr": 0x2000})
         assert new_stmt is not stmt
         assert new_stmt.idx == stmt.idx
         assert new_stmt.src.value == 2

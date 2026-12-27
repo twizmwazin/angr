@@ -44,7 +44,7 @@ class RemoveRedundantShifts(PeepholeOptimizationExprBase):
                         expr_a.bits - n0,
                         expr.op == BinaryOpKind.Sar,  # is_signed
                         inner_expr,
-                        **expr.tags,
+                        tags=expr.tags,
                     )
                     return Convert(
                         self.manager.next_atom(),
@@ -52,7 +52,7 @@ class RemoveRedundantShifts(PeepholeOptimizationExprBase):
                         expr.bits,
                         expr.op == BinaryOpKind.Sar,  # sign-extend for arithmetic shift, zero-extend for logical shift
                         conv_inner_expr,
-                        **expr.tags,
+                        tags=expr.tags,
                     )
 
         # expr << 0  ==>  expr
@@ -94,9 +94,9 @@ class RemoveRedundantShifts(PeepholeOptimizationExprBase):
                         ):
                             return inner_op0.operands[0]
                         return BinaryOp(
-                            expr.idx, BinaryOpKind.Shr, [inner_op0, expr.operands[1]], expr.signed, **expr.tags
+                            expr.idx, BinaryOpKind.Shr, [inner_op0, expr.operands[1]], expr.signed, tags=expr.tags
                         )
-                    return BinaryOp(expr.idx, BinaryOpKind.Shr, [op0, expr.operands[1]], expr.signed, **expr.tags)
+                    return BinaryOp(expr.idx, BinaryOpKind.Shr, [op0, expr.operands[1]], expr.signed, tags=expr.tags)
 
             for op0, op1 in [expr.operands[0].operands, expr.operands[0].operands[::-1]]:
                 # ((v11 & 0xffff_ffff | 10.0 * 0x1_00000000) >> 32)   ==>   10.0

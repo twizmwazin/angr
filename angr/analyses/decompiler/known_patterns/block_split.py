@@ -44,8 +44,8 @@ def rewrite_phi_sources(
         if not any(src == old_src for src, _ in phi.src_and_vvars):
             continue
         new_src_and_vvars = [(new_src if src == old_src else src, vvar) for src, vvar in phi.src_and_vvars]
-        new_phi = Phi(idx_alloc(), phi.bits, new_src_and_vvars, **phi.tags)
-        block.statements[i] = Assignment(idx_alloc(), stmt.dst, new_phi, **stmt.tags)
+        new_phi = Phi(idx_alloc(), phi.bits, new_src_and_vvars, tags=phi.tags)
+        block.statements[i] = Assignment(idx_alloc(), stmt.dst, new_phi, tags=stmt.tags)
 
 
 def split_ail_block(

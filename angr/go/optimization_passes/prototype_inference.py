@@ -348,7 +348,7 @@ class GoPrototypeInference(OptimizationPass):
                 if base is None
                 else BinaryOp(self.manager.next_atom(), BinaryOpKind.Add, [base, const], bits=bits)
             )
-            out.append(Load(self.manager.next_atom(), addr, bytes_, load.endness, **load.tags))
+            out.append(Load(self.manager.next_atom(), addr, bytes_, load.endness, tags=load.tags))
         return out
 
     def _box_interface(self, box: Call) -> str:
@@ -586,7 +586,7 @@ class GoPrototypeInference(OptimizationPass):
                 out[block] = vvar
             else:
                 out[block] = Extract(
-                    self.manager.next_atom(), extract.bits, vvar, extract.offset, extract.endness, **extract.tags
+                    self.manager.next_atom(), extract.bits, vvar, extract.offset, extract.endness, tags=extract.tags
                 )
         return out
 
@@ -1037,12 +1037,12 @@ class GoPrototypeInference(OptimizationPass):
                     # a call folded into a dropped word still runs; the runtime rewriter has already dropped the
                     # bare deferreturn calls, which are no Go statement
                     statements += [
-                        SideEffectStatement(self.manager.next_atom(), e, **e.tags)
+                        SideEffectStatement(self.manager.next_atom(), e, tags=e.tags)
                         for e in dropped
                         if _calls_a_function(e)
                         and classify_runtime_call(call_target_name(self.project, e)) != "deferreturn"
                     ]
-                    stmt = Return(stmt.idx, kept, **tags)
+                    stmt = Return(stmt.idx, kept, tags=tags)
                     changed = block_changed = True
                 statements.append(stmt)
             if block_changed:

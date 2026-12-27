@@ -249,7 +249,7 @@ class GoValueFuser(OptimizationPass):
                 [addr, Const(self.manager.next_atom(), first, bits)],
                 bits=bits,
             )
-        return Load(self.manager.next_atom(), addr, width, self.project.arch.memory_endness, **leaves[0].tags)
+        return Load(self.manager.next_atom(), addr, width, self.project.arch.memory_endness, tags=leaves[0].tags)
 
     def fuse_results(self, ret_exprs: list, proto: GoSimTypeFunction) -> list | None:
         results = proto.results
@@ -314,7 +314,7 @@ class GoValueFuser(OptimizationPass):
                 [addr, Const(self.manager.next_atom(), offset, self.project.arch.bits)],
                 bits=self.project.arch.bits,
             )
-        return Load(self.manager.next_atom(), addr, width, self.project.arch.memory_endness, **leaves[0].tags)
+        return Load(self.manager.next_atom(), addr, width, self.project.arch.memory_endness, tags=leaves[0].tags)
 
     def _fuse_contiguous_loads(self, leaves: list):
         found = [_load_base_and_offset(leaf) for leaf in leaves]
@@ -343,7 +343,7 @@ class GoValueFuser(OptimizationPass):
             )
         else:
             addr = base0
-        return Load(self.manager.next_atom(), addr, width, self.project.arch.memory_endness, **leaves[0].tags)
+        return Load(self.manager.next_atom(), addr, width, self.project.arch.memory_endness, tags=leaves[0].tags)
 
     def _string_literal(self, leaves: list):
         if len(leaves) != 2 or not all(isinstance(x, Const) for x in leaves):
@@ -353,13 +353,13 @@ class GoValueFuser(OptimizationPass):
             return None
         bits = 2 * self.project.arch.bits
         if length == 0:
-            return StringLiteral(self.manager.next_atom(), "", bits, **leaves[0].tags)
+            return StringLiteral(self.manager.next_atom(), "", bits, tags=leaves[0].tags)
         section = self.project.loader.find_section_containing(ptr)
         if section is None or not section.is_readable or section.is_writable:
             return None
         with contextlib.suppress(KeyError, UnicodeDecodeError):
             data = self.project.loader.memory.load(ptr, length).decode("utf-8")
-            return StringLiteral(self.manager.next_atom(), data, bits, **leaves[0].tags)
+            return StringLiteral(self.manager.next_atom(), data, bits, tags=leaves[0].tags)
         return None
 
     def _struct_expr(self, ty: SimType, leaves: list):
@@ -385,7 +385,7 @@ class GoValueFuser(OptimizationPass):
             field_offsets = OrderedDict((f"f{i}", i * ws) for i in range(len(leaves)))
             bits = sum(leaf.bits for leaf in leaves)
             name = ty.go_repr() if isinstance(ty, GoSimType) else str(ty)
-        return Struct(self.manager.next_atom(), name, fields, field_offsets, bits, **leaves[0].tags)
+        return Struct(self.manager.next_atom(), name, fields, field_offsets, bits, tags=leaves[0].tags)
 
 
 class _ExtractToLoadRewriter(AILBlockRewriter):
@@ -410,7 +410,7 @@ class _ExtractToLoadRewriter(AILBlockRewriter):
             )
         self.changed = True
         return Load(
-            self._fuser.manager.next_atom(), addr, expr.size, self._fuser.project.arch.memory_endness, **expr.tags
+            self._fuser.manager.next_atom(), addr, expr.size, self._fuser.project.arch.memory_endness, tags=expr.tags
         )
 
 
@@ -428,7 +428,7 @@ class _FusingRewriter(AILBlockRewriter):
         new_args = self._fuser.fuse_args(expr, proto)
         if new_args is None:
             return expr
-        new_expr = Call(expr.idx, expr.target, new_args, bits=expr.bits, arg_vvars=expr.arg_vvars, **expr.tags)
+        new_expr = Call(expr.idx, expr.target, new_args, bits=expr.bits, arg_vvars=expr.arg_vvars, tags=expr.tags)
         self.changed = True
         return new_expr
 
@@ -438,5 +438,5 @@ class _FusingRewriter(AILBlockRewriter):
             fused = self._fuser.fuse_results(list(stmt.ret_exprs), proto)
             if fused is not None:
                 self.changed = True
-                return Return(stmt.idx, fused, **stmt.tags)
+                return Return(stmt.idx, fused, tags=stmt.tags)
         return super()._handle_Return(stmt_idx, stmt, block)

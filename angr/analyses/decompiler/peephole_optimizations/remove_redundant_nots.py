@@ -30,7 +30,7 @@ class RemoveRedundantNots(PeepholeOptimizationExprBase):
                     rounding_mode=inner.rounding_mode,
                     vector_count=inner.vector_count,
                     vector_size=inner.vector_size,
-                    **inner.tags,
+                    tags=inner.tags,
                 )
 
         return None

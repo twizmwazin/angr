@@ -97,7 +97,7 @@ class InlinedMemcpySimplifier(OptimizationPass):
                     Const(self.manager.next_atom(), store_size, self.project.arch.bits),
                 ],
                 bits=None,
-                **stmt.tags,
+                tags=stmt.tags,
             )
             variable_map_of(self.manager).set_prototype(
                 call, SIM_LIBRARIES["libc.so"][0].get_prototype("memcpy", arch=self.project.arch)
@@ -107,7 +107,7 @@ class InlinedMemcpySimplifier(OptimizationPass):
                 call,
                 ret_expr=None,
                 fp_ret_expr=None,
-                **stmt.tags,
+                tags=stmt.tags,
             )
 
         return None

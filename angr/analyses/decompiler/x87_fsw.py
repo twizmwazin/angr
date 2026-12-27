@@ -556,8 +556,8 @@ def fsw_predicate(
         if pred is None:
             return None
         if isinstance(pred, Const):
-            return Const(idx, pred.value, bits, **tags)
-        return Convert(idx, 1, bits, False, pred, **tags)
+            return Const(idx, pred.value, bits, tags=tags)
+        return Convert(idx, 1, bits, False, pred, tags=tags)
     if table.source == SOURCE_CMPF:
         a, b = table.operands
         return fp_predicate_from_outcomes(true_set, (a, b), idx, ail_manager, bits, tags)
@@ -565,13 +565,13 @@ def fsw_predicate(
         return fxam_predicate(true_set, table.operands[0], idx, ail_manager, bits, tags)
     if table.source == SOURCE_C2_BOOL:
         if len(true_set) != 1:
-            return Const(idx, int(bool(true_set)), bits, **tags)
+            return Const(idx, int(bool(true_set)), bits, tags=tags)
         cond = table.operands[0]
         if 0 in true_set:
             cond = UnaryOp(
-                idx if cond.bits == bits else ail_manager.next_atom(), UnaryOpKind.Not, cond, bits=cond.bits, **tags
+                idx if cond.bits == bits else ail_manager.next_atom(), UnaryOpKind.Not, cond, bits=cond.bits, tags=tags
             )
-        return cond if cond.bits == bits else Convert(idx, cond.bits, bits, False, cond, **tags)
+        return cond if cond.bits == bits else Convert(idx, cond.bits, bits, False, cond, tags=tags)
     return None
 
 
@@ -597,9 +597,9 @@ def _fxam_class_predicate(
     Build the test of ``x`` that is exactly true for the fxam classes in ``classes``, whatever the sign of ``x`` is.
     """
     if not classes:
-        return Const(idx, 0, bits, **tags)
+        return Const(idx, 0, bits, tags=tags)
     if classes == FXAM_CLASSES:
-        return Const(idx, 1, bits, **tags)
+        return Const(idx, 1, bits, tags=tags)
     negate = False
     op = _FXAM_PREDICATES.get(classes)
     if op is None:
@@ -608,15 +608,15 @@ def _fxam_class_predicate(
         if op is None:
             return None
     if isinstance(op, BinaryOpKind):
-        zero = Const(ail_manager.next_atom(), 0.0, x.bits, **tags)
+        zero = Const(ail_manager.next_atom(), 0.0, x.bits, tags=tags)
         # x != 0.0 is exactly the complement (NaN != 0.0 holds)
         return BinaryOp(
-            idx, BinaryOpKind.CmpNEF if negate else BinaryOpKind.CmpEQF, [x, zero], False, bits=bits, **tags
+            idx, BinaryOpKind.CmpNEF if negate else BinaryOpKind.CmpEQF, [x, zero], False, bits=bits, tags=tags
         )
     if not negate:
-        return UnaryOp(idx, op, x, bits=bits, **tags)
-    pred = UnaryOp(ail_manager.next_atom(), op, x, bits=bits, **tags)
-    return UnaryOp(idx, UnaryOpKind.Not, pred, bits=bits, **tags)
+        return UnaryOp(idx, op, x, bits=bits, tags=tags)
+    pred = UnaryOp(ail_manager.next_atom(), op, x, bits=bits, tags=tags)
+    return UnaryOp(idx, UnaryOpKind.Not, pred, bits=bits, tags=tags)
 
 
 def fxam_predicate(
@@ -642,16 +642,16 @@ def fxam_predicate(
     classes = positive or negative
     whole = classes == FXAM_CLASSES
     sign: Expression = UnaryOp(
-        idx if whole and negative else ail_manager.next_atom(), UnaryOpKind.SignBit, x, bits=bits, **tags
+        idx if whole and negative else ail_manager.next_atom(), UnaryOpKind.SignBit, x, bits=bits, tags=tags
     )
     if positive:
-        sign = UnaryOp(idx if whole else ail_manager.next_atom(), UnaryOpKind.Not, sign, bits=bits, **tags)
+        sign = UnaryOp(idx if whole else ail_manager.next_atom(), UnaryOpKind.Not, sign, bits=bits, tags=tags)
     if whole:
         return sign
     pred = _fxam_class_predicate(classes, x, ail_manager.next_atom(), ail_manager, bits, tags)
     if pred is None:
         return None
-    return BinaryOp(idx, BinaryOpKind.LogicalAnd, [pred, sign], False, bits=bits, **tags)
+    return BinaryOp(idx, BinaryOpKind.LogicalAnd, [pred, sign], False, bits=bits, tags=tags)
 
 
 def fp_predicate_from_outcomes(
@@ -679,18 +679,18 @@ def fp_predicate_from_outcomes(
 
     if not ordered or len(ordered) == 3:
         if not true_set:
-            return Const(idx, 0, bits, **tags)
+            return Const(idx, 0, bits, tags=tags)
         if len(true_set) == 4:
-            return Const(idx, 1, bits, **tags)
+            return Const(idx, 1, bits, tags=tags)
         # {UN} -> isnan(a) / isunordered(a, b); {LT, EQ, GT} -> its negation
         unordered = _unordered(a, b, idx if not ordered else ail_manager.next_atom(), bits, tags)
         if unordered is None:
-            return Const(idx, 0 if not ordered else 1, bits, **tags)
+            return Const(idx, 0 if not ordered else 1, bits, tags=tags)
         if not ordered:
             return unordered
-        return UnaryOp(idx, UnaryOpKind.Not, unordered, bits=bits, **tags)
+        return UnaryOp(idx, UnaryOpKind.Not, unordered, bits=bits, tags=tags)
 
-    return BinaryOp(idx, _ORDERED_PREDICATES[ordered], [a, b], False, bits=bits, **tags)
+    return BinaryOp(idx, _ORDERED_PREDICATES[ordered], [a, b], False, bits=bits, tags=tags)
 
 
 def fold_fp_logic(
@@ -718,7 +718,7 @@ def fold_fp_logic(
     if expr.bits == 1:
         return fp_predicate_from_outcomes(true_set, (a, b), expr.idx, ail_manager, 1, tags)
     pred = fp_predicate_from_outcomes(true_set, (a, b), ail_manager.next_atom(), ail_manager, 1, tags)
-    return Convert(expr.idx, 1, expr.bits, False, pred, **tags)
+    return Convert(expr.idx, 1, expr.bits, False, pred, tags=tags)
 
 
 def resolve_vvar(expr: Expression, vvar_defs: Mapping[int, Expression], depth: int = 3) -> Expression:
@@ -732,9 +732,9 @@ def resolve_vvar(expr: Expression, vvar_defs: Mapping[int, Expression], depth: i
 def ordered_eq(expr: ITE, a: Expression, b: Expression, ail_manager: Manager) -> Expression:
     """a == b, zero-extended to the width of the ITE that it replaces."""
     if expr.bits == 1:
-        return BinaryOp(expr.idx, BinaryOpKind.CmpEQF, [a, b], False, bits=1, **expr.tags)
-    cmp = BinaryOp(ail_manager.next_atom(), BinaryOpKind.CmpEQF, [a, b], False, bits=1, **expr.tags)
-    return Convert(expr.idx, 1, expr.bits, False, cmp, **expr.tags)
+        return BinaryOp(expr.idx, BinaryOpKind.CmpEQF, [a, b], False, bits=1, tags=expr.tags)
+    cmp = BinaryOp(ail_manager.next_atom(), BinaryOpKind.CmpEQF, [a, b], False, bits=1, tags=expr.tags)
+    return Convert(expr.idx, 1, expr.bits, False, cmp, tags=expr.tags)
 
 
 def _is_ordered_check(expr: Expression, a: Expression, b: Expression, vvar_defs: Mapping[int, Expression]) -> bool:
@@ -838,7 +838,7 @@ def _drop_redundant_unordered_guards(expr: BinaryOp, ail_manager: Manager) -> Ex
     kept = [term for i, term in enumerate(terms) if i not in dropped]
     result = kept[0]
     for term in kept[1:]:
-        result = BinaryOp(ail_manager.next_atom(), expr.op, [result, term], False, bits=expr.bits, **expr.tags)
+        result = BinaryOp(ail_manager.next_atom(), expr.op, [result, term], False, bits=expr.bits, tags=expr.tags)
     return result if result.bits == expr.bits else None
 
 
@@ -856,7 +856,7 @@ def simplify_fp_logic(
     """
     if isinstance(expr, UnaryOp):
         if expr.op == UnaryOpKind.IsNaN and isinstance(expr.operand, Const):
-            return Const(expr.idx, 1 if const_is_nan(expr.operand) else 0, expr.bits, **expr.tags)
+            return Const(expr.idx, 1 if const_is_nan(expr.operand) else 0, expr.bits, tags=expr.tags)
         if expr.op == UnaryOpKind.Not:
             return fold_fp_logic(expr, ail_manager, vvar_defs, tmp_defs)
         return None
@@ -881,14 +881,14 @@ def simplify_fp_logic(
     if expr.op == BinaryOpKind.CmpUN:
         if expr.operands[0].likes(expr.operands[1]):
             # isunordered(x, x) -> isnan(x)
-            return UnaryOp(expr.idx, UnaryOpKind.IsNaN, expr.operands[0], bits=expr.bits, **expr.tags)
+            return UnaryOp(expr.idx, UnaryOpKind.IsNaN, expr.operands[0], bits=expr.bits, tags=expr.tags)
         # isunordered(const, x) -> isnan(x)
         consts = [isinstance(op, Const) and not const_is_nan(op) for op in expr.operands]
         if all(consts):
-            return Const(expr.idx, 0, expr.bits, **expr.tags)
+            return Const(expr.idx, 0, expr.bits, tags=expr.tags)
         if any(consts):
             other = expr.operands[0] if consts[1] else expr.operands[1]
-            return UnaryOp(expr.idx, UnaryOpKind.IsNaN, other, bits=expr.bits, **expr.tags)
+            return UnaryOp(expr.idx, UnaryOpKind.IsNaN, other, bits=expr.bits, tags=expr.tags)
     return None
 
 
@@ -908,7 +908,7 @@ def lower_cmpf_value(expr: Expression, ail_manager: Manager) -> Expression | Non
             lowered = lower_cmpf_value(other, ail_manager)
             if lowered is None:
                 return None
-            return BinaryOp(expr.idx, BinaryOpKind.Or, [const, lowered], False, bits=expr.bits, **expr.tags)
+            return BinaryOp(expr.idx, BinaryOpKind.Or, [const, lowered], False, bits=expr.bits, tags=expr.tags)
 
     table = evaluate_over_fsw([expr])
     if table is None or table.source != SOURCE_CMPF:
@@ -925,7 +925,7 @@ def lower_cmpf_value(expr: Expression, ail_manager: Manager) -> Expression | Non
         outcomes = [CMPF_UN, CMPF_EQ, CMPF_LT, CMPF_GT]
 
     default = table.values[outcomes[-1]][0]
-    result: Expression = Const(ail_manager.next_atom(), default, expr.bits, **tags)
+    result: Expression = Const(ail_manager.next_atom(), default, expr.bits, tags=tags)
     for o in reversed(outcomes[:-1]):
         v = table.values[o][0]
         if v == default:
@@ -935,13 +935,13 @@ def lower_cmpf_value(expr: Expression, ail_manager: Manager) -> Expression | Non
             assert cond is not None
         else:
             op = BinaryOpKind.CmpEQF if o == CMPF_EQ else BinaryOpKind.CmpLTF
-            cond = BinaryOp(ail_manager.next_atom(), op, [a, b], False, bits=1, **tags)
+            cond = BinaryOp(ail_manager.next_atom(), op, [a, b], False, bits=1, tags=tags)
         if isinstance(result, Const) and result.value == 0 and v == 1:
             # c ? 1 : 0 -> c
-            result = cond if expr.bits == 1 else Convert(ail_manager.next_atom(), 1, expr.bits, False, cond, **tags)
+            result = cond if expr.bits == 1 else Convert(ail_manager.next_atom(), 1, expr.bits, False, cond, tags=tags)
         else:
-            iftrue = Const(ail_manager.next_atom(), v, expr.bits, **tags)
-            result = ITE(ail_manager.next_atom(), cond, iftrue, result, **tags)
+            iftrue = Const(ail_manager.next_atom(), v, expr.bits, tags=tags)
+            result = ITE(ail_manager.next_atom(), cond, iftrue, result, tags=tags)
     return result
 
 
@@ -954,8 +954,8 @@ def _unordered(
     if not terms:
         return None
     if len(terms) == 1:
-        return UnaryOp(idx, UnaryOpKind.IsNaN, terms[0], bits=bits, **tags)
-    return BinaryOp(idx, BinaryOpKind.CmpUN, terms, False, bits=bits, **tags)
+        return UnaryOp(idx, UnaryOpKind.IsNaN, terms[0], bits=bits, tags=tags)
+    return BinaryOp(idx, BinaryOpKind.CmpUN, terms, False, bits=bits, tags=tags)
 
 
 def _strip_fp_widening(expr: Expression) -> Expression:

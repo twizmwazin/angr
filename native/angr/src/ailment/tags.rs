@@ -418,6 +418,19 @@ impl Tags {
         }
     }
 
+    /// Resolve the tags of a constructor call: ``tags`` is the full tags object (``tags=old.tags``, or any
+    /// mapping), ``kwargs`` are individual tags given as keyword arguments, which win on conflicts.
+    pub fn from_ctor_args(tags: Option<Tags>, kwargs: Option<Tags>) -> Tags {
+        match (tags, kwargs) {
+            (Some(tags), None) => tags,
+            (None, kwargs) => kwargs.unwrap_or_default(),
+            (Some(mut tags), Some(kwargs)) => {
+                Python::attach(|py| tags.merge(py, kwargs));
+                tags
+            }
+        }
+    }
+
     pub fn to_py_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let d = PyDict::new(py);
         for k in self.keys() {
@@ -436,6 +449,11 @@ impl<'py> FromPyObject<'_, 'py> for Tags {
         if obj.is_none() {
             return Ok(Self::default());
         }
+        // The common case when copying tags from one AIL object to another (``tags=old.tags``):
+        // clone the native struct directly, never going through a Python dict.
+        if let Ok(view) = obj.cast::<TagsView>() {
+            return Ok(view.borrow().inner.clone());
+        }
         if let Ok(d) = obj.cast::<PyDict>() {
             let mut tags = Self::default();
             for (k, v) in d.iter() {
@@ -443,9 +461,6 @@ impl<'py> FromPyObject<'_, 'py> for Tags {
                 tags.set_from_py(&key, &v)?;
             }
             return Ok(tags);
-        }
-        if let Ok(view) = obj.extract::<TagsView>() {
-            return Ok(view.inner);
         }
         if let Ok(m) = obj.cast::<PyMapping>() {
             let mut tags = Self::default();

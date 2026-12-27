@@ -161,10 +161,13 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
                     continue
                 sources = [(src, vvar) for src, vvar in stmt.src.src_and_vvars if src in preds and vvar is not None]
                 if len(sources) == 1:
-                    block.statements[i] = Assignment(stmt.idx, stmt.dst, sources[0][1], **stmt.tags)
+                    block.statements[i] = Assignment(stmt.idx, stmt.dst, sources[0][1], tags=stmt.tags)
                 elif len(sources) != len(stmt.src.src_and_vvars):
                     block.statements[i] = Assignment(
-                        stmt.idx, stmt.dst, Phi(stmt.src.idx, stmt.src.bits, sources, **stmt.src.tags), **stmt.tags
+                        stmt.idx,
+                        stmt.dst,
+                        Phi(stmt.src.idx, stmt.src.bits, sources, tags=stmt.src.tags),
+                        tags=stmt.tags,
                     )
 
     #
@@ -458,7 +461,7 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
         # the root keeps its statements and jumps straight to the first descriptor test
         first = leaves[0]
         last = root.statements[-1]
-        root.statements[-1] = Jump(last.idx, Const(0, first.addr, self.project.arch.bits), first.idx, **last.tags)
+        root.statements[-1] = Jump(last.idx, Const(0, first.addr, self.project.arch.bits), first.idx, tags=last.tags)
         for succ in list(self._graph.successors(root)):
             self._graph.remove_edge(root, succ)
         self._graph.add_edge(root, first)
@@ -480,7 +483,7 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
                     jump.false_target,
                     true_target_idx=nxt.idx,
                     false_target_idx=jump.false_target_idx,
-                    **jump.tags,
+                    tags=jump.tags,
                 )
             else:
                 leaf.statements[-1] = ConditionalJump(
@@ -490,7 +493,7 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
                     nxt_const,
                     true_target_idx=jump.true_target_idx,
                     false_target_idx=nxt.idx,
-                    **jump.tags,
+                    tags=jump.tags,
                 )
             if old is not None and old in self._graph and self._graph.has_edge(leaf, old):
                 self._graph.remove_edge(leaf, old)
@@ -536,7 +539,7 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
             drop_block = self._block_by_addr_and_idx.get((drop.value, drop_idx))
             if keep_block is None or drop_block is None or keep_block is drop_block:
                 continue
-            block.statements = [*block.statements[:-1], Jump(jump.idx, keep, keep_idx, **jump.tags)]
+            block.statements = [*block.statements[:-1], Jump(jump.idx, keep, keep_idx, tags=jump.tags)]
             if self._graph.has_edge(block, drop_block):
                 self._graph.remove_edge(block, drop_block)
             self._drop_phi_source(drop_block, (block.addr, block.idx))
@@ -592,7 +595,10 @@ class GoTypeSwitchSimplifier(OptimizationPass, CFGTransformationMixin):
                 entries = [(s, v) for s, v in stmt.src.src_and_vvars if s != src]
                 if len(entries) != len(stmt.src.src_and_vvars):
                     stmts[i] = Assignment(
-                        stmt.idx, stmt.dst, Phi(stmt.src.idx, stmt.src.bits, entries, **stmt.src.tags), **stmt.tags
+                        stmt.idx,
+                        stmt.dst,
+                        Phi(stmt.src.idx, stmt.src.bits, entries, tags=stmt.src.tags),
+                        tags=stmt.tags,
                     )
         block.statements = stmts
 

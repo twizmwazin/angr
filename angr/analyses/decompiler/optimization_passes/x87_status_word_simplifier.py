@@ -232,7 +232,7 @@ def _compare_status_word_to_const(
         operands = _match_not_gt_pattern(expr.operands[0], vvar_defs)
         if operands is not None and all(o.bits for o in operands):
             op = BinaryOpKind.CmpLEF if is_eq == (const_val == 1) else BinaryOpKind.CmpGTF
-            return BinaryOp(expr.idx, op, list(operands), False, **expr.tags)
+            return BinaryOp(expr.idx, op, list(operands), False, tags=expr.tags)
     if const_val in (0, 0x40):
         operands = _match_masked_cmpf(expr.operands[0], 0x45, vvar_defs)
         if operands is not None:
@@ -240,7 +240,7 @@ def _compare_status_word_to_const(
                 op = BinaryOpKind.CmpGTF if is_eq else BinaryOpKind.CmpLEF
             else:
                 op = BinaryOpKind.CmpEQF if is_eq else BinaryOpKind.CmpNEF
-            return BinaryOp(expr.idx, op, list(operands), False, **expr.tags)
+            return BinaryOp(expr.idx, op, list(operands), False, tags=expr.tags)
     return None
 
 
@@ -317,8 +317,8 @@ def simplify_status_word_test(
         return None
     # a predicate in place of a wider test, e.g., of an 8-bit setcc value
     if isinstance(r, Const):
-        return Const(r.idx, r.value, expr.bits, **r.tags)
-    return Convert(manager.next_atom(), 1, expr.bits, False, r, **expr.tags)
+        return Const(r.idx, r.value, expr.bits, tags=r.tags)
+    return Convert(manager.next_atom(), 1, expr.bits, False, r, tags=expr.tags)
 
 
 class _LoadCollector(AILBlockViewer):

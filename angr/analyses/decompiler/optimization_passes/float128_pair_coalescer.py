@@ -165,7 +165,7 @@ def _renumbered(vvar: VirtualVariable, manager) -> VirtualVariable:
         vvar.category,
         oident=vvar.oident,
         reg_vvars=vvar.reg_vvars,
-        **vvar.tags,
+        tags=vvar.tags,
     )
 
 
@@ -220,7 +220,7 @@ class _PairRewriter(AILBlockRewriter):
             hi_bits, lo_bits = _const_bits(hi), _const_bits(lo)
             if hi_bits is None or lo_bits is None:
                 continue
-            const = Const(self._manager.next_atom(), (hi_bits << 64) | lo_bits, 128, **op.tags)
+            const = Const(self._manager.next_atom(), (hi_bits << 64) | lo_bits, 128, tags=op.tags)
             _, new_expr = new_expr.replace(op, const)
         return new_expr if new_expr is not expr else None
 
@@ -288,11 +288,11 @@ class Float128PairCoalescer(OptimizationPass):
                 128,
                 VirtualVariableCategory.REGISTER,
                 oident=hi_stmt.dst.oident,
-                **hi_stmt.dst.tags,
+                tags=hi_stmt.dst.tags,
             )
             self.vvar_id_start += 1
             pair_vvars[(hi_id, lo_id)] = vvar
-            stmt = Assignment(self.manager.next_atom(), vvar, src, **block.statements[max(hi_idx, lo_idx)].tags)
+            stmt = Assignment(self.manager.next_atom(), vvar, src, tags=block.statements[max(hi_idx, lo_idx)].tags)
             inserts.setdefault(block, []).append((max(hi_idx, lo_idx), stmt))
 
         changed = False
@@ -354,7 +354,7 @@ class Float128PairCoalescer(OptimizationPass):
             addr = hi_src.addr if hi_src.endness == "Iend_BE" else lo_src.addr
             tags = dict(hi_src.tags)
             tags["data_type"] = "Ity_F128"
-            return Load(self.manager.next_atom(), addr, 16, hi_src.endness, **tags)
+            return Load(self.manager.next_atom(), addr, 16, hi_src.endness, tags=tags)
         return None
 
     def _merge_half_stores(self, block: Block, pair_vvars: dict[tuple[int, int], VirtualVariable]) -> Block:
@@ -375,7 +375,7 @@ class Float128PairCoalescer(OptimizationPass):
                     16,
                     s0.endness,
                     guard=s0.guard,
-                    **_fp128_tags(hi_store.tags),
+                    tags=_fp128_tags(hi_store.tags),
                 )
                 del statements[i + 1]
                 merged = True
@@ -434,11 +434,11 @@ class Float128PairCoalescer(OptimizationPass):
                         128,
                         VirtualVariableCategory.STACK,
                         oident=s0.dst.stack_offset,
-                        **s0.dst.tags,
+                        tags=s0.dst.tags,
                     )
                     widened[s0.dst.varid] = wide
                     value = _renumbered(pair_vvars[(s0.src.varid, s1.src.varid)], self.manager)
-                    statements[i] = Assignment(self.manager.next_atom(), wide, value, **s0.tags)
+                    statements[i] = Assignment(self.manager.next_atom(), wide, value, tags=s0.tags)
                     del statements[i + 1]
                     changed = True
                 i += 1
@@ -507,9 +507,9 @@ class Float128PairCoalescer(OptimizationPass):
                 ):
                     tags = dict(hi_load.tags)
                     tags["data_type"] = "Ity_F128"
-                    value = Load(self.manager.next_atom(), hi_load.addr, 16, hi_load.endness, **tags)
+                    value = Load(self.manager.next_atom(), hi_load.addr, 16, hi_load.endness, tags=tags)
                     statements[i] = Store(
-                        self.manager.next_atom(), hi_store.addr, value, 16, s0.endness, **_fp128_tags(hi_store.tags)
+                        self.manager.next_atom(), hi_store.addr, value, 16, s0.endness, tags=_fp128_tags(hi_store.tags)
                     )
                     statements[i + 1] = None
                     changed = True
@@ -546,7 +546,7 @@ class Float128PairCoalescer(OptimizationPass):
                 128,
                 VirtualVariableCategory.STACK,
                 oident=hi.stack_offset,
-                **hi.tags,
+                tags=hi.tags,
             )
             rewrites.setdefault((block.addr, block.idx), []).append(i)
         for key, indices in rewrites.items():
@@ -564,7 +564,7 @@ class Float128PairCoalescer(OptimizationPass):
                     _renumbered(widened[hi_data.varid], self.manager),
                     16,
                     s0.endness,
-                    **_fp128_tags(hi_store.tags),
+                    tags=_fp128_tags(hi_store.tags),
                 )
                 statements[i + 1] = None
             self._update_block(block, block.copy(statements=[st for st in statements if st is not None]))
@@ -621,6 +621,6 @@ class _VVarWidener(AILBlockRewriter):
                 wide.category,
                 oident=wide.oident,
                 reg_vvars=wide.reg_vvars,
-                **expr.tags,
+                tags=expr.tags,
             )
         return super()._handle_expr(expr_idx, expr, stmt_idx, stmt, block)

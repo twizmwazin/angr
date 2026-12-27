@@ -61,7 +61,7 @@ class X86DirtyRewriter(DirtyRewriterBase):
                 call_expr = call_expr.operand
         if not isinstance(call_expr, Call):
             return None
-        return SideEffectStatement(self.manager.next_atom(), call_expr, **dirty.tags)
+        return SideEffectStatement(self.manager.next_atom(), call_expr, tags=dirty.tags)
 
     def _rewrite_expr(self, dirty: DirtyExpression) -> Expression | None:
         if self._helper_name(dirty) == "loadF80le":
@@ -96,7 +96,7 @@ class X86DirtyRewriter(DirtyRewriterBase):
                 )
                 if bits == dirty.bits:
                     return call
-                return Convert(self.manager.next_atom(), bits, dirty.bits, False, call, **dirty.tags)
+                return Convert(self.manager.next_atom(), bits, dirty.bits, False, call, tags=dirty.tags)
             case "OUT":
                 if len(operands) != 3:
                     return None
@@ -106,7 +106,7 @@ class X86DirtyRewriter(DirtyRewriterBase):
                 bits = size.value_int * self.arch.byte_width
                 if data.bits > bits:
                     # the helper takes the value zero-extended to its own width
-                    data = Convert(self.manager.next_atom(), data.bits, bits, False, data, **data.tags)
+                    data = Convert(self.manager.next_atom(), data.bits, bits, False, data, tags=data.tags)
                 return self._make_call(
                     dirty, f"__out{self._inout_intrinsic_suffix(bits)}", (portno, data), ("u16", "int"), "void"
                 )
@@ -149,7 +149,7 @@ class X86DirtyRewriter(DirtyRewriterBase):
             target,
             args=args,
             bits=bits or None,
-            **tags,
+            tags=tags,
         )
         prototype = sim_type.SimTypeFunction(
             [self._param_type(kind, arg) for kind, arg in zip(param_kinds, args)],
@@ -200,7 +200,7 @@ class X86DirtyRewriter(DirtyRewriterBase):
         # Unwrap Reinterpret(F64->I64, fp_val) to get the actual FP value
         if isinstance(value, Reinterpret) and value.from_type == "F" and value.to_type == "I":
             value = value.operand
-        return Store(dirty.idx, addr, value, 10, "Iend_LE", **dirty.tags)
+        return Store(dirty.idx, addr, value, 10, "Iend_LE", tags=dirty.tags)
 
     @staticmethod
     def _rewrite_loadF80le(dirty: DirtyExpression) -> Load | None:
@@ -217,7 +217,7 @@ class X86DirtyRewriter(DirtyRewriterBase):
         addr = dirty.operands[0]
         tags = dict(dirty.tags)
         tags["long_double_load"] = True
-        return Load(dirty.idx, addr, 10, "Iend_LE", **tags)
+        return Load(dirty.idx, addr, 10, "Iend_LE", tags=tags)
 
     #
     # in, out

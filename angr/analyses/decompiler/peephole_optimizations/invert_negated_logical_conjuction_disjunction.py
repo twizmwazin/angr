@@ -24,13 +24,13 @@ class InvertNegatedLogicalConjunctionsAndDisjunctions(PeepholeOptimizationExprBa
                         self.manager.next_atom(),
                         UnaryOpKind.Not,
                         expr.operand.operands[0],
-                        **expr.operand.operands[0].tags,
+                        tags=expr.operand.operands[0].tags,
                     ),
                     UnaryOp(
                         self.manager.next_atom(),
                         UnaryOpKind.Not,
                         expr.operand.operands[1],
-                        **expr.operand.operands[1].tags,
+                        tags=expr.operand.operands[1].tags,
                     ),
                 ]
                 return BinaryOp(
@@ -39,7 +39,7 @@ class InvertNegatedLogicalConjunctionsAndDisjunctions(PeepholeOptimizationExprBa
                     inner_operands,
                     expr.operand.signed,
                     bits=expr.operand.bits,
-                    **expr.tags,
+                    tags=expr.tags,
                 )
             if expr.operand.op == BinaryOpKind.LogicalOr:
                 inner_operands = [
@@ -47,13 +47,13 @@ class InvertNegatedLogicalConjunctionsAndDisjunctions(PeepholeOptimizationExprBa
                         self.manager.next_atom(),
                         UnaryOpKind.Not,
                         expr.operand.operands[0],
-                        **expr.operand.operands[0].tags,
+                        tags=expr.operand.operands[0].tags,
                     ),
                     UnaryOp(
                         self.manager.next_atom(),
                         UnaryOpKind.Not,
                         expr.operand.operands[1],
-                        **expr.operand.operands[1].tags,
+                        tags=expr.operand.operands[1].tags,
                     ),
                 ]
                 return BinaryOp(
@@ -62,7 +62,7 @@ class InvertNegatedLogicalConjunctionsAndDisjunctions(PeepholeOptimizationExprBa
                     inner_operands,
                     expr.operand.signed,
                     bits=expr.operand.bits,
-                    **expr.tags,
+                    tags=expr.tags,
                 )
 
         return None

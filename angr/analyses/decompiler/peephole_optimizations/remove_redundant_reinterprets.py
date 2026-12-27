@@ -42,7 +42,7 @@ class RemoveRedundantReinterprets(PeepholeOptimizationExprBase):
                 # replace it with a floating point constant
                 int_fmt, float_fmt = self._formats(operand.bits, expr.bits)
                 value = struct.unpack(float_fmt, struct.pack(int_fmt, operand.value))[0]
-                return Const(expr.idx, value, expr.bits, **expr.tags)
+                return Const(expr.idx, value, expr.bits, tags=expr.tags)
 
         if (
             expr.from_type == "F"
@@ -53,7 +53,7 @@ class RemoveRedundantReinterprets(PeepholeOptimizationExprBase):
             # replace it with the bit pattern of the floating point constant
             int_fmt, float_fmt = self._formats(expr.bits, operand.bits)
             value = struct.unpack(int_fmt, struct.pack(float_fmt, operand.value))[0]
-            return Const(expr.idx, value, expr.bits, **expr.tags)
+            return Const(expr.idx, value, expr.bits, tags=expr.tags)
 
         return None
 
@@ -77,7 +77,7 @@ class RemoveRedundantReinterprets(PeepholeOptimizationExprBase):
         if not changed:
             return None
         if isinstance(expr, UnaryOp):
-            return UnaryOp(expr.idx, expr.op, operands[0], bits=expr.bits, **expr.tags)
+            return UnaryOp(expr.idx, expr.op, operands[0], bits=expr.bits, tags=expr.tags)
         return BinaryOp(
             expr.idx,
             expr.op,
@@ -87,7 +87,7 @@ class RemoveRedundantReinterprets(PeepholeOptimizationExprBase):
             rounding_mode=expr.rounding_mode,
             vector_count=expr.vector_count,
             vector_size=expr.vector_size,
-            **expr.tags,
+            tags=expr.tags,
         )
 
     def _optimize_Convert(self, expr: Convert):
@@ -106,7 +106,7 @@ class RemoveRedundantReinterprets(PeepholeOptimizationExprBase):
             from_type=expr.from_type,
             to_type=expr.to_type,
             rounding_mode=expr.rounding_mode,
-            **expr.tags,
+            tags=expr.tags,
         )
 
     @staticmethod

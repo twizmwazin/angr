@@ -105,7 +105,7 @@ class SimplifyMaskedInsert(PeepholeOptimizationExprBase):
                 return None
             part = inner.value
             if part.bits < expr.bits:
-                part = Convert(self.manager.next_atom(), part.bits, expr.bits, False, part, **inner.tags)
+                part = Convert(self.manager.next_atom(), part.bits, expr.bits, False, part, tags=inner.tags)
             if shift:
                 part = BinaryOp(
                     self.manager.next_atom(),
@@ -113,7 +113,7 @@ class SimplifyMaskedInsert(PeepholeOptimizationExprBase):
                     [part, Const(self.manager.next_atom(), shift, 8)],
                     False,
                     bits=expr.bits,
-                    **inner.tags,
+                    tags=inner.tags,
                 )
         elif mask & hole == 0:
             part = inner.base
@@ -125,7 +125,7 @@ class SimplifyMaskedInsert(PeepholeOptimizationExprBase):
             [part, Const(self.manager.next_atom(), mask, expr.bits)],
             False,
             bits=expr.bits,
-            **expr.tags,
+            tags=expr.tags,
         )
 
     def _optimize_extract(self, expr: Extract) -> Expression | None:
@@ -145,10 +145,15 @@ class SimplifyMaskedInsert(PeepholeOptimizationExprBase):
                 return None
             offset = rel // 8 if expr.endness == archinfo.Endness.LE else (v_bits - rel - expr.bits) // 8
             return Extract(
-                expr.idx, expr.bits, ins.value, Const(self.manager.next_atom(), offset, 64), expr.endness, **expr.tags
+                expr.idx,
+                expr.bits,
+                ins.value,
+                Const(self.manager.next_atom(), offset, 64),
+                expr.endness,
+                tags=expr.tags,
             )
         if e_shift + expr.bits <= i_shift or i_shift + v_bits <= e_shift:
-            return Extract(expr.idx, expr.bits, ins.base, expr.offset, expr.endness, **expr.tags)
+            return Extract(expr.idx, expr.bits, ins.base, expr.offset, expr.endness, tags=expr.tags)
         return None
 
     def _optimize_convert(self, expr: Convert) -> Expression | None:
@@ -169,7 +174,7 @@ class SimplifyMaskedInsert(PeepholeOptimizationExprBase):
                 return ins.value
             if _visibly_fp(ins.value):
                 return None
-            return Convert(expr.idx, v_bits, expr.to_bits, expr.is_signed, ins.value, **expr.tags)
+            return Convert(expr.idx, v_bits, expr.to_bits, expr.is_signed, ins.value, tags=expr.tags)
         if i_shift >= expr.to_bits:
-            return Convert(expr.idx, expr.from_bits, expr.to_bits, expr.is_signed, ins.base, **expr.tags)
+            return Convert(expr.idx, expr.from_bits, expr.to_bits, expr.is_signed, ins.base, tags=expr.tags)
         return None

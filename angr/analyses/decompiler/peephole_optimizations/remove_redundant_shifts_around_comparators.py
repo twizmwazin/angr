@@ -53,7 +53,7 @@ class RemoveRedundantShiftsAroundComparators(PeepholeOptimizationExprBase):
                     expr.signed,
                     bits=expr.bits,
                     rounding_mode=expr.rounding_mode,
-                    **expr.tags,
+                    tags=expr.tags,
                 )
 
             # might have been rewritten to multiplications
@@ -86,11 +86,11 @@ class RemoveRedundantShiftsAroundComparators(PeepholeOptimizationExprBase):
                         new_mul_0 = Const(self.manager.next_atom(), mul_0 >> common_shift_amount, op_bits)
                         new_mul_1 = Const(self.manager.next_atom(), mul_1 >> common_shift_amount, op_bits)
                         new_cmp_0 = BinaryOp(
-                            op0.idx, BinaryOpKind.Mul, [op0_op, new_mul_0], op0.signed, bits=op0.bits, **op0.tags
+                            op0.idx, BinaryOpKind.Mul, [op0_op, new_mul_0], op0.signed, bits=op0.bits, tags=op0.tags
                         )
                         new_cmp_1 = (
                             BinaryOp(
-                                op1.idx, BinaryOpKind.Mul, [op1_op, new_mul_1], op1.signed, bits=op1.bits, **op1.tags
+                                op1.idx, BinaryOpKind.Mul, [op1_op, new_mul_1], op1.signed, bits=op1.bits, tags=op1.tags
                             )
                             if op1_op is not None
                             else new_mul_1
@@ -102,7 +102,7 @@ class RemoveRedundantShiftsAroundComparators(PeepholeOptimizationExprBase):
                             expr.signed,
                             bits=expr.bits,
                             rounding_mode=expr.rounding_mode,
-                            **expr.tags,
+                            tags=expr.tags,
                         )
 
         return None

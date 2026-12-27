@@ -68,23 +68,23 @@ class RepStringSimplifier(OptimizationPass):
         block = loop.block
         bits = self.project.arch.bits
         tags = {"ins_addr": block.addr}
-        nbytes = Const(self.manager.next_atom(), loop.size, bits, **tags)
-        call = Call(self.manager.next_atom(), loop.func_name, args=[loop.dst, loop.src, nbytes], **tags)
+        nbytes = Const(self.manager.next_atom(), loop.size, bits, tags=tags)
+        call = Call(self.manager.next_atom(), loop.func_name, args=[loop.dst, loop.src, nbytes], tags=tags)
         variable_map_of(self.manager).set_prototype(
             call, SIM_LIBRARIES["libc.so"][0].get_prototype(loop.func_name, arch=self.project.arch)
         )
 
         stmts: list[Statement] = [stmt for stmt in block.statements if isinstance(stmt, Label)]
-        stmts.append(SideEffectStatement(self.manager.next_atom(), call, **tags))
+        stmts.append(SideEffectStatement(self.manager.next_atom(), call, tags=tags))
         # the registers hold these values after the instruction
-        zero = Const(self.manager.next_atom(), 0, loop.count_var.bits, **tags)
-        stmts.append(Assignment(self.manager.next_atom(), loop.count_var, zero, **tags))
-        stmts.append(Assignment(self.manager.next_atom(), loop.dst_var, self._advanced(loop.dst, loop.size), **tags))
+        zero = Const(self.manager.next_atom(), 0, loop.count_var.bits, tags=tags)
+        stmts.append(Assignment(self.manager.next_atom(), loop.count_var, zero, tags=tags))
+        stmts.append(Assignment(self.manager.next_atom(), loop.dst_var, self._advanced(loop.dst, loop.size), tags=tags))
         if loop.src_var is not None:
             stmts.append(
-                Assignment(self.manager.next_atom(), loop.src_var, self._advanced(loop.src, loop.size), **tags)
+                Assignment(self.manager.next_atom(), loop.src_var, self._advanced(loop.src, loop.size), tags=tags)
             )
-        stmts.append(Jump(self.manager.next_atom(), loop.exit_target, target_idx=loop.exit_target_idx, **tags))
+        stmts.append(Jump(self.manager.next_atom(), loop.exit_target, target_idx=loop.exit_target_idx, tags=tags))
 
         new_block = Block(block.addr, block.original_size, statements=stmts, idx=block.idx)
         self._update_block(block, new_block)
@@ -94,7 +94,7 @@ class RepStringSimplifier(OptimizationPass):
 
     def _advanced(self, ptr: Expression, size: int) -> BinaryOp:
         offset = Const(self.manager.next_atom(), size, ptr.bits)
-        return BinaryOp(self.manager.next_atom(), BinaryOpKind.Add, [ptr, offset], bits=ptr.bits, **ptr.tags)
+        return BinaryOp(self.manager.next_atom(), BinaryOpKind.Add, [ptr, offset], bits=ptr.bits, tags=ptr.tags)
 
     def _match_loop(self, block: Block) -> RepStringLoop | None:
         """
@@ -215,7 +215,7 @@ class RepStringSimplifier(OptimizationPass):
             byte = value.value & 0xFF
             if value.value != int.from_bytes(bytes([byte]) * size, "little"):
                 return None
-            src = Const(self.manager.next_atom(), byte, 32, **store.tags)
+            src = Const(self.manager.next_atom(), byte, 32, tags=store.tags)
 
         return RepStringLoop(
             block,

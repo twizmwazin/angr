@@ -115,14 +115,14 @@ class RedundantLabelRemover:
                     tpl = true_target.value, first_stmt.true_target_idx
                     if tpl in self._new_jump_target:
                         true_target = ailment.Expr.Const(
-                            true_target.idx, self._new_jump_target[tpl][0], true_target.bits, **true_target.tags
+                            true_target.idx, self._new_jump_target[tpl][0], true_target.bits, tags=true_target.tags
                         )
                         changed = True
                 if isinstance(false_target, ailment.Expr.Const):
                     tpl = false_target.value, first_stmt.false_target_idx
                     if tpl in self._new_jump_target:
                         false_target = ailment.Expr.Const(
-                            false_target.idx, self._new_jump_target[tpl][0], false_target.bits, **false_target.tags
+                            false_target.idx, self._new_jump_target[tpl][0], false_target.bits, tags=false_target.tags
                         )
                         changed = True
                 if changed:
@@ -133,7 +133,7 @@ class RedundantLabelRemover:
                         false_target,
                         true_target_idx=first_stmt.true_target_idx,
                         false_target_idx=first_stmt.false_target_idx,
-                        **first_stmt.tags,
+                        tags=first_stmt.tags,
                     )
                     stmts = list(block.statements)
                     stmts[next(i for i, stmt in enumerate(stmts) if stmt is first_stmt)] = new_first_stmt
@@ -150,9 +150,9 @@ class RedundantLabelRemover:
                                 last_stmt.target.idx,
                                 self._new_jump_target[tpl][0],
                                 last_stmt.target.bits,
-                                **last_stmt.target.tags,
+                                tags=last_stmt.target.tags,
                             ),
                             self._new_jump_target[tpl][1],
-                            **last_stmt.tags,
+                            tags=last_stmt.tags,
                         )
                         block.statements = [*block.statements[:-1], new_last_stmt]

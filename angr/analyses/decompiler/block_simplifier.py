@@ -438,7 +438,7 @@ class BlockSimplifier:
                     assert isinstance(new, Call)
                     r = True
                     new_stmt = SideEffectStatement(
-                        stmt.idx, new, ret_expr=stmt.ret_expr, fp_ret_expr=stmt.fp_ret_expr, **stmt.tags
+                        stmt.idx, new, ret_expr=stmt.ret_expr, fp_ret_expr=stmt.fp_ret_expr, tags=stmt.tags
                     )
                 else:
                     # replace the expressions involved in this statement
@@ -470,7 +470,7 @@ class BlockSimplifier:
                             # the same constant
                             replaced = True
                             new_src = new
-                            new_statements[codeloc.stmt_idx] = Assignment(stmt.idx, stmt.dst, new_src, **stmt.tags)
+                            new_statements[codeloc.stmt_idx] = Assignment(stmt.idx, stmt.dst, new_src, tags=stmt.tags)
                             break
                         else:
                             r, new_src = stmt.src.replace(old, new)
@@ -486,7 +486,7 @@ class BlockSimplifier:
                                 r = False
                                 limit_rejected = True
                         if r:
-                            new_stmt = Assignment(stmt.idx, stmt.dst, new_src, **stmt.tags)
+                            new_stmt = Assignment(stmt.idx, stmt.dst, new_src, tags=stmt.tags)
                     else:
                         r, new_stmt = stmt.replace(old, new)
                         if (
@@ -607,7 +607,7 @@ class BlockSimplifier:
 
                     if isinstance(stmt.src, DirtyExpression) and dirty_has_side_effects(stmt.src):
                         # the result is dead but the helper touches memory; keep it as a statement
-                        new_statements.append(DirtyStatement(self._ail_manager.next_atom(), stmt.src, **stmt.tags))
+                        new_statements.append(DirtyStatement(self._ail_manager.next_atom(), stmt.src, tags=stmt.tags))
                         changed = True
                         continue
 
@@ -618,7 +618,7 @@ class BlockSimplifier:
 
                     if isinstance(stmt.dst, Tmp) and isinstance(stmt.src, Call):
                         # eliminate the assignment and replace it with the call
-                        stmt = SideEffectStatement(self._ail_manager.next_atom(), stmt.src, **stmt.tags)
+                        stmt = SideEffectStatement(self._ail_manager.next_atom(), stmt.src, tags=stmt.tags)
                         changed = True
 
                 if isinstance(stmt, Assignment) and stmt.src == stmt.dst:

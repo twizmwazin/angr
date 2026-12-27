@@ -118,13 +118,13 @@ class _SignFlipRewriter(AILBlockRewriter):
             if isinstance(xored, Convert) and xored.to_bits > xored.from_bits:
                 inner = xored.operand
                 if inner.bits == expr.bits and self._is_fp(inner):
-                    return UnaryOp(expr.idx, UnaryOpKind.NegF, inner, **expr.tags)
+                    return UnaryOp(expr.idx, UnaryOpKind.NegF, inner, tags=expr.tags)
 
         # Scalar form: (x ^ sign_mask)  =>  Neg(x), for FP x of matching width.
         if isinstance(expr, BinaryOp):
             xored = self._match_xor_sign(expr)
             if xored is not None and xored.bits == expr.bits and self._is_fp(xored):
-                return UnaryOp(expr.idx, UnaryOpKind.NegF, xored, **expr.tags)
+                return UnaryOp(expr.idx, UnaryOpKind.NegF, xored, tags=expr.tags)
 
         return None
 

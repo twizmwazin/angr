@@ -226,7 +226,7 @@ class CallSiteMaker:
                             vvar_def.category,
                             oident=vvar_def.oident,
                             reg_vvars=vvar_def.reg_vvars,
-                            **vvar_def.tags,
+                            tags=vvar_def.tags,
                         )
                         vvar_def_reg_offset = None
                         if vvar_def.was_reg:
@@ -250,7 +250,7 @@ class CallSiteMaker:
                                         8,
                                     ),
                                 ],
-                                **vvar_use.tags,
+                                tags=vvar_use.tags,
                             )
                         if vvar_def.size > arg_loc.size:
                             # we need to narrow the value
@@ -260,7 +260,7 @@ class CallSiteMaker:
                                 arg_loc.size * self.project.arch.byte_width,
                                 False,
                                 vvar_use,
-                                **vvar_use.tags,
+                                tags=vvar_use.tags,
                             )
                         arg_expr = vvar_use
                     else:
@@ -427,16 +427,18 @@ class CallSiteMaker:
             if ret_type_bits is not None:
                 # Narrow the return expression to match the prototype's return type
                 if isinstance(ret_expr, Expr.Register) and ret_expr.bits > ret_type_bits:
-                    ret_expr = Expr.Register(ret_expr.idx, ret_expr.reg_offset, ret_type_bits, **ret_expr.tags)
+                    ret_expr = Expr.Register(ret_expr.idx, ret_expr.reg_offset, ret_type_bits, tags=ret_expr.tags)
                 elif isinstance(ret_expr, Expr.ComboRegister) and ret_expr.bits > ret_type_bits:
-                    ret_expr = Expr.ComboRegister(ret_expr.idx, ret_expr.registers, bits=ret_type_bits, **ret_expr.tags)
+                    ret_expr = Expr.ComboRegister(
+                        ret_expr.idx, ret_expr.registers, bits=ret_type_bits, tags=ret_expr.tags
+                    )
                 if isinstance(fp_ret_expr, Expr.Register) and fp_ret_expr.bits > ret_type_bits:
                     fp_ret_expr = Expr.Register(
-                        fp_ret_expr.idx, fp_ret_expr.reg_offset, ret_type_bits, **fp_ret_expr.tags
+                        fp_ret_expr.idx, fp_ret_expr.reg_offset, ret_type_bits, tags=fp_ret_expr.tags
                     )
                 elif isinstance(fp_ret_expr, Expr.ComboRegister) and fp_ret_expr.bits > ret_type_bits:
                     fp_ret_expr = Expr.ComboRegister(
-                        fp_ret_expr.idx, fp_ret_expr.registers, bits=ret_type_bits, **fp_ret_expr.tags
+                        fp_ret_expr.idx, fp_ret_expr.registers, bits=ret_type_bits, tags=fp_ret_expr.tags
                     )
 
         tags = call_expr.tags.copy()
@@ -448,7 +450,7 @@ class CallSiteMaker:
             call_expr.target,
             args=args,
             arg_vvars=arg_vvars,
-            **tags,
+            tags=tags,
         )
         # SSA lists the variables that a call statement defines in the tags of the statement
         stmt_tags = tags | {k: v for k, v in last_stmt.tags.items() if k in {"extra_defs", "clobber_defs"}}
@@ -464,9 +466,9 @@ class CallSiteMaker:
         if isinstance(last_stmt, Stmt.Assignment):
             if not new_call.bits:
                 new_call = Expr.Call(
-                    call_expr.idx, call_expr.target, args=args, bits=last_stmt.src.bits, arg_vvars=arg_vvars, **tags
+                    call_expr.idx, call_expr.target, args=args, bits=last_stmt.src.bits, arg_vvars=arg_vvars, tags=tags
                 )
-            new_stmt = Stmt.Assignment(last_stmt.idx, last_stmt.dst, new_call, **last_stmt.tags)
+            new_stmt = Stmt.Assignment(last_stmt.idx, last_stmt.dst, new_call, tags=last_stmt.tags)
         elif stack_result is not None:
             # the callee leaves its result in the caller's frame (Go's ABI0): the call defines that slot
             sp_offset, size = stack_result
@@ -476,7 +478,7 @@ class CallSiteMaker:
                 args=args,
                 bits=size * self.project.arch.byte_width,
                 arg_vvars=arg_vvars,
-                **tags,
+                tags=tags,
             )
             new_stmt = Stmt.Store(
                 call_expr.idx,
@@ -484,20 +486,20 @@ class CallSiteMaker:
                 new_call,
                 size,
                 self.project.arch.memory_endness,
-                **stmt_tags,
+                tags=stmt_tags,
             )
         elif hidden_result is not None:
             # the callee writes its result in the hidden pointer and returns the pointer in the return register
             ptr_loc, size = hidden_result
             if ret_expr is not None:
-                new_stmts.append(Stmt.Assignment(self._atom_idx(), ret_expr, self._reg_expr(ptr_loc, tags), **tags))
+                new_stmts.append(Stmt.Assignment(self._atom_idx(), ret_expr, self._reg_expr(ptr_loc, tags), tags=tags))
             new_call = Expr.Call(
                 call_expr.idx,
                 call_expr.target,
                 args=args,
                 bits=size * self.project.arch.byte_width,
                 arg_vvars=arg_vvars,
-                **tags,
+                tags=tags,
             )
             new_stmt = Stmt.Store(
                 call_expr.idx,
@@ -505,24 +507,29 @@ class CallSiteMaker:
                 new_call,
                 size,
                 self.project.arch.memory_endness,
-                **stmt_tags,
+                tags=stmt_tags,
             )
         else:
             if not new_call.bits:
                 if ret_expr is not None:
                     new_call = Expr.Call(
-                        call_expr.idx, call_expr.target, args=args, bits=ret_expr.bits, arg_vvars=arg_vvars, **tags
+                        call_expr.idx, call_expr.target, args=args, bits=ret_expr.bits, arg_vvars=arg_vvars, tags=tags
                     )
                 elif fp_ret_expr is not None:
                     new_call = Expr.Call(
-                        call_expr.idx, call_expr.target, args=args, bits=fp_ret_expr.bits, arg_vvars=arg_vvars, **tags
+                        call_expr.idx,
+                        call_expr.target,
+                        args=args,
+                        bits=fp_ret_expr.bits,
+                        arg_vvars=arg_vvars,
+                        tags=tags,
                     )
             new_stmt = Stmt.SideEffectStatement(
                 call_expr.idx,
                 new_call,
                 ret_expr=ret_expr,
                 fp_ret_expr=fp_ret_expr,
-                **stmt_tags,
+                tags=stmt_tags,
             )
 
         new_stmts.append(new_stmt)
@@ -608,7 +615,7 @@ class CallSiteMaker:
         reg_offset, reg_size = self.project.arch.registers[loc.reg_name]
         tags = {k: v for k, v in tags.items() if k != "reg_name"}
         return Expr.Register(
-            self._atom_idx(), reg_offset, reg_size * self.project.arch.byte_width, reg_name=loc.reg_name, **tags
+            self._atom_idx(), reg_offset, reg_size * self.project.arch.byte_width, reg_name=loc.reg_name, tags=tags
         )
 
     def _find_variable_from_definition(self, def_: Definition):
@@ -868,8 +875,8 @@ class CallSiteMaker:
         for loc in ret_loc.locations:
             assert isinstance(loc, SimRegArg)
             reg_offset, reg_size = self.project.arch.registers[loc.reg_name]
-            regs.append(Expr.Register(self._atom_idx(), reg_offset, reg_size * 8, reg_name=loc.reg_name, **tags))
-        return Expr.ComboRegister(self._atom_idx(), regs, **tags)
+            regs.append(Expr.Register(self._atom_idx(), reg_offset, reg_size * 8, reg_name=loc.reg_name, tags=tags))
+        return Expr.ComboRegister(self._atom_idx(), regs, tags=tags)
 
     def _expand_arglocs(
         self, arg_locs: list[SimFunctionArgument]

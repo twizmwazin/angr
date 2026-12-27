@@ -365,10 +365,10 @@ class _AddZeroToConstants(OptimizationPass):
                 if isinstance(stmt, Assignment) and isinstance(stmt.src, Const) and stmt.src.is_int:
                     zero = Const(self.manager.next_atom(), 0, stmt.src.bits)
                     src = BinaryOp(
-                        self.manager.next_atom(), BinaryOpKind.Add, [stmt.src, zero], bits=stmt.src.bits, **stmt.tags
+                        self.manager.next_atom(), BinaryOpKind.Add, [stmt.src, zero], bits=stmt.src.bits, tags=stmt.tags
                     )
                     new_block = block.copy()
-                    new_block.statements[idx] = Assignment(stmt.idx, stmt.dst, src, **stmt.tags)
+                    new_block.statements[idx] = Assignment(stmt.idx, stmt.dst, src, tags=stmt.tags)
                     self._update_block(block, new_block)
                     type(self).rewritten += 1
                     break

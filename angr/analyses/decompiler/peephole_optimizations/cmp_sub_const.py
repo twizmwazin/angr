@@ -81,7 +81,7 @@ class CmpSubConst(PeepholeOptimizationExprBase):
         if var.bits != bits:
             return None
 
-        new_const = Const(self.manager.next_atom(), new_val, bits, **cmp_const.tags)
+        new_const = Const(self.manager.next_atom(), new_val, bits, tags=cmp_const.tags)
         return BinaryOp(
             expr.idx,
             expr.op,
@@ -89,5 +89,5 @@ class CmpSubConst(PeepholeOptimizationExprBase):
             expr.signed,
             bits=expr.bits,
             rounding_mode=expr.rounding_mode,
-            **expr.tags,
+            tags=expr.tags,
         )

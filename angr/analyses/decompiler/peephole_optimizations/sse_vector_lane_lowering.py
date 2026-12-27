@@ -56,7 +56,7 @@ def lane0(expr: Expression, lane_bits: int, manager: Manager) -> Expression:
     if expr.bits == lane_bits:
         return expr
     if isinstance(expr, Const) and isinstance(expr.value, int):
-        return Const(expr.idx, expr.value & ((1 << lane_bits) - 1), lane_bits, **expr.tags)
+        return Const(expr.idx, expr.value & ((1 << lane_bits) - 1), lane_bits, tags=expr.tags)
     if (
         isinstance(expr, Convert)
         and expr.from_type == expr.to_type == Convert.TYPE_INT
@@ -68,7 +68,7 @@ def lane0(expr: Expression, lane_bits: int, manager: Manager) -> Expression:
         return lane0(expr.operands[1], lane_bits, manager)
     if isinstance(expr, Extract) and is_lsb_extract(expr) and expr.bits >= lane_bits:
         return lane0(expr.base, lane_bits, manager)
-    return Extract(manager.next_atom(), lane_bits, expr, Const(manager.next_atom(), 0, 64), "Iend_LE", **expr.tags)
+    return Extract(manager.next_atom(), lane_bits, expr, Const(manager.next_atom(), 0, 64), "Iend_LE", tags=expr.tags)
 
 
 def upper_lanes_zero(expr: Expression, lane_bits: int) -> bool:
@@ -105,7 +105,7 @@ def lower_lane0(expr: BinaryOp | Convert, manager: Manager) -> Expression | None
             from_type=expr.from_type,
             to_type=expr.to_type,
             rounding_mode=expr.rounding_mode,
-            **expr.tags,
+            tags=expr.tags,
         )
 
     lane = expr.vector_size
@@ -118,7 +118,7 @@ def lower_lane0(expr: BinaryOp | Convert, manager: Manager) -> Expression | None
         # the shift amount is a single 8-bit immediate shared by all lanes
         if rhs.bits > lane:
             return None
-        return BinaryOp(expr.idx, _SHIFT_OPS[op], [lane0(lhs, lane, manager), rhs], False, bits=lane, **expr.tags)
+        return BinaryOp(expr.idx, _SHIFT_OPS[op], [lane0(lhs, lane, manager), rhs], False, bits=lane, tags=expr.tags)
 
     if op in _ARITH_OPS:
         return BinaryOp(
@@ -128,7 +128,7 @@ def lower_lane0(expr: BinaryOp | Convert, manager: Manager) -> Expression | None
             expr.signed,
             bits=lane,
             rounding_mode=expr.rounding_mode,
-            **expr.tags,
+            tags=expr.tags,
         )
 
     if op in _FP_MINMAX_OPS:
@@ -138,7 +138,7 @@ def lower_lane0(expr: BinaryOp | Convert, manager: Manager) -> Expression | None
             [lane0(lhs, lane, manager), lane0(rhs, lane, manager)],
             False,
             bits=lane,
-            **expr.tags,
+            tags=expr.tags,
         )
 
     if op in _CMP_OPS:
@@ -149,10 +149,10 @@ def lower_lane0(expr: BinaryOp | Convert, manager: Manager) -> Expression | None
             [lane0(lhs, lane, manager), lane0(rhs, lane, manager)],
             expr.signed,
             bits=1,
-            **expr.tags,
+            tags=expr.tags,
         )
         ones = Const(manager.next_atom(), (1 << lane) - 1, lane)
-        return ITE(expr.idx, cond, ones, Const(manager.next_atom(), 0, lane), **expr.tags)
+        return ITE(expr.idx, cond, ones, Const(manager.next_atom(), 0, lane), tags=expr.tags)
 
     return None
 
@@ -192,7 +192,7 @@ class SSEVectorLaneLowering(PeepholeOptimizationExprBase):
             return lowered
         if n_bits > lowered.bits:
             # the read spans zero upper lanes: zero-extend the lane-0 result
-            return Convert(expr.idx, lowered.bits, n_bits, False, lowered, **expr.tags)
+            return Convert(expr.idx, lowered.bits, n_bits, False, lowered, tags=expr.tags)
         if isinstance(lowered, ITE) and isinstance(lowered.iftrue, Const) and isinstance(lowered.iffalse, Const):
             # a narrower read of a compare mask is still a compare mask
             mask = (1 << n_bits) - 1
@@ -201,8 +201,8 @@ class SSEVectorLaneLowering(PeepholeOptimizationExprBase):
                 lowered.cond,
                 Const(self.manager.next_atom(), lowered.iftrue.value & mask, n_bits),
                 Const(self.manager.next_atom(), lowered.iffalse.value & mask, n_bits),
-                **expr.tags,
+                tags=expr.tags,
             )
         if isinstance(expr, Extract):
-            return Extract(expr.idx, n_bits, lowered, expr.offset, expr.endness, **expr.tags)
-        return Convert(expr.idx, lowered.bits, n_bits, expr.is_signed, lowered, **expr.tags)
+            return Extract(expr.idx, n_bits, lowered, expr.offset, expr.endness, tags=expr.tags)
+        return Convert(expr.idx, lowered.bits, n_bits, expr.is_signed, lowered, tags=expr.tags)

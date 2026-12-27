@@ -275,14 +275,14 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
             resolved = definition.src if definition is not None and isinstance(definition.src, Load) else resolved
         if isinstance(resolved, Load) and resolved.size == self._ws:
             base = self._resolve_copies(resolved.addr)
-            holder = Load(self.manager.next_atom(), base, 2 * self._ws, resolved.endness, **resolved.tags)
+            holder = Load(self.manager.next_atom(), base, 2 * self._ws, resolved.endness, tags=resolved.tags)
             data_addr = BinaryOp(
                 self.manager.next_atom(),
                 BinaryOpKind.Add,
                 [base, Const(self.manager.next_atom(), self._ws, base.bits)],
                 False,
             )
-            return holder, Load(self.manager.next_atom(), data_addr, self._ws, resolved.endness, **resolved.tags)
+            return holder, Load(self.manager.next_atom(), data_addr, self._ws, resolved.endness, tags=resolved.tags)
         return None
 
     def _substitute_assertion(self, cond_block: Block, holder, data, concrete: str, iface: str) -> None:
@@ -299,7 +299,7 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
             bits=size * 8,
             go_render="assert",
             go_assert_type=concrete,
-            **self._stmt_tags_of(cond_block),
+            tags=self._stmt_tags_of(cond_block),
         )
         self._set_result_type(assertion, concrete, arg_type=iface)
         subst = _AssertionSubstituter(self, cond_block, data, val, pointer_shaped, size)
@@ -311,7 +311,7 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
             return
         stmts = list(cond_block.statements)
         pos = len(stmts) - 1 if stmts and isinstance(stmts[-1], (Jump, ConditionalJump)) else len(stmts)
-        stmts.insert(pos, Assignment(self.manager.next_atom(), val, assertion, **self._stmt_tags_of(cond_block)))
+        stmts.insert(pos, Assignment(self.manager.next_atom(), val, assertion, tags=self._stmt_tags_of(cond_block)))
         cond_block.statements = stmts
 
     @staticmethod
@@ -418,7 +418,7 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
                     OrderedDict(((0, pair[0].src), (self._ws, pair[1].src))),
                     OrderedDict((("tab", 0), ("data", self._ws))),
                     2 * self.project.arch.bits,
-                    **self._stmt_tags,
+                    tags=self._stmt_tags,
                 )
             elems.append(box)
             slots += pair
@@ -581,7 +581,7 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
             ctor = _CONTEXT_CTORS.get(concrete)
             if ctor is not None:
                 # the empty contexts are zero-sized: only the type word matters
-                call = Call(self.manager.next_atom(), ctor, [], bits=2 * self.project.arch.bits, **self._stmt_tags)
+                call = Call(self.manager.next_atom(), ctor, [], bits=2 * self.project.arch.bits, tags=self._stmt_tags)
                 self._set_result_type(call, "context.Context")
                 if iface_name == "context.Context":
                     return call
@@ -756,7 +756,7 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
                     args[1],
                     ty.size // self.project.arch.byte_width,
                     self.project.arch.memory_endness,
-                    **data_word.tags,
+                    tags=data_word.tags,
                 )
             # a pointer-shaped value is its own data word
             return data_word if _is_pointer_shaped(ty, concrete) else None
@@ -764,32 +764,34 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
             addr = data_word.value
             small = self._static_int(addr)
             if small is not None and ty is not None and ty.size and not _is_pointer_shaped(ty, concrete):
-                return Const(self.manager.next_atom(), small, ty.size, **data_word.tags)
+                return Const(self.manager.next_atom(), small, ty.size, tags=data_word.tags)
             if addr == self._zerobase():
                 if isinstance(ty, GoSimTypeString):
-                    return StringLiteral(self.manager.next_atom(), "", self._string_bits, **data_word.tags)
+                    return StringLiteral(self.manager.next_atom(), "", self._string_bits, tags=data_word.tags)
                 if ty is not None and ty.size == 0:
                     # a zero-sized value: T{}
-                    return Struct(self.manager.next_atom(), concrete, OrderedDict(), OrderedDict(), 0, **data_word.tags)
+                    return Struct(
+                        self.manager.next_atom(), concrete, OrderedDict(), OrderedDict(), 0, tags=data_word.tags
+                    )
                 return Const(self.manager.next_atom(), 0, ty.size if ty is not None and ty.size else 64)
             if isinstance(ty, GoSimTypeString):
                 literal = self._static_string(addr)
                 if literal is not None:
-                    return StringLiteral(self.manager.next_atom(), literal, self._string_bits, **data_word.tags)
+                    return StringLiteral(self.manager.next_atom(), literal, self._string_bits, tags=data_word.tags)
             scalar = self._static_scalar(addr, ty)
             if scalar is not None and ty is not None:  # a scalar implies a Go int/float type
                 return Const(
                     self.manager.next_atom(),
                     scalar,  # pyright: ignore[reportArgumentType]  # Const takes floats; its stub says int
                     ty.size,
-                    **data_word.tags,
+                    tags=data_word.tags,
                 )
         if _is_pointer_shaped(ty, concrete):
             return data_word
         indexed = self._static_int_index(resolved)
         if indexed is not None and ty is not None and ty.size:
             if indexed.bits != ty.size and not (indexed.bits == 1 and isinstance(ty, GoSimTypeBool)):
-                indexed = Convert(self.manager.next_atom(), indexed.bits, ty.size, False, indexed, **indexed.tags)
+                indexed = Convert(self.manager.next_atom(), indexed.bits, ty.size, False, indexed, tags=indexed.tags)
             return indexed
         if ty is not None and ty.size:
             size = ty.size // self.project.arch.byte_width
@@ -800,7 +802,7 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
                     return operand
             if not isinstance(data_word, Const):
                 return Load(
-                    self.manager.next_atom(), data_word, size, self.project.arch.memory_endness, **data_word.tags
+                    self.manager.next_atom(), data_word, size, self.project.arch.memory_endness, tags=data_word.tags
                 )
         return None
 
@@ -975,7 +977,7 @@ class _AssertionSubstituter(AILBlockRewriter):
         # a copy of the data word is itself an alias: rewrite what it reads, never the variable it defines
         src = self._handle_expr(1, stmt.src, stmt_idx, stmt, block)
         if src is not stmt.src and src != stmt.src:
-            return Assignment(stmt.idx, stmt.dst, src, **stmt.tags)
+            return Assignment(stmt.idx, stmt.dst, src, tags=stmt.tags)
         return stmt
 
     def _handle_Phi(self, expr_idx, expr: Phi, stmt_idx, stmt, block):
@@ -990,7 +992,7 @@ class _AssertionSubstituter(AILBlockRewriter):
                     self.count += 1
                     continue
             entries.append((src, vvar))
-        return Phi(expr.idx, expr.bits, entries, **expr.tags) if changed else expr
+        return Phi(expr.idx, expr.bits, entries, tags=expr.tags) if changed else expr
 
     def _handle_Load(self, expr_idx, expr: Load, stmt_idx, stmt, block):
         if not self.guarded:
@@ -1085,22 +1087,22 @@ class _BoxingRewriter:
         if isinstance(stmt, Assignment):
             src = stmt.src
             new_src = self._rewrite_expr(src)
-            return Assignment(stmt.idx, stmt.dst, new_src, **stmt.tags) if new_src is not src else None
+            return Assignment(stmt.idx, stmt.dst, new_src, tags=stmt.tags) if new_src is not src else None
         if isinstance(stmt, SideEffectStatement):
             expr = stmt.expr
             new_expr = self._rewrite_expr(expr)
-            return SideEffectStatement(stmt.idx, new_expr, **stmt.tags) if new_expr is not expr else None
+            return SideEffectStatement(stmt.idx, new_expr, tags=stmt.tags) if new_expr is not expr else None
         if isinstance(stmt, Store):
             data = stmt.data
             new_data = self._rewrite_expr(data)
             if new_data is data:
                 return None
-            return Store(stmt.idx, stmt.addr, new_data, stmt.size, stmt.endness, guard=stmt.guard, **stmt.tags)
+            return Store(stmt.idx, stmt.addr, new_data, stmt.size, stmt.endness, guard=stmt.guard, tags=stmt.tags)
         if isinstance(stmt, Return) and stmt.ret_exprs:
             exprs = list(stmt.ret_exprs)
             new_exprs = self._pass.fuse_pairs([self._rewrite_expr(e) for e in exprs], stmt)
             if len(new_exprs) != len(exprs) or any(a is not b for a, b in zip(exprs, new_exprs)):
-                return Return(stmt.idx, new_exprs, **stmt.tags)
+                return Return(stmt.idx, new_exprs, tags=stmt.tags)
             return None
         if isinstance(stmt, ConditionalJump):
             cond = stmt.condition
@@ -1113,7 +1115,7 @@ class _BoxingRewriter:
                     stmt.false_target,
                     true_target_idx=stmt.true_target_idx,
                     false_target_idx=stmt.false_target_idx,
-                    **stmt.tags,
+                    tags=stmt.tags,
                 )
             return None
         return None
@@ -1132,7 +1134,7 @@ class _BoxingRewriter:
             if not callee.startswith(_NO_PAIR_CALLEES):
                 new_args = self._pass.fuse_pairs(new_args, cast(Statement, self._stmt))
             if len(new_args) != len(args) or any(a is not b for a, b in zip(args, new_args)):
-                return Call(expr.idx, expr.target, new_args, bits=expr.bits, **expr.tags)
+                return Call(expr.idx, expr.target, new_args, bits=expr.bits, tags=expr.tags)
             return expr
         # calls nested in a condition or an operation
         if isinstance(expr, BinaryOp):
@@ -1148,14 +1150,14 @@ class _BoxingRewriter:
                     rounding_mode=expr.rounding_mode,
                     vector_count=expr.vector_count,
                     vector_size=expr.vector_size,
-                    **expr.tags,
+                    tags=expr.tags,
                 )
             return expr
         if isinstance(expr, UnaryOp):
             operand = expr.operand
             new_op = self._rewrite_expr(operand)
             if new_op is not operand:
-                return UnaryOp(expr.idx, expr.op, new_op, bits=expr.bits, **expr.tags)
+                return UnaryOp(expr.idx, expr.op, new_op, bits=expr.bits, tags=expr.tags)
             return expr
         if isinstance(expr, Convert):
             operand = expr.operand
@@ -1171,7 +1173,7 @@ class _BoxingRewriter:
                     to_type=expr.to_type,
                     rounding_mode=expr.rounding_mode,
                     vector_count=expr.vector_count,
-                    **expr.tags,
+                    tags=expr.tags,
                 )
             return expr
         return expr

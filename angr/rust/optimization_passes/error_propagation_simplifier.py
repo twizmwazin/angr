@@ -136,7 +136,7 @@ class ErrorPropagationWalker(SequenceWalker):
                     assignment.idx,
                     assignment.dst,
                     copy_expr_with_tags(assignment.src, propagates_error=True),
-                    **assignment.tags,
+                    tags=assignment.tags,
                 )
 
                 if new_dst_vvar and self._is_dead_assignment(new_dst_vvar, node, err_node):
@@ -144,7 +144,7 @@ class ErrorPropagationWalker(SequenceWalker):
                     new_dst_vvar = None
 
                 if new_dst_vvar:
-                    assignment = Assignment(assignment.idx, new_dst_vvar, assignment.src, **assignment.tags)
+                    assignment = Assignment(assignment.idx, new_dst_vvar, assignment.src, tags=assignment.tags)
                 self.context.assignment_updates[varid] = original, assignment
                 new_ok_node = super()._handle(ok_node)
                 return new_ok_node or ok_node
@@ -155,7 +155,7 @@ class ErrorPropagationWalker(SequenceWalker):
                     node.scrutinee.args,
                     bits=node.scrutinee.bits,
                     arg_vvars=node.scrutinee.arg_vvars,
-                    **{**node.scrutinee.tags, "propagates_error": True},
+                    tags=node.scrutinee.tags | {"propagates_error": True},
                 )
                 new_ok_node = super()._handle(ok_node)
                 return new_ok_node or ok_node

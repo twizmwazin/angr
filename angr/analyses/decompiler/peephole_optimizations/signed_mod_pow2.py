@@ -66,5 +66,5 @@ class SignedModPow2(PeepholeOptimizationExprBase):
             [a, Const(self.manager.next_atom(), mask + 1, a.bits)],
             signed=True,
             bits=expr.bits,
-            **expr.tags,
+            tags=expr.tags,
         )

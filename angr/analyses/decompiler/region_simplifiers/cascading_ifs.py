@@ -86,7 +86,7 @@ class CascadingIfsRemover(SequenceWalker):
                         ailment.BinaryOpKind.LogicalAnd,
                         (node.condition, true_node.condition),
                         False,
-                        **node.condition.tags,
+                        tags=node.condition.tags,
                     ),
                     self._cond_opts,
                 )

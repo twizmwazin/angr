@@ -64,7 +64,7 @@ class StringLiteralOutliner(OptimizationPass, DFAMixin, SSAVariableMixin):
                 new_fields[offset] = field
                 new_field_offsets[field_name] = offset
             if changed:
-                return Struct(expr.idx, expr.name, new_fields, new_field_offsets, expr.bits, **expr.tags)
+                return Struct(expr.idx, expr.name, new_fields, new_field_offsets, expr.bits, tags=expr.tags)
             return expr
 
         class StructWalker(AILBlockRewriter):
@@ -106,7 +106,7 @@ class StringLiteralOutliner(OptimizationPass, DFAMixin, SSAVariableMixin):
                             stmt.idx,
                             self.new_stack_vvar(offset, self.project.arch.bits * 2, {}),
                             StringLiteral(self.manager.next_atom(), decoded_str, self.project.arch.bits * 2),
-                            **stmt.tags,
+                            tags=stmt.tags,
                         )
                         new_stmts.append(new_stmt)
                         continue

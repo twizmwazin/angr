@@ -147,7 +147,7 @@ class InlinedMemsetSimplifier(OptimizationPass):
                             Const(self.manager.next_atom(), candidate.value, 8),
                             Const(self.manager.next_atom(), candidate.count, self.project.arch.bits),
                         ],
-                        **ref_stmt.tags,
+                        tags=ref_stmt.tags,
                     )
                     variable_map_of(self.manager).set_prototype(
                         call, SIM_LIBRARIES["libc.so"][0].get_prototype("memset", arch=self.project.arch)
@@ -155,7 +155,7 @@ class InlinedMemsetSimplifier(OptimizationPass):
                     call_stmt = SideEffectStatement(
                         self.manager.next_atom(),
                         call,
-                        **ref_stmt.tags,
+                        tags=ref_stmt.tags,
                     )
                     replacements[start_stmt_idx] = call_stmt
                     changed = True

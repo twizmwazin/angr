@@ -215,7 +215,7 @@ class OneUseExpressionFolding(RegionSimplificationPass):
                         definition.expr,
                         ret_expr=new_ret_expr,
                         fp_ret_expr=definition.fp_ret_expr,
-                        **definition.tags,
+                        tags=definition.tags,
                     )
                     variable_map_of(ail_manager).set_variable(new_ret_expr, None)
                 else:

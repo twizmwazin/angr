@@ -47,7 +47,7 @@ class StrCmpSimplifierWalker(AILBlockRewriter):
                 if len(operands) == 1:
                     operands.append(StringLiteral(self.context.manager.next_atom(), "", operands[0].bits))
                 if len(operands) == 2:
-                    return BinaryOp(self.context.manager.next_atom(), op, operands, **expr.tags)
+                    return BinaryOp(self.context.manager.next_atom(), op, operands, tags=expr.tags)
         return expr
 
 
@@ -110,7 +110,7 @@ class DerefCoercionSimplifier(OptimizationPass, SRDAMixin, CFAMixin):
 
             new_args.extend(args)
             if changed:
-                return Call(call.idx, call.target, new_args, bits=call.bits, arg_vvars=call.arg_vvars, **call.tags)
+                return Call(call.idx, call.target, new_args, bits=call.bits, arg_vvars=call.arg_vvars, tags=call.tags)
         return call
 
     def _check(self):

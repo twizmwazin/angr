@@ -367,11 +367,11 @@ class GoAtomicRewriter(OptimizationPass, CFGTransformationMixin):
                 go_result_type=_result_type(name, bits),
                 go_atomic=kind,
                 is_prototype_guessed=False,
-                **tags,
+                tags=tags,
             )
             # after a successful swap the loaded value and the old slot are the same; arm64 reads the result from
             # the slot and x86 from the load, so the loaded value's uses after the swap read the slot instead
-            new[k] = Assignment(cas.idx, cas.old_lo, call, **tags)
+            new[k] = Assignment(cas.idx, cas.old_lo, call, tags=tags)
             replacer = _TmpReplacer(cas.expd_lo.tmp_idx, cas.old_lo)
             for j in range(k + 1, len(new)):
                 new[j] = replacer.walk_statement(new[j], None, j)
@@ -380,8 +380,8 @@ class GoAtomicRewriter(OptimizationPass, CFGTransformationMixin):
                 new[k] = Assignment(
                     cas.idx,
                     cas.old_lo,
-                    BinaryOp(self.manager.next_atom(), BinaryOpKind.Sub, [call, operand], False, bits=bits, **tags),
-                    **tags,
+                    BinaryOp(self.manager.next_atom(), BinaryOpKind.Sub, [call, operand], False, bits=bits, tags=tags),
+                    tags=tags,
                 )
         else:
             call = Call(
@@ -392,9 +392,9 @@ class GoAtomicRewriter(OptimizationPass, CFGTransformationMixin):
                 go_result_type=_result_type(CAS_OLD, bits),
                 go_atomic="cas",
                 is_prototype_guessed=False,
-                **tags,
+                tags=tags,
             )
-            new[k] = Assignment(cas.idx, cas.old_lo, call, **tags)
+            new[k] = Assignment(cas.idx, cas.old_lo, call, tags=tags)
         return [s for j, s in enumerate(new) if j == k or not self._is_retry_exit(s, cas)]
 
     @staticmethod
@@ -456,7 +456,7 @@ class GoAtomicRewriter(OptimizationPass, CFGTransformationMixin):
                 if values.is_tmp(x, j, old) and values.same_resolved(
                     values.resolve(y, j), operand, negated=src.op == BinaryOpKind.Sub
                 ):
-                    stmts[j] = Assignment(stmt.idx, stmt.dst, self._to_bits(x, stmt.dst.bits), **stmt.tags)
+                    stmts[j] = Assignment(stmt.idx, stmt.dst, self._to_bits(x, stmt.dst.bits), tags=stmt.tags)
                     return True
         return False
 
@@ -504,7 +504,7 @@ class GoAtomicRewriter(OptimizationPass, CFGTransformationMixin):
     def _to_bits(self, expr: Expression, bits: int) -> Expression:
         if expr.bits == bits:
             return expr
-        return Convert(self.manager.next_atom(), expr.bits, bits, False, expr, **expr.tags)
+        return Convert(self.manager.next_atom(), expr.bits, bits, False, expr, tags=expr.tags)
 
 
 def _cas_call(expr: Expression) -> Call | None:
@@ -586,8 +586,8 @@ class _CasFolder(AILBlockRewriter):
             self.changed = True
             call = self._assigned[stmt.dst.varid]
             folded = self._o.cas_bool(call)
-            src = Convert(self._o.manager.next_atom(), 1, stmt.dst.bits, False, folded, **call.tags)
-            return Assignment(stmt.idx, stmt.dst, src, **stmt.tags)
+            src = Convert(self._o.manager.next_atom(), 1, stmt.dst.bits, False, folded, tags=call.tags)
+            return Assignment(stmt.idx, stmt.dst, src, tags=stmt.tags)
         return super()._handle_Assignment(stmt_idx, stmt, block)
 
     def _handle_BinaryOp(self, expr_idx, expr, stmt_idx, stmt, block):
@@ -603,7 +603,7 @@ class _CasFolder(AILBlockRewriter):
                 folded = self._o.cas_bool(call)
                 if cmp.op == BinaryOpKind.CmpEQ:
                     return folded
-                return UnaryOp(self._o.manager.next_atom(), UnaryOpKind.Not, folded, bits=1, **cmp.tags)
+                return UnaryOp(self._o.manager.next_atom(), UnaryOpKind.Not, folded, bits=1, tags=cmp.tags)
             vvar = _strip_converts(side)
             if (
                 isinstance(vvar, VirtualVariable)
@@ -616,10 +616,10 @@ class _CasFolder(AILBlockRewriter):
                 else:
                     # the vvar now holds the bool: equal to the expected value means it is set (a conversion, so
                     # the rewritten test is not matched again)
-                    test = Convert(self._o.manager.next_atom(), vvar.bits, 1, False, vvar, **cmp.tags)
+                    test = Convert(self._o.manager.next_atom(), vvar.bits, 1, False, vvar, tags=cmp.tags)
                 if cmp.op == BinaryOpKind.CmpEQ:
                     return test
-                return UnaryOp(self._o.manager.next_atom(), UnaryOpKind.Not, test, bits=1, **cmp.tags)
+                return UnaryOp(self._o.manager.next_atom(), UnaryOpKind.Not, test, bits=1, tags=cmp.tags)
         return new_expr
 
     def _handle_Call(self, expr_idx, expr, stmt_idx, stmt, block):
@@ -643,7 +643,7 @@ class _CasFolder(AILBlockRewriter):
             self.changed = True
             tags = {k: v for k, v in call.tags.items() if not k.startswith("go_") and k != "is_prototype_guessed"}
             return Store(
-                cur.idx, call.args[0], call.args[1], call.bits // 8, self._o.project.arch.memory_endness, **tags
+                cur.idx, call.args[0], call.args[1], call.bits // 8, self._o.project.arch.memory_endness, tags=tags
             )
         return new_stmt
 
@@ -718,7 +718,7 @@ class GoAtomicCasFolder(OptimizationPass):
             go_atomic="cas_bool",
             go_elem_type=_result_type(CAS_OLD, bits),
             go_result_type="bool",
-            **tags,
+            tags=tags,
         )
 
     def set_prototype(self, call: Call) -> None:

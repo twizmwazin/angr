@@ -41,7 +41,7 @@ class Bswap(PeepholeOptimizationExprBase):
                         core = lhs.operands[0]
                         break
             if core is not None:
-                return Call(expr.idx, "__builtin_bswap16", args=[core], bits=expr.bits, **expr.tags)
+                return Call(expr.idx, "__builtin_bswap16", args=[core], bits=expr.bits, tags=expr.tags)
 
         # bswap_16
         #   And(
@@ -70,11 +70,11 @@ class Bswap(PeepholeOptimizationExprBase):
                 ):
                     r, the_expr = self._match_inner(or_first, or_second)
                     if r:
-                        return Call(expr.idx, "__builtin_bswap16", args=[the_expr], bits=expr.bits, **expr.tags)
+                        return Call(expr.idx, "__builtin_bswap16", args=[the_expr], bits=expr.bits, tags=expr.tags)
 
                     r, the_expr = self._match_inner(or_second, or_first)
                     if r:
-                        return Call(expr.idx, "__builtin_bswap16", args=[the_expr], bits=expr.bits, **expr.tags)
+                        return Call(expr.idx, "__builtin_bswap16", args=[the_expr], bits=expr.bits, tags=expr.tags)
 
                     return None
 
@@ -140,14 +140,14 @@ class Bswap(PeepholeOptimizationExprBase):
                         (">>", 8, 0xFF00),
                     }
                 ):
-                    return Call(expr.idx, "__builtin_bswap32", args=[cores[0]], bits=expr.bits, **expr.tags)
+                    return Call(expr.idx, "__builtin_bswap32", args=[cores[0]], bits=expr.bits, tags=expr.tags)
 
             # bswap_64 (and the SWAR spelling of bswap_32): a recursive
             # divide-and-conquer tree rather than a flat 4-way Or, so the
             # flattening above never reaches 4 pieces.
             core_expr = self._match_swar_bswap(expr, expr.bits)
             if core_expr is not None:
-                return Call(expr.idx, f"__builtin_bswap{expr.bits}", args=[core_expr], bits=expr.bits, **expr.tags)
+                return Call(expr.idx, f"__builtin_bswap{expr.bits}", args=[core_expr], bits=expr.bits, tags=expr.tags)
 
         return None
 

@@ -131,7 +131,7 @@ class TestSwitchHeadLabelWidth(TestCase):
                         case if isinstance(case[1], str) else (case[0], value, case[2], case[3], case[4])
                         for case in original
                     ],
-                    **stmt.tags,
+                    tags=stmt.tags,
                 )
                 msg = pack_graph(graph)
                 back = parse_graph(type(msg).FromString(msg.SerializeToString()))

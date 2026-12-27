@@ -23,7 +23,7 @@ class IRegReplacerEngine(SimplifierAILEngine):
     def _try_resolve(self, ireg: IRegister) -> Register | None:
         offset = ireg.concrete_reg_offset()
         if offset is not None and 0 <= offset < self._max_reg_offset:
-            return Register(self._next_atom() or ireg.idx, offset, ireg.bits, **ireg.tags)
+            return Register(self._next_atom() or ireg.idx, offset, ireg.bits, tags=ireg.tags)
         return None
 
     def _handle_stmt_Assignment(self, stmt: Assignment) -> Assignment:
@@ -31,7 +31,7 @@ class IRegReplacerEngine(SimplifierAILEngine):
             resolved = self._try_resolve(stmt.dst)
             if resolved is not None:
                 new_src = self._expr(stmt.src)
-                return Assignment(stmt.idx, resolved, new_src if new_src is not None else stmt.src, **stmt.tags)
+                return Assignment(stmt.idx, resolved, new_src if new_src is not None else stmt.src, tags=stmt.tags)
         return super()._handle_stmt_Assignment(stmt)
 
     def _handle_expr_IRegister(self, expr: IRegister) -> Register | IRegister:  # pyright: ignore[reportIncompatibleMethodOverride]

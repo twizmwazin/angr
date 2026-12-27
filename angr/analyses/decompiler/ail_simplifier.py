@@ -244,9 +244,9 @@ class PartialConstantExprRewriter(AILBlockRewriter):
             if new_mask == mask:
                 return expr
             if new_mask == 0:
-                return Const(expr_idx, 0, expr.bits, **expr.tags)
-            new_mask_expr = Const(mask_expr.idx, new_mask, mask_expr.bits, **mask_expr.tags)
-            return BinaryOp(expr_idx, expr.op, [vvar, new_mask_expr], bits=expr.bits, **expr.tags)
+                return Const(expr_idx, 0, expr.bits, tags=expr.tags)
+            new_mask_expr = Const(mask_expr.idx, new_mask, mask_expr.bits, tags=mask_expr.tags)
+            return BinaryOp(expr_idx, expr.op, [vvar, new_mask_expr], bits=expr.bits, tags=expr.tags)
         return super()._handle_BinaryOp(expr_idx, expr, stmt_idx, stmt, block)
 
 
@@ -1538,7 +1538,7 @@ class AILSimplifier(Analysis):
                     continue
                 if use_loc not in replacements[key]:
                     replacements[key][use_loc] = {}
-                replacements[key][use_loc][expr] = Const(self._ail_manager.next_atom(), value, bits, **expr.tags)
+                replacements[key][use_loc][expr] = Const(self._ail_manager.next_atom(), value, bits, tags=expr.tags)
 
         return self._replace_exprs_in_blocks(replacements) if replacements else False
 
@@ -1782,7 +1782,7 @@ class AILSimplifier(Analysis):
                             category=eq.atom1.category,
                             oident=eq.atom1.oident,
                             reg_vvars=eq.atom1.reg_vvars,
-                            **eq.atom1.tags,
+                            tags=eq.atom1.tags,
                         )
                     else:
                         # replacing atom1
@@ -1794,7 +1794,7 @@ class AILSimplifier(Analysis):
                             category=eq.atom0.category,
                             oident=eq.atom0.oident,
                             reg_vvars=eq.atom0.reg_vvars,
-                            **eq.atom0.tags,
+                            tags=eq.atom0.tags,
                         )
                 elif isinstance(eq.atom0, SimMemoryVariable) and isinstance(eq.atom0.addr, int):
                     # create the memory loading expression
@@ -1808,7 +1808,7 @@ class AILSimplifier(Analysis):
                         ),
                         eq.atom0.size,
                         endness=self.project.arch.memory_endness,
-                        **eq.atom1.tags,
+                        tags=eq.atom1.tags,
                     )
                 elif isinstance(eq.atom0, VirtualVariable) and eq.atom0.was_reg:
                     if isinstance(eq.atom1, VirtualVariable):
@@ -2642,10 +2642,10 @@ class AILSimplifier(Analysis):
                     # clobbers.
                     # keep the call without the assignment
                     if isinstance(stmt.src, (Call, FunctionLikeMacro)):
-                        stmt = SideEffectStatement(stmt.idx, stmt.src, **stmt.tags)
+                        stmt = SideEffectStatement(stmt.idx, stmt.src, tags=stmt.tags)
                         simplified = True
                     elif isinstance(stmt.src, Convert) and isinstance(stmt.src.operand, (Call, FunctionLikeMacro)):
-                        stmt = SideEffectStatement(stmt.idx, stmt.src.operand, **stmt.tags)
+                        stmt = SideEffectStatement(stmt.idx, stmt.src.operand, tags=stmt.tags)
                         simplified = True
                 if idx in stmts_to_remove and idx in stmts_to_keep and isinstance(stmt, SideEffectStatement):
                     # this statement declares more than one variable. we should handle it surgically
@@ -2656,7 +2656,7 @@ class AILSimplifier(Analysis):
                             stmt.expr,
                             ret_expr=None,
                             fp_ret_expr=stmt.fp_ret_expr,
-                            **stmt.tags,
+                            tags=stmt.tags,
                         )
                         simplified = True
                     if isinstance(stmt.fp_ret_expr, VirtualVariable) and stmt.fp_ret_expr.varid in dead_vvar_ids:
@@ -2665,7 +2665,7 @@ class AILSimplifier(Analysis):
                             stmt.expr,
                             ret_expr=stmt.ret_expr,
                             fp_ret_expr=None,
-                            **stmt.tags,
+                            tags=stmt.tags,
                         )
                         simplified = True
 
@@ -2676,7 +2676,7 @@ class AILSimplifier(Analysis):
                     and dirty_has_side_effects(stmt.src)
                 ):
                     # the result is dead but the helper touches memory; keep it as a statement
-                    new_statements.append(DirtyStatement(stmt.idx, stmt.src, **stmt.tags))
+                    new_statements.append(DirtyStatement(stmt.idx, stmt.src, tags=stmt.tags))
                     simplified = True
                     continue
 
@@ -2716,13 +2716,13 @@ class AILSimplifier(Analysis):
                                 # now the things are a bit tricky here
                                 if isinstance(stmt.src, (Call, FunctionLikeMacro)):
                                     # replace this assignment statement with a call statement
-                                    stmt = SideEffectStatement(stmt.idx, stmt.src, **stmt.tags)
+                                    stmt = SideEffectStatement(stmt.idx, stmt.src, tags=stmt.tags)
                                     simplified = True
                                 elif isinstance(stmt.src, Convert) and isinstance(
                                     stmt.src.operand, (Call, FunctionLikeMacro)
                                 ):
                                     # the convert is useless now
-                                    stmt = SideEffectStatement(stmt.idx, stmt.src.operand, **stmt.tags)
+                                    stmt = SideEffectStatement(stmt.idx, stmt.src.operand, tags=stmt.tags)
                                     simplified = True
                                 else:
                                     # we can't change this stmt at all because it has an expression with Calls inside
@@ -2731,7 +2731,7 @@ class AILSimplifier(Analysis):
                             # keep the FP op for the exception it raises
                             assert isinstance(stmt, Assignment)
                             if not stmt.tags.get("fp_exception_probe", False):
-                                stmt = Assignment(stmt.idx, stmt.dst, stmt.src, **stmt.tags, fp_exception_probe=True)
+                                stmt = Assignment(stmt.idx, stmt.dst, stmt.src, tags=stmt.tags, fp_exception_probe=True)
                                 simplified = True
                         else:
                             # no calls. remove it
@@ -2751,7 +2751,11 @@ class AILSimplifier(Analysis):
                         ):
                             # both the return expr and the fp_ret_expr are not used
                             stmt = SideEffectStatement(
-                                self._ail_manager.next_atom(), stmt.expr, ret_expr=None, fp_ret_expr=None, **stmt.tags
+                                self._ail_manager.next_atom(),
+                                stmt.expr,
+                                ret_expr=None,
+                                fp_ret_expr=None,
+                                tags=stmt.tags,
                             )
                             simplified = True
                     else:
@@ -3085,7 +3089,7 @@ class AILSimplifier(Analysis):
             )
             assert isinstance(r_expr, DirtyExpression)
             if r_expr is not stmt.dirty:
-                stmt = DirtyStatement(stmt.idx, r_expr, **stmt.tags)
+                stmt = DirtyStatement(stmt.idx, r_expr, tags=stmt.tags)
             rewriter = rewriter_cls(stmt, self.project.arch, self._ail_manager)
             result = rewriter.result if rewriter.result is not None else stmt
             assert isinstance(result, Statement)
@@ -3129,7 +3133,7 @@ class AILSimplifier(Analysis):
                         result,
                         from_type=Convert.TYPE_FP,
                         to_type=Convert.TYPE_FP,
-                        **result.tags,
+                        tags=result.tags,
                     )
                 return result
             return r_expr

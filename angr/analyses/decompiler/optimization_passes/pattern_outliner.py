@@ -286,7 +286,7 @@ class PatternOutliner(OptimizationPass):
                     const.bits,
                     VirtualVariableCategory.REGISTER,
                     oident=self.project.arch.ret_offset,
-                    **const.tags,
+                    tags=const.tags,
                 )
                 replaced, new_stmt = stmt.replace(const, vvar)
                 if not replaced:
@@ -320,17 +320,17 @@ class PatternOutliner(OptimizationPass):
                 continue
             args = [
                 (
-                    Const(self.manager.next_atom(), const_of[a.varid].value, const_of[a.varid].bits, **a.tags)
+                    Const(self.manager.next_atom(), const_of[a.varid].value, const_of[a.varid].bits, tags=a.tags)
                     if isinstance(a, VirtualVariable) and a.varid in const_of
                     else a
                 )
                 for a in (call.args or ())
             ]
-            new_call = Call(call.idx, name, args=args, bits=call.bits, **call.tags)
+            new_call = Call(call.idx, name, args=args, bits=call.bits, tags=call.tags)
             if isinstance(stmt, Assignment):
-                block.statements[i] = Assignment(stmt.idx, stmt.dst, new_call, **stmt.tags)
+                block.statements[i] = Assignment(stmt.idx, stmt.dst, new_call, tags=stmt.tags)
             else:
-                block.statements[i] = Return(stmt.idx, [new_call], **stmt.tags)
+                block.statements[i] = Return(stmt.idx, [new_call], tags=stmt.tags)
             return new_call
         return None
 

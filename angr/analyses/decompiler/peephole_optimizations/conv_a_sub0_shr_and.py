@@ -55,7 +55,7 @@ class ConvASub0ShrAnd(PeepholeOptimizationExprBase):
                 ):
                     real_expr = real_expr.operands[0]
 
-                cvt = Convert(expr.idx, real_expr.bits, to_bits, False, real_expr, **expr.tags)
+                cvt = Convert(expr.idx, real_expr.bits, to_bits, False, real_expr, tags=expr.tags)
                 return BinaryOp(
                     self.manager.next_atom(),
                     BinaryOpKind.CmpLT,
@@ -64,7 +64,7 @@ class ConvASub0ShrAnd(PeepholeOptimizationExprBase):
                         Const(self.manager.next_atom(), 0, to_bits),
                     ),
                     True,
-                    **expr.tags,
+                    tags=expr.tags,
                 )
 
         return None

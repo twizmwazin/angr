@@ -245,7 +245,7 @@ class StringCompareFolder:
                 cj.false_target,
                 true_target_idx=cj.true_target_idx,
                 false_target_idx=cj.false_target_idx,
-                **cj.tags,
+                tags=cj.tags,
             )
             if cj_block is block:
                 block.statements = [*block.statements[:asg_at], new_cj]
@@ -366,7 +366,9 @@ class StringCompareFolder:
         if plan is None:
             return False
         top, top_mismatch, target, jumped = plan
-        lit = StringLiteral(self._r.manager.next_atom(), text, self._r._string_bits, **head.block.statements[-1].tags)
+        lit = StringLiteral(
+            self._r.manager.next_atom(), text, self._r._string_bits, tags=head.block.statements[-1].tags
+        )
         cj = cast(ConditionalJump, top.statements[-1])
         op = (
             BinaryOpKind.CmpEQ
@@ -381,7 +383,7 @@ class StringCompareFolder:
             cj.false_target,
             true_target_idx=cj.true_target_idx,
             false_target_idx=cj.false_target_idx,
-            **cj.tags,
+            tags=cj.tags,
         )
         self._touched += [top, *(wc.block for wc in jumped)]
         for wc in jumped:
@@ -505,8 +507,8 @@ class StringCompareFolder:
             if isinstance(stmt, Assignment) and isinstance(stmt.src, Phi):
                 entries = [(k, v) for k, v in stmt.src.src_and_vvars if k != key]
                 if len(entries) != len(stmt.src.src_and_vvars):
-                    phi = Phi(stmt.src.idx, stmt.src.bits, entries, **stmt.src.tags)
-                    stmt = Assignment(stmt.idx, stmt.dst, phi, **stmt.tags)
+                    phi = Phi(stmt.src.idx, stmt.src.bits, entries, tags=stmt.src.tags)
+                    stmt = Assignment(stmt.idx, stmt.dst, phi, tags=stmt.tags)
                     changed = True
             stmts.append(stmt)
         if changed:
@@ -786,7 +788,7 @@ class StringSwitchFlattener:
         last = entry.statements[-1]
         entry.statements = [
             *entry.statements[:-1],
-            Jump(last.idx, Const(0, first.addr, bits), first.idx, **last.tags),
+            Jump(last.idx, Const(0, first.addr, bits), first.idx, tags=last.tags),
         ]
         self._g.add_edge(entry, first)
         for i, t in enumerate(order):
@@ -796,7 +798,7 @@ class StringSwitchFlattener:
             operands = cond.operands if isinstance(cond, BinaryOp) else ()
             lit = next((o for o in operands if isinstance(o, StringLiteral)), None)
             if lit is None or lit.data != t.text:
-                lit = StringLiteral(r.manager.next_atom(), t.text, r._string_bits, **cj.tags)
+                lit = StringLiteral(r.manager.next_atom(), t.text, r._string_bits, tags=cj.tags)
             new_cond = r.compare(BinaryOpKind.CmpEQ, t.value, lit, None, cj.condition.tags)
             t.block.statements = [
                 *t.block.statements[:-1],
@@ -807,7 +809,7 @@ class StringSwitchFlattener:
                     Const(0, nxt.addr, bits),
                     true_target_idx=t.match.idx,
                     false_target_idx=nxt.idx,
-                    **cj.tags,
+                    tags=cj.tags,
                 ),
             ]
             for b in list(self._g.successors(t.block)):
@@ -829,7 +831,7 @@ class StringSwitchFlattener:
                 if inner:
                     entries.append((last_key, inner[0]))
                 stmt = Assignment(
-                    stmt.idx, stmt.dst, Phi(stmt.src.idx, stmt.src.bits, entries, **stmt.src.tags), **stmt.tags
+                    stmt.idx, stmt.dst, Phi(stmt.src.idx, stmt.src.bits, entries, tags=stmt.src.tags), tags=stmt.tags
                 )
             stmts.append(stmt)
         default.statements = stmts

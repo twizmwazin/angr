@@ -201,7 +201,7 @@ class IRegisterResolver:
             # fold reads of the index register itself (fnstsw) into the tracked constant
             key = (expr.reg_offset, expr.size)
             if key == self._ftop_key and key in regs:
-                return Const(expr.idx, regs[key], expr.bits, **expr.tags)
+                return Const(expr.idx, regs[key], expr.bits, tags=expr.tags)
             return expr
 
         def handle_assignment(stmt_idx: int, stmt: Assignment, block_: Block | None):
@@ -211,9 +211,9 @@ class IRegisterResolver:
             if isinstance(dst, IRegister):
                 resolved = self._resolve_ireg(dst, tmps, regs, flag_tmps)
                 if resolved is not None or new_src is not stmt.src:
-                    new_stmt = Assignment(stmt.idx, resolved if resolved is not None else dst, new_src, **stmt.tags)
+                    new_stmt = Assignment(stmt.idx, resolved if resolved is not None else dst, new_src, tags=stmt.tags)
             elif new_src is not stmt.src:
-                new_stmt = Assignment(stmt.idx, dst, new_src, **stmt.tags)
+                new_stmt = Assignment(stmt.idx, dst, new_src, tags=stmt.tags)
 
             value = self._eval(stmt.src, tmps, regs, flag_tmps)
             if isinstance(dst, Tmp):
@@ -393,4 +393,4 @@ class IRegisterResolver:
         offset = ireg.array_base + (((ix + ireg.array_bias) % ireg.array_nElems) << ireg.array_shift)
         tags = dict(ireg.tags)
         tags["reg_name"] = self._arch.translate_register_name(offset, size=ireg.size)
-        return Register(ireg.idx, offset, ireg.bits, **tags)
+        return Register(ireg.idx, offset, ireg.bits, tags=tags)

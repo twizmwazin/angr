@@ -240,14 +240,14 @@ class X87FpremLoopSimplifier(OptimizationPass):
                 assert isinstance(stmt, Assignment) and isinstance(stmt.src, Phi)
                 srcs = [(src, vvar) for src, vvar in stmt.src.src_and_vvars if src != here]
                 if len(srcs) == 1 and srcs[0][1] is not None:
-                    stmt = Assignment(stmt.idx, stmt.dst, srcs[0][1], **stmt.tags, dephi=True)
+                    stmt = Assignment(stmt.idx, stmt.dst, srcs[0][1], tags=stmt.tags, dephi=True)
                 else:
                     stmt = Assignment(
-                        stmt.idx, stmt.dst, Phi(stmt.src.idx, stmt.src.bits, srcs, **stmt.src.tags), **stmt.tags
+                        stmt.idx, stmt.dst, Phi(stmt.src.idx, stmt.src.bits, srcs, tags=stmt.src.tags), tags=stmt.tags
                     )
             statements.append(stmt)
         last = block.statements[-1]
-        statements.append(Jump(last.idx, loop.exit_target, target_idx=loop.exit_idx, **last.tags))
+        statements.append(Jump(last.idx, loop.exit_target, target_idx=loop.exit_idx, tags=last.tags))
         new_block = Block(block.addr, block.original_size, statements=statements, idx=block.idx)
         self._update_block(block, new_block)
         assert self.out_graph is not None

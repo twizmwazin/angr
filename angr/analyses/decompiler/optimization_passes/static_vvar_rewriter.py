@@ -109,7 +109,7 @@ class VVarRewritingVisitor(AILBlockRewriter):
                     return expr
                 data = buffer.content[v.offset : v.offset + expr.size]
                 value = int.from_bytes(data, byteorder="little" if expr.endness == "Iend_LE" else "big")
-                return Const(self.manager.next_atom(), value, expr.bits, **expr.tags)
+                return Const(self.manager.next_atom(), value, expr.bits, tags=expr.tags)
 
         return super()._handle_Load(expr_idx, expr, stmt_idx, stmt, block)
 
@@ -132,7 +132,7 @@ class VVarRewritingVisitor(AILBlockRewriter):
                         and data[str_len * word_size : str_len * word_size + word_size] != b"\x00" * word_size
                     ):
                         str_len += 1
-                    return Const(self.manager.next_atom(), str_len, expr.bits, **expr.tags)
+                    return Const(self.manager.next_atom(), str_len, expr.bits, tags=expr.tags)
 
         elif expr.args and (prototype := variable_map_of(self.manager).prototype(expr)) is not None:
             new_args: list | None = None
@@ -160,7 +160,7 @@ class VVarRewritingVisitor(AILBlockRewriter):
                                 self.manager.next_atom(),
                                 str_id,
                                 arg.bits,
-                                **arg.tags,
+                                tags=arg.tags,
                             )
                             variable_map_of(self.manager).set_custom_string(str_id_arg)
                             if new_args is None:
@@ -185,7 +185,7 @@ class VVarRewritingVisitor(AILBlockRewriter):
                                 self.manager.next_atom(),
                                 str_id,
                                 arg.bits,
-                                **arg.tags,
+                                tags=arg.tags,
                             )
                             variable_map_of(self.manager).set_custom_string(str_id_arg)
                             if new_args is None:
@@ -203,7 +203,7 @@ class VVarRewritingVisitor(AILBlockRewriter):
                     expr.target,
                     args=new_args,
                     bits=expr.bits,
-                    **expr.tags,
+                    tags=expr.tags,
                 )
 
         return expr

@@ -229,7 +229,7 @@ class InsertExtractReverter(OptimizationPass):
                 if isinstance(val, VirtualVariable):
                     orphan_candidates.add(val.varid)
             # Replace both with: vvar_B = source
-            return [Assignment(stmt1.idx, stmt1.dst, inner_val.base, **stmt1.tags)]
+            return [Assignment(stmt1.idx, stmt1.dst, inner_val.base, tags=stmt1.tags)]
 
         if not concat_whole:
             return None
@@ -242,9 +242,9 @@ class InsertExtractReverter(OptimizationPass):
         else:
             high, low = lo_ins.value, hi_ins.value
         concat = BinaryOp(
-            outer_insert.idx, BinaryOpKind.Concat, [high, low], False, bits=outer_insert.bits, **outer_insert.tags
+            outer_insert.idx, BinaryOpKind.Concat, [high, low], False, bits=outer_insert.bits, tags=outer_insert.tags
         )
-        return [Assignment(stmt1.idx, stmt1.dst, concat, **stmt1.tags)]
+        return [Assignment(stmt1.idx, stmt1.dst, concat, tags=stmt1.tags)]
 
     @staticmethod
     def _vvars_in(expr: Expression) -> list[VirtualVariable]:

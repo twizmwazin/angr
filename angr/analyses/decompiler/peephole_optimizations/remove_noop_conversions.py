@@ -62,7 +62,7 @@ class RemoveNoopConversions(PeepholeOptimizationExprBase):
                     expr.bits,
                     signed,
                     inner.operand,
-                    **expr.tags,
+                    tags=expr.tags,
                 )
 
         return None

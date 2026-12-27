@@ -128,7 +128,7 @@ class GoStdlibFolder(OptimizationPass, CFGTransformationMixin):
     def _call(self, idx: int, name: str, args: list, result: str | None, tags) -> Call:
         tags = {k: v for k, v in tags.items() if not k.startswith("go_")}
         extra = {"go_result_type": result} if result is not None else {}
-        call = Call(idx, name, args, bits=self._ws * 8 if result else None, **tags, **extra)
+        call = Call(idx, name, args, bits=self._ws * 8 if result else None, tags=tags, **extra)
         proto = None
         with contextlib.suppress(Exception):
             proto = self.kb.go_signatures.prototype(name)
@@ -210,7 +210,7 @@ class GoStdlibFolder(OptimizationPass, CFGTransformationMixin):
                 if len(matched) != 3:
                     continue
                 new_call = self._call(stmt.src.idx, "container/list.New", [], "*" + _LIST, stmt.src.tags)
-                block.statements[i] = Assignment(stmt.idx, stmt.dst, new_call, **stmt.tags)
+                block.statements[i] = Assignment(stmt.idx, stmt.dst, new_call, tags=stmt.tags)
                 self._remove_stmts(list(matched.values()))
                 changed = True
         return changed
@@ -313,7 +313,7 @@ class GoStdlibFolder(OptimizationPass, CFGTransformationMixin):
                 OrderedDict([(0, value_tab), (ws, value_data)]),
                 OrderedDict([("tab", 0), ("data", ws)]),
                 2 * ws * 8,
-                **cast(Expression, value_tab).tags,  # the tab and data roles were both found
+                tags=cast(Expression, value_tab).tags,  # the tab and data roles were both found
             )
         # the call takes the store's place at the allocation: its operands must already be defined there
         if _vvar_ids(value) & window_defs:
@@ -336,7 +336,7 @@ class GoStdlibFolder(OptimizationPass, CFGTransformationMixin):
             return False
         cond_block, init_path, lst = lazy
         call = self._call(alloc.src.idx, name, [lst, value], "*" + _ELEMENT, alloc.src.tags)
-        block.statements[i] = Assignment(alloc.idx, alloc.dst, call, **alloc.tags)
+        block.statements[i] = Assignment(alloc.idx, alloc.dst, call, tags=alloc.tags)
         self._remove_stmts(list(roles.values()))
         if at_def is not None:
             # at = l.root.prev is read by the call itself now
@@ -447,7 +447,7 @@ class GoStdlibFolder(OptimizationPass, CFGTransformationMixin):
                     and counts[st.dst.varid] <= 1
                 ):
                     tags = {**st.tags, **{t: v for t, v in st.src.tags.items() if t.startswith("go_")}}
-                    b.statements[k] = SideEffectStatement(st.idx, st.src, **tags)
+                    b.statements[k] = SideEffectStatement(st.idx, st.src, tags=tags)
 
     #
     # Element.Next / Element.Prev
@@ -564,8 +564,10 @@ class GoStdlibFolder(OptimizationPass, CFGTransformationMixin):
         last = x.statements[-1]
         x.statements = [
             *x.statements[:-1],
-            Assignment(phi.idx, phi.dst, call, **phi.tags),
-            Jump(last.idx, Const(self.manager.next_atom(), join.addr, self.project.arch.bits), join.idx, **last.tags),
+            Assignment(phi.idx, phi.dst, call, tags=phi.tags),
+            Jump(
+                last.idx, Const(self.manager.next_atom(), join.addr, self.project.arch.bits), join.idx, tags=last.tags
+            ),
         ]
         join.statements = join.statements[:phi_k] + join.statements[phi_k + 1 :]
         for b in (y, z):

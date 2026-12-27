@@ -37,14 +37,14 @@ class RemoveRedundantITEComparisons(PeepholeOptimizationExprBase):
                 if expr.op == BinaryOpKind.CmpGT and const.value == 0:
                     return ite.cond
                 if expr.op == BinaryOpKind.CmpLE and const.value == 0:
-                    return UnaryOp(self.manager.next_atom(), UnaryOpKind.Not, ite.cond, **expr.tags)
+                    return UnaryOp(self.manager.next_atom(), UnaryOpKind.Not, ite.cond, tags=expr.tags)
                 if expr.op == BinaryOpKind.And:
                     masked = ite.iftrue.value & const.value
                     if masked == 1:
                         return ite.cond
                     if masked != ite.iftrue.value:
                         masked_const = Const(self.manager.next_atom(), masked, ite.bits)
-                        return ITE(expr.idx, ite.cond, masked_const, ite.iffalse, **expr.tags)
+                        return ITE(expr.idx, ite.cond, masked_const, ite.iffalse, tags=expr.tags)
 
         # ITE(cond, a, b) == a  ==>  cond
         # ITE(cond, a, b) == b  ==>  !cond
@@ -80,7 +80,7 @@ class RemoveRedundantITEComparisons(PeepholeOptimizationExprBase):
 
                 if not negate:
                     return inner_expr.cond
-                return UnaryOp(self.manager.next_atom(), UnaryOpKind.Not, inner_expr.cond, **expr.tags)
+                return UnaryOp(self.manager.next_atom(), UnaryOpKind.Not, inner_expr.cond, tags=expr.tags)
 
         return None
 
@@ -107,5 +107,5 @@ class RemoveRedundantITEComparisons(PeepholeOptimizationExprBase):
             ite.cond,
             Const(self.manager.next_atom(), ite.iftrue.value & mask, expr.to_bits),
             Const(self.manager.next_atom(), ite.iffalse.value & mask, expr.to_bits),
-            **ite.tags,
+            tags=ite.tags,
         )

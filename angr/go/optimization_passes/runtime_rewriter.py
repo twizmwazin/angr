@@ -373,14 +373,12 @@ class GoRuntimeRewriter(OptimizationPass):
     def _builtin(self, name: str, args: list, bits: int | None, tags: dict, **extra) -> Call:
         tags = {k: v for k, v in tags.items() if k not in ("go_render", "go_type_args")}
         tags.update(extra)
-        return Call(self._new_idx(), name, args=list(args), bits=bits, **tags)
+        return Call(self._new_idx(), name, args=list(args), bits=bits, tags=tags)
 
     def _stmt(self, call: Call, idx: int | None = None, ret_expr=None) -> SideEffectStatement:
         # the code generator reads the render tags off the statement, not the call; variable recovery types the
         # result of a SideEffectStatement from the call-site prototype, which an Assignment does not
-        return SideEffectStatement(
-            idx if idx is not None else self._new_idx(), call, ret_expr=ret_expr, **dict(call.tags)
-        )
+        return SideEffectStatement(idx if idx is not None else self._new_idx(), call, ret_expr=ret_expr, tags=call.tags)
 
     #
     # Type bookkeeping for map and channel values
@@ -841,7 +839,7 @@ class GoRuntimeRewriter(OptimizationPass):
             # RAX survives the call: the "result" is the first argument
             duff = self._rewrite_duff(block, stmt_idx, call, kind, tags, emitted if emitted is not None else [])
             if duff is not call:
-                return [self._stmt(duff), Assignment(self._new_idx(), dst, args[0], **stmt.tags)]
+                return [self._stmt(duff), Assignment(self._new_idx(), dst, args[0], tags=stmt.tags)]
             return stmt
         if kind in ("mapaccess1", "mapassign"):
             if dst.varid in self._slots:
@@ -1011,7 +1009,7 @@ class GoRuntimeRewriter(OptimizationPass):
         )
         self._replace[slot.varid] = value
         ok_use = self._narrow(ok, ok_dst.bits)
-        return [self._stmt(recv, ret_expr=combo), Assignment(self._new_idx(), ok_dst, ok_use, **tags)]
+        return [self._stmt(recv, ret_expr=combo), Assignment(self._new_idx(), ok_dst, ok_use, tags=tags)]
 
     def _hoist_chanrecv2(self, block: Block, stmt_idx: int, stmt: Statement, call: Call):
         chan, ptr = call.args
@@ -1273,8 +1271,8 @@ class GoRuntimeRewriter(OptimizationPass):
             # the record pointer may live in a stack slot by now (its register was only spilled); the closure value
             # takes the record's place, so it keeps the record's category: a stack offset names no register
             value = VirtualVariable(self._new_idx(), self._new_varid(), rec.bits, rec.category, oident=rec.oident)
-            replacement = [Assignment(self._new_idx(), value, closure, **stores[0][2].tags)]
-            replacement += [Assignment(self._new_idx(), a.dst, value.copy(), **a.tags) for a in aliases]
+            replacement = [Assignment(self._new_idx(), value, closure, tags=stores[0][2].tags)]
+            replacement += [Assignment(self._new_idx(), a.dst, value.copy(), tags=a.tags) for a in aliases]
         self._replace[rec.varid] = value
         last_stmt_idx = last_block.statements[last_idx].idx
         alias_ids = [cast(VirtualVariable, a.dst).varid for a in aliases]  # aliases assign vvars
@@ -1339,7 +1337,7 @@ class GoRuntimeRewriter(OptimizationPass):
             names = OrderedDict((f"f{i}", r) for i, r in enumerate(rel))
         fields = OrderedDict(zip(rel, datas))
         type_name = fty.go_repr() if isinstance(fty, GoSimType) else str(fty)
-        return Struct(self._new_idx(), type_name, fields, names, cast(int, fty.size), **parts[0][1].tags)
+        return Struct(self._new_idx(), type_name, fields, names, cast(int, fty.size), tags=parts[0][1].tags)
 
     def _fold_stack_closure(self, block: Block, stmt: Statement) -> None:
         """
@@ -1607,7 +1605,7 @@ class GoRuntimeRewriter(OptimizationPass):
             args = args[: len(sig.args)]
         tags = dict(call.tags)
         tags["is_prototype_guessed"] = False
-        new_call = Call(call.idx, fv.copy(), args=args, bits=call.bits, **tags)
+        new_call = Call(call.idx, fv.copy(), args=args, bits=call.bits, tags=tags)
         variable_map_of(self.manager).set_prototype(new_call, sig.with_arch(self.project.arch))
         return new_call
 
@@ -1626,7 +1624,7 @@ class GoRuntimeRewriter(OptimizationPass):
             n -= 1
         if n == len(args):
             return None
-        return Call(call.idx, call.target, args=args[:n], bits=call.bits, **call.tags)
+        return Call(call.idx, call.target, args=args[:n], bits=call.bits, tags=call.tags)
 
     #
     # Goroutines and defer
@@ -2022,7 +2020,7 @@ class _ExprRewriter(AILBlockRewriter):
         guard = None if stmt.guard is None else self._handle_expr(2, stmt.guard, stmt_idx, stmt, block)
         new_stmt = None
         if addr != stmt.addr or data != stmt.data or guard != stmt.guard:
-            new_stmt = Store(stmt.idx, addr, data, stmt.size, stmt.endness, guard=guard, **stmt.tags)
+            new_stmt = Store(stmt.idx, addr, data, stmt.size, stmt.endness, guard=guard, tags=stmt.tags)
         stmt = new_stmt if new_stmt is not None else stmt
         addr = stmt.addr
         call = None

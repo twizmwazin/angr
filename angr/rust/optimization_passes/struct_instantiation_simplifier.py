@@ -54,8 +54,8 @@ class StructBuilder:
                 else:
                     value = bv[bv.size() - 1 : bv.size() - bits].concrete_value
                     leftover_value = bv[bv.size() - bits - 1 : 0].concrete_value
-                leftover = Const(data.idx, leftover_value, bv.size() - bits, **data.tags)
-                return Const(data.idx, value, bits, **data.tags), leftover
+                leftover = Const(data.idx, leftover_value, bv.size() - bits, tags=data.tags)
+                return Const(data.idx, value, bits, tags=data.tags), leftover
             if isinstance(data, Load) and isinstance(data.addr, UnaryOp) and data.addr.op == UnaryOpKind.Reference:
                 size = bits // self.context.project.arch.byte_width
                 leftover_size = (data.bits - bits) // self.context.project.arch.byte_width
@@ -66,12 +66,12 @@ class StructBuilder:
                     (data.addr, size_expr),
                     signed=False,
                     bits=data.addr.bits,
-                    **data.tags,
+                    tags=data.tags,
                 )
                 leftover = Load(
-                    self.context.manager.next_atom(), leftover_addr, leftover_size, data.endness, **data.tags
+                    self.context.manager.next_atom(), leftover_addr, leftover_size, data.endness, tags=data.tags
                 )
-                new_data = Load(self.context.manager.next_atom(), data.addr, size, data.endness, **data.tags)
+                new_data = Load(self.context.manager.next_atom(), data.addr, size, data.endness, tags=data.tags)
                 return new_data, leftover
         return None, None
 
@@ -114,7 +114,7 @@ class StructBuilder:
                         ptr_expr.idx,
                         ptr_expr.value + ele_ty.size // 8 * i,
                         ptr_expr.bits,
-                        **{**ptr_expr.tags, "type": ele_ty},
+                        tags=ptr_expr.tags | {"type": ele_ty},
                     )
                     elements.append(ele_expr)
             elif vvar := unwrap_stack_vvar_reference(ptr_expr):
@@ -263,8 +263,8 @@ class StructInstantiationSimplifier(OptimizationPass, SRDAMixin, CFAMixin, DFAMi
                 first_stack_def = used_defs[0]
                 new_vvar = self.new_stack_vvar(vvar.stack_offset, struct.bits, vvar.tags)
                 src = self._convert_to_stack_vvar(struct) or struct
-                src = src.copy_with(tags={**src.tags, "type": struct_ty})
-                new_stmt = Assignment(self.manager.next_atom(), new_vvar, src, **first_stack_def.stmt.tags)
+                src = src.copy_with(tags=src.tags | {"type": struct_ty})
+                new_stmt = Assignment(self.manager.next_atom(), new_vvar, src, tags=first_stack_def.stmt.tags)
 
                 # Collect type hints
                 self.project.kb.type_hints.add_type_hint(new_vvar, struct_ty, self._func.addr)
@@ -348,7 +348,7 @@ class StructInstantiationSimplifier(OptimizationPass, SRDAMixin, CFAMixin, DFAMi
                     vvar = sorted_stmts[0].dst
                     new_vvar = self.new_stack_vvar(vvar.stack_offset, struct.bits, vvar.tags)
                     src = self._convert_to_stack_vvar(struct) or struct
-                    new_stmt = Assignment(self.manager.next_atom(), new_vvar, src, **sorted_stmts[0].tags)
+                    new_stmt = Assignment(self.manager.next_atom(), new_vvar, src, tags=sorted_stmts[0].tags)
 
                     # Collect type hints
                     self.project.kb.type_hints.add_type_hint(new_vvar, struct_ty, self._func.addr)
@@ -392,7 +392,9 @@ class StructInstantiationSimplifier(OptimizationPass, SRDAMixin, CFAMixin, DFAMi
                         new_args.append(arg)
                         cur_offset += arg.size
                 if changed:
-                    return Call(expr.idx, expr.target, new_args, bits=expr.bits, arg_vvars=expr.arg_vvars, **expr.tags)
+                    return Call(
+                        expr.idx, expr.target, new_args, bits=expr.bits, arg_vvars=expr.arg_vvars, tags=expr.tags
+                    )
             return None
 
         walker = CallRewriter(callback)

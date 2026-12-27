@@ -31,7 +31,7 @@ def _narrowed_const(expr, bits: int) -> Const | None:
         return None
     if narrowed != expr.value and not (math.isnan(narrowed) and math.isnan(expr.value)):
         return None
-    return Const(expr.idx, narrowed, bits, **expr.tags)
+    return Const(expr.idx, narrowed, bits, tags=expr.tags)
 
 
 # Classification tests that FP widening does not change. A float denormal is a normal double, so we exclude isnormal.
@@ -70,7 +70,7 @@ class NarrowFPOperations(PeepholeOptimizationExprBase):
         if isinstance(expr, UnaryOp):
             if expr.op not in _WIDENING_INVARIANT_TESTS or _is_fp_widening(expr.operand) is None:
                 return None
-            return UnaryOp(expr.idx, expr.op, expr.operand.operand, bits=expr.bits, **expr.tags)
+            return UnaryOp(expr.idx, expr.op, expr.operand.operand, bits=expr.bits, tags=expr.tags)
         if expr.op not in FLOAT_OPS or len(expr.operands) != 2:
             return None
         op0, op1 = expr.operands
@@ -96,10 +96,10 @@ class NarrowFPOperations(PeepholeOptimizationExprBase):
             operands,
             expr.signed,
             bits=expr.bits if is_cmp else w0,
-            **expr.tags,
+            tags=expr.tags,
         )
         if is_cmp:
             return narrowed
         return Convert(
-            expr.idx, w0, expr.bits, False, narrowed, from_type=Convert.TYPE_FP, to_type=Convert.TYPE_FP, **expr.tags
+            expr.idx, w0, expr.bits, False, narrowed, from_type=Convert.TYPE_FP, to_type=Convert.TYPE_FP, tags=expr.tags
         )

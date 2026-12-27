@@ -66,7 +66,7 @@ class SwitchExpressionSimplifier(SequenceWalker):
                             convert.to_bits,
                             convert.is_signed,
                             new_switch_expr.operand,
-                            **convert.tags,
+                            tags=convert.tags,
                         )
                 else:
                     new_switch_expr = ailment.Expr.Convert(
@@ -75,7 +75,7 @@ class SwitchExpressionSimplifier(SequenceWalker):
                         convert.to_bits,
                         convert.is_signed,
                         new_switch_expr,
-                        **convert.tags,
+                        tags=convert.tags,
                     )
 
             new_cases = OrderedDict()

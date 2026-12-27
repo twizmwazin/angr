@@ -324,7 +324,7 @@ class GoCallResultBinder(OptimizationPass):
             if stmt.ret_expr is not None:
                 return None
             reg = Register(self.manager.next_atom(), self._regs[0], arch.bits, reg_name=self._names[0])
-            return SideEffectStatement(stmt.idx, stmt.expr, reg, stmt.fp_ret_expr, **stmt.tags)
+            return SideEffectStatement(stmt.idx, stmt.expr, reg, stmt.fp_ret_expr, tags=stmt.tags)
         sigs = self.kb.go_signatures
         # what an earlier decompilation of this function learned about the words read here (GoPrototypeInference)
         site = stmt.tags.get("ins_addr")
@@ -342,5 +342,5 @@ class GoCallResultBinder(OptimizationPass):
         returnty = types[0] if len(types) == 1 else GoSimTypeTuple(types)
         variable_map_of(self.manager).set_returnty(stmt.expr, returnty.with_arch(arch))
         return SideEffectStatement(
-            stmt.idx, stmt.expr, ComboRegister(self.manager.next_atom(), regs), stmt.fp_ret_expr, **stmt.tags
+            stmt.idx, stmt.expr, ComboRegister(self.manager.next_atom(), regs), stmt.fp_ret_expr, tags=stmt.tags
         )

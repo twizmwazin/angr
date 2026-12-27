@@ -1727,9 +1727,9 @@ class KnownPatternFinder(Analysis):
                 stmt.dst.bits,
                 VirtualVariableCategory.TMP,
                 oident=vvar_id,  # TMP-category vvars must carry a tmp idx
-                **stmt.dst.tags,
+                tags=stmt.dst.tags,
             )
-            dup_stmts.append(Assignment(self._next_idx(), new_dst, src, **stmt.tags))
+            dup_stmts.append(Assignment(self._next_idx(), new_dst, src, tags=stmt.tags))
             subst.append((stmt.dst.varid, new_dst))
         return dup_stmts, subst[n_prior:]
 
@@ -1969,7 +1969,9 @@ class KnownPatternFinder(Analysis):
         remaining = len(occurrences(obj))
         while remaining:
             occ = occurrences(obj)[0]
-            repl = VirtualVariable(self._next_idx(), tmp.varid, tmp.bits, tmp.category, oident=tmp.oident, **tmp.tags)
+            repl = VirtualVariable(
+                self._next_idx(), tmp.varid, tmp.bits, tmp.category, oident=tmp.oident, tags=tmp.tags
+            )
             replaced, obj = obj.replace(occ, repl)
             left = len(occurrences(obj))
             if not replaced or left >= remaining:
@@ -1995,7 +1997,7 @@ class KnownPatternFinder(Analysis):
         around a rewritten source instead."""
         if isinstance(obj, Assignment):
             new_src = fn(obj.src)
-            return Assignment(obj.idx, obj.dst, new_src, **obj.tags)
+            return Assignment(obj.idx, obj.dst, new_src, tags=obj.tags)
         return fn(obj)
 
     @staticmethod
@@ -2041,7 +2043,7 @@ class KnownPatternFinder(Analysis):
             const = next(o for o in occ.operands if isinstance(o, Const))
             delta = const.value - obj_off
             new_tmp = VirtualVariable(
-                self._next_idx(), tmp.varid, tmp.bits, tmp.category, oident=tmp.oident, **tmp.tags
+                self._next_idx(), tmp.varid, tmp.bits, tmp.category, oident=tmp.oident, tags=tmp.tags
             )
             if delta == 0:
                 repl: Expression = new_tmp
@@ -2051,7 +2053,7 @@ class KnownPatternFinder(Analysis):
                     BinaryOpKind.Add,
                     [new_tmp, Const(self._next_idx(), delta, const.bits)],
                     False,
-                    **occ.tags,
+                    tags=occ.tags,
                 )
             replaced, obj = obj.replace(occ, repl)
             left = len(self._rebase_occurrences(obj, root_varid, obj_off))
@@ -2070,7 +2072,7 @@ class KnownPatternFinder(Analysis):
         while remaining:
             occ = occurrences(obj)[0]
             new_tmp = VirtualVariable(
-                self._next_idx(), tmp.varid, tmp.bits, tmp.category, oident=tmp.oident, **tmp.tags
+                self._next_idx(), tmp.varid, tmp.bits, tmp.category, oident=tmp.oident, tags=tmp.tags
             )
             repl: Expression = (
                 new_tmp
@@ -2080,7 +2082,7 @@ class KnownPatternFinder(Analysis):
                     BinaryOpKind.Add,
                     [new_tmp, Const(self._next_idx(), delta, tmp.bits)],
                     False,
-                    **occ.tags,
+                    tags=occ.tags,
                 )
             )
             replaced, obj = obj.replace(occ, repl)
@@ -2112,7 +2114,7 @@ class KnownPatternFinder(Analysis):
                 new_vvar.category,
                 oident=new_vvar.oident,
                 reg_vvars=new_vvar.reg_vvars,
-                **new_vvar.tags,
+                tags=new_vvar.tags,
             )
             replaced, obj = obj.replace(occurrence, replacement)
             left = sum(1 for e in _iter_subexprs(obj) if isinstance(e, VirtualVariable) and e.varid == old_varid)
@@ -2140,7 +2142,9 @@ class KnownPatternFinder(Analysis):
                         and expr.category == VirtualVariableCategory.STACK
                         and expr.stack_offset == sbo.offset
                     ):
-                        return UnaryOp(self._next_idx(), UnaryOpKind.Reference, expr.copy(), bits=sbo.bits, **sbo.tags)
+                        return UnaryOp(
+                            self._next_idx(), UnaryOpKind.Reference, expr.copy(), bits=sbo.bits, tags=sbo.tags
+                        )
         return sbo.copy()
 
     def _result_narrowing(self, match: KnownPatternMatch, anchor: Statement) -> tuple[int, Expression | None] | None:
@@ -2187,7 +2191,7 @@ class KnownPatternFinder(Analysis):
         if consumer is not None:
             return anchor.replace(consumer, result)
         widened = Convert(
-            self._next_idx(), result.bits, match.matched_expr.bits, False, result, **match.matched_expr.tags
+            self._next_idx(), result.bits, match.matched_expr.bits, False, result, tags=match.matched_expr.tags
         )
         return anchor.replace(match.matched_expr, widened)
 
@@ -2464,8 +2468,8 @@ class KnownPatternFinder(Analysis):
             if not any(src == new_src for src, _ in kept):
                 stale = [(src, vvar) for src, vvar in phi.src_and_vvars if src in removed]
                 kept.append((new_src, stale[0][1]))
-            new_phi = Phi(self._next_idx(), phi.bits, kept, **phi.tags)
-            block.statements[i] = Assignment(self._next_idx(), stmt.dst, new_phi, **stmt.tags)
+            new_phi = Phi(self._next_idx(), phi.bits, kept, tags=phi.tags)
+            block.statements[i] = Assignment(self._next_idx(), stmt.dst, new_phi, tags=stmt.tags)
 
     def _check_gap_statements(self, stmts: list, span: list[int], consumed) -> list[int]:
         """Whether the unmatched statements inside a matched span may be moved
@@ -2881,10 +2885,12 @@ class KnownPatternFinder(Analysis):
         if void_call:
             # the Outliner's synthesized destination is a dead return-register
             # vvar; drop it so the call renders as a bare statement
-            new_stmt = SideEffectStatement(self._next_idx(), new_call, ret_expr=None, fp_ret_expr=None, **old_stmt.tags)
+            new_stmt = SideEffectStatement(
+                self._next_idx(), new_call, ret_expr=None, fp_ret_expr=None, tags=old_stmt.tags
+            )
         else:
             assert old_stmt.dst is not None
-            new_stmt = Assignment(self._next_idx(), old_stmt.dst, new_call, **old_stmt.tags)
+            new_stmt = Assignment(self._next_idx(), old_stmt.dst, new_call, tags=old_stmt.tags)
         call_block.statements[call_stmt_idx] = new_stmt
         return new_stmt
 

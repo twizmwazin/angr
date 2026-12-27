@@ -373,7 +373,7 @@ class FormatMacroSimplifier(OptimizationPass, CFAMixin, DFAMixin, SRDAMixin, SSA
                             macro_name,
                             macro_args,
                             bits=call.bits,
-                            **call.tags,
+                            tags=call.tags,
                         )
                         variable_map_of(self.manager).set_returnty(macro, returnty)
                         return macro
@@ -603,7 +603,7 @@ class FormatMacroSimplifier(OptimizationPass, CFAMixin, DFAMixin, SRDAMixin, SSA
         for sdef in defs:
             if sdef.stmt not in self._stmts_to_remove[sdef.block]:
                 self._stmts_to_remove[sdef.block].append(sdef.stmt)
-        macro = FunctionLikeMacro(self.manager.next_atom(), macro_name, macro_args, bits=call.bits, **call.tags)
+        macro = FunctionLikeMacro(self.manager.next_atom(), macro_name, macro_args, bits=call.bits, tags=call.tags)
         variable_map_of(self.manager).set_returnty(macro, returnty)
         return macro
 

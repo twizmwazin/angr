@@ -24,14 +24,14 @@ class ASubADiv(PeepholeOptimizationExprBase):
                         BinaryOpKind.Mul,
                         [a, Const(self.manager.next_atom(), N - 1, expr.bits)],
                         False,
-                        **expr.tags,
+                        tags=expr.tags,
                     )
                     return BinaryOp(
                         expr1.idx,
                         BinaryOpKind.Div,
-                        [mul, Const(self.manager.next_atom(), N, expr.bits, **expr1.tags)],
+                        [mul, Const(self.manager.next_atom(), N, expr.bits, tags=expr1.tags)],
                         expr1.signed,
-                        **expr1.tags,
+                        tags=expr1.tags,
                     )
 
         return None

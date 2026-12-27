@@ -4054,9 +4054,9 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
                 cas_intrinsic_name(f"cmpxchg{stmt.bits}", os_name),
                 args=[stmt.addr, stmt.data_lo, stmt.expd_lo],
                 bits=stmt.bits,
-                **stmt.tags,
+                tags=stmt.tags,
             )
-            return self._handle(Stmt.Assignment(stmt.idx, stmt.old_lo, call, **stmt.tags), is_expr=False)
+            return self._handle(Stmt.Assignment(stmt.idx, stmt.old_lo, call, tags=stmt.tags), is_expr=False)
         # a double-width CAS writes two destinations, which no single expression captures
         return RustUnsupportedStatement(stmt, codegen=self)
 

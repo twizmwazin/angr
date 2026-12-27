@@ -221,7 +221,7 @@ class InlinedWcscpySimplifier(InlinedStringCopySimplifierBase):
     def _make_wcsncpy_call(self, stmt, dst, s):
         tags = self._tags_with_extra_defs(stmt.tags, dst)
         call = self._make_wide_copy_call(dst, s, tags)
-        return SideEffectStatement(self.manager.next_atom(), call, **tags)
+        return SideEffectStatement(self.manager.next_atom(), call, tags=tags)
 
     def _make_wide_copy_call(self, dst, data: bytes, tags) -> Call:
         """
@@ -234,11 +234,11 @@ class InlinedWcscpySimplifier(InlinedStringCopySimplifierBase):
         variable_map_of(self.manager).set_custom_string(str_const)
         if len(data) == len(text) + 2 and all(text[i : i + 2] != b"\x00\x00" for i in range(0, len(text), 2)):
             # exactly one terminator, and no earlier null character
-            call = Call(self.manager.next_atom(), "wcscpy", args=[dst, str_const], **tags)
+            call = Call(self.manager.next_atom(), "wcscpy", args=[dst, str_const], tags=tags)
             prototype = SimTypeFunction([wstr_type_out, wstr_type], wstr_type)
         else:
             count = Const(self.manager.next_atom(), len(data) // 2, self.project.arch.bits)
-            call = Call(self.manager.next_atom(), "wcsncpy", args=[dst, str_const, count], **tags)
+            call = Call(self.manager.next_atom(), "wcsncpy", args=[dst, str_const, count], tags=tags)
             prototype = SimTypeFunction([wstr_type_out, wstr_type, SimTypeLong(signed=False)], wstr_type)
         variable_map_of(self.manager).set_prototype(call, prototype.with_arch(self.project.arch))
         return call
@@ -466,7 +466,7 @@ class InlinedWcscpySimplifier(InlinedStringCopySimplifierBase):
                     SideEffectStatement(
                         self.manager.next_atom(),
                         call,
-                        **tags,
+                        tags=tags,
                     )
                 ]
 

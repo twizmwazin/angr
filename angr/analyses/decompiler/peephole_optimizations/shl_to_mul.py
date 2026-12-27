@@ -21,7 +21,7 @@ class ShlToMul(PeepholeOptimizationExprBase):
                 BinaryOpKind.Mul,
                 [expr.operands[0], mul_amount],
                 expr.signed,
-                **expr.tags,
+                tags=expr.tags,
             )
 
         return None

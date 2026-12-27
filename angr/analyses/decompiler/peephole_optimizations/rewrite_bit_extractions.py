@@ -37,7 +37,7 @@ class RewriteBitExtractions(PeepholeOptimizationExprBase):
                     bitoffset2exprs[bit_offset],
                     Const(self.manager.next_atom(), 1, expr.bits),
                     Const(self.manager.next_atom(), 0, expr.bits),
-                    **expr.tags,
+                    tags=expr.tags,
                 )
 
         return None

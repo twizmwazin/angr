@@ -26,5 +26,5 @@ class RemoveReinterpretsAtStores(PeepholeOptimizationStmtBase):
             and data.to_type == "I"
             and data.operand.bits == data.bits
         ):
-            return Store(stmt.idx, stmt.addr, data.operand, stmt.size, stmt.endness, guard=stmt.guard, **stmt.tags)
+            return Store(stmt.idx, stmt.addr, data.operand, stmt.size, stmt.endness, guard=stmt.guard, tags=stmt.tags)
         return None

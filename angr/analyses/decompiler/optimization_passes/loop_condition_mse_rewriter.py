@@ -214,13 +214,13 @@ class LoopConditionMSEWalker(SequenceWalker):
             stmts, inner = self._split_leading_statements(cond.operand)
             if not stmts:
                 return [], cond
-            return stmts, UnaryOp(cond.idx, UnaryOpKind.Not, inner, **dict(cond.tags))
+            return stmts, UnaryOp(cond.idx, UnaryOpKind.Not, inner, tags=cond.tags)
         if isinstance(cond, BinaryOp) and cond.op in {BinaryOpKind.LogicalAnd, BinaryOpKind.LogicalOr}:
             stmts, inner = self._split_leading_statements(cond.operands[0])
             if not stmts:
                 return [], cond
             return stmts, BinaryOp(
-                cond.idx, cond.op, [inner, cond.operands[1]], signed=cond.signed, bits=cond.bits, **dict(cond.tags)
+                cond.idx, cond.op, [inner, cond.operands[1]], signed=cond.signed, bits=cond.bits, tags=cond.tags
             )
         return [], cond
 

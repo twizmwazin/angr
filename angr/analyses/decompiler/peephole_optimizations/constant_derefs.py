@@ -53,7 +53,7 @@ class ConstantDereferences(PeepholeOptimizationExprBase):
                 if expr.tags.get("long_double_load"):
                     tags["display_hint"] = "double"
 
-                return Const(self.manager.next_atom(), val, expr.bits, **tags, deref_src_addr=expr.addr.value)
+                return Const(self.manager.next_atom(), val, expr.bits, tags=tags, deref_src_addr=expr.addr.value)
 
             # is it loading from a blob?
             obj = self.project.loader.find_object_containing(expr.addr.value)
@@ -64,7 +64,7 @@ class ConstantDereferences(PeepholeOptimizationExprBase):
                 except KeyError:
                     return None
 
-                return Const(self.manager.next_atom(), val, expr.bits, **expr.tags, deref_src_addr=expr.addr.value)
+                return Const(self.manager.next_atom(), val, expr.bits, tags=expr.tags, deref_src_addr=expr.addr.value)
 
         # FIXME: Handle floating point here
 

@@ -58,6 +58,6 @@ class RewriteMipsGpLoads(PeepholeOptimizationExprBase):
             except KeyError:
                 # unmapped address; leave the load alone
                 return None
-            return Const(self.manager.next_atom(), value, expr.size * self.project.arch.byte_width, **expr.tags)
+            return Const(self.manager.next_atom(), value, expr.size * self.project.arch.byte_width, tags=expr.tags)
 
         return None

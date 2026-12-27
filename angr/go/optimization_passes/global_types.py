@@ -29,8 +29,8 @@ class _FlagLoadNarrower(AILBlockRewriter):
     def _handle_Load(self, expr_idx, expr, stmt_idx, stmt, block):
         if isinstance(expr.addr, Const) and expr.addr.value == self._addr and expr.size > 1:
             self.changed = True
-            narrow = Load(self._manager.next_atom(), expr.addr, 1, expr.endness, **expr.tags)
-            return Convert(self._manager.next_atom(), 8, expr.bits, False, narrow, **expr.tags)
+            narrow = Load(self._manager.next_atom(), expr.addr, 1, expr.endness, tags=expr.tags)
+            return Convert(self._manager.next_atom(), 8, expr.bits, False, narrow, tags=expr.tags)
         return super()._handle_Load(expr_idx, expr, stmt_idx, stmt, block)
 
 

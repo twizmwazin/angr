@@ -110,7 +110,7 @@ class DeadblockRemover(OptimizationPass):
                 self.manager.next_atom(),
                 Const(self.manager.next_atom(), other_successor.addr, self.project.arch.bits),
                 other_successor.idx,
-                **src.statements[-1].tags,
+                tags=src.statements[-1].tags,
             )
             self._graph.remove_edge(src, dead_succ)
         if cache["dead_edges"]:
@@ -146,7 +146,7 @@ class DeadblockRemover(OptimizationPass):
                     self.manager.next_atom(),
                     Const(self.manager.next_atom(), other_successor.addr, self.project.arch.bits),
                     other_successor.idx,
-                    **p.statements[-1].tags,
+                    tags=p.statements[-1].tags,
                 )
 
         for n in to_remove:

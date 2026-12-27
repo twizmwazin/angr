@@ -63,8 +63,8 @@ def _unwrap_conv_or_extract(operand, n_bits: int, manager):
 
     # Generic: extract the lower N bits.
     tags = operand.tags if hasattr(operand, "tags") else {}
-    zero = Const(manager.next_atom(), 0, 64, **tags)
-    return Extract(manager.next_atom(), n_bits, operand, zero, "Iend_LE", **tags)
+    zero = Const(manager.next_atom(), 0, 64, tags=tags)
+    return Extract(manager.next_atom(), n_bits, operand, zero, "Iend_LE", tags=tags)
 
 
 def _lane_widths(conv: Convert) -> tuple[int, int] | None:
@@ -85,7 +85,7 @@ def _scalar_convert(idx, conv: Convert, from_lane: int, to_lane: int, operand, t
         from_type=conv.from_type,
         to_type=conv.to_type,
         rounding_mode=conv.rounding_mode,
-        **tags,
+        tags=tags,
     )
 
 
@@ -125,7 +125,7 @@ class SSEVectorConvertLowering(PeepholeOptimizationExprBase):
             scalar,
             from_type=Convert.TYPE_INT,
             to_type=Convert.TYPE_INT,
-            **expr.tags,
+            tags=expr.tags,
         )
 
 
@@ -162,8 +162,8 @@ class SSEScalarLowering(PeepholeOptimizationExprBase):
         if stripped is not None:
             if stripped.bits == n_bits:
                 return stripped
-            zero = Const(self.manager.next_atom(), 0, 64, **expr.tags)
-            return Extract(expr.idx, n_bits, stripped, zero, "Iend_LE", **expr.tags)
+            zero = Const(self.manager.next_atom(), 0, 64, tags=expr.tags)
+            return Extract(expr.idx, n_bits, stripped, zero, "Iend_LE", tags=expr.tags)
 
         base = expr.base
 
@@ -194,7 +194,7 @@ class SSEScalarLowering(PeepholeOptimizationExprBase):
                     base.op,
                     operand,
                     bits=n_bits,
-                    **expr.tags,
+                    tags=expr.tags,
                 )
             return None
 
@@ -218,7 +218,7 @@ class SSEScalarLowering(PeepholeOptimizationExprBase):
             [a, b],
             False,
             bits=n_bits,
-            **expr.tags,
+            tags=expr.tags,
         )
 
 

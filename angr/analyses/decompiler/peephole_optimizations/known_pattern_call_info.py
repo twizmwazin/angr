@@ -48,7 +48,7 @@ class KnownPatternCallInfo(PeepholeOptimizationExprBase):
                 expr.target,
                 args=expr.args,
                 bits=expr.bits,
-                **expr.tags,
+                tags=expr.tags,
             )
             key_expr = new_expr
         elif variable_map.prototype(expr) is None:

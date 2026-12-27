@@ -220,7 +220,7 @@ class ITERegionConverter(OptimizationPass):
             conditional_jump.condition,
             true_stmt_src,
             false_stmt_src,
-            **addr_obj.tags,
+            tags=addr_obj.tags,
         )
         dst = VirtualVariable(
             true_stmt_dst.idx,
@@ -229,11 +229,11 @@ class ITERegionConverter(OptimizationPass):
             true_stmt_dst.category,
             oident=true_stmt_dst.oident,
             reg_vvars=true_stmt_dst.reg_vvars,
-            **true_stmt_dst.tags,
+            tags=true_stmt_dst.tags,
         )
         self.vvar_id_start += 1
         src = ternary_expr
-        new_assignment = Assignment(true_stmt.idx, dst, src, **true_stmt.tags)
+        new_assignment = Assignment(true_stmt.idx, dst, src, tags=true_stmt.tags)
         new_region_head.statements[-1] = new_assignment
 
         # add a goto statement to the region tail so it can be transformed into a break or other types of control-flow
@@ -242,7 +242,7 @@ class ITERegionConverter(OptimizationPass):
             self.manager.next_atom(),
             Const(self.manager.next_atom(), region_tail.addr, self.project.arch.bits),
             region_tail.idx,
-            **conditional_jump.tags,
+            tags=conditional_jump.tags,
         )
         new_region_head.statements.append(goto_stmt)
 
@@ -306,7 +306,7 @@ class ITERegionConverter(OptimizationPass):
                     stmt.idx,
                     stmt.dst,
                     new_src_and_vvars[0][1],
-                    **stmt.tags,
+                    tags=stmt.tags,
                     dephi=True,
                 )
             else:
@@ -314,13 +314,13 @@ class ITERegionConverter(OptimizationPass):
                     stmt.src.idx,
                     stmt.src.bits,
                     new_src_and_vvars,
-                    **stmt.src.tags,
+                    tags=stmt.src.tags,
                 )
                 new_stmt = Assignment(
                     stmt.idx,
                     stmt.dst,
                     new_phi,
-                    **stmt.tags,
+                    tags=stmt.tags,
                 )
             stmts.append(new_stmt)
         new_region_tail = Block(region_tail.addr, region_tail.original_size, statements=stmts, idx=region_tail.idx)

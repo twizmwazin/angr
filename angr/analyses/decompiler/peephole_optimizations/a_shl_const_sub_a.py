@@ -30,10 +30,10 @@ class AShlConstSubA(PeepholeOptimizationExprBase):
                     BinaryOpKind.Mul,
                     [
                         a,
-                        Const(self.manager.next_atom(), 2**N - 1, expr.bits, **expr.operands[0].operands[1].tags),
+                        Const(self.manager.next_atom(), 2**N - 1, expr.bits, tags=expr.operands[0].operands[1].tags),
                     ],
                     expr.signed,
-                    **expr.tags,
+                    tags=expr.tags,
                 )
 
         return None

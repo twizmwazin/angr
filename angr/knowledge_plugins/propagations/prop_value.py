@@ -178,21 +178,25 @@ class PropValue:
 
         if isinstance(expr, ailment.Expr.Const):
             mask = (1 << bits) - 1
-            return ailment.Expr.Const(expr.idx, (expr.value >> start) & mask, bits, **expr.tags)
+            return ailment.Expr.Const(expr.idx, (expr.value >> start) & mask, bits, tags=expr.tags)
 
         if start == 0:
-            return ailment.Expr.Convert(None, expr.bits, bits, False, expr, **expr.tags)
+            return ailment.Expr.Convert(None, expr.bits, bits, False, expr, tags=expr.tags)
         a = ailment.Expr.BinaryOp(
-            None, ailment.Expr.BinaryOpKind.Shr, (expr, ailment.Expr.Const(None, bits, expr.bits)), False, **expr.tags
+            None,
+            ailment.Expr.BinaryOpKind.Shr,
+            (expr, ailment.Expr.Const(None, bits, expr.bits)),
+            False,
+            tags=expr.tags,
         )
-        return ailment.Expr.Convert(None, a.bits, bits, False, a, **expr.tags)
+        return ailment.Expr.Convert(None, a.bits, bits, False, a, tags=expr.tags)
 
     @staticmethod
     def extend_ail_expression(bits: int, expr: ailment.Expr.Expression | None) -> ailment.Expr.Expression | None:
         if expr is None:
             return None
         if isinstance(expr, ailment.Expr.Const):
-            return ailment.Expr.Const(expr.idx, expr.value, bits + expr.bits, **expr.tags)
+            return ailment.Expr.Const(expr.idx, expr.value, bits + expr.bits, tags=expr.tags)
         if isinstance(expr, ailment.Expr.Convert) and is_scalar_int_convert(expr):
-            return ailment.Expr.Convert(None, expr.from_bits, bits + expr.to_bits, False, expr.operand, **expr.tags)
-        return ailment.Expr.Convert(None, expr.bits, bits + expr.bits, False, expr, **expr.tags)
+            return ailment.Expr.Convert(None, expr.from_bits, bits + expr.to_bits, False, expr.operand, tags=expr.tags)
+        return ailment.Expr.Convert(None, expr.bits, bits + expr.bits, False, expr, tags=expr.tags)

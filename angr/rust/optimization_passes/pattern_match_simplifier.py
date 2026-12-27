@@ -102,7 +102,7 @@ class PatternMatchWalker(SequenceWalker, DFAMixin):
                 ):
                     move_stmt = src_offset_to_stmt[field_offset]
                     hidden_stmt = Assignment(
-                        move_stmt.idx, move_stmt.dst, move_stmt.src, **{**move_stmt.tags, "hidden": True}
+                        move_stmt.idx, move_stmt.dst, move_stmt.src, tags=move_stmt.tags | {"hidden": True}
                     )
                     replace_statement(block, move_stmt, hidden_stmt)
                     move_stmts.append(hidden_stmt)
