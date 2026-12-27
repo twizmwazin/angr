@@ -7,6 +7,7 @@
 
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use indexmap::IndexMap;
@@ -19,6 +20,7 @@ use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple};
 use crate::ailment::ail_expr::{AilExpression, CFGTarget, ExprInner, Expression, OIdent};
 use crate::ailment::ail_stmt::{AilStatement, Statement, StmtInner};
 use crate::ailment::block::Block;
+use crate::ailment::children::Child;
 use crate::ailment::const_value::ConstValue;
 use crate::ailment::enums::{ConvertType, ExpressionKind, VirtualVariableCategory};
 use crate::ailment::manager::Manager;
@@ -134,77 +136,32 @@ pub(crate) enum Walk {
     Stop,
 }
 
+fn stop_if(stop: bool) -> ControlFlow<()> {
+    if stop {
+        ControlFlow::Break(())
+    } else {
+        ControlFlow::Continue(())
+    }
+}
+
 /// Port of the traversal of `AILBlockViewer` over an expression.
 /// The visitor gets None for a jump target that is a symbol.
 /// Returns true if the visitor stopped the walk. False otherwise.
-/// Remember to update this function and `walk_stmt` when you change a handler of `AILBlockViewer`.
+/// The children it visits are those of `try_for_each_viewer_child`: update that when you change a handler
+/// of `AILBlockViewer`.
 fn walk_expr(e: &AilExpression, f: &mut impl FnMut(Option<&AilExpression>) -> Walk) -> bool {
     if f(Some(e)) == Walk::Stop {
         return true;
     }
-    match &e.inner {
-        ExprInner::Const { .. }
-        | ExprInner::Tmp { .. }
-        | ExprInner::Register { .. }
-        | ExprInner::VirtualVariable { .. }
-        | ExprInner::StringLiteral { .. }
-        | ExprInner::BasePointerOffset { .. }
-        | ExprInner::StackBaseOffset { .. }
-        | ExprInner::Macro { .. }
-        | ExprInner::Let { .. } => false,
-        ExprInner::ComboRegister { registers } => registers.iter().any(|r| walk_expr(r, f)),
-        ExprInner::Phi { src_and_vvars } => src_and_vvars
-            .iter()
-            .filter_map(|entry| entry.vvar.as_ref())
-            .any(|v| walk_expr(v, f)),
-        ExprInner::UnaryOp { operand, .. }
-        | ExprInner::Convert { operand, .. }
-        | ExprInner::Reinterpret { operand, .. } => walk_expr(operand, f),
-        ExprInner::BinaryOp { operands, .. } => {
-            walk_expr(&operands[0], f) || walk_expr(&operands[1], f)
-        }
-        ExprInner::Load { addr, .. } => walk_expr(addr, f),
-        ExprInner::Call { target, args, .. } => {
-            if let CFGTarget::Expr(t) = target
-                && walk_expr(t, f)
-            {
-                return true;
-            }
-            args.iter().flatten().any(|a| walk_expr(a, f))
-        }
-        ExprInner::DirtyExpression(d) => {
-            d.operands.iter().any(|o| walk_expr(o, f))
-                || d.guard.as_ref().is_some_and(|g| walk_expr(g, f))
-        }
-        ExprInner::VEXCCallExpression { operands, .. } => operands.iter().any(|o| walk_expr(o, f)),
-        ExprInner::MultiStatementExpression { stmts, expr } => {
-            stmts.iter().any(|s| walk_stmt(s, f)) || walk_expr(expr, f)
-        }
-        ExprInner::Struct(s) => s.fields.values().any(|v| walk_expr(v, f)),
-        ExprInner::RustEnum { fields, .. } => fields.iter().any(|v| walk_expr(v, f)),
-        ExprInner::Array { elements } => elements.iter().any(|v| walk_expr(v, f)),
-        ExprInner::FunctionLikeMacro { args, .. } => args.iter().flatten().any(|a| walk_expr(a, f)),
-        ExprInner::ITE {
-            cond,
-            iftrue,
-            iffalse,
-        } => walk_expr(cond, f) || walk_expr(iftrue, f) || walk_expr(iffalse, f),
-        ExprInner::Extract { base, offset, .. } => walk_expr(base, f) || walk_expr(offset, f),
-        ExprInner::Insert {
-            base,
-            offset,
-            value,
-            ..
-        } => walk_expr(base, f) || walk_expr(offset, f) || walk_expr(value, f),
-        ExprInner::IRegister { reg_offset, .. } => walk_expr(reg_offset, f),
-    }
-}
-
-fn walk_target(t: &CFGTarget, f: &mut impl FnMut(Option<&AilExpression>) -> Walk) -> bool {
-    match t {
-        CFGTarget::Expr(e) => walk_expr(e, f),
-        CFGTarget::Symbol(_) => f(None) == Walk::Stop,
-    }
+    e.try_for_each_viewer_child(|child| {
+        stop_if(match child {
+            Child::Expr(c) => walk_expr(c, &mut *f),
+            Child::Stmt(_, s) => walk_stmt(s, &mut *f),
+            // only a jump target is handed to the visitor when it is a symbol, a call target is not
+            Child::Symbol(_) => false,
+        })
+    })
+    .is_break()
 }
 
 /// Port of the traversal of `AILBlockViewer` over a statement.
@@ -212,57 +169,14 @@ pub(crate) fn walk_stmt(
     s: &AilStatement,
     f: &mut impl FnMut(Option<&AilExpression>) -> Walk,
 ) -> bool {
-    match &s.inner {
-        StmtInner::Assignment { dst, src } | StmtInner::WeakAssignment { dst, src } => {
-            walk_expr(dst, f) || walk_expr(src, f)
-        }
-        StmtInner::CAS {
-            addr,
-            data_lo,
-            data_hi,
-            expd_lo,
-            expd_hi,
-            old_lo,
-            old_hi,
-            ..
-        } => [
-            Some(addr),
-            Some(data_lo),
-            data_hi.as_ref(),
-            Some(expd_lo),
-            expd_hi.as_ref(),
-            Some(old_lo),
-            old_hi.as_ref(),
-        ]
-        .into_iter()
-        .flatten()
-        .any(|e| walk_expr(e, f)),
-        StmtInner::SideEffectStatement { expr, .. } => walk_expr(expr, f),
-        StmtInner::Store {
-            addr, data, guard, ..
-        } => {
-            walk_expr(addr, f)
-                || walk_expr(data, f)
-                || guard.as_ref().is_some_and(|g| walk_expr(g, f))
-        }
-        StmtInner::Jump { target, .. } => walk_target(target, f),
-        StmtInner::ConditionalJump {
-            condition,
-            true_target,
-            false_target,
-            ..
-        } => {
-            walk_expr(condition, f)
-                || true_target.as_ref().is_some_and(|t| walk_target(t, f))
-                || false_target.as_ref().is_some_and(|t| walk_target(t, f))
-        }
-        StmtInner::Return { ret_exprs } => ret_exprs.iter().any(|e| walk_expr(e, f)),
-        StmtInner::DirtyStatement { dirty } => walk_expr(dirty, f),
-        StmtInner::IncompleteSwitchCaseHeadStatement {
-            switch_variable, ..
-        } => walk_expr(switch_variable, f),
-        StmtInner::Label { .. } | StmtInner::NoOp => false,
-    }
+    s.try_for_each_viewer_child(|child| {
+        stop_if(match child {
+            Child::Expr(e) => walk_expr(e, &mut *f),
+            Child::Symbol(_) => f(None) == Walk::Stop,
+            Child::Stmt(..) => unreachable!("a statement has no nested statements"),
+        })
+    })
+    .is_break()
 }
 
 /// Port of `AILWhitelistExprTypeWalker` over an expression.

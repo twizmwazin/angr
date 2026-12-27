@@ -369,35 +369,36 @@ fn run<'py>(
                     stmts[stmt_idx] = Current::Rebuilt(s);
                     break;
                 } else {
-                    let (mut r, new_src) = src.replace_ail(old, &new);
-                    if r && let Some(max) = max_expr_depth
+                    let mut new_src = src.replace_ail(old, &new);
+                    if let Some(replaced) = &new_src
+                        && let Some(max) = max_expr_depth
                         && new.depth > 1
-                        && new_src.depth >= old.depth
-                        && new_src.depth as i64 > max
+                        && replaced.depth >= old.depth
+                        && replaced.depth as i64 > max
                     {
                         // a replacement that is too deep is not applied, to prevent exponential blowup
-                        r = false;
+                        new_src = None;
                         reject(item)?;
                     }
-                    new_stmt = r.then(|| assignment(stmt, dst, new_src));
+                    new_stmt = new_src.map(|new_src| assignment(stmt, dst, new_src));
                 }
             } else {
-                let (mut r, rebuilt) = stmt.replace_ail_stmt(old, &new);
-                let rebuilt = Statement::wrap(rebuilt);
-                if r && let Some(max) = max_expr_depth
+                let mut rebuilt = stmt.replace_ail_stmt(old, &new).map(Statement::wrap);
+                if let Some(replaced) = &rebuilt
+                    && let Some(max) = max_expr_depth
                     && new.depth > 1
                 {
                     let (Ok(new_depth), Ok(depth)) =
-                        (rebuilt.depth(), stmts[stmt_idx].statement().depth())
+                        (replaced.depth(), stmts[stmt_idx].statement().depth())
                     else {
                         return Err(Stop::Unsupported("a statement has no depth"));
                     };
                     if new_depth >= depth && new_depth as i64 > max - 1 {
-                        r = false;
+                        rebuilt = None;
                         reject(item)?;
                     }
                 }
-                new_stmt = r.then_some(rebuilt);
+                new_stmt = rebuilt;
             }
 
             let Some(new_stmt) = new_stmt else {

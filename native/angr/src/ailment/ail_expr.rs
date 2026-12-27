@@ -17,7 +17,9 @@
 //!   metaclass to make ``isinstance(load, Load)`` work. The markers
 //!   live in ``angr/ailment/expression.py``.
 
+use std::convert::Infallible;
 use std::hash::{Hash, Hasher};
+use std::ops::ControlFlow;
 use std::sync::{Arc, OnceLock};
 
 use pyo3::IntoPyObjectExt;
@@ -26,6 +28,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList, PyNone, PyString, PyTuple};
 
 use crate::ailment::ail_stmt::{AilStatement, Statement};
+use crate::ailment::children::{Child, ChildMapper, ChildSlot};
 use crate::ailment::const_value::ConstValue;
 use crate::ailment::enums::{ConvertType, ExpressionKind, RoundingMode, VirtualVariableCategory};
 use crate::ailment::ops::{AilBinaryOp, AilUnaryOp};
@@ -476,26 +479,6 @@ impl CFGTarget {
     /// ``AilExpression::matches``).
     pub fn matches(&self, other: &CFGTarget) -> bool {
         self.cmp_ail::<{ CmpMode::Matches.as_u8() }>(other)
-    }
-
-    /// Recursively substitute ``old`` with ``new`` inside an ``Expr``
-    /// target. Walks operand subtrees only -- the top-level target is
-    /// NOT checked against ``old``. This mirrors the legacy Jump /
-    /// ConditionalJump / Call target handling where the slot itself
-    /// isn't a substitution candidate; only nodes underneath it are.
-    /// Symbol targets are leaves.
-    pub fn replace_ail(&self, old: &AilExpression, new: &AilExpression) -> (bool, CFGTarget) {
-        match self {
-            CFGTarget::Expr(e) => {
-                let (c, r) = e.replace_ail(old, new);
-                if c {
-                    (true, CFGTarget::Expr(Arc::new(r)))
-                } else {
-                    (false, self.clone())
-                }
-            }
-            CFGTarget::Symbol(_) => (false, self.clone()),
-        }
     }
 
     /// True iff this target is an expression that ``likes``-matches
@@ -1017,6 +1000,85 @@ impl Hash for AilExpression {
     }
 }
 
+/// Unwrap the result of a walk that cannot stop early.
+pub(crate) fn no_break<T>(r: Result<T, Infallible>) -> T {
+    match r {
+        Ok(v) => v,
+        Err(never) => match never {},
+    }
+}
+
+/// The [`ChildMapper`] of ``replace``, shared by expressions and statements.
+pub(crate) struct Replace<'a> {
+    pub old: &'a AilExpression,
+    pub new: &'a AilExpression,
+}
+
+impl ChildMapper for Replace<'_> {
+    type Break = Infallible;
+
+    fn expr(
+        &mut self,
+        slot: ChildSlot,
+        e: &AilExpression,
+    ) -> Result<Option<AilExpression>, Infallible> {
+        Ok(match slot {
+            // A phi source must stay a ``VirtualVariable``, so it is only
+            // replaced by one, and only as a whole. Like every other match
+            // this is by ``__eq__`` (idx-aware): distinct incoming edges can
+            // read the same register (same shape, different ``idx``), and a
+            // replace targeting one edge's source must not rewrite the
+            // others -- otherwise de-SSA copy insertion collapses per-edge
+            // copies into one.
+            ChildSlot::PhiVvar => (matches!(self.new.inner, ExprInner::VirtualVariable { .. })
+                && e.eq_ail(self.old))
+            .then(|| self.new.clone()),
+            // ``replace`` does not descend into the sub-register vvars of a
+            // ``VirtualVariable`` or into a rounding-mode expression.
+            ChildSlot::RegVvar | ChildSlot::RoundingMode => None,
+            _ => e.replace_ail(self.old, self.new),
+        })
+    }
+
+    fn stmt(&mut self, _: usize, _: &AilStatement) -> Result<Option<AilStatement>, Infallible> {
+        Ok(None)
+    }
+}
+
+/// Take the next atom index from ``manager`` for a deep copy of the node
+/// ``old_idx``. When the manager carries a VariableMap, the
+/// side-container entries (variable, variable_offset, variant, returnty,
+/// ...) of the old idx are copied to the new one, so deep-copied atoms
+/// keep their associations.
+pub(crate) fn next_atom(manager: &Bound<'_, PyAny>, old_idx: i64) -> PyResult<i64> {
+    let new_idx: i64 = manager.call_method0("next_atom")?.extract()?;
+    let vmap = manager.getattr("variable_map")?;
+    if !vmap.is_none() {
+        vmap.call_method1("transfer", (old_idx, new_idx))?;
+    }
+    Ok(new_idx)
+}
+
+/// The [`ChildMapper`] of ``deep_copy``, shared by expressions and statements.
+pub(crate) struct DeepCopy<'a, 'py>(pub &'a Bound<'py, PyAny>);
+
+impl ChildMapper for DeepCopy<'_, '_> {
+    type Break = PyErr;
+
+    fn expr(&mut self, slot: ChildSlot, e: &AilExpression) -> PyResult<Option<AilExpression>> {
+        match slot {
+            // Phi sources and rounding-mode expressions are shared with
+            // the original: they keep their ``idx``.
+            ChildSlot::PhiVvar | ChildSlot::RoundingMode => Ok(None),
+            _ => e.deep_copy_ail(self.0).map(Some),
+        }
+    }
+
+    fn stmt(&mut self, _: usize, s: &AilStatement) -> PyResult<Option<AilStatement>> {
+        s.deep_copy_ail_stmt(self.0).map(Some)
+    }
+}
+
 impl AilExpression {
     /// Build an expression with an empty hash cache. ``depth`` is taken as
     /// given; see [`Self::compute_depth`] for the per-variant formulas.
@@ -1124,839 +1186,88 @@ impl AilExpression {
 
     /// Recursive ``replace`` -- walk the operand subtrees, substituting
     /// any node that ``__eq__``-matches ``old`` (same kind + same idx +
-    /// structural ``likes``). Returns ``(changed, rebuilt)`` -- when
-    /// nothing changed, callers can short-circuit and reuse the original
-    /// Python wrapper instead of allocating a new one.
-    pub fn replace_ail(&self, old: &AilExpression, new: &AilExpression) -> (bool, AilExpression) {
-        // Match by ``__eq__`` (idx-aware), mirroring the legacy Python
-        // ``replace``: ``BinaryOp.replace`` etc. test ``operand == old``,
-        // and ``==`` requires a matching ``idx``. Using bare ``likes``
-        // here (idx-agnostic) over-matches -- it rewrites every same-shape
-        // sibling, e.g. collapsing two distinct phi source operands that
-        // read the same register on different incoming edges.
+    /// structural ``likes``). Returns the rebuilt expression, or ``None``
+    /// when nothing matched -- callers then keep the original (and its
+    /// Python wrapper) instead of allocating a copy. Subtrees without a
+    /// match are shared with the original, not copied.
+    ///
+    /// Match by ``__eq__`` (idx-aware), mirroring the legacy Python
+    /// ``replace``: ``BinaryOp.replace`` etc. test ``operand == old``,
+    /// and ``==`` requires a matching ``idx``. Using bare ``likes``
+    /// here (idx-agnostic) over-matches -- it rewrites every same-shape
+    /// sibling, e.g. collapsing two distinct phi source operands that
+    /// read the same register on different incoming edges.
+    pub fn replace_ail(&self, old: &AilExpression, new: &AilExpression) -> Option<AilExpression> {
         if self.eq_ail(old) {
-            return (true, new.clone());
+            return Some(new.clone());
         }
-        let walk = |child: &AilExpression| -> (bool, Arc<AilExpression>) {
-            let (c, r) = child.replace_ail(old, new);
-            (c, Arc::new(r))
-        };
-        let walk_vec = |v: &Vec<AilExpression>| -> (bool, Vec<AilExpression>) {
-            let mut changed = false;
-            let mut out = Vec::with_capacity(v.len());
-            for x in v {
-                let (c, r) = x.replace_ail(old, new);
-                changed |= c;
-                out.push(r);
-            }
-            (changed, out)
-        };
-        let walk_opt = |o: &Option<Arc<AilExpression>>| -> (bool, Option<Arc<AilExpression>>) {
-            match o {
-                None => (false, None),
-                Some(c) => {
-                    let (changed, r) = c.replace_ail(old, new);
-                    (changed, Some(Arc::new(r)))
-                }
-            }
-        };
-        match &self.inner {
-            ExprInner::UnaryOp { op, operand } => {
-                let (c, r) = walk(operand);
-                if !c {
-                    return (false, self.clone());
-                }
-                (
-                    true,
-                    self.rebuilt(ExprInner::UnaryOp {
-                        op: *op,
-                        operand: r,
-                    }),
-                )
-            }
-            ExprInner::Convert {
-                operand,
-                from_bits,
-                to_bits,
-                is_signed,
-                from_type,
-                to_type,
-                rounding_mode,
-                vector_count,
-            } => {
-                let (c, r) = walk(operand);
-                if !c {
-                    return (false, self.clone());
-                }
-                (
-                    true,
-                    self.rebuilt(ExprInner::Convert {
-                        operand: r,
-                        from_bits: *from_bits,
-                        to_bits: *to_bits,
-                        is_signed: *is_signed,
-                        from_type: *from_type,
-                        to_type: *to_type,
-                        rounding_mode: rounding_mode.clone(),
-                        vector_count: *vector_count,
-                    }),
-                )
-            }
-            ExprInner::Reinterpret {
-                operand,
-                from_bits,
-                from_type,
-                to_bits,
-                to_type,
-            } => {
-                let (c, r) = walk(operand);
-                if !c {
-                    return (false, self.clone());
-                }
-                (
-                    true,
-                    self.rebuilt(ExprInner::Reinterpret {
-                        operand: r,
-                        from_bits: *from_bits,
-                        from_type: from_type.clone(),
-                        to_bits: *to_bits,
-                        to_type: to_type.clone(),
-                    }),
-                )
-            }
-            ExprInner::BinaryOp {
-                op,
-                operands,
-                signed,
-                rounding_mode,
-                vector_count,
-                vector_size,
-            } => {
-                let (cl, rl) = walk(&operands[0]);
-                let (cr, rr) = walk(&operands[1]);
-                if !cl && !cr {
-                    return (false, self.clone());
-                }
-                (
-                    true,
-                    self.rebuilt(ExprInner::BinaryOp {
-                        op: *op,
-                        operands: [rl, rr],
-                        signed: *signed,
-                        rounding_mode: rounding_mode.clone(),
-                        vector_count: *vector_count,
-                        vector_size: *vector_size,
-                    }),
-                )
-            }
-            ExprInner::Load {
-                addr,
-                endness,
-                guard,
-                alt,
-            } => {
-                let (ca, ra) = walk(addr);
-                let (cg, rg) = walk_opt(guard);
-                let (cal, ral) = walk_opt(alt);
-                if !ca && !cg && !cal {
-                    return (false, self.clone());
-                }
-                (
-                    true,
-                    self.rebuilt(ExprInner::Load {
-                        addr: ra,
-                        endness: endness.clone(),
-                        guard: rg,
-                        alt: ral,
-                    }),
-                )
-            }
-            ExprInner::ITE {
-                cond,
-                iffalse,
-                iftrue,
-            } => {
-                let (cc, rc) = walk(cond);
-                let (cf, rf) = walk(iffalse);
-                let (ct, rt) = walk(iftrue);
-                if !cc && !cf && !ct {
-                    return (false, self.clone());
-                }
-                (
-                    true,
-                    self.rebuilt(ExprInner::ITE {
-                        cond: rc,
-                        iffalse: rf,
-                        iftrue: rt,
-                    }),
-                )
-            }
-            ExprInner::Extract {
-                base,
-                offset,
-                endness,
-            } => {
-                let (cb, rb) = walk(base);
-                let (co, ro) = walk(offset);
-                if !cb && !co {
-                    return (false, self.clone());
-                }
-                (
-                    true,
-                    self.rebuilt(ExprInner::Extract {
-                        base: rb,
-                        offset: ro,
-                        endness: endness.clone(),
-                    }),
-                )
-            }
-            ExprInner::Insert {
-                base,
-                offset,
-                value,
-                endness,
-            } => {
-                let (cb, rb) = walk(base);
-                let (co, ro) = walk(offset);
-                let (cv, rv) = walk(value);
-                if !cb && !co && !cv {
-                    return (false, self.clone());
-                }
-                (
-                    true,
-                    self.rebuilt(ExprInner::Insert {
-                        base: rb,
-                        offset: ro,
-                        value: rv,
-                        endness: endness.clone(),
-                    }),
-                )
-            }
-            ExprInner::Call {
-                target,
-                args,
-                arg_vvars,
-            } => {
-                // Walk the polymorphic ``target`` slot. ``CFGTarget::replace_ail``
-                // recurses into the inner ``Expr`` and leaves ``Symbol`` alone.
-                let (ct, rt) = target.replace_ail(old, new);
-                let (ca, ra) = match args {
-                    Some(v) => {
-                        let (c, r) = walk_vec(v);
-                        (c, Some(r))
-                    }
-                    None => (false, None),
-                };
-                let (cav, rav) = match arg_vvars {
-                    Some(v) => {
-                        let (c, r) = walk_vec(v);
-                        (c, Some(r))
-                    }
-                    None => (false, None),
-                };
-                if !ct && !ca && !cav {
-                    return (false, self.clone());
-                }
-                (
-                    true,
-                    self.rebuilt(ExprInner::Call {
-                        target: rt,
-                        args: ra,
-                        arg_vvars: rav,
-                    }),
-                )
-            }
-            ExprInner::DirtyExpression(boxed_) => {
-                let DirtyExpr {
-                    callee,
-                    operands,
-                    guard,
-                    mfx,
-                    maddr,
-                    msize,
-                } = &**boxed_;
-                let (co, ro) = walk_vec(operands);
-                let (cg, rg) = walk_opt(guard);
-                let (cm, rm) = walk_opt(maddr);
-                if !co && !cg && !cm {
-                    return (false, self.clone());
-                }
-                (
-                    true,
-                    self.rebuilt(ExprInner::DirtyExpression(Box::new(DirtyExpr {
-                        callee: callee.clone(),
-                        operands: ro,
-                        guard: rg,
-                        mfx: mfx.clone(),
-                        maddr: rm,
-                        msize: *msize,
-                    }))),
-                )
-            }
-            ExprInner::VEXCCallExpression { callee, operands } => {
-                let (co, ro) = walk_vec(operands);
-                if !co {
-                    return (false, self.clone());
-                }
-                (
-                    true,
-                    self.rebuilt(ExprInner::VEXCCallExpression {
-                        callee: callee.clone(),
-                        operands: ro,
-                    }),
-                )
-            }
-            ExprInner::ComboRegister { registers } => {
-                let (cr, rr) = walk_vec(registers);
-                if !cr {
-                    return (false, self.clone());
-                }
-                (
-                    true,
-                    self.rebuilt(ExprInner::ComboRegister { registers: rr }),
-                )
-            }
-            ExprInner::Struct(boxed_) => {
-                let StructExpr {
-                    name,
-                    fields,
-                    field_offsets,
-                    field_names,
-                } = &**boxed_;
-                // Walk the value map; rebuild only if any field needs
-                // replacement. Offsets/names are scalar metadata.
-                let mut changed = false;
-                let mut new_fields: IndexMap<i64, Arc<AilExpression>> =
-                    IndexMap::with_capacity(fields.len());
-                for (off, e) in fields {
-                    let (c, r) = e.replace_ail(old, new);
-                    if c {
-                        changed = true;
-                        new_fields.insert(*off, Arc::new(r));
-                    } else {
-                        new_fields.insert(*off, e.clone());
-                    }
-                }
-                if !changed {
-                    return (false, self.clone());
-                }
-                (
-                    true,
-                    self.rebuilt(ExprInner::Struct(Box::new(StructExpr {
-                        name: name.clone(),
-                        fields: new_fields,
-                        field_offsets: field_offsets.clone(),
-                        field_names: field_names.clone(),
-                    }))),
-                )
-            }
-            ExprInner::RustEnum { name, fields } => {
-                let mut changed = false;
-                let mut new_fields: Vec<Arc<AilExpression>> = Vec::with_capacity(fields.len());
-                for f in fields {
-                    let (c, r) = f.replace_ail(old, new);
-                    if c {
-                        changed = true;
-                        new_fields.push(Arc::new(r));
-                    } else {
-                        new_fields.push(f.clone());
-                    }
-                }
-                if !changed {
-                    return (false, self.clone());
-                }
-                (
-                    true,
-                    self.rebuilt(ExprInner::RustEnum {
-                        name: name.clone(),
-                        fields: new_fields,
-                    }),
-                )
-            }
-            ExprInner::Array { elements } => {
-                let mut changed = false;
-                let mut new_elements: Vec<Arc<AilExpression>> = Vec::with_capacity(elements.len());
-                for e in elements {
-                    let (c, r) = e.replace_ail(old, new);
-                    if c {
-                        changed = true;
-                        new_elements.push(Arc::new(r));
-                    } else {
-                        new_elements.push(e.clone());
-                    }
-                }
-                if !changed {
-                    return (false, self.clone());
-                }
-                (
-                    true,
-                    self.rebuilt(ExprInner::Array {
-                        elements: new_elements,
-                    }),
-                )
-            }
-            ExprInner::FunctionLikeMacro {
-                name,
-                delimiter,
-                args,
-            } => {
-                let Some(l) = args else {
-                    return (false, self.clone());
-                };
-                let mut changed = false;
-                let mut new_args: Vec<Arc<AilExpression>> = Vec::with_capacity(l.len());
-                for a in l {
-                    let (c, r) = a.replace_ail(old, new);
-                    if c {
-                        changed = true;
-                        new_args.push(Arc::new(r));
-                    } else {
-                        new_args.push(a.clone());
-                    }
-                }
-                if !changed {
-                    return (false, self.clone());
-                }
-                (
-                    true,
-                    self.rebuilt(ExprInner::FunctionLikeMacro {
-                        name: name.clone(),
-                        delimiter: delimiter.clone(),
-                        args: Some(new_args),
-                    }),
-                )
-            }
-            ExprInner::Phi { src_and_vvars } => {
-                // Phi entries hold ``VirtualVariable`` expressions in
-                // the vvar slot; ``replace_ail(old, new)`` is meaningful
-                // only when ``new`` is itself a ``VirtualVariable`` (Phi
-                // semantics require the slot to stay a VVar or None).
-                if !matches!(new.inner, ExprInner::VirtualVariable { .. }) {
-                    return (false, self.clone());
-                }
-                let mut changed = false;
-                let new_entries: Vec<PhiEntry> = src_and_vvars
-                    .iter()
-                    .map(|e| match &e.vvar {
-                        // Match by ``__eq__`` (idx-aware), not ``likes``:
-                        // distinct incoming edges can read the same
-                        // register (same shape, different ``idx``), and a
-                        // replace targeting one edge's source must not
-                        // rewrite the others -- otherwise de-SSA copy
-                        // insertion collapses per-edge copies into one.
-                        Some(v) if v.eq_ail(old) => {
-                            changed = true;
-                            PhiEntry {
-                                src: e.src,
-                                vvar: Some(Arc::new(new.clone())),
-                            }
-                        }
-                        _ => e.clone(),
-                    })
-                    .collect();
-                if !changed {
-                    return (false, self.clone());
-                }
-                (
-                    true,
-                    self.rebuilt(ExprInner::Phi {
-                        src_and_vvars: new_entries,
-                    }),
-                )
-            }
-            ExprInner::IRegister {
-                reg_offset,
-                array_base,
-                array_bias,
-                array_n_elems,
-                array_shift,
-            } => {
-                let (c, r) = walk(reg_offset);
-                if !c {
-                    return (false, self.clone());
-                }
-                (
-                    true,
-                    self.rebuilt(ExprInner::IRegister {
-                        reg_offset: r,
-                        array_base: *array_base,
-                        array_bias: *array_bias,
-                        array_n_elems: *array_n_elems,
-                        array_shift: *array_shift,
-                    }),
-                )
-            }
-            // Leaf-like variants (no operand subtrees to recurse into).
-            _ => (false, self.clone()),
+        // ``replace`` does not look inside a ``MultiStatementExpression``
+        // or a ``Let`` -- neither at the nested statements nor at the
+        // trailing expression.
+        if matches!(
+            self.inner,
+            ExprInner::MultiStatementExpression { .. } | ExprInner::Let { .. }
+        ) {
+            return None;
         }
+        let inner = no_break(self.map_children(&mut Replace { old, new }))?;
+        Some(self.rebuilt(inner))
     }
 
     /// Recursive ``has_atom`` -- walk operand subtrees looking for a
     /// node that ``__eq__``-matches ``atom`` (when ``identity`` is True)
     /// or ``likes``-matches it (when False).
     pub fn has_atom_ail(&self, atom: &AilExpression, identity: bool) -> bool {
-        let matches_atom = |x: &AilExpression| -> bool {
-            if identity {
-                x.kind() == atom.kind() && x.idx == atom.idx && x.likes(atom)
-            } else {
-                x.likes(atom)
-            }
+        let matches_atom = if identity {
+            self.kind() == atom.kind() && self.idx == atom.idx && self.likes(atom)
+        } else {
+            self.likes(atom)
         };
-        if matches_atom(self) {
+        if matches_atom {
             return true;
         }
-        let any =
-            |children: &[&AilExpression]| children.iter().any(|c| c.has_atom_ail(atom, identity));
-        let any_vec = |v: &[AilExpression]| v.iter().any(|c| c.has_atom_ail(atom, identity));
-        match &self.inner {
-            ExprInner::UnaryOp { operand, .. }
-            | ExprInner::Convert { operand, .. }
-            | ExprInner::Reinterpret { operand, .. } => any(&[operand]),
-            ExprInner::BinaryOp { operands, .. } => {
-                operands[0].has_atom_ail(atom, identity) || operands[1].has_atom_ail(atom, identity)
-            }
-            ExprInner::Load {
-                addr, guard, alt, ..
-            } => {
-                if addr.has_atom_ail(atom, identity) {
-                    return true;
-                }
-                if let Some(g) = guard
-                    && g.has_atom_ail(atom, identity)
-                {
-                    return true;
-                }
-                if let Some(a) = alt
-                    && a.has_atom_ail(atom, identity)
-                {
-                    return true;
-                }
-                false
-            }
-            ExprInner::ITE {
-                cond,
-                iffalse,
-                iftrue,
-                ..
-            } => any(&[cond, iffalse, iftrue]),
-            ExprInner::Extract { base, offset, .. } => any(&[base, offset]),
-            ExprInner::Insert {
-                base,
-                offset,
-                value,
-                ..
-            } => any(&[base, offset, value]),
-            ExprInner::Call {
-                args, arg_vvars, ..
-            } => {
-                if let Some(v) = args
-                    && any_vec(v)
-                {
-                    return true;
-                }
-                if let Some(v) = arg_vvars
-                    && any_vec(v)
-                {
-                    return true;
-                }
-                false
-            }
-            ExprInner::DirtyExpression(boxed_) => {
-                let DirtyExpr {
-                    operands,
-                    guard,
-                    maddr,
-                    ..
-                } = &**boxed_;
-                if any_vec(operands) {
-                    return true;
-                }
-                if let Some(g) = guard
-                    && g.has_atom_ail(atom, identity)
-                {
-                    return true;
-                }
-                if let Some(m) = maddr
-                    && m.has_atom_ail(atom, identity)
-                {
-                    return true;
-                }
-                false
-            }
-            ExprInner::VEXCCallExpression { operands, .. } => any_vec(operands),
-            ExprInner::ComboRegister { registers, .. } => any_vec(registers),
-            ExprInner::Array { elements, .. } => {
-                elements.iter().any(|e| e.has_atom_ail(atom, identity))
-            }
-            ExprInner::RustEnum { fields, .. } => {
-                fields.iter().any(|f| f.has_atom_ail(atom, identity))
-            }
-            ExprInner::IRegister { reg_offset, .. } => any(&[reg_offset]),
-            ExprInner::BasePointerOffset { .. } | ExprInner::StackBaseOffset { .. } => false,
-            _ => false,
+        // ``has_atom`` does not look inside these four at all.
+        if matches!(
+            self.inner,
+            ExprInner::Struct(..)
+                | ExprInner::FunctionLikeMacro { .. }
+                | ExprInner::MultiStatementExpression { .. }
+                | ExprInner::Let { .. }
+        ) {
+            return false;
         }
+        self.try_for_each_child(|slot, child| match (slot, child) {
+            // Everything but ``Call.target``, phi sources, ``reg_vvars``
+            // and rounding-mode expressions.
+            (
+                ChildSlot::Operand
+                | ChildSlot::LoadGuard
+                | ChildSlot::LoadAlt
+                | ChildSlot::CallArg
+                | ChildSlot::CallArgVvar
+                | ChildSlot::DirtyGuard
+                | ChildSlot::DirtyMaddr,
+                Child::Expr(e),
+            ) if e.has_atom_ail(atom, identity) => ControlFlow::Break(()),
+            _ => ControlFlow::Continue(()),
+        })
+        .is_break()
     }
 
     /// Recursive ``deep_copy`` -- replace ``idx`` with
-    /// ``manager.next_atom()`` at every node. Used by clinic to
-    /// re-number atoms when cloning blocks. Polymorphic Python-typed
-    /// fields are cloned via Python ``copy.deepcopy``.
+    /// ``manager.next_atom()`` at every node, parent first and then its
+    /// children in [`AilExpression::map_children`] order. Used by clinic
+    /// to re-number atoms when cloning blocks. ``depth`` is carried over
+    /// as it is, not recomputed.
     pub fn deep_copy_ail(&self, manager: &Bound<'_, PyAny>) -> PyResult<AilExpression> {
-        let new_idx: i64 = manager.call_method0("next_atom")?.extract()?;
-        // When the manager carries a VariableMap, copy any side-container entries
-        // (variable, variable_offset, variant, returnty, ...) from the
-        // old idx to the new one so deep-copied atoms keep their
-        // associations.
-        let vmap = manager.getattr("variable_map")?;
-        if !vmap.is_none() {
-            vmap.call_method1("transfer", (self.idx, new_idx))?;
-        }
-        let recurse = |child: &AilExpression| -> PyResult<Arc<AilExpression>> {
-            Ok(Arc::new(child.deep_copy_ail(manager)?))
-        };
-        let recurse_vec = |v: &Vec<AilExpression>| -> PyResult<Vec<AilExpression>> {
-            v.iter().map(|x| x.deep_copy_ail(manager)).collect()
-        };
-        let recurse_opt = |o: &Option<Arc<AilExpression>>| -> PyResult<Option<Arc<AilExpression>>> {
-            match o {
-                None => Ok(None),
-                Some(c) => Ok(Some(Arc::new(c.deep_copy_ail(manager)?))),
-            }
-        };
-        // Deep copy a CFGTarget: recursively deep-copy the inner expr.
-        let dc_target = |t: &CFGTarget| -> PyResult<CFGTarget> {
-            match t {
-                CFGTarget::Expr(e) => Ok(CFGTarget::Expr(Arc::new(e.deep_copy_ail(manager)?))),
-                CFGTarget::Symbol(s) => Ok(CFGTarget::Symbol(s.clone())),
-            }
-        };
-        let inner = match &self.inner {
-            ExprInner::Const { value } => ExprInner::Const {
-                value: value.clone(),
-            },
-            ExprInner::Tmp { tmp_idx } => ExprInner::Tmp { tmp_idx: *tmp_idx },
-            ExprInner::Register { reg_offset } => ExprInner::Register {
-                reg_offset: *reg_offset,
-            },
-            ExprInner::ComboRegister { registers } => ExprInner::ComboRegister {
-                registers: recurse_vec(registers)?,
-            },
-            ExprInner::Phi { src_and_vvars } => ExprInner::Phi {
-                src_and_vvars: src_and_vvars.clone(),
-            },
-            ExprInner::VirtualVariable {
-                varid,
-                category,
-                oident,
-                reg_vvars,
-            } => ExprInner::VirtualVariable {
-                varid: *varid,
-                category: *category,
-                oident: oident.clone(),
-                reg_vvars: reg_vvars
-                    .as_ref()
-                    .map(|vec| vec.iter().map(|b| recurse(b)).collect::<PyResult<Vec<_>>>())
-                    .transpose()?,
-            },
-            ExprInner::UnaryOp { op, operand } => ExprInner::UnaryOp {
-                op: *op,
-                operand: recurse(operand)?,
-            },
-            ExprInner::Convert {
-                operand,
-                from_bits,
-                to_bits,
-                is_signed,
-                from_type,
-                to_type,
-                rounding_mode,
-                vector_count,
-            } => ExprInner::Convert {
-                operand: recurse(operand)?,
-                from_bits: *from_bits,
-                to_bits: *to_bits,
-                is_signed: *is_signed,
-                from_type: *from_type,
-                to_type: *to_type,
-                rounding_mode: rounding_mode.clone(),
-                vector_count: *vector_count,
-            },
-            ExprInner::Reinterpret {
-                operand,
-                from_bits,
-                from_type,
-                to_bits,
-                to_type,
-            } => ExprInner::Reinterpret {
-                operand: recurse(operand)?,
-                from_bits: *from_bits,
-                from_type: from_type.clone(),
-                to_bits: *to_bits,
-                to_type: to_type.clone(),
-            },
-            ExprInner::BinaryOp {
-                op,
-                operands,
-                signed,
-                rounding_mode,
-                vector_count,
-                vector_size,
-            } => ExprInner::BinaryOp {
-                op: *op,
-                operands: [recurse(&operands[0])?, recurse(&operands[1])?],
-                signed: *signed,
-                rounding_mode: rounding_mode.clone(),
-                vector_count: *vector_count,
-                vector_size: *vector_size,
-            },
-            ExprInner::Load {
-                addr,
-                endness,
-                guard,
-                alt,
-            } => ExprInner::Load {
-                addr: recurse(addr)?,
-                endness: endness.clone(),
-                guard: recurse_opt(guard)?,
-                alt: recurse_opt(alt)?,
-            },
-            ExprInner::Call {
-                target,
-                args,
-                arg_vvars,
-            } => ExprInner::Call {
-                target: dc_target(target)?,
-                args: match args {
-                    Some(v) => Some(recurse_vec(v)?),
-                    None => None,
-                },
-                arg_vvars: match arg_vvars {
-                    Some(v) => Some(recurse_vec(v)?),
-                    None => None,
-                },
-            },
-            ExprInner::ITE {
-                cond,
-                iffalse,
-                iftrue,
-            } => ExprInner::ITE {
-                cond: recurse(cond)?,
-                iffalse: recurse(iffalse)?,
-                iftrue: recurse(iftrue)?,
-            },
-            ExprInner::Extract {
-                base,
-                offset,
-                endness,
-            } => ExprInner::Extract {
-                base: recurse(base)?,
-                offset: recurse(offset)?,
-                endness: endness.clone(),
-            },
-            ExprInner::Insert {
-                base,
-                offset,
-                value,
-                endness,
-            } => ExprInner::Insert {
-                base: recurse(base)?,
-                offset: recurse(offset)?,
-                value: recurse(value)?,
-                endness: endness.clone(),
-            },
-            ExprInner::StringLiteral { data } => ExprInner::StringLiteral { data: data.clone() },
-            ExprInner::BasePointerOffset { base, offset } => ExprInner::BasePointerOffset {
-                base: base.clone(),
-                offset: *offset,
-            },
-            ExprInner::StackBaseOffset { offset } => ExprInner::StackBaseOffset { offset: *offset },
-            ExprInner::IRegister {
-                reg_offset,
-                array_base,
-                array_bias,
-                array_n_elems,
-                array_shift,
-            } => ExprInner::IRegister {
-                reg_offset: recurse(reg_offset)?,
-                array_base: *array_base,
-                array_bias: *array_bias,
-                array_n_elems: *array_n_elems,
-                array_shift: *array_shift,
-            },
-            ExprInner::DirtyExpression(d) => ExprInner::DirtyExpression(Box::new(DirtyExpr {
-                callee: d.callee.clone(),
-                operands: recurse_vec(&d.operands)?,
-                guard: recurse_opt(&d.guard)?,
-                mfx: d.mfx.clone(),
-                maddr: recurse_opt(&d.maddr)?,
-                msize: d.msize,
-            })),
-            ExprInner::VEXCCallExpression { callee, operands } => ExprInner::VEXCCallExpression {
-                callee: callee.clone(),
-                operands: recurse_vec(operands)?,
-            },
-            ExprInner::MultiStatementExpression { stmts, expr } => {
-                ExprInner::MultiStatementExpression {
-                    stmts: stmts
-                        .iter()
-                        .map(|s| s.deep_copy_ail_stmt(manager))
-                        .collect::<PyResult<Vec<_>>>()?,
-                    expr: recurse(expr)?,
-                }
-            }
-            ExprInner::Struct(st) => ExprInner::Struct(Box::new(StructExpr {
-                name: st.name.clone(),
-                fields: st
-                    .fields
-                    .iter()
-                    .map(|(off, e)| Ok::<_, PyErr>((*off, recurse(e)?)))
-                    .collect::<PyResult<IndexMap<_, _>>>()?,
-                field_offsets: st.field_offsets.clone(),
-                field_names: st.field_names.clone(),
-            })),
-            ExprInner::RustEnum { name, fields } => ExprInner::RustEnum {
-                name: name.clone(),
-                fields: fields
-                    .iter()
-                    .map(|f| recurse(f))
-                    .collect::<PyResult<Vec<_>>>()?,
-            },
-            ExprInner::Array { elements } => ExprInner::Array {
-                elements: elements
-                    .iter()
-                    .map(|e| recurse(e))
-                    .collect::<PyResult<Vec<_>>>()?,
-            },
-            ExprInner::Let { defs, src } => ExprInner::Let {
-                defs: defs
-                    .iter()
-                    .map(|s| Ok::<_, PyErr>(Box::new(s.deep_copy_ail_stmt(manager)?)))
-                    .collect::<PyResult<Vec<_>>>()?,
-                src: recurse(src)?,
-            },
-            ExprInner::Macro { name, delimiter } => ExprInner::Macro {
-                name: name.clone(),
-                delimiter: delimiter.clone(),
-            },
-            ExprInner::FunctionLikeMacro {
-                name,
-                delimiter,
-                args,
-            } => ExprInner::FunctionLikeMacro {
-                name: name.clone(),
-                delimiter: delimiter.clone(),
-                args: args
-                    .as_ref()
-                    .map(|vec| vec.iter().map(|a| recurse(a)).collect::<PyResult<Vec<_>>>())
-                    .transpose()?,
-            },
-        };
+        let new_idx = next_atom(manager, self.idx)?;
+        let inner = self.map_children(&mut DeepCopy(manager))?;
         Ok(AilExpression::new(
             new_idx,
             self.depth,
             self.bits,
             self.tags.clone(),
-            inner,
+            inner.unwrap_or_else(|| self.inner.clone()),
         ))
     }
 
@@ -4302,14 +3613,14 @@ impl Expression {
         if slf.get().expr.eq_ail(&old_expr.get().expr) {
             return Ok((true, new_expr.clone().into_any().unbind()));
         }
-        let (changed, rebuilt) = slf
+        let rebuilt = slf
             .get()
             .expr
             .replace_ail(&old_expr.get().expr, &new_expr.get().expr);
-        if !changed {
-            return Ok((false, slf.clone().into_any().unbind()));
+        match rebuilt {
+            Some(rebuilt) => Ok((true, Py::new(py, Expression::wrap(rebuilt))?.into_any())),
+            None => Ok((false, slf.clone().into_any().unbind())),
         }
-        Ok((true, Py::new(py, Expression::wrap(rebuilt))?.into_any()))
     }
 
     /// ``has_atom(atom, identity=True)`` -- recursive subtree search.

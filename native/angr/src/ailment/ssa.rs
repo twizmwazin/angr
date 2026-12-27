@@ -12,6 +12,7 @@
 //! what a query returns.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::ControlFlow;
 use std::sync::{Arc, OnceLock};
 
 use indexmap::IndexMap;
@@ -20,11 +21,10 @@ use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyList, PySet, PyTuple};
 
-use crate::ailment::ail_expr::{
-    AilExpression, CFGTarget, ExprInner, Expression, OIdent, RoundingModeOrExpr,
-};
+use crate::ailment::ail_expr::{AilExpression, CFGTarget, ExprInner, Expression, OIdent};
 use crate::ailment::ail_stmt::{AilStatement, Statement, StmtInner};
 use crate::ailment::block::Block;
+use crate::ailment::children::Child;
 use crate::ailment::const_value::ConstValue;
 use crate::ailment::enums::VirtualVariableCategory;
 use crate::ailment::ops::{AilBinaryOp, AilUnaryOp};
@@ -156,58 +156,13 @@ const PURE_INTRINSIC_CALLS: [&str; 1] = ["__fxam"];
 
 /// Port of ``HasCallExprWalker.walk_statement``.
 fn stmt_has_call(stmt: &AilStatement) -> bool {
-    let target = |t: &CFGTarget| matches!(t, CFGTarget::Expr(e) if expr_has_call(e));
-    match &stmt.inner {
-        StmtInner::SideEffectStatement { .. } => true,
-        StmtInner::Assignment { dst, src } | StmtInner::WeakAssignment { dst, src } => {
-            expr_has_call(dst) || expr_has_call(src)
-        }
-        StmtInner::CAS {
-            addr,
-            data_lo,
-            data_hi,
-            expd_lo,
-            expd_hi,
-            old_lo,
-            old_hi,
-            ..
-        } => [
-            Some(addr),
-            Some(data_lo),
-            data_hi.as_ref(),
-            Some(expd_lo),
-            expd_hi.as_ref(),
-            Some(old_lo),
-            old_hi.as_ref(),
-        ]
-        .into_iter()
-        .flatten()
-        .any(|e| expr_has_call(e)),
-        StmtInner::Store {
-            addr, data, guard, ..
-        } => {
-            expr_has_call(addr)
-                || expr_has_call(data)
-                || guard.as_ref().is_some_and(|g| expr_has_call(g))
-        }
-        StmtInner::Jump { target: t, .. } => target(t),
-        StmtInner::ConditionalJump {
-            condition,
-            true_target,
-            false_target,
-            ..
-        } => {
-            expr_has_call(condition)
-                || true_target.as_ref().is_some_and(target)
-                || false_target.as_ref().is_some_and(target)
-        }
-        StmtInner::Return { ret_exprs } => ret_exprs.iter().any(expr_has_call),
-        StmtInner::DirtyStatement { dirty } => expr_has_call(dirty),
-        StmtInner::IncompleteSwitchCaseHeadStatement {
-            switch_variable, ..
-        } => expr_has_call(switch_variable),
-        StmtInner::Label { .. } | StmtInner::NoOp => false,
-    }
+    matches!(stmt.inner, StmtInner::SideEffectStatement { .. })
+        || stmt
+            .try_for_each_viewer_child(|child| match child {
+                Child::Expr(e) if expr_has_call(e) => ControlFlow::Break(()),
+                _ => ControlFlow::Continue(()),
+            })
+            .is_break()
 }
 
 /// Port of ``HasCallExprWalker.walk_expression``: the default viewer traversal, stopping at the first call.
@@ -221,50 +176,13 @@ fn expr_has_call(e: &AilExpression) -> bool {
             args.as_ref().is_some_and(|a| a.iter().any(expr_has_call))
         }
         ExprInner::FunctionLikeMacro { .. } => true,
-        ExprInner::Const { .. }
-        | ExprInner::Tmp { .. }
-        | ExprInner::Register { .. }
-        | ExprInner::VirtualVariable { .. }
-        | ExprInner::StringLiteral { .. }
-        | ExprInner::BasePointerOffset { .. }
-        | ExprInner::StackBaseOffset { .. }
-        | ExprInner::Macro { .. }
-        | ExprInner::Let { .. } => false,
-        ExprInner::ComboRegister { registers } => registers.iter().any(expr_has_call),
-        ExprInner::Phi { src_and_vvars } => src_and_vvars
-            .iter()
-            .any(|entry| entry.vvar.as_ref().is_some_and(|v| expr_has_call(v))),
-        ExprInner::UnaryOp { operand, .. }
-        | ExprInner::Convert { operand, .. }
-        | ExprInner::Reinterpret { operand, .. } => expr_has_call(operand),
-        ExprInner::BinaryOp { operands, .. } => {
-            expr_has_call(&operands[0]) || expr_has_call(&operands[1])
-        }
-        ExprInner::Load { addr, .. } => expr_has_call(addr),
-        ExprInner::DirtyExpression(d) => {
-            d.operands.iter().any(expr_has_call)
-                || d.guard.as_ref().is_some_and(|g| expr_has_call(g))
-        }
-        ExprInner::VEXCCallExpression { operands, .. } => operands.iter().any(expr_has_call),
-        ExprInner::MultiStatementExpression { stmts, expr } => {
-            stmts.iter().any(stmt_has_call) || expr_has_call(expr)
-        }
-        ExprInner::Struct(s) => s.fields.values().any(|f| expr_has_call(f)),
-        ExprInner::RustEnum { fields, .. } => fields.iter().any(|f| expr_has_call(f)),
-        ExprInner::Array { elements } => elements.iter().any(|f| expr_has_call(f)),
-        ExprInner::ITE {
-            cond,
-            iftrue,
-            iffalse,
-        } => expr_has_call(cond) || expr_has_call(iftrue) || expr_has_call(iffalse),
-        ExprInner::Extract { base, offset, .. } => expr_has_call(base) || expr_has_call(offset),
-        ExprInner::Insert {
-            base,
-            offset,
-            value,
-            ..
-        } => expr_has_call(base) || expr_has_call(offset) || expr_has_call(value),
-        ExprInner::IRegister { reg_offset, .. } => expr_has_call(reg_offset),
+        _ => e
+            .try_for_each_viewer_child(|child| match child {
+                Child::Expr(c) if expr_has_call(c) => ControlFlow::Break(()),
+                Child::Stmt(_, s) if stmt_has_call(s) => ControlFlow::Break(()),
+                _ => ControlFlow::Continue(()),
+            })
+            .is_break(),
     }
 }
 
@@ -308,73 +226,12 @@ impl Uses<'_> {
                 self.expr(src, stmt_idx, in_block);
                 self.phi_dst_varid = prev;
             }
-            StmtInner::WeakAssignment { dst, src } => {
-                self.expr(dst, stmt_idx, in_block);
-                self.expr(src, stmt_idx, in_block);
-            }
-            StmtInner::CAS {
-                addr,
-                data_lo,
-                data_hi,
-                expd_lo,
-                expd_hi,
-                old_lo,
-                old_hi,
-                ..
-            } => {
-                self.expr(addr, stmt_idx, in_block);
-                self.expr(data_lo, stmt_idx, in_block);
-                if let Some(e) = data_hi {
+            // the default viewer traversal
+            _ => stmt.for_each_viewer_child(|child| {
+                if let Child::Expr(e) = child {
                     self.expr(e, stmt_idx, in_block);
                 }
-                self.expr(expd_lo, stmt_idx, in_block);
-                if let Some(e) = expd_hi {
-                    self.expr(e, stmt_idx, in_block);
-                }
-                self.expr(old_lo, stmt_idx, in_block);
-                if let Some(e) = old_hi {
-                    self.expr(e, stmt_idx, in_block);
-                }
-            }
-            StmtInner::SideEffectStatement { expr, .. } => self.expr(expr, stmt_idx, in_block),
-            StmtInner::Store {
-                addr, data, guard, ..
-            } => {
-                self.expr(addr, stmt_idx, in_block);
-                self.expr(data, stmt_idx, in_block);
-                if let Some(e) = guard {
-                    self.expr(e, stmt_idx, in_block);
-                }
-            }
-            StmtInner::Jump { target, .. } => {
-                if let CFGTarget::Expr(e) = target {
-                    self.expr(e, stmt_idx, in_block);
-                }
-            }
-            StmtInner::ConditionalJump {
-                condition,
-                true_target,
-                false_target,
-                ..
-            } => {
-                self.expr(condition, stmt_idx, in_block);
-                if let Some(CFGTarget::Expr(e)) = true_target {
-                    self.expr(e, stmt_idx, in_block);
-                }
-                if let Some(CFGTarget::Expr(e)) = false_target {
-                    self.expr(e, stmt_idx, in_block);
-                }
-            }
-            StmtInner::Return { ret_exprs } => {
-                for e in ret_exprs {
-                    self.expr(e, stmt_idx, in_block);
-                }
-            }
-            StmtInner::DirtyStatement { dirty } => self.expr(dirty, stmt_idx, in_block),
-            StmtInner::IncompleteSwitchCaseHeadStatement {
-                switch_variable, ..
-            } => self.expr(switch_variable, stmt_idx, in_block),
-            StmtInner::Label { .. } | StmtInner::NoOp => {}
+            }),
         }
     }
 
@@ -402,110 +259,14 @@ impl Uses<'_> {
                     expr: e.clone(),
                 });
             }
-            ExprInner::Const { .. }
-            | ExprInner::Register { .. }
-            | ExprInner::StringLiteral { .. }
-            | ExprInner::BasePointerOffset { .. }
-            | ExprInner::StackBaseOffset { .. }
-            | ExprInner::Macro { .. }
-            | ExprInner::Let { .. } => {}
-            ExprInner::ComboRegister { registers } => {
-                for r in registers {
-                    self.expr(r, stmt_idx, in_block);
-                }
-            }
-            ExprInner::Phi { src_and_vvars } => {
-                for entry in src_and_vvars {
-                    if let Some(v) = &entry.vvar {
-                        self.expr(v, stmt_idx, in_block);
-                    }
-                }
-            }
-            ExprInner::UnaryOp { operand, .. }
-            | ExprInner::Convert { operand, .. }
-            | ExprInner::Reinterpret { operand, .. } => self.expr(operand, stmt_idx, in_block),
-            ExprInner::BinaryOp { operands, .. } => {
-                self.expr(&operands[0], stmt_idx, in_block);
-                self.expr(&operands[1], stmt_idx, in_block);
-            }
-            ExprInner::Load { addr, .. } => self.expr(addr, stmt_idx, in_block),
-            ExprInner::Call { target, args, .. } => {
-                if let CFGTarget::Expr(t) = target {
-                    self.expr(t, stmt_idx, in_block);
-                }
-                if let Some(args) = args {
-                    for a in args {
-                        self.expr(a, stmt_idx, in_block);
-                    }
-                }
-            }
-            ExprInner::DirtyExpression(d) => {
-                for o in &d.operands {
-                    self.expr(o, stmt_idx, in_block);
-                }
-                if let Some(g) = &d.guard {
-                    self.expr(g, stmt_idx, in_block);
-                }
-            }
-            ExprInner::VEXCCallExpression { operands, .. } => {
-                for o in operands {
-                    self.expr(o, stmt_idx, in_block);
-                }
-            }
-            ExprInner::MultiStatementExpression { stmts, expr } => {
+            // the default viewer traversal
+            _ => e.for_each_viewer_child(|child| match child {
+                Child::Expr(c) => self.expr(c, stmt_idx, in_block),
                 // nested statements are walked without a block: their vvar uses are not recorded and their tmp
                 // uses carry the nested statement index
-                for (i, s) in stmts.iter().enumerate() {
-                    self.stmt(i, s, false);
-                }
-                self.expr(expr, stmt_idx, in_block);
-            }
-            ExprInner::Struct(s) => {
-                for f in s.fields.values() {
-                    self.expr(f, stmt_idx, in_block);
-                }
-            }
-            ExprInner::RustEnum { fields, .. } => {
-                for f in fields {
-                    self.expr(f, stmt_idx, in_block);
-                }
-            }
-            ExprInner::Array { elements } => {
-                for f in elements {
-                    self.expr(f, stmt_idx, in_block);
-                }
-            }
-            ExprInner::FunctionLikeMacro { args, .. } => {
-                if let Some(args) = args {
-                    for a in args {
-                        self.expr(a, stmt_idx, in_block);
-                    }
-                }
-            }
-            ExprInner::ITE {
-                cond,
-                iftrue,
-                iffalse,
-            } => {
-                self.expr(cond, stmt_idx, in_block);
-                self.expr(iftrue, stmt_idx, in_block);
-                self.expr(iffalse, stmt_idx, in_block);
-            }
-            ExprInner::Extract { base, offset, .. } => {
-                self.expr(base, stmt_idx, in_block);
-                self.expr(offset, stmt_idx, in_block);
-            }
-            ExprInner::Insert {
-                base,
-                offset,
-                value,
-                ..
-            } => {
-                self.expr(base, stmt_idx, in_block);
-                self.expr(offset, stmt_idx, in_block);
-                self.expr(value, stmt_idx, in_block);
-            }
-            ExprInner::IRegister { reg_offset, .. } => self.expr(reg_offset, stmt_idx, in_block),
+                Child::Stmt(i, s) => self.stmt(i, s, false),
+                Child::Symbol(_) => {}
+            }),
         }
     }
 }
@@ -519,209 +280,43 @@ struct ExtraDefs<'py> {
 
 impl ExtraDefs<'_> {
     fn stmt(&mut self, stmt_idx: usize, stmt: &AilStatement, in_block: bool) {
-        match &stmt.inner {
-            StmtInner::Assignment { dst, src } | StmtInner::WeakAssignment { dst, src } => {
-                self.expr(dst, stmt_idx, in_block);
-                self.expr(src, stmt_idx, in_block);
+        stmt.for_each_viewer_child(|child| {
+            if let Child::Expr(e) = child {
+                self.expr(e, stmt_idx, in_block);
             }
-            StmtInner::CAS {
-                addr,
-                data_lo,
-                data_hi,
-                expd_lo,
-                expd_hi,
-                old_lo,
-                old_hi,
-                ..
-            } => {
-                for e in [
-                    Some(addr),
-                    Some(data_lo),
-                    data_hi.as_ref(),
-                    Some(expd_lo),
-                    expd_hi.as_ref(),
-                    Some(old_lo),
-                    old_hi.as_ref(),
-                ]
-                .into_iter()
-                .flatten()
-                {
-                    self.expr(e, stmt_idx, in_block);
-                }
-            }
-            StmtInner::SideEffectStatement { expr, .. } => self.expr(expr, stmt_idx, in_block),
-            StmtInner::Store {
-                addr, data, guard, ..
-            } => {
-                self.expr(addr, stmt_idx, in_block);
-                self.expr(data, stmt_idx, in_block);
-                if let Some(e) = guard {
-                    self.expr(e, stmt_idx, in_block);
-                }
-            }
-            StmtInner::Jump { target, .. } => {
-                if let CFGTarget::Expr(e) = target {
-                    self.expr(e, stmt_idx, in_block);
-                }
-            }
-            StmtInner::ConditionalJump {
-                condition,
-                true_target,
-                false_target,
-                ..
-            } => {
-                self.expr(condition, stmt_idx, in_block);
-                if let Some(CFGTarget::Expr(e)) = true_target {
-                    self.expr(e, stmt_idx, in_block);
-                }
-                if let Some(CFGTarget::Expr(e)) = false_target {
-                    self.expr(e, stmt_idx, in_block);
-                }
-            }
-            StmtInner::Return { ret_exprs } => {
-                for e in ret_exprs {
-                    self.expr(e, stmt_idx, in_block);
-                }
-            }
-            StmtInner::DirtyStatement { dirty } => self.expr(dirty, stmt_idx, in_block),
-            StmtInner::IncompleteSwitchCaseHeadStatement {
-                switch_variable, ..
-            } => self.expr(switch_variable, stmt_idx, in_block),
-            StmtInner::Label { .. } | StmtInner::NoOp => {}
-        }
+        })
     }
 
     fn expr(&mut self, e: &AilExpression, stmt_idx: usize, in_block: bool) {
-        match &e.inner {
-            ExprInner::UnaryOp { op, operand, .. } => {
-                if *op == AilUnaryOp::Reference && tag_truthy(self.py, &e.tags, &TagKey::ExtraDef) {
-                    if !in_block {
-                        self.error = Some(PyAssertionError::new_err(
-                            "extra_def Reference inside a nested statement",
-                        ));
-                        return;
-                    }
-                    match varid_of(operand) {
-                        Some(varid) => self.found.push(VVarSite {
-                            varid,
-                            stmt_idx,
-                            expr: (**operand).clone(),
-                        }),
-                        None => {
-                            self.error = Some(PyAssertionError::new_err(
-                                "extra_def Reference operand is not a vvar",
-                            ));
-                            return;
-                        }
-                    }
-                }
-                self.expr(operand, stmt_idx, in_block);
+        if let ExprInner::UnaryOp { op, operand, .. } = &e.inner
+            && *op == AilUnaryOp::Reference
+            && tag_truthy(self.py, &e.tags, &TagKey::ExtraDef)
+        {
+            if !in_block {
+                self.error = Some(PyAssertionError::new_err(
+                    "extra_def Reference inside a nested statement",
+                ));
+                return;
             }
-            ExprInner::VirtualVariable { .. }
-            | ExprInner::Tmp { .. }
-            | ExprInner::Const { .. }
-            | ExprInner::Register { .. }
-            | ExprInner::StringLiteral { .. }
-            | ExprInner::BasePointerOffset { .. }
-            | ExprInner::StackBaseOffset { .. }
-            | ExprInner::Macro { .. }
-            | ExprInner::Let { .. } => {}
-            ExprInner::ComboRegister { registers } => {
-                for r in registers {
-                    self.expr(r, stmt_idx, in_block);
+            match varid_of(operand) {
+                Some(varid) => self.found.push(VVarSite {
+                    varid,
+                    stmt_idx,
+                    expr: (**operand).clone(),
+                }),
+                None => {
+                    self.error = Some(PyAssertionError::new_err(
+                        "extra_def Reference operand is not a vvar",
+                    ));
+                    return;
                 }
             }
-            ExprInner::Phi { src_and_vvars } => {
-                for entry in src_and_vvars {
-                    if let Some(v) = &entry.vvar {
-                        self.expr(v, stmt_idx, in_block);
-                    }
-                }
-            }
-            ExprInner::Convert { operand, .. } | ExprInner::Reinterpret { operand, .. } => {
-                self.expr(operand, stmt_idx, in_block)
-            }
-            ExprInner::BinaryOp { operands, .. } => {
-                self.expr(&operands[0], stmt_idx, in_block);
-                self.expr(&operands[1], stmt_idx, in_block);
-            }
-            ExprInner::Load { addr, .. } => self.expr(addr, stmt_idx, in_block),
-            ExprInner::Call { target, args, .. } => {
-                if let CFGTarget::Expr(t) = target {
-                    self.expr(t, stmt_idx, in_block);
-                }
-                if let Some(args) = args {
-                    for a in args {
-                        self.expr(a, stmt_idx, in_block);
-                    }
-                }
-            }
-            ExprInner::DirtyExpression(d) => {
-                for o in &d.operands {
-                    self.expr(o, stmt_idx, in_block);
-                }
-                if let Some(g) = &d.guard {
-                    self.expr(g, stmt_idx, in_block);
-                }
-            }
-            ExprInner::VEXCCallExpression { operands, .. } => {
-                for o in operands {
-                    self.expr(o, stmt_idx, in_block);
-                }
-            }
-            ExprInner::MultiStatementExpression { stmts, expr } => {
-                for (i, s) in stmts.iter().enumerate() {
-                    self.stmt(i, s, false);
-                }
-                self.expr(expr, stmt_idx, in_block);
-            }
-            ExprInner::Struct(s) => {
-                for f in s.fields.values() {
-                    self.expr(f, stmt_idx, in_block);
-                }
-            }
-            ExprInner::RustEnum { fields, .. } => {
-                for f in fields {
-                    self.expr(f, stmt_idx, in_block);
-                }
-            }
-            ExprInner::Array { elements } => {
-                for f in elements {
-                    self.expr(f, stmt_idx, in_block);
-                }
-            }
-            ExprInner::FunctionLikeMacro { args, .. } => {
-                if let Some(args) = args {
-                    for a in args {
-                        self.expr(a, stmt_idx, in_block);
-                    }
-                }
-            }
-            ExprInner::ITE {
-                cond,
-                iftrue,
-                iffalse,
-            } => {
-                self.expr(cond, stmt_idx, in_block);
-                self.expr(iftrue, stmt_idx, in_block);
-                self.expr(iffalse, stmt_idx, in_block);
-            }
-            ExprInner::Extract { base, offset, .. } => {
-                self.expr(base, stmt_idx, in_block);
-                self.expr(offset, stmt_idx, in_block);
-            }
-            ExprInner::Insert {
-                base,
-                offset,
-                value,
-                ..
-            } => {
-                self.expr(base, stmt_idx, in_block);
-                self.expr(offset, stmt_idx, in_block);
-                self.expr(value, stmt_idx, in_block);
-            }
-            ExprInner::IRegister { reg_offset, .. } => self.expr(reg_offset, stmt_idx, in_block),
         }
+        e.for_each_viewer_child(|child| match child {
+            Child::Expr(c) => self.expr(c, stmt_idx, in_block),
+            Child::Stmt(i, s) => self.stmt(i, s, false),
+            Child::Symbol(_) => {}
+        })
     }
 }
 
@@ -868,227 +463,32 @@ struct VexHelperFinder {
 }
 
 impl VexHelperFinder {
-    fn target(&mut self, target: &CFGTarget) {
-        if let CFGTarget::Expr(e) = target {
-            self.expr(e);
-        }
-    }
-
-    fn rounding_mode(&mut self, rm: &Option<RoundingModeOrExpr>) {
-        if let Some(RoundingModeOrExpr::Expr(e)) = rm {
-            self.expr(e);
+    /// Unlike the viewer-shaped walkers above, this looks at every child there is.
+    fn child(&mut self, child: Child<'_>) {
+        match child {
+            Child::Expr(e) => self.expr(e),
+            Child::Stmt(_, s) => self.stmt(s),
+            Child::Symbol(_) => {}
         }
     }
 
     fn stmt(&mut self, stmt: &AilStatement) {
-        match &stmt.inner {
-            StmtInner::Assignment { dst, src } | StmtInner::WeakAssignment { dst, src } => {
-                self.expr(dst);
-                self.expr(src);
-            }
-            StmtInner::Store {
-                addr, data, guard, ..
-            } => {
-                self.expr(addr);
-                self.expr(data);
-                if let Some(e) = guard {
-                    self.expr(e);
-                }
-            }
-            StmtInner::Jump { target, .. } => self.target(target),
-            StmtInner::ConditionalJump {
-                condition,
-                true_target,
-                false_target,
-                ..
-            } => {
-                self.expr(condition);
-                for t in [true_target, false_target].into_iter().flatten() {
-                    self.target(t);
-                }
-            }
-            StmtInner::SideEffectStatement {
-                expr,
-                ret_expr,
-                fp_ret_expr,
-            } => {
-                self.expr(expr);
-                for e in [ret_expr, fp_ret_expr].into_iter().flatten() {
-                    self.expr(e);
-                }
-            }
-            StmtInner::Return { ret_exprs } => {
-                for e in ret_exprs {
-                    self.expr(e);
-                }
-            }
-            StmtInner::CAS {
-                addr,
-                data_lo,
-                data_hi,
-                expd_lo,
-                expd_hi,
-                old_lo,
-                old_hi,
-                ..
-            } => {
-                for e in [addr, data_lo, expd_lo, old_lo] {
-                    self.expr(e);
-                }
-                for e in [data_hi, expd_hi, old_hi].into_iter().flatten() {
-                    self.expr(e);
-                }
-            }
-            StmtInner::DirtyStatement { dirty } => {
-                self.dirty_or_reinterpret = true;
-                self.expr(dirty);
-            }
-            StmtInner::IncompleteSwitchCaseHeadStatement {
-                switch_variable, ..
-            } => self.expr(switch_variable),
-            StmtInner::Label { .. } | StmtInner::NoOp => {}
+        if matches!(stmt.inner, StmtInner::DirtyStatement { .. }) {
+            self.dirty_or_reinterpret = true;
         }
+        stmt.for_each_child(|_, child| self.child(child));
     }
 
     fn expr(&mut self, e: &AilExpression) {
         self.fp |= fp_flags(e);
         match &e.inner {
-            ExprInner::Const { .. }
-            | ExprInner::Tmp { .. }
-            | ExprInner::Register { .. }
-            | ExprInner::StringLiteral { .. }
-            | ExprInner::BasePointerOffset { .. }
-            | ExprInner::StackBaseOffset { .. }
-            | ExprInner::Macro { .. } => {}
-            ExprInner::ComboRegister { registers } => {
-                for r in registers {
-                    self.expr(r);
-                }
+            ExprInner::Reinterpret { .. } | ExprInner::DirtyExpression(..) => {
+                self.dirty_or_reinterpret = true
             }
-            ExprInner::Phi { src_and_vvars } => {
-                for entry in src_and_vvars {
-                    if let Some(v) = &entry.vvar {
-                        self.expr(v);
-                    }
-                }
-            }
-            ExprInner::VirtualVariable { reg_vvars, .. } => {
-                for v in reg_vvars.iter().flatten() {
-                    self.expr(v);
-                }
-            }
-            ExprInner::UnaryOp { operand, .. } => self.expr(operand),
-            ExprInner::Convert {
-                operand,
-                rounding_mode,
-                ..
-            } => {
-                self.expr(operand);
-                self.rounding_mode(rounding_mode);
-            }
-            ExprInner::Reinterpret { operand, .. } => {
-                self.dirty_or_reinterpret = true;
-                self.expr(operand);
-            }
-            ExprInner::BinaryOp {
-                operands,
-                rounding_mode,
-                ..
-            } => {
-                self.expr(&operands[0]);
-                self.expr(&operands[1]);
-                self.rounding_mode(rounding_mode);
-            }
-            ExprInner::Load {
-                addr, guard, alt, ..
-            } => {
-                self.expr(addr);
-                for x in [guard, alt].into_iter().flatten() {
-                    self.expr(x);
-                }
-            }
-            ExprInner::Call {
-                target,
-                args,
-                arg_vvars,
-            } => {
-                self.target(target);
-                for a in [args, arg_vvars].into_iter().flatten().flatten() {
-                    self.expr(a);
-                }
-            }
-            ExprInner::DirtyExpression(d) => {
-                self.dirty_or_reinterpret = true;
-                for o in &d.operands {
-                    self.expr(o);
-                }
-                for x in [&d.guard, &d.maddr].into_iter().flatten() {
-                    self.expr(x);
-                }
-            }
-            ExprInner::VEXCCallExpression { operands, .. } => {
-                self.ccall = true;
-                for o in operands {
-                    self.expr(o);
-                }
-            }
-            ExprInner::MultiStatementExpression { stmts, expr } => {
-                for s in stmts {
-                    self.stmt(s);
-                }
-                self.expr(expr);
-            }
-            ExprInner::Struct(s) => {
-                for f in s.fields.values() {
-                    self.expr(f);
-                }
-            }
-            ExprInner::RustEnum { fields, .. } => {
-                for f in fields {
-                    self.expr(f);
-                }
-            }
-            ExprInner::Array { elements } => {
-                for f in elements {
-                    self.expr(f);
-                }
-            }
-            ExprInner::Let { defs, src } => {
-                for s in defs {
-                    self.stmt(s);
-                }
-                self.expr(src);
-            }
-            ExprInner::FunctionLikeMacro { args, .. } => {
-                for a in args.iter().flatten() {
-                    self.expr(a);
-                }
-            }
-            ExprInner::ITE {
-                cond,
-                iftrue,
-                iffalse,
-            } => {
-                self.expr(cond);
-                self.expr(iftrue);
-                self.expr(iffalse);
-            }
-            ExprInner::Extract { base, offset, .. } => {
-                self.expr(base);
-                self.expr(offset);
-            }
-            ExprInner::Insert {
-                base,
-                offset,
-                value,
-                ..
-            } => {
-                self.expr(base);
-                self.expr(offset);
-                self.expr(value);
-            }
-            ExprInner::IRegister { reg_offset, .. } => self.expr(reg_offset),
+            ExprInner::VEXCCallExpression { .. } => self.ccall = true,
+            _ => {}
         }
+        e.for_each_child(|_, child| self.child(child));
     }
 }
 

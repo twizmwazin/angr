@@ -12,6 +12,7 @@
 pub mod ail_expr;
 pub mod ail_stmt;
 pub mod block;
+pub mod children;
 pub mod const_value;
 pub mod convert_vex;
 pub mod enums;
