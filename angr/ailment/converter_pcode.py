@@ -428,7 +428,7 @@ class PCodeIRSBConverter(Converter):
             self._manager.next_atom(),
             self._current_op.inputs[0].size * 8,
             out.size * 8,
-            False,
+            True,
             self._get_value(self._current_op.inputs[0]),
         )
         stmt = self._set_value(out, inp)
