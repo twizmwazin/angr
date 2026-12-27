@@ -951,8 +951,10 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
         }
         let mut operands = vec![self.convert_expr(a1)?, self.convert_expr(a2)?];
 
-        // Add + negative Const -> Sub
-        if op_name.as_deref() == Some("Add") {
+        // Add + negative Const -> Sub. Scalar integer adds only: the two's-complement negation of a whole vector
+        // constant is not its lane-wise negation (Add32x4(t, all-ones) decrements every lane, SubV(t, 1) only the
+        // lowest), and a float constant is not negated by it at all.
+        if op_name.as_deref() == Some("Add") && simop.vector_count.is_none() && !simop.float {
             let negated = match &operands[1].inner {
                 ExprInner::Const { value } if value.sign_bit(operands[1].bits) => {
                     Some(value.negated(operands[1].bits))

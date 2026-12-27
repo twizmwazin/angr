@@ -84,6 +84,29 @@ class TestIrsb(unittest.TestCase):
         assert store.addr.value == 0x5678
         assert store.size == 1
 
+    def test_add_of_negative_const_becomes_sub_for_scalars_only(self):
+        """``Add(x, negative const)`` is rewritten to ``Sub(x, -const)``. That is only sound for a scalar integer add:
+        negating a whole vector constant is not its lane-wise negation, so ``Add32x4(x, all-ones)``, which decrements
+        every lane, must not become ``SubV(x, 1)``, which decrements the lowest lane alone."""
+        arch = archinfo.arch_from_id("AMD64")
+        # add rax, -8; pcmpeqd xmm1, xmm1; paddd xmm0, xmm1; ret
+        code = bytes.fromhex("4883c0f8660f76c9660ffec1c3")
+        block = VEXIRSBConverter.convert_from_lift(arch, 0x1000, code, ailment.Manager(), opt_level=1)
+        binops = [
+            stmt.src
+            for stmt in block.statements
+            if isinstance(stmt, ailment.Stmt.Assignment) and isinstance(stmt.src, ailment.Expr.BinaryOp)
+        ]
+
+        scalar = [op for op in binops if op.vector_count is None and isinstance(op.operands[1], ailment.Expr.Const)]
+        assert (BinaryOpKind.Sub, 8) in [(op.op, op.operands[1].value) for op in scalar]
+
+        (vector,) = [op for op in binops if op.vector_count is not None]
+        assert vector.op == BinaryOpKind.AddV
+        assert (vector.vector_count, vector.vector_size) == (4, 32)
+        assert isinstance(vector.operands[1], ailment.Expr.Const)
+        assert vector.operands[1].value == (1 << 128) - 1
+
     def test_lift_path_matches_python_path(self):
         """The direct libVEX-lift fast path must produce the same AIL block as
         converting a cached pyvex Python IRSB."""
