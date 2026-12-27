@@ -4,7 +4,10 @@ import gc
 import weakref
 from collections import OrderedDict
 
-from angr.ailment import AILBlockRewriter, AILBlockViewer, AILBlockWalker, Block
+import archinfo
+
+import angr
+from angr.ailment import AILBlockRewriter, AILBlockViewer, AILBlockWalker, Block, IRSBConverter
 from angr.ailment.expression import (
     Array,
     BinaryOp,
@@ -203,3 +206,51 @@ def test_block_walker_with_overrides_is_freed_without_gc():
     finally:
         if gc_enabled:
             gc.enable()
+
+
+class RecordingViewer(AILBlockViewer):
+    """Record the kinds of the visited expressions and statements."""
+
+    def __init__(self):
+        super().__init__()
+        self.seen = []
+
+    def _handle_expr(self, expr_idx, expr, stmt_idx, stmt, block):
+        self.seen.append(expr.kind.name)
+        return super()._handle_expr(expr_idx, expr, stmt_idx, stmt, block)
+
+    def _handle_stmt(self, stmt_idx, stmt, block):
+        self.seen.append(stmt.kind.name)
+        return super()._handle_stmt(stmt_idx, stmt, block)
+
+
+def test_block_viewer_and_walker_visit_the_same_nodes():
+    """The viewer and the walker share one traversal per node kind, so they must reach exactly the same nodes."""
+    arch = archinfo.arch_from_id("AMD64")
+    # a function prologue, a few moves, a memory compare, a conditional branch, a call and a return
+    code = bytes.fromhex("554889e54883ec10897dfc8b45fc83c0013b45f87f07e8000000004898c9c3")
+    proj = angr.load_shellcode(code, arch, 0x1000, 0x1000)
+    cfg = proj.analyses.CFGFast(normalize=True)
+    manager = Manager()
+    blocks = [
+        IRSBConverter.convert(proj.factory.block(node.addr, size=node.size).vex, manager)
+        for node in cfg.model.nodes()
+        if node.size
+    ]
+    assert len(blocks) >= 3
+
+    seen_kinds = set()
+    for block in blocks:
+        viewer = RecordingViewer()
+        viewer.walk(block)
+        walked = RecordingWalker().walk(block)
+        # the viewer records a node before its children and the walker after them
+        assert sorted(viewer.seen) == sorted(walked)
+        seen_kinds.update(walked)
+    assert {"Assignment", "Store", "ConditionalJump", "Call", "Return", "Load", "BinaryOp", "Convert"} <= seen_kinds
+
+
+def test_block_viewer_handles_every_kind_the_walker_handles():
+    # pylint:disable=protected-access
+    assert set(AILBlockViewer._default_expr_funcs_by_kind) == set(AILBlockWalker._default_expr_funcs_by_kind)
+    assert set(AILBlockViewer._default_stmt_funcs_by_kind) == set(AILBlockWalker._default_stmt_funcs_by_kind)

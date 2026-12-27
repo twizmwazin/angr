@@ -178,6 +178,221 @@ for _marker in _STMT_MARKERS:
 del _marker, _kind_attr
 
 
+#
+# Child traversal
+#
+# One function per node type that has children: it hands each child to the walker and returns nothing. `AILBlockWalker`
+# wraps each one so that the node itself is passed to `_top` / `_stmt_top` afterwards; `AILBlockViewer`, which builds
+# no value, uses them as its handlers as they are.
+#
+
+
+def _walk_Assignment(self, stmt_idx: int, stmt: Assignment | WeakAssignment, block: Block | None) -> None:
+    self._handle_expr(0, stmt.dst, stmt_idx, stmt, block)
+    self._handle_expr(1, stmt.src, stmt_idx, stmt, block)
+
+
+def _walk_CAS(self, stmt_idx: int, stmt: CAS, block: Block | None) -> None:
+    self._handle_expr(0, stmt.addr, stmt_idx, stmt, block)
+    self._handle_expr(1, stmt.data_lo, stmt_idx, stmt, block)
+    if stmt.data_hi is not None:
+        self._handle_expr(2, stmt.data_hi, stmt_idx, stmt, block)
+    self._handle_expr(3, stmt.expd_lo, stmt_idx, stmt, block)
+    if stmt.expd_hi is not None:
+        self._handle_expr(4, stmt.expd_hi, stmt_idx, stmt, block)
+    self._handle_expr(5, stmt.old_lo, stmt_idx, stmt, block)
+    if stmt.old_hi is not None:
+        self._handle_expr(6, stmt.old_hi, stmt_idx, stmt, block)
+
+
+def _walk_SideEffectStatement(self, stmt_idx: int, stmt: SideEffectStatement, block: Block | None) -> None:
+    self._handle_expr(0, stmt.expr, stmt_idx, stmt, block)
+
+
+def _walk_Store(self, stmt_idx: int, stmt: Store, block: Block | None) -> None:
+    self._handle_expr(0, stmt.addr, stmt_idx, stmt, block)
+    self._handle_expr(1, stmt.data, stmt_idx, stmt, block)
+    if stmt.guard is not None:
+        self._handle_expr(2, stmt.guard, stmt_idx, stmt, block)
+
+
+def _walk_Jump(self, stmt_idx: int, stmt: Jump, block: Block | None) -> None:
+    self._handle_expr(0, stmt.target, stmt_idx, stmt, block)
+
+
+def _walk_ConditionalJump(self, stmt_idx: int, stmt: ConditionalJump, block: Block | None) -> None:
+    self._handle_expr(0, stmt.condition, stmt_idx, stmt, block)
+    if stmt.true_target is not None:
+        self._handle_expr(1, stmt.true_target, stmt_idx, stmt, block)
+    if stmt.false_target is not None:
+        self._handle_expr(2, stmt.false_target, stmt_idx, stmt, block)
+
+
+def _walk_Return(self, stmt_idx: int, stmt: Return, block: Block | None) -> None:
+    if stmt.ret_exprs:
+        for i, ret_expr in enumerate(stmt.ret_exprs):
+            self._handle_expr(i, ret_expr, stmt_idx, stmt, block)
+
+
+def _walk_DirtyStatement(self, stmt_idx: int, stmt: DirtyStatement, block: Block | None) -> None:
+    self._handle_expr(0, stmt.dirty, stmt_idx, stmt, block)
+
+
+def _walk_IncompleteSwitchCaseHeadStatement(
+    self, stmt_idx: int, stmt: IncompleteSwitchCaseHeadStatement, block: Block | None
+) -> None:
+    self._handle_expr(0, stmt.switch_variable, stmt_idx, stmt, block)
+
+
+def _walk_Load(self, expr_idx: int, expr: Load, stmt_idx: int, stmt: Statement | None, block: Block | None) -> None:
+    self._handle_expr(0, expr.addr, stmt_idx, stmt, block)
+
+
+def _walk_Call(self, expr_idx: int, expr: Call, stmt_idx: int, stmt: Statement | None, block: Block | None) -> None:
+    if not isinstance(expr.target, str):
+        self._handle_expr(-1, expr.target, stmt_idx, stmt, block)
+    if expr.args:
+        for i, arg in enumerate(expr.args):
+            self._handle_expr(i, arg, stmt_idx, stmt, block)
+
+
+def _walk_BinaryOp(
+    self, expr_idx: int, expr: BinaryOp, stmt_idx: int, stmt: Statement | None, block: Block | None
+) -> None:
+    ops = expr.operands
+    self._handle_expr(0, ops[0], stmt_idx, stmt, block)
+    self._handle_expr(1, ops[1], stmt_idx, stmt, block)
+
+
+def _walk_UnaryOp(
+    self, expr_idx: int, expr: UnaryOp, stmt_idx: int, stmt: Statement | None, block: Block | None
+) -> None:
+    self._handle_expr(0, expr.operand, stmt_idx, stmt, block)
+
+
+def _walk_Convert(
+    self, expr_idx: int, expr: Convert | Reinterpret, stmt_idx: int, stmt: Statement | None, block: Block | None
+) -> None:
+    self._handle_expr(expr_idx, expr.operand, stmt_idx, stmt, block)
+
+
+def _walk_ITE(self, expr_idx: int, expr: ITE, stmt_idx: int, stmt: Statement | None, block: Block | None) -> None:
+    self._handle_expr(0, expr.cond, stmt_idx, stmt, block)
+    self._handle_expr(1, expr.iftrue, stmt_idx, stmt, block)
+    self._handle_expr(2, expr.iffalse, stmt_idx, stmt, block)
+
+
+def _walk_IRegister(
+    self, expr_idx: int, expr: IRegister, stmt_idx: int, stmt: Statement | None, block: Block | None
+) -> None:
+    self._handle_expr(0, expr.reg_offset, stmt_idx, stmt, block)
+
+
+def _walk_ComboRegister(
+    self, expr_idx: int, expr: ComboRegister, stmt_idx: int, stmt: Statement | None, block: Block | None
+) -> None:
+    for idx, reg in enumerate(expr.registers):
+        self._handle_expr(idx, reg, stmt_idx, stmt, block)
+
+
+def _walk_Phi(self, expr_idx: int, expr: Phi, stmt_idx: int, stmt: Statement | None, block: Block | None) -> None:
+    for idx, (_, vvar) in enumerate(expr.src_and_vvars):
+        if vvar is not None:
+            self._handle_expr(idx, vvar, stmt_idx, stmt, block)
+
+
+def _walk_MultiStatementExpression(
+    self, expr_idx, expr: MultiStatementExpression, stmt_idx: int, stmt: Statement | None, block: Block | None
+) -> None:
+    for idx, stmt_ in enumerate(expr.stmts):
+        self._handle_stmt(idx, stmt_, None)
+    self._handle_expr(0, expr.expr, stmt_idx, stmt, block)
+
+
+def _walk_DirtyExpression(
+    self, expr_idx: int, expr: DirtyExpression, stmt_idx: int, stmt: Statement | None, block: Block | None
+) -> None:
+    ops = expr.operands
+    for idx, operand in enumerate(ops):
+        self._handle_expr(idx, operand, stmt_idx, stmt, block)
+    guard = expr.guard
+    if guard is not None:
+        self._handle_expr(len(ops) + 1, guard, stmt_idx, stmt, block)
+
+
+def _walk_VEXCCallExpression(
+    self, expr_idx: int, expr: VEXCCallExpression, stmt_idx: int, stmt: Statement | None, block: Block | None
+) -> None:
+    for idx, operand in enumerate(expr.operands):
+        self._handle_expr(idx, operand, stmt_idx, stmt, block)
+
+
+def _walk_Extract(
+    self, expr_idx: int, expr: Extract, stmt_idx: int, stmt: Statement | None, block: Block | None
+) -> None:
+    self._handle_expr(0, expr.base, stmt_idx, stmt, block)
+    self._handle_expr(1, expr.offset, stmt_idx, stmt, block)
+
+
+def _walk_Insert(self, expr_idx: int, expr: Insert, stmt_idx: int, stmt: Statement | None, block: Block | None) -> None:
+    self._handle_expr(0, expr.base, stmt_idx, stmt, block)
+    self._handle_expr(1, expr.offset, stmt_idx, stmt, block)
+    self._handle_expr(2, expr.value, stmt_idx, stmt, block)
+
+
+def _walk_RustEnum(
+    self, expr_idx: int, expr: RustEnum, stmt_idx: int, stmt: Statement | None, block: Block | None
+) -> None:
+    for idx, field in enumerate(expr.fields):
+        self._handle_expr(idx, field, stmt_idx, stmt, block)
+
+
+def _walk_Struct(self, expr_idx: int, expr: Struct, stmt_idx: int, stmt: Statement | None, block: Block | None) -> None:
+    for idx, field in enumerate(expr.fields.values()):
+        self._handle_expr(idx, field, stmt_idx, stmt, block)
+
+
+def _walk_Array(self, expr_idx: int, expr: Array, stmt_idx: int, stmt: Statement | None, block: Block | None) -> None:
+    for idx, ele in enumerate(expr.elements):
+        self._handle_expr(idx, ele, stmt_idx, stmt, block)
+
+
+def _walk_FunctionLikeMacro(
+    self, expr_idx: int, expr: FunctionLikeMacro, stmt_idx: int, stmt: Statement | None, block: Block | None
+) -> None:
+    if expr.args:
+        for i, arg in enumerate(expr.args):
+            self._handle_expr(i, arg, stmt_idx, stmt, block)
+
+
+def _walk_leaf(self, expr_idx: int, expr: Expression, stmt_idx: int, stmt: Statement | None, block: Block | None):
+    return None
+
+
+def _then_stmt_top(walk):
+    """The statement handler that walks the children of a statement, then builds its value with `_stmt_top`."""
+
+    def handler(self, stmt_idx: int, stmt, block: Block | None):
+        walk(self, stmt_idx, stmt, block)
+        return self._stmt_top(stmt_idx, stmt, block)
+
+    return handler
+
+
+def _then_top(walk):
+    """The expression handler that walks the children of an expression, then builds its value with `_top`."""
+
+    def handler(self, expr_idx: int, expr, stmt_idx: int, stmt: Statement | None, block: Block | None):
+        walk(self, expr_idx, expr, stmt_idx, stmt, block)
+        return self._top(expr_idx, expr, stmt_idx, stmt, block)
+
+    return handler
+
+
+def _leaf_top(self, expr_idx: int, expr: Expression, stmt_idx: int, stmt: Statement | None, block: Block | None):
+    return self._top(expr_idx, expr, stmt_idx, stmt, block)
+
+
 class AILBlockWalker[ExprType, StmtType, BlockType]:
     """
     Walks all statements and expressions of an AIL node and construct arbitrary values based on them.
@@ -343,232 +558,45 @@ class AILBlockWalker[ExprType, StmtType, BlockType]:
         raise NotImplementedError
 
     #
-    # Default handlers
+    # Default handlers: walk the children, then build the value of the node
     #
 
-    def _handle_Assignment(self, stmt_idx: int, stmt: Assignment, block: Block | None) -> StmtType:
-        self._handle_expr(0, stmt.dst, stmt_idx, stmt, block)
-        self._handle_expr(1, stmt.src, stmt_idx, stmt, block)
-        return self._stmt_top(stmt_idx, stmt, block)
+    _handle_Assignment = _then_stmt_top(_walk_Assignment)
+    _handle_WeakAssignment = _then_stmt_top(_walk_Assignment)
+    _handle_CAS = _then_stmt_top(_walk_CAS)
+    _handle_SideEffectStatement = _then_stmt_top(_walk_SideEffectStatement)
+    _handle_Store = _then_stmt_top(_walk_Store)
+    _handle_Jump = _then_stmt_top(_walk_Jump)
+    _handle_ConditionalJump = _then_stmt_top(_walk_ConditionalJump)
+    _handle_Return = _then_stmt_top(_walk_Return)
+    _handle_DirtyStatement = _then_stmt_top(_walk_DirtyStatement)
+    _handle_IncompleteSwitchCaseHeadStatement = _then_stmt_top(_walk_IncompleteSwitchCaseHeadStatement)
 
-    def _handle_WeakAssignment(self, stmt_idx: int, stmt: WeakAssignment, block: Block | None) -> StmtType:
-        self._handle_expr(0, stmt.dst, stmt_idx, stmt, block)
-        self._handle_expr(1, stmt.src, stmt_idx, stmt, block)
-        return self._stmt_top(stmt_idx, stmt, block)
+    _handle_Load = _then_top(_walk_Load)
+    _handle_Call = _then_top(_walk_Call)
+    _handle_BinaryOp = _then_top(_walk_BinaryOp)
+    _handle_UnaryOp = _then_top(_walk_UnaryOp)
+    _handle_Convert = _then_top(_walk_Convert)
+    _handle_Reinterpret = _then_top(_walk_Convert)
+    _handle_ITE = _then_top(_walk_ITE)
+    _handle_IRegister = _then_top(_walk_IRegister)
+    _handle_ComboRegister = _then_top(_walk_ComboRegister)
+    _handle_Phi = _then_top(_walk_Phi)
+    _handle_MultiStatementExpression = _then_top(_walk_MultiStatementExpression)
+    _handle_DirtyExpression = _then_top(_walk_DirtyExpression)
+    _handle_VEXCCallExpression = _then_top(_walk_VEXCCallExpression)
+    _handle_Extract = _then_top(_walk_Extract)
+    _handle_Insert = _then_top(_walk_Insert)
+    _handle_RustEnum = _then_top(_walk_RustEnum)
+    _handle_Struct = _then_top(_walk_Struct)
+    _handle_Array = _then_top(_walk_Array)
+    _handle_FunctionLikeMacro = _then_top(_walk_FunctionLikeMacro)
 
-    def _handle_CAS(self, stmt_idx: int, stmt: CAS, block: Block | None) -> StmtType:
-        self._handle_expr(0, stmt.addr, stmt_idx, stmt, block)
-        self._handle_expr(1, stmt.data_lo, stmt_idx, stmt, block)
-        if stmt.data_hi is not None:
-            self._handle_expr(2, stmt.data_hi, stmt_idx, stmt, block)
-        self._handle_expr(3, stmt.expd_lo, stmt_idx, stmt, block)
-        if stmt.expd_hi is not None:
-            self._handle_expr(4, stmt.expd_hi, stmt_idx, stmt, block)
-        self._handle_expr(5, stmt.old_lo, stmt_idx, stmt, block)
-        if stmt.old_hi is not None:
-            self._handle_expr(6, stmt.old_hi, stmt_idx, stmt, block)
-        return self._stmt_top(stmt_idx, stmt, block)
-
-    def _handle_SideEffectStatement(self, stmt_idx: int, stmt: SideEffectStatement, block: Block | None) -> StmtType:
-        self._handle_expr(0, stmt.expr, stmt_idx, stmt, block)
-        return self._stmt_top(stmt_idx, stmt, block)
-
-    def _handle_Store(self, stmt_idx: int, stmt: Store, block: Block | None) -> StmtType:
-        self._handle_expr(0, stmt.addr, stmt_idx, stmt, block)
-        self._handle_expr(1, stmt.data, stmt_idx, stmt, block)
-        if stmt.guard is not None:
-            self._handle_expr(2, stmt.guard, stmt_idx, stmt, block)
-        return self._stmt_top(stmt_idx, stmt, block)
-
-    def _handle_Jump(self, stmt_idx: int, stmt: Jump, block: Block | None) -> StmtType:
-        self._handle_expr(0, stmt.target, stmt_idx, stmt, block)
-        return self._stmt_top(stmt_idx, stmt, block)
-
-    def _handle_ConditionalJump(self, stmt_idx: int, stmt: ConditionalJump, block: Block | None) -> StmtType:
-        self._handle_expr(0, stmt.condition, stmt_idx, stmt, block)
-        if stmt.true_target is not None:
-            self._handle_expr(1, stmt.true_target, stmt_idx, stmt, block)
-        if stmt.false_target is not None:
-            self._handle_expr(2, stmt.false_target, stmt_idx, stmt, block)
-        return self._stmt_top(stmt_idx, stmt, block)
-
-    def _handle_Return(self, stmt_idx: int, stmt: Return, block: Block | None) -> StmtType:
-        if stmt.ret_exprs:
-            for i, ret_expr in enumerate(stmt.ret_exprs):
-                self._handle_expr(i, ret_expr, stmt_idx, stmt, block)
-        return self._stmt_top(stmt_idx, stmt, block)
-
-    def _handle_DirtyStatement(self, stmt_idx: int, stmt: DirtyStatement, block: Block | None) -> StmtType:
-        self._handle_expr(0, stmt.dirty, stmt_idx, stmt, block)
-        return self._stmt_top(stmt_idx, stmt, block)
-
-    def _handle_IncompleteSwitchCaseHeadStatement(
-        self, stmt_idx: int, stmt: IncompleteSwitchCaseHeadStatement, block: Block | None
-    ) -> StmtType:
-        self._handle_expr(0, stmt.switch_variable, stmt_idx, stmt, block)
-        return self._stmt_top(stmt_idx, stmt, block)
-
-    def _handle_Load(
-        self, expr_idx: int, expr: Load, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ) -> ExprType:
-        self._handle_expr(0, expr.addr, stmt_idx, stmt, block)
-        return self._top(expr_idx, expr, stmt_idx, stmt, block)
-
-    def _handle_Call(
-        self, expr_idx: int, expr: Call, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ) -> ExprType:
-        if not isinstance(expr.target, str):
-            self._handle_expr(-1, expr.target, stmt_idx, stmt, block)
-        if expr.args:
-            for i, arg in enumerate(expr.args):
-                self._handle_expr(i, arg, stmt_idx, stmt, block)
-        return self._top(expr_idx, expr, stmt_idx, stmt, block)
-
-    def _handle_BinaryOp(
-        self, expr_idx: int, expr: BinaryOp, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ) -> ExprType:
-        ops = expr.operands
-        self._handle_expr(0, ops[0], stmt_idx, stmt, block)
-        self._handle_expr(1, ops[1], stmt_idx, stmt, block)
-        return self._top(expr_idx, expr, stmt_idx, stmt, block)
-
-    def _handle_UnaryOp(
-        self, expr_idx: int, expr: UnaryOp, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ) -> ExprType:
-        self._handle_expr(0, expr.operand, stmt_idx, stmt, block)
-        return self._top(expr_idx, expr, stmt_idx, stmt, block)
-
-    def _handle_Convert(
-        self, expr_idx: int, expr: Convert, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ) -> ExprType:
-        self._handle_expr(expr_idx, expr.operand, stmt_idx, stmt, block)
-        return self._top(expr_idx, expr, stmt_idx, stmt, block)
-
-    def _handle_Reinterpret(
-        self, expr_idx: int, expr: Reinterpret, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ) -> ExprType:
-        self._handle_expr(expr_idx, expr.operand, stmt_idx, stmt, block)
-        return self._top(expr_idx, expr, stmt_idx, stmt, block)
-
-    def _handle_ITE(
-        self, expr_idx: int, expr: ITE, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ) -> ExprType:
-        self._handle_expr(0, expr.cond, stmt_idx, stmt, block)
-        self._handle_expr(1, expr.iftrue, stmt_idx, stmt, block)
-        self._handle_expr(2, expr.iffalse, stmt_idx, stmt, block)
-        return self._top(expr_idx, expr, stmt_idx, stmt, block)
-
-    def _handle_Tmp(
-        self, expr_idx: int, expr: Tmp, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ) -> ExprType:
-        return self._top(expr_idx, expr, stmt_idx, stmt, block)
-
-    def _handle_Register(
-        self, expr_idx: int, expr: Register, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ) -> ExprType:
-        return self._top(expr_idx, expr, stmt_idx, stmt, block)
-
-    def _handle_IRegister(
-        self, expr_idx: int, expr: IRegister, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ) -> ExprType:
-        self._handle_expr(0, expr.reg_offset, stmt_idx, stmt, block)
-        return self._top(expr_idx, expr, stmt_idx, stmt, block)
-
-    def _handle_Const(
-        self, expr_idx: int, expr: Const, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ) -> ExprType:
-        return self._top(expr_idx, expr, stmt_idx, stmt, block)
-
-    def _handle_VirtualVariable(
-        self, expr_idx: int, expr: VirtualVariable, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ) -> ExprType:
-        return self._top(expr_idx, expr, stmt_idx, stmt, block)
-
-    def _handle_Phi(
-        self, expr_idx: int, expr: Phi, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ) -> ExprType:
-        for idx, (_, vvar) in enumerate(expr.src_and_vvars):
-            if vvar is not None:
-                self._handle_expr(idx, vvar, stmt_idx, stmt, block)
-        return self._top(expr_idx, expr, stmt_idx, stmt, block)
-
-    def _handle_MultiStatementExpression(
-        self, expr_idx, expr: MultiStatementExpression, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ) -> ExprType:
-        for idx, stmt_ in enumerate(expr.stmts):
-            self._handle_stmt(idx, stmt_, None)
-        self._handle_expr(0, expr.expr, stmt_idx, stmt, block)
-        return self._top(expr_idx, expr, stmt_idx, stmt, block)
-
-    def _handle_DirtyExpression(
-        self, expr_idx: int, expr: DirtyExpression, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ) -> ExprType:
-        ops = expr.operands
-        for idx, operand in enumerate(ops):
-            self._handle_expr(idx, operand, stmt_idx, stmt, block)
-        guard = expr.guard
-        if guard is not None:
-            self._handle_expr(len(ops) + 1, guard, stmt_idx, stmt, block)
-        return self._top(expr_idx, expr, stmt_idx, stmt, block)
-
-    def _handle_VEXCCallExpression(
-        self, expr_idx: int, expr: VEXCCallExpression, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ) -> ExprType:
-        for idx, operand in enumerate(expr.operands):
-            self._handle_expr(idx, operand, stmt_idx, stmt, block)
-        return self._top(expr_idx, expr, stmt_idx, stmt, block)
-
-    def _handle_Extract(
-        self, expr_idx: int, expr: Extract, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ) -> ExprType:
-        self._handle_expr(0, expr.base, stmt_idx, stmt, block)
-        self._handle_expr(1, expr.offset, stmt_idx, stmt, block)
-        return self._top(expr_idx, expr, stmt_idx, stmt, block)
-
-    def _handle_Insert(
-        self, expr_idx: int, expr: Insert, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ) -> ExprType:
-        self._handle_expr(0, expr.base, stmt_idx, stmt, block)
-        self._handle_expr(1, expr.offset, stmt_idx, stmt, block)
-        self._handle_expr(2, expr.value, stmt_idx, stmt, block)
-        return self._top(expr_idx, expr, stmt_idx, stmt, block)
-
-    def _handle_RustEnum(
-        self, expr_idx: int, expr: RustEnum, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ):
-        for idx, field in enumerate(expr.fields):
-            self._handle_expr(idx, field, stmt_idx, stmt, block)
-        return self._top(expr_idx, expr, stmt_idx, stmt, block)
-
-    def _handle_Struct(self, expr_idx: int, expr: Struct, stmt_idx: int, stmt: Statement | None, block: Block | None):
-        for idx, field in enumerate(expr.fields.values()):
-            self._handle_expr(idx, field, stmt_idx, stmt, block)
-        return self._top(expr_idx, expr, stmt_idx, stmt, block)
-
-    def _handle_Array(self, expr_idx: int, expr: Array, stmt_idx: int, stmt: Statement | None, block: Block | None):
-        for idx, ele in enumerate(expr.elements):
-            self._handle_expr(idx, ele, stmt_idx, stmt, block)
-        return self._top(expr_idx, expr, stmt_idx, stmt, block)
-
-    def _handle_FunctionLikeMacro(
-        self, expr_idx: int, expr: FunctionLikeMacro, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ):
-        if expr.args:
-            for i, arg in enumerate(expr.args):
-                self._handle_expr(i, arg, stmt_idx, stmt, block)
-        return self._top(expr_idx, expr, stmt_idx, stmt, block)
-
-    def _handle_StringLiteral(
-        self, expr_idx: int, expr: StringLiteral, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ):
-        return self._top(expr_idx, expr, stmt_idx, stmt, block)
-
-    def _handle_ComboRegister(
-        self, expr_idx: int, expr: ComboRegister, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ):
-        for idx, reg in enumerate(expr.registers):
-            self._handle_expr(idx, reg, stmt_idx, stmt, block)
-        return self._top(expr_idx, expr, stmt_idx, stmt, block)
+    _handle_Tmp = _leaf_top
+    _handle_Register = _leaf_top
+    _handle_Const = _leaf_top
+    _handle_VirtualVariable = _leaf_top
+    _handle_StringLiteral = _leaf_top
 
 
 # __init_subclass__ only runs for subclasses; build the base class's default handler tables explicitly.
@@ -589,182 +617,44 @@ class AILBlockViewer(AILBlockWalker[None, None, None]):
     def _handle_block_end(self, stmt_results: list[None], block: Block):
         return None
 
-    # Duplicate all handlers for performance...
+    # There is no value to build, so the handlers are the bare child walks: no `_top` / `_stmt_top` call per node.
 
-    def _handle_Assignment(self, stmt_idx: int, stmt: Assignment, block: Block | None):
-        self._handle_expr(0, stmt.dst, stmt_idx, stmt, block)
-        self._handle_expr(1, stmt.src, stmt_idx, stmt, block)
+    _handle_Assignment = _walk_Assignment
+    _handle_WeakAssignment = _walk_Assignment
+    _handle_CAS = _walk_CAS
+    _handle_SideEffectStatement = _walk_SideEffectStatement
+    _handle_Store = _walk_Store
+    _handle_Jump = _walk_Jump
+    _handle_ConditionalJump = _walk_ConditionalJump
+    _handle_Return = _walk_Return
+    _handle_DirtyStatement = _walk_DirtyStatement
+    _handle_IncompleteSwitchCaseHeadStatement = _walk_IncompleteSwitchCaseHeadStatement
 
-    def _handle_WeakAssignment(self, stmt_idx: int, stmt: WeakAssignment, block: Block | None):
-        self._handle_expr(0, stmt.dst, stmt_idx, stmt, block)
-        self._handle_expr(1, stmt.src, stmt_idx, stmt, block)
+    _handle_Load = _walk_Load
+    _handle_Call = _walk_Call
+    _handle_BinaryOp = _walk_BinaryOp
+    _handle_UnaryOp = _walk_UnaryOp
+    _handle_Convert = _walk_Convert
+    _handle_Reinterpret = _walk_Convert
+    _handle_ITE = _walk_ITE
+    _handle_IRegister = _walk_IRegister
+    _handle_ComboRegister = _walk_ComboRegister
+    _handle_Phi = _walk_Phi
+    _handle_MultiStatementExpression = _walk_MultiStatementExpression
+    _handle_DirtyExpression = _walk_DirtyExpression
+    _handle_VEXCCallExpression = _walk_VEXCCallExpression
+    _handle_Extract = _walk_Extract
+    _handle_Insert = _walk_Insert
+    _handle_RustEnum = _walk_RustEnum
+    _handle_Struct = _walk_Struct
+    _handle_Array = _walk_Array
+    _handle_FunctionLikeMacro = _walk_FunctionLikeMacro
 
-    def _handle_CAS(self, stmt_idx: int, stmt: CAS, block: Block | None):
-        self._handle_expr(0, stmt.addr, stmt_idx, stmt, block)
-        self._handle_expr(1, stmt.data_lo, stmt_idx, stmt, block)
-        if stmt.data_hi is not None:
-            self._handle_expr(2, stmt.data_hi, stmt_idx, stmt, block)
-        self._handle_expr(3, stmt.expd_lo, stmt_idx, stmt, block)
-        if stmt.expd_hi is not None:
-            self._handle_expr(4, stmt.expd_hi, stmt_idx, stmt, block)
-        self._handle_expr(5, stmt.old_lo, stmt_idx, stmt, block)
-        if stmt.old_hi is not None:
-            self._handle_expr(6, stmt.old_hi, stmt_idx, stmt, block)
-
-    def _handle_SideEffectStatement(self, stmt_idx: int, stmt: SideEffectStatement, block: Block | None):
-        self._handle_expr(0, stmt.expr, stmt_idx, stmt, block)
-
-    def _handle_Store(self, stmt_idx: int, stmt: Store, block: Block | None):
-        self._handle_expr(0, stmt.addr, stmt_idx, stmt, block)
-        self._handle_expr(1, stmt.data, stmt_idx, stmt, block)
-        if stmt.guard is not None:
-            self._handle_expr(2, stmt.guard, stmt_idx, stmt, block)
-
-    def _handle_Jump(self, stmt_idx: int, stmt: Jump, block: Block | None):
-        self._handle_expr(0, stmt.target, stmt_idx, stmt, block)
-
-    def _handle_ConditionalJump(self, stmt_idx: int, stmt: ConditionalJump, block: Block | None):
-        self._handle_expr(0, stmt.condition, stmt_idx, stmt, block)
-        if stmt.true_target is not None:
-            self._handle_expr(1, stmt.true_target, stmt_idx, stmt, block)
-        if stmt.false_target is not None:
-            self._handle_expr(2, stmt.false_target, stmt_idx, stmt, block)
-
-    def _handle_Return(self, stmt_idx: int, stmt: Return, block: Block | None):
-        if stmt.ret_exprs:
-            for i, ret_expr in enumerate(stmt.ret_exprs):
-                self._handle_expr(i, ret_expr, stmt_idx, stmt, block)
-
-    def _handle_DirtyStatement(self, stmt_idx: int, stmt: DirtyStatement, block: Block | None):
-        self._handle_expr(0, stmt.dirty, stmt_idx, stmt, block)
-
-    def _handle_IncompleteSwitchCaseHeadStatement(
-        self, stmt_idx: int, stmt: IncompleteSwitchCaseHeadStatement, block: Block | None
-    ):
-        self._handle_expr(0, stmt.switch_variable, stmt_idx, stmt, block)
-
-    def _handle_Load(self, expr_idx: int, expr: Load, stmt_idx: int, stmt: Statement | None, block: Block | None):
-        self._handle_expr(0, expr.addr, stmt_idx, stmt, block)
-
-    def _handle_Call(self, expr_idx: int, expr: Call, stmt_idx: int, stmt: Statement | None, block: Block | None):
-        if not isinstance(expr.target, str):
-            self._handle_expr(-1, expr.target, stmt_idx, stmt, block)
-        if expr.args:
-            for i, arg in enumerate(expr.args):
-                self._handle_expr(i, arg, stmt_idx, stmt, block)
-
-    def _handle_BinaryOp(
-        self, expr_idx: int, expr: BinaryOp, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ):
-        ops = expr.operands
-        self._handle_expr(0, ops[0], stmt_idx, stmt, block)
-        self._handle_expr(1, ops[1], stmt_idx, stmt, block)
-
-    def _handle_UnaryOp(self, expr_idx: int, expr: UnaryOp, stmt_idx: int, stmt: Statement | None, block: Block | None):
-        self._handle_expr(0, expr.operand, stmt_idx, stmt, block)
-
-    def _handle_Convert(self, expr_idx: int, expr: Convert, stmt_idx: int, stmt: Statement | None, block: Block | None):
-        self._handle_expr(expr_idx, expr.operand, stmt_idx, stmt, block)
-
-    def _handle_Reinterpret(
-        self, expr_idx: int, expr: Reinterpret, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ):
-        self._handle_expr(expr_idx, expr.operand, stmt_idx, stmt, block)
-
-    def _handle_ITE(self, expr_idx: int, expr: ITE, stmt_idx: int, stmt: Statement | None, block: Block | None):
-        self._handle_expr(0, expr.cond, stmt_idx, stmt, block)
-        self._handle_expr(1, expr.iftrue, stmt_idx, stmt, block)
-        self._handle_expr(2, expr.iffalse, stmt_idx, stmt, block)
-
-    def _handle_Tmp(self, expr_idx: int, expr: Tmp, stmt_idx: int, stmt: Statement | None, block: Block | None):
-        return None
-
-    def _handle_Register(
-        self, expr_idx: int, expr: Register, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ):
-        return None
-
-    def _handle_IRegister(
-        self, expr_idx: int, expr: IRegister, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ):
-        self._handle_expr(0, expr.reg_offset, stmt_idx, stmt, block)
-
-    def _handle_ComboRegister(
-        self, expr_idx: int, expr: ComboRegister, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ):
-        for idx, reg in enumerate(expr.registers):
-            self._handle_expr(idx, reg, stmt_idx, stmt, block)
-
-    def _handle_Const(self, expr_idx: int, expr: Const, stmt_idx: int, stmt: Statement | None, block: Block | None):
-        return None
-
-    def _handle_VirtualVariable(
-        self, expr_idx: int, expr: VirtualVariable, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ):
-        return None
-
-    def _handle_Phi(self, expr_idx: int, expr: Phi, stmt_idx: int, stmt: Statement | None, block: Block | None):
-        for idx, (_, vvar) in enumerate(expr.src_and_vvars):
-            if vvar is not None:
-                self._handle_expr(idx, vvar, stmt_idx, stmt, block)
-
-    def _handle_MultiStatementExpression(
-        self, expr_idx, expr: MultiStatementExpression, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ):
-        for idx, stmt_ in enumerate(expr.stmts):
-            self._handle_stmt(idx, stmt_, None)
-        self._handle_expr(0, expr.expr, stmt_idx, stmt, block)
-
-    def _handle_DirtyExpression(
-        self, expr_idx: int, expr: DirtyExpression, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ):
-        ops = expr.operands
-        for idx, operand in enumerate(ops):
-            self._handle_expr(idx, operand, stmt_idx, stmt, block)
-        guard = expr.guard
-        if guard is not None:
-            self._handle_expr(len(ops) + 1, guard, stmt_idx, stmt, block)
-
-    def _handle_VEXCCallExpression(
-        self, expr_idx: int, expr: VEXCCallExpression, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ):
-        for idx, operand in enumerate(expr.operands):
-            self._handle_expr(idx, operand, stmt_idx, stmt, block)
-
-    def _handle_Extract(self, expr_idx: int, expr: Extract, stmt_idx: int, stmt: Statement | None, block: Block | None):
-        self._handle_expr(0, expr.base, stmt_idx, stmt, block)
-        self._handle_expr(1, expr.offset, stmt_idx, stmt, block)
-
-    def _handle_Insert(self, expr_idx: int, expr: Insert, stmt_idx: int, stmt: Statement | None, block: Block | None):
-        self._handle_expr(0, expr.base, stmt_idx, stmt, block)
-        self._handle_expr(1, expr.offset, stmt_idx, stmt, block)
-        self._handle_expr(2, expr.value, stmt_idx, stmt, block)
-
-    def _handle_RustEnum(
-        self, expr_idx: int, expr: RustEnum, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ):
-        for idx, field in enumerate(expr.fields):
-            self._handle_expr(idx, field, stmt_idx, stmt, block)
-
-    def _handle_Struct(self, expr_idx: int, expr: Struct, stmt_idx: int, stmt: Statement | None, block: Block | None):
-        for idx, field in enumerate(expr.fields.values()):
-            self._handle_expr(idx, field, stmt_idx, stmt, block)
-
-    def _handle_Array(self, expr_idx: int, expr: Array, stmt_idx: int, stmt: Statement | None, block: Block | None):
-        for idx, ele in enumerate(expr.elements):
-            self._handle_expr(idx, ele, stmt_idx, stmt, block)
-
-    def _handle_FunctionLikeMacro(
-        self, expr_idx: int, expr: FunctionLikeMacro, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ):
-        if expr.args:
-            for i, arg in enumerate(expr.args):
-                self._handle_expr(i, arg, stmt_idx, stmt, block)
-
-    def _handle_StringLiteral(
-        self, expr_idx: int, expr: StringLiteral, stmt_idx: int, stmt: Statement | None, block: Block | None
-    ):
-        pass
+    _handle_Tmp = _walk_leaf
+    _handle_Register = _walk_leaf
+    _handle_Const = _walk_leaf
+    _handle_VirtualVariable = _walk_leaf
+    _handle_StringLiteral = _walk_leaf
 
 
 class AILBlockRewriter(AILBlockWalker[Expression, Statement, Block]):
@@ -1192,7 +1082,7 @@ class AILBlockRewriter(AILBlockWalker[Expression, Statement, Block]):
     ) -> Expression:
         if not self._replace_phi_stmt:
             # fallback to the read-only version
-            super()._handle_Phi(expr_idx, expr, stmt_idx, stmt, block)
+            _walk_Phi(self, expr_idx, expr, stmt_idx, stmt, block)
             return expr
 
         src_and_vvars_in = expr.src_and_vvars
