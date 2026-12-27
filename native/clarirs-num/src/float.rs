@@ -613,24 +613,6 @@ pub fn recompose_f64(sign: u8, exponent: u16, mantissa: u64) -> f64 {
     f64::from_bits(bits)
 }
 
-pub fn decompose_f64_big_endian(value: f64) -> (u8, u16, u64) {
-    let bits: u64 = value.to_bits().to_be();
-    let sign: u8 = (bits >> 63) as u8;
-    let exponent: u16 = ((bits >> 52) & 0x7FF) as u16;
-    let mantissa: u64 = bits & 0xFFFFFFFFFFFFF;
-
-    (sign, exponent, mantissa)
-}
-
-pub fn recompose_f64_big_endian(sign: u8, exponent: u16, mantissa: u64) -> f64 {
-    let sign_bit: u64 = (sign as u64) << 63;
-    let exponent_bits: u64 = ((exponent as u64) & 0x7FF) << 52;
-    let mantissa_bits: u64 = mantissa & 0xFFFFFFFFFFFFF;
-    let bits: u64 = sign_bit | exponent_bits | mantissa_bits;
-
-    f64::from_bits(bits.to_be())
-}
-
 // Each operation computes its exact result as `±mag * 2^exp` and rounds it once.
 
 /// A finite value as `(negative, mag, exp)`, its value being `±mag * 2^exp`;
@@ -928,15 +910,6 @@ mod tests {
                 assert!(recomposed.is_nan());
             } else {
                 assert_eq!(value, recomposed);
-            }
-
-            let (sign_be, exponent_be, mantissa_be) = decompose_f64_big_endian(value);
-            let recomposed_be = recompose_f64_big_endian(sign_be, exponent_be, mantissa_be);
-
-            if value.is_nan() {
-                assert!(recomposed_be.is_nan());
-            } else {
-                assert_eq!(value, recomposed_be);
             }
         }
     }
