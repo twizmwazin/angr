@@ -251,7 +251,6 @@ enum StmtKind<E> {
 trait IrReader {
     type E: Clone;
 
-    fn block_addr(&self) -> i64;
     fn block_size(&self) -> Option<i64>;
     fn jumpkind(&self) -> JumpKind;
     fn next_expr(&self) -> Self::E;
@@ -2096,7 +2095,8 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
         // the real instruction address below.
         self.ins_addr = Some(addr);
         let mut first_imark = true;
-        let mut cond_jump_positions: Vec<usize> = Vec::new();
+        // the position of the last conditional jump
+        let mut last_cond_jump: Option<usize> = None;
 
         let n = self.reader.num_stmts();
         for vex_idx in 0..n {
@@ -2116,7 +2116,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             self.vex_stmt_idx = vex_idx as i64;
             let is_cond = self.convert_stmt(kind, &mut statements)?;
             if is_cond {
-                cond_jump_positions.push(statements.len() - 1);
+                last_cond_jump = Some(statements.len() - 1);
             }
         }
 
@@ -2125,14 +2125,14 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
         if jk == JumpKind::Call || jk.is_syscall() {
             self.emit_call_tail(jk, &mut statements)?;
         } else if jk == JumpKind::Boring {
-            if let Some(&pos) = cond_jump_positions.last() {
+            if let Some(pos) = last_cond_jump {
                 let next = self.reader.next_expr();
                 let false_target = self.convert_expr(&next)?;
                 match &mut statements[pos].inner {
                     StmtInner::ConditionalJump {
                         false_target: ft, ..
                     } => *ft = Some(CFGTarget::Expr(Arc::new(false_target))),
-                    _ => unreachable!("cond_jump_positions points at a non-ConditionalJump"),
+                    _ => unreachable!("last_cond_jump points at a non-ConditionalJump"),
                 }
             } else {
                 // Match the original's arg eval order: the Jump's idx
@@ -2618,12 +2618,6 @@ fn effect_name(fx: u32) -> String {
 impl IrReader for CReader {
     type E = *mut IRExpr;
 
-    fn block_addr(&self) -> i64 {
-        // VEX IRSB has no addr field; the caller supplies it via first IMark.
-        // We seed from the lift address stored separately.
-        unsafe { (*self.irsb).offs_ip as i64 } // placeholder; overwritten below
-    }
-
     fn block_size(&self) -> Option<i64> {
         Some(self.size)
     }
@@ -2997,7 +2991,7 @@ impl VEXIRSBConverter {
     fn run<R: IrReader>(
         py: Python<'_>,
         reader: &R,
-        block_addr_override: Option<i64>,
+        block_addr: i64,
         manager: &Bound<'_, Manager>,
         arch: Bound<'_, PyAny>,
     ) -> PyResult<Block> {
@@ -3005,7 +2999,6 @@ impl VEXIRSBConverter {
         // here, and commit it back below -- only on success, so a failing
         // fast path leaves the Manager untouched (idx-identical fallback).
         let start_atom = manager.borrow().atom_ctr;
-        let block_addr = block_addr_override.unwrap_or_else(|| reader.block_addr());
 
         let mut conv = Conv {
             py,
@@ -3088,7 +3081,7 @@ impl VEXIRSBConverter {
         };
         // The C IRSB has no addr; the AIL block addr is the lift address
         // (matches pyvex IRSB.addr / the first IMark).
-        VEXIRSBConverter::run(py, &reader, Some(addr as i64), &manager, arch)
+        VEXIRSBConverter::run(py, &reader, addr as i64, &manager, arch)
     }
 
     /// Fallback: convert a cached pyvex Python `IRSB` object.
@@ -3113,7 +3106,7 @@ impl VEXIRSBConverter {
             tyenv,
             statements: irsb.getattr("statements")?.cast_into::<PyList>()?,
         };
-        VEXIRSBConverter::run(py, &reader, Some(block_addr), &manager, arch)
+        VEXIRSBConverter::run(py, &reader, block_addr, &manager, arch)
     }
 }
 
@@ -3145,13 +3138,6 @@ impl<'py> PyReader<'py> {
 
 impl<'py> IrReader for PyReader<'py> {
     type E = Py<PyAny>;
-
-    fn block_addr(&self) -> i64 {
-        self.irsb
-            .getattr("addr")
-            .and_then(|a| a.extract())
-            .unwrap_or(0)
-    }
 
     fn block_size(&self) -> Option<i64> {
         self.irsb
