@@ -203,6 +203,43 @@ macro_rules! ast_op_arity {
                     $(AstOp::$ter(_, _, _ $($(, $terp)*)?) => AstOp::$ter(c(0), c(1), c(2) $($(, *$terp)*)?),)*
                 }
             }
+
+            /// Equality of the variant and its own fields, with children compared
+            /// by pointer rather than structurally.
+            pub(crate) fn shallow_eq(&self, other: &Self) -> bool {
+                let same = |a: &AstRef<'c>, b: &AstRef<'c>| Arc::ptr_eq(a, b);
+                match self {
+                    $(AstOp::$leaf(..))|* => self == other,
+                    $(AstOp::$nary(a) => matches!(
+                        other,
+                        AstOp::$nary(b) if a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b))
+                    ),)*
+                    $(AstOp::$un(a $($(, $unp)*)?) => {
+                        let own = ($($($unp,)*)?);
+                        matches!(
+                            other,
+                            AstOp::$un(b $($(, $unp)*)?) if same(a, b) && own == ($($($unp,)*)?)
+                        )
+                    })*
+                    $(AstOp::$bin(a0, a1 $($(, $binp)*)?) => {
+                        let own = ($($($binp,)*)?);
+                        matches!(
+                            other,
+                            AstOp::$bin(b0, b1 $($(, $binp)*)?)
+                                if same(a0, b0) && same(a1, b1) && own == ($($($binp,)*)?)
+                        )
+                    })*
+                    $(AstOp::$ter(a0, a1, a2 $($(, $terp)*)?) => {
+                        let own = ($($($terp,)*)?);
+                        matches!(
+                            other,
+                            AstOp::$ter(b0, b1, b2 $($(, $terp)*)?)
+                                if same(a0, b0) && same(a1, b1) && same(a2, b2)
+                                    && own == ($($($terp,)*)?)
+                        )
+                    })*
+                }
+            }
         }
     };
 }

@@ -125,19 +125,34 @@ impl<'c> AstNode<'c> {
 
         let hash = structural_hash(self.ast_type, &self.op, &combined);
         // Fast path: skip variable collection/allocation in new
-        self.context().intern_ast(hash, || Self {
-            op: self.op.clone(),
-            ctx: self.ctx,
-            hash,
-            ast_type: self.ast_type,
-            variables: self.variables.clone(),
-            depth: self.depth,
-            annotations: combined,
-            symbolic: self.symbolic,
-            simplifiable,
-            has_blocking_annotations,
-            simplified: AtomicU64::new(0),
-        })
+        let cache = &self.ctx.ast_cache;
+        match cache.lookup(hash, self.ast_type, &self.op, &combined)? {
+            Some(live) => Ok(live),
+            None => cache.intern(Self {
+                op: self.op.clone(),
+                ctx: self.ctx,
+                hash,
+                ast_type: self.ast_type,
+                variables: self.variables.clone(),
+                depth: self.depth,
+                annotations: combined,
+                symbolic: self.symbolic,
+                simplifiable,
+                has_blocking_annotations,
+                simplified: AtomicU64::new(0),
+            }),
+        }
+    }
+
+    /// Whether this node has exactly this type, op and annotations, given that
+    /// the op's children are interned.
+    pub(crate) fn is(
+        &self,
+        ast_type: AstType,
+        op: &AstOp<'c>,
+        annotations: &BTreeSet<Arc<Annotation>>,
+    ) -> bool {
+        self.ast_type == ast_type && self.op.shallow_eq(op) && self.annotations == *annotations
     }
 
     pub fn hash(&self) -> u64 {

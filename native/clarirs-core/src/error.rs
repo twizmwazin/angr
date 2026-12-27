@@ -35,6 +35,8 @@ pub enum ClarirsError {
     BackendError(&'static str, String),
     #[error("Missing child at index {0}")]
     MissingChild(usize),
+    #[error("Hash collision: two different expressions share the structural hash {0:#018x}")]
+    HashCollision(u64),
 }
 
 impl<T> From<PoisonError<T>> for ClarirsError {

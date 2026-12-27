@@ -12,13 +12,6 @@ pub trait AstFactory<'c>: Sized {
     // Required methods
     fn intern_string(&self, s: impl AsRef<str>) -> InternedString;
 
-    /// Return the node interned under `hash`, calling `build` only on a cache miss.
-    fn intern_ast(
-        &'c self,
-        hash: u64,
-        build: impl FnOnce() -> AstNode<'c>,
-    ) -> Result<AstRef<'c>, ClarirsError>;
-
     /// The context that owns the nodes this factory builds.
     fn context(&'c self) -> &'c Context<'c>;
 
@@ -34,9 +27,13 @@ pub trait AstFactory<'c>: Sized {
     ) -> Result<AstRef<'c>, ClarirsError> {
         op.validate()?;
         let ctx = self.context();
+        let cache = &ctx.ast_cache;
         let ast_type = op.infer_type();
         let hash = structural_hash(ast_type, &op, &annotations);
-        self.intern_ast(hash, || AstNode::new(ctx, op, annotations, ast_type, hash))
+        match cache.lookup(hash, ast_type, &op, &annotations)? {
+            Some(live) => Ok(live),
+            None => cache.intern(AstNode::new(ctx, op, annotations, ast_type, hash)),
+        }
     }
 
     /// Construct a node with `annotations` plus the relocatable annotations of

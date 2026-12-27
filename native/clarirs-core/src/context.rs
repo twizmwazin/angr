@@ -6,11 +6,7 @@ use std::{
     sync::{Arc, RwLock},
 };
 
-use crate::{
-    ast::op::AstOp,
-    cache::{AstCache, Cache},
-    prelude::*,
-};
+use crate::{ast::op::AstOp, cache::AstCache, prelude::*};
 
 /// Hashes must be identical across processes: they are exposed to Python and end up in variable names and
 /// caches, so the per-process random keys ahash picks by default are not acceptable.
@@ -150,15 +146,6 @@ impl<'c> AstFactory<'c> for Context<'c> {
 
     fn context(&'c self) -> &'c Context<'c> {
         self
-    }
-
-    fn intern_ast(
-        &'c self,
-        hash: u64,
-        build: impl FnOnce() -> AstNode<'c>,
-    ) -> Result<AstRef<'c>, ClarirsError> {
-        self.ast_cache
-            .get_or_insert::<ClarirsError>(hash, || Ok(Arc::new(build())))
     }
 }
 

@@ -1,10 +1,14 @@
 use ahash::HashMap;
 use std::{
+    collections::BTreeSet,
     hash::Hash,
     sync::{Arc, RwLock, Weak},
 };
 
-use crate::prelude::*;
+use crate::{
+    ast::op::{AstOp, AstType},
+    prelude::*,
+};
 
 /// A trait for caching values based on a key. In the context of clarirs, this
 /// is used to cache ASTs, as well as the results of various algorithms.
@@ -120,6 +124,42 @@ impl<'c> AstCache<'c> {
         }
     }
 
+    /// The live node interned under `key`, if any. A live node that is not
+    /// the requested one is a hash collision: handing it out would silently
+    /// substitute a different expression.
+    pub(crate) fn lookup(
+        &self,
+        key: u64,
+        ast_type: AstType,
+        op: &AstOp<'c>,
+        annotations: &BTreeSet<Arc<Annotation>>,
+    ) -> Result<Option<AstRef<'c>>, ClarirsError> {
+        match self.get(&key) {
+            Some(live) if live.is(ast_type, op, annotations) => Ok(Some(live)),
+            Some(_) => Err(ClarirsError::HashCollision(key)),
+            None => Ok(None),
+        }
+    }
+
+    /// Intern `node` after a failed [`lookup`](Self::lookup), returning the
+    /// node another thread interned first if there is one.
+    pub(crate) fn intern(&self, node: AstNode<'c>) -> Result<AstRef<'c>, ClarirsError> {
+        let key = node.hash();
+        let built = Arc::new(node);
+        let mut inner = self.shard(key).write().unwrap();
+        let Some(live) = inner.get(&key).and_then(Weak::upgrade) else {
+            inner.insert(key, Arc::downgrade(&built));
+            return Ok(built);
+        };
+        // Nodes take this lock when dropped, and both may be dropped here.
+        drop(inner);
+        if live.is(built.ast_type(), built.op(), built.annotations()) {
+            Ok(live)
+        } else {
+            Err(ClarirsError::HashCollision(key))
+        }
+    }
+
     /// Number of entries currently in the cache (live or expired). For tests
     /// and diagnostics.
     pub fn len(&self) -> usize {
@@ -143,27 +183,6 @@ impl<'c> Cache<u64, AstRef<'c>> for AstCache<'c> {
     fn insert(&self, key: u64, value: &AstRef<'c>) {
         let mut inner = self.shard(key).write().unwrap();
         inner.insert(key, Arc::downgrade(value));
-    }
-
-    // Re-check under the write lock so concurrent builds of one term intern
-    // one node.
-    fn get_or_insert<E>(
-        &self,
-        key: u64,
-        value_cv: impl FnOnce() -> Result<AstRef<'c>, E>,
-    ) -> Result<AstRef<'c>, E> {
-        if let Some(live) = self.get(&key) {
-            return Ok(live);
-        }
-        // Declared before the guard so a losing duplicate drops after the
-        // lock is released: its `Drop` takes the lock.
-        let built = value_cv()?;
-        let mut inner = self.shard(key).write().unwrap();
-        if let Some(live) = inner.get(&key).and_then(Weak::upgrade) {
-            return Ok(live);
-        }
-        inner.insert(key, Arc::downgrade(&built));
-        Ok(built)
     }
 }
 
@@ -258,6 +277,32 @@ mod tests {
         let b = ctx.bvv(BitVec::from((7, 64)))?;
         assert_eq!(ctx.ast_cache.len(), n);
         assert!(Arc::ptr_eq(&a, &b));
+        Ok(())
+    }
+
+    #[test]
+    fn test_hash_collision_is_an_error() -> Result<(), ClarirsError> {
+        let ctx = crate::context::Context::new();
+        let x = ctx.bvs("x", 16)?;
+        for (live, other) in [
+            (
+                ctx.bvv(BitVec::from((1, 64)))?,
+                AstOp::BVV(BitVec::from((2, 64))),
+            ),
+            (ctx.bvs("y", 16)?, AstOp::BVS(ctx.intern_string("z"), 16)),
+            (ctx.extract(&x, 7, 0)?, AstOp::Extract(x.clone(), 15, 8)),
+            (ctx.not(&x)?, AstOp::Neg(x.clone())),
+        ] {
+            let hash = AstNode::hash(&live);
+            let none = BTreeSet::new();
+            let cache = &ctx.ast_cache;
+            assert!(matches!(
+                cache.lookup(hash, other.infer_type(), &other, &none),
+                Err(ClarirsError::HashCollision(h)) if h == hash
+            ));
+            let hit = cache.lookup(hash, live.ast_type(), live.op(), &none)?;
+            assert!(Arc::ptr_eq(&hit.unwrap(), &live));
+        }
         Ok(())
     }
 
