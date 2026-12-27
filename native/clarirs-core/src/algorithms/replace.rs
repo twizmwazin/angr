@@ -1,5 +1,5 @@
 use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::iter;
 use std::mem::discriminant;
 use std::sync::Arc;
@@ -29,12 +29,25 @@ fn commutative_operands<'a, 'c>(op: &'a AstOp<'c>) -> Option<&'a [AstRef<'c>]> {
 /// of the same op, in any order:
 /// `(a + b + c).replace(a + c, d)` gives `b + d`. Those entries are indexed
 /// on insertion, so a set built once can be applied to many expressions.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Replacements<'c> {
     by_from: HashMap<AstRef<'c>, AstRef<'c>>,
     /// The entries whose `from` is a commutative op, most operands first so
     /// that the most specific one wins, then by hash for determinism.
     patterns: Vec<(AstRef<'c>, AstRef<'c>)>,
+    /// The variables of every `from`, or `None` when some `from` has none;
+    /// a node sharing none of them cannot contain a `from`.
+    variables: Option<BTreeSet<InternedString>>,
+}
+
+impl Default for Replacements<'_> {
+    fn default() -> Self {
+        Self {
+            by_from: HashMap::new(),
+            patterns: Vec::new(),
+            variables: Some(BTreeSet::new()),
+        }
+    }
 }
 
 impl<'c> Replacements<'c> {
@@ -50,24 +63,29 @@ impl<'c> Replacements<'c> {
             let at = self.patterns.partition_point(|(f, _)| key(f) < key(&from));
             self.patterns.insert(at, (from.clone(), to.clone()));
         }
+        if from.variables().is_empty() {
+            self.variables = None;
+        } else if let Some(variables) = &mut self.variables {
+            variables.extend(from.variables().iter().cloned());
+        }
         self.by_from.insert(from, to);
     }
 
     /// Removes the entry for `from`, returning its `to`.
     pub fn remove(&mut self, from: &AstRef<'c>) -> Option<AstRef<'c>> {
-        self.patterns.retain(|(f, _)| f != from);
-        self.by_from.remove(from)
+        let to = self.by_from.get(from).cloned();
+        self.retain(|f, _| f != from);
+        to
     }
 
     /// Keeps only the entries for which `keep(from, to)` holds.
     pub fn retain(&mut self, mut keep: impl FnMut(&AstRef<'c>, &AstRef<'c>) -> bool) {
-        self.patterns.retain(|(f, t)| keep(f, t));
-        self.by_from.retain(|f, t| keep(f, t));
+        let entries = std::mem::take(self).by_from;
+        self.extend(entries.into_iter().filter(|(f, t)| keep(f, t)));
     }
 
     pub fn clear(&mut self) {
-        self.patterns.clear();
-        self.by_from.clear();
+        *self = Self::default();
     }
 
     pub fn is_empty(&self) -> bool {
@@ -152,7 +170,12 @@ impl<'c> AstNode<'c> {
                 Some(replacement) if replacement.ast_type() != node.ast_type() => Err(
                     ClarirsError::TypeError("Replace types must match!".to_string()),
                 ),
-                replacement => Ok(replacement.cloned()),
+                Some(replacement) => Ok(Some(replacement.clone())),
+                None => Ok(replacements
+                    .variables
+                    .as_ref()
+                    .is_some_and(|variables| variables.is_disjoint(node.variables()))
+                    .then(|| node.clone())),
             },
             // Rebuilds `node` from its replaced `children`, keeping the
             // annotations it has as claripy's `make_like` did, first substituting
