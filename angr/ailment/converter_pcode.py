@@ -6,6 +6,7 @@ import pypcode
 from pypcode import OpCode, PcodeOp, Varnode
 
 from angr.engines.pcode.lifter import IRSB
+from angr.rustylib.ailment import RoundingMode
 from angr.utils.constants import DEFAULT_STATEMENT
 
 from .block import Block
@@ -18,6 +19,7 @@ from .expression import (
     Convert,
     DirtyExpression,
     Expression,
+    Extract,
     Load,
     Register,
     Tmp,
@@ -35,8 +37,8 @@ log = logging.getLogger(name=__name__)
 opcode_to_generic_name: dict[OpCode, UnaryOpKind | BinaryOpKind] = {
     # OpCode.MULTIEQUAL        : '',
     # OpCode.INDIRECT          : '',
-    # OpCode.PIECE             : '',
-    # OpCode.SUBPIECE          : '',
+    OpCode.PIECE: BinaryOpKind.Concat,
+    # OpCode.SUBPIECE          : '',  (special handler)
     OpCode.INT_EQUAL: BinaryOpKind.CmpEQ,
     OpCode.INT_NOTEQUAL: BinaryOpKind.CmpNE,
     OpCode.INT_SLESS: BinaryOpKind.CmpLT,
@@ -60,9 +62,9 @@ opcode_to_generic_name: dict[OpCode, UnaryOpKind | BinaryOpKind] = {
     OpCode.INT_SRIGHT: BinaryOpKind.Sar,
     OpCode.INT_MULT: BinaryOpKind.Mul,
     OpCode.INT_DIV: BinaryOpKind.Div,
-    # OpCode.INT_SDIV          : '',
-    # OpCode.INT_REM           : '',
-    # OpCode.INT_SREM          : '',
+    OpCode.INT_SDIV: BinaryOpKind.Div,
+    OpCode.INT_REM: BinaryOpKind.Mod,
+    OpCode.INT_SREM: BinaryOpKind.Mod,
     OpCode.BOOL_NEGATE: UnaryOpKind.Not,
     OpCode.BOOL_XOR: BinaryOpKind.Xor,
     OpCode.BOOL_AND: BinaryOpKind.LogicalAnd,
@@ -70,32 +72,54 @@ opcode_to_generic_name: dict[OpCode, UnaryOpKind | BinaryOpKind] = {
     # OpCode.CAST              : '',
     # OpCode.PTRADD            : '',
     # OpCode.PTRSUB            : '',
-    # OpCode.FLOAT_EQUAL       : '',
-    # OpCode.FLOAT_NOTEQUAL    : '',
-    # OpCode.FLOAT_LESS        : '',
-    # OpCode.FLOAT_LESSEQUAL   : '',
-    # OpCode.FLOAT_NAN         : '',
+    OpCode.FLOAT_EQUAL: BinaryOpKind.CmpEQF,
+    OpCode.FLOAT_NOTEQUAL: BinaryOpKind.CmpNEF,
+    OpCode.FLOAT_LESS: BinaryOpKind.CmpLTF,
+    OpCode.FLOAT_LESSEQUAL: BinaryOpKind.CmpLEF,
+    OpCode.FLOAT_NAN: UnaryOpKind.IsNaN,
     OpCode.FLOAT_ADD: BinaryOpKind.AddF,
     OpCode.FLOAT_DIV: BinaryOpKind.DivF,
     OpCode.FLOAT_MULT: BinaryOpKind.MulF,
     OpCode.FLOAT_SUB: BinaryOpKind.SubF,
-    # OpCode.FLOAT_NEG         : '',
-    # OpCode.FLOAT_ABS         : '',
-    # OpCode.FLOAT_SQRT        : '',
+    OpCode.FLOAT_NEG: UnaryOpKind.NegF,
+    OpCode.FLOAT_ABS: UnaryOpKind.AbsF,
+    OpCode.FLOAT_SQRT: UnaryOpKind.Sqrt,
     # OpCode.FLOAT_INT2FLOAT   : '',
     # OpCode.FLOAT_FLOAT2FLOAT : '',
-    # OpCode.FLOAT_TRUNC       : '',
-    # OpCode.FLOAT_CEIL        : '',
-    # OpCode.FLOAT_FLOOR       : '',
-    # OpCode.FLOAT_ROUND       : '',
+    # OpCode.FLOAT_TRUNC       : '',  (special handler)
+    # OpCode.FLOAT_CEIL        : '',  (special handler)
+    # OpCode.FLOAT_FLOOR       : '',  (special handler)
+    # OpCode.FLOAT_ROUND       : '',  rounds halfway cases away from zero, which no AIL rounding mode does
     # OpCode.SEGMENTOP         : '',
     # OpCode.CPOOLREF          : '',
     # OpCode.NEW               : '',
     # OpCode.INSERT            : '',
     # OpCode.ZPULL             : '',
     # OpCode.SPULL             : '',
-    # OpCode.POPCOUNT          : '',
+    OpCode.POPCOUNT: UnaryOpKind.PopCount,
+    OpCode.LZCOUNT: UnaryOpKind.ClzNat,
 }
+
+# Ops whose AIL counterpart yields a single bit, where p-code yields a boolean that is one byte or wider
+_BOOLEAN_RESULT_OPS = {
+    OpCode.INT_EQUAL,
+    OpCode.INT_NOTEQUAL,
+    OpCode.INT_SLESS,
+    OpCode.INT_SLESSEQUAL,
+    OpCode.INT_LESS,
+    OpCode.INT_LESSEQUAL,
+    OpCode.FLOAT_EQUAL,
+    OpCode.FLOAT_NOTEQUAL,
+    OpCode.FLOAT_LESS,
+    OpCode.FLOAT_LESSEQUAL,
+    OpCode.FLOAT_NAN,
+}
+
+# Ops that take their operands as signed integers
+_SIGNED_OPS = {OpCode.INT_SLESS, OpCode.INT_SLESSEQUAL, OpCode.INT_SDIV, OpCode.INT_SREM}
+
+# Ops whose result is as wide as the operand, where p-code allows the output varnode any size
+_COUNT_OPS = {OpCode.POPCOUNT, OpCode.LZCOUNT}
 
 
 class PCodeIRSBConverter(Converter):
@@ -148,6 +172,10 @@ class PCodeIRSBConverter(Converter):
             OpCode.NEW: self._convert_new,
             OpCode.FLOAT_INT2FLOAT: self._convert_int2float,
             OpCode.FLOAT_FLOAT2FLOAT: self._convert_float2float,
+            OpCode.FLOAT_TRUNC: self._convert_float_trunc,
+            OpCode.FLOAT_CEIL: self._convert_float_round,
+            OpCode.FLOAT_FLOOR: self._convert_float_round,
+            OpCode.SUBPIECE: self._convert_subpiece,
         }
 
         manager.tyenv = None
@@ -211,12 +239,19 @@ class PCodeIRSBConverter(Converter):
             out = DirtyExpression(
                 self._manager.next_atom(),
                 opcode.__name__,
-                [],
+                [in1],
                 bits=self._current_op.output.size * 8 if self._current_op.output is not None else 1,
             )
         else:
             assert isinstance(op, UnaryOpKind)
-            out = UnaryOp(self._manager.next_atom(), op, in1, ins_addr=self._manager.ins_addr)
+            out_bits = self._current_op.output.size * 8
+            if opcode in _BOOLEAN_RESULT_OPS:
+                out = UnaryOp(self._manager.next_atom(), op, in1, bits=1, ins_addr=self._manager.ins_addr)
+                out = Convert(self._manager.next_atom(), 1, out_bits, False, out)
+            else:
+                out = UnaryOp(self._manager.next_atom(), op, in1, ins_addr=self._manager.ins_addr)
+                if opcode in _COUNT_OPS and out.bits != out_bits:
+                    out = Convert(self._manager.next_atom(), out.bits, out_bits, False, out)
 
         stmt = self._set_value(self._current_op.output, out)
         self._statements.append(stmt)
@@ -234,24 +269,16 @@ class PCodeIRSBConverter(Converter):
             out = DirtyExpression(
                 self._manager.next_atom(),
                 opcode.__name__,
-                [],
+                [in1, in2],
                 bits=self._current_op.output.size * 8 if self._current_op.output is not None else 1,
             )
         else:
             assert isinstance(op, BinaryOpKind)
-            signed = opcode in {OpCode.INT_SLESS, OpCode.INT_SLESSEQUAL}
+            signed = opcode in _SIGNED_OPS
             out = BinaryOp(self._manager.next_atom(), op, [in1, in2], signed, ins_addr=self._manager.ins_addr)
 
         # Zero-extend 1-bit results
-        zextend_ops = {
-            OpCode.INT_EQUAL,
-            OpCode.INT_NOTEQUAL,
-            OpCode.INT_SLESS,
-            OpCode.INT_SLESSEQUAL,
-            OpCode.INT_LESS,
-            OpCode.INT_LESSEQUAL,
-        }
-        if opcode in zextend_ops:
+        if op is not None and opcode in _BOOLEAN_RESULT_OPS:
             out = Convert(self._manager.next_atom(), 1, self._current_op.output.size * 8, False, out)
 
         stmt = self._set_value(self._current_op.output, out)
@@ -667,6 +694,73 @@ class PCodeIRSBConverter(Converter):
             to_type=Convert.TYPE_FP,
         )
         stmt = self._set_value(out, inp)
+        self._statements.append(stmt)
+
+    def _convert_float_trunc(self) -> None:
+        """
+        Convert FLOAT_TRUNC operation: a float to a signed integer, rounding towards zero.
+        """
+        out = self._current_op.output
+        inp = Convert(
+            self._manager.next_atom(),
+            self._current_op.inputs[0].size * 8,
+            out.size * 8,
+            True,
+            self._get_value(self._current_op.inputs[0]),
+            from_type=Convert.TYPE_FP,
+            to_type=Convert.TYPE_INT,
+            rounding_mode=RoundingMode.RM_TowardsZero,
+        )
+        stmt = self._set_value(out, inp)
+        self._statements.append(stmt)
+
+    def _convert_float_round(self) -> None:
+        """
+        Convert FLOAT_CEIL and FLOAT_FLOOR operations: a float rounded to an integral float. AIL spells that the way
+        VEX does, as a Round whose first operand is the rounding mode.
+        """
+        out = self._current_op.output
+        mode = (
+            RoundingMode.RM_TowardsPositiveInf
+            if self._current_op.opcode == OpCode.FLOAT_CEIL
+            else RoundingMode.RM_TowardsNegativeInf
+        )
+        inp = BinaryOp(
+            self._manager.next_atom(),
+            BinaryOpKind.Round,
+            [Const(self._manager.next_atom(), int(mode), 32), self._get_value(self._current_op.inputs[0])],
+            False,
+            bits=out.size * 8,
+            ins_addr=self._manager.ins_addr,
+        )
+        stmt = self._set_value(out, inp)
+        self._statements.append(stmt)
+
+    def _convert_subpiece(self) -> None:
+        """
+        Convert SUBPIECE operation: the bytes of input0 from byte input1 up, counted from the least significant byte,
+        which is what a little-endian Extract reads on any architecture. When the output is wider than what is left
+        of input0, the rest is zero.
+        """
+        out = self._current_op.output
+        in0, in1 = self._current_op.inputs
+        if in1.space.name != "const":
+            raise NotImplementedError("SUBPIECE with a non-constant offset")
+        out_bits = out.size * 8
+        bits = min(out_bits, (in0.size - in1.offset) * 8)
+        if bits <= 0:
+            raise NotImplementedError("SUBPIECE past the end of its input")
+        value = Extract(
+            self._manager.next_atom(),
+            bits,
+            self._get_value(in0),
+            Const(self._manager.next_atom(), in1.offset, 64),
+            "Iend_LE",
+            ins_addr=self._manager.ins_addr,
+        )
+        if bits != out_bits:
+            value = Convert(self._manager.next_atom(), bits, out_bits, False, value)
+        stmt = self._set_value(out, value)
         self._statements.append(stmt)
 
     def _convert_callother(self) -> None:
