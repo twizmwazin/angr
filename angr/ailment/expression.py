@@ -650,10 +650,6 @@ if not TYPE_CHECKING:
 
         _is_expression_marker = True
 
-        def __init__(self, idx=None, *_extra, **tags):  # pylint:disable=keyword-arg-before-vararg
-            self.idx = idx
-            self.tags = tags
-
         @staticmethod
         def from_bytes(data: bytes):
             """Deserialize an Expression from bytes."""

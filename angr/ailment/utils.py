@@ -31,21 +31,6 @@ def is_none_or_likeable(arg1, arg2, is_list=False):
     return arg1 == arg2
 
 
-def is_none_or_matchable(arg1, arg2, is_list=False):
-    """
-    Returns whether two things are both None or can match each other
-    """
-    if arg1 is None or arg2 is None:
-        return arg1 == arg2
-
-    if is_list:
-        return len(arg1) == len(arg2) and all(is_none_or_matchable(a1, a2) for a1, a2 in zip(arg1, arg2))
-
-    if isinstance(arg1, ailment.expression.Expression):
-        return arg1.matches(arg2)
-    return arg1 == arg2
-
-
 def is_lsb_extract(expr: ailment.expression.Expression) -> bool:
     """
     Return ``True`` if ``expr`` is an ``Extract`` that takes the least-significant ``expr.bits`` bits of its base,
