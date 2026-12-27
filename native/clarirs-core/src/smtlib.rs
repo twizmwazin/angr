@@ -1,5 +1,8 @@
+use std::cell::RefCell;
 use std::fmt;
 use std::sync::Arc;
+
+use ahash::HashMap;
 
 use crate::{algorithms::walk, prelude::*};
 
@@ -322,14 +325,44 @@ fn to_smtlib_limited(ast: &AstRef<'_>, remaining_depth: usize) -> String {
 
 impl<'c> AstNode<'c> {
     /// Converts the AST to an SMT-LIB 2.6 string representation.
+    ///
+    /// A non-leaf subterm referenced more than once is rendered once and bound
+    /// with `let` to a `.N` symbol, a spelling no variable name is printed as.
     pub fn to_smtlib(self: &Arc<Self>) -> String {
+        let mut references: HashMap<u64, usize> = HashMap::default();
         walk(
             self.clone(),
-            |_| Ok(None),
-            |node, children| Ok(to_smtlib_op(&node, children)),
+            |node| {
+                let count = references.entry(node.hash()).or_default();
+                *count += 1;
+                Ok((*count > 1).then_some(()))
+            },
+            |_, _| Ok(()),
             &(),
         )
-        .expect("infallible")
+        .expect("infallible");
+
+        let names: RefCell<HashMap<u64, String>> = RefCell::default();
+        let mut out = String::new();
+        let body = walk(
+            self.clone(),
+            |node| Ok(names.borrow().get(&node.hash()).cloned()),
+            |node, children| {
+                let term = to_smtlib_op(&node, children);
+                if node.is_leaf() || references[&node.hash()] == 1 {
+                    return Ok(term);
+                }
+                let mut names = names.borrow_mut();
+                let name = format!(".{}", names.len());
+                out.push_str(&format!("(let (({name} {term})) "));
+                names.insert(node.hash(), name.clone());
+                Ok(name)
+            },
+            &(),
+        )
+        .expect("infallible");
+        let closing = ")".repeat(names.borrow().len());
+        out + &body + &closing
     }
 
     /// Returns a depth-limited SMT-LIB representation. Children beyond
@@ -637,6 +670,25 @@ mod tests {
 
         // Depth 2: full tree (only 2 deep)
         assert_eq!(neg.to_smtlib_shallow(2), "(bvneg (bvadd x y))");
+    }
+
+    #[test]
+    fn test_shared_subterms_bound_once() {
+        let ctx = Context::new();
+        let x = ctx.bvs("x", 64).unwrap();
+        let mut a = ctx.add(&x, &x).unwrap();
+        assert_eq!(a.to_smtlib(), "(bvadd x x)");
+        a = ctx.add(&a, &a).unwrap();
+        assert_eq!(a.to_smtlib(), "(let ((.0 (bvadd x x))) (bvadd .0 .0))");
+        a = ctx.add(&a, &a).unwrap();
+        assert_eq!(
+            a.to_smtlib(),
+            "(let ((.0 (bvadd x x))) (let ((.1 (bvadd .0 .0))) (bvadd .1 .1)))"
+        );
+        for _ in 3..64 {
+            a = ctx.add(&a, &a).unwrap();
+        }
+        assert!(a.to_smtlib().len() < 2048);
     }
 
     #[test]

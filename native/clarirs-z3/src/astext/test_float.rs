@@ -877,6 +877,17 @@ mod smtlib {
         ];
         z3_parses(&constraints_to_smtlib(&constraints).unwrap());
     }
+
+    #[test]
+    fn shared_subterm_bindings_parse() {
+        let ctx = Context::new();
+        let x = ctx.bvs("x", 64).unwrap();
+        let mut a = ctx.add(&x, &x).unwrap();
+        for _ in 0..3 {
+            a = ctx.add(&a, &a).unwrap();
+        }
+        z3_parses(&constraints_to_smtlib(&[ctx.eq_(&a, &x).unwrap()]).unwrap());
+    }
 }
 
 // ---------------------------------------------------------------
