@@ -780,6 +780,9 @@ class AILBlockRewriter(AILBlockWalker[Expression, Statement, Block]):
                             variable be replaced.
     """
 
+    # kind -> handler, for the expression types whose handler is the one this class defines
+    _rebuild_only_expr_funcs_by_kind: dict
+
     def __init__(
         self, stmt_handlers=None, expr_handlers=None, update_block: bool = True, replace_phi_stmt: bool = False
     ):
@@ -1017,7 +1020,28 @@ class AILBlockRewriter(AILBlockWalker[Expression, Statement, Block]):
     #
     # Expression handlers
 
+    @classmethod
+    def rebuild_default_handler_funcs(cls) -> None:
+        super().rebuild_default_handler_funcs()
+        # The expression handlers that are still the ones this class defines. They only rebuild a node whose children
+        # changed, so their result needs no second walk; see `_handle_expr`.
+        cls._rebuild_only_expr_funcs_by_kind = {
+            kind: func
+            for kind, func in cls._default_expr_funcs_by_kind.items()
+            if func.__qualname__.startswith("AILBlockRewriter.")
+        }
+
     def _handle_expr(self, expr_idx: int, expr: Expression, stmt_idx: int, stmt: Statement | None, block: Block | None):
+        if self._expr_handlers is None and not self._expr_overrides and type(expr) is _RustExpression:
+            func = self._rebuild_only_expr_funcs_by_kind.get(expr.kind)
+            if func is not None:
+                # The handler passes every child through `_handle_expr`, which takes it to its fixpoint, and then
+                # rebuilds the node around the results. Walking the rebuilt node again would only find those same
+                # children unchanged, at the cost of one more walk of the subtree for every level above a change.
+                return func(self, expr_idx, expr, stmt_idx, stmt, block)
+
+        # A handler that a subclass or the caller supplied may return an expression that it, or another handler, would
+        # change again: walk the result until it settles.
         for _ in range(16):  # limit the number of iterations to avoid infinite loops
             result = super()._handle_expr(expr_idx, expr, stmt_idx, stmt, block)
             if result is expr:

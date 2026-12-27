@@ -16,6 +16,8 @@ from angr.ailment.expression import (
     Register,
     RustEnum,
     Struct,
+    UnaryOp,
+    UnaryOpKind,
     VirtualVariable,
     VirtualVariableCategory,
 )
@@ -203,3 +205,49 @@ def test_block_walker_with_overrides_is_freed_without_gc():
     finally:
         if gc_enabled:
             gc.enable()
+
+
+def test_block_rewriter_does_not_rewalk_rebuilt_subtrees():
+    """A default handler rebuilds a node from children that were already rewritten to a fixed point, so its result
+    must not be walked again: doing so at every level visits a leaf once more for each rebuilt ancestor."""
+    calls = 0
+
+    class CountingRewriter(ConstIncrementingRewriter):
+        def _handle_Const(self, expr_idx, expr, stmt_idx, stmt, block):
+            nonlocal calls
+            calls += 1
+            return super()._handle_Const(expr_idx, expr, stmt_idx, stmt, block)
+
+    depth = 10
+    expr: Expression = Const(0, 1, 32)
+    for i in range(depth):
+        expr = UnaryOp(i + 1, UnaryOpKind.Neg, expr, bits=32)
+    dst = VirtualVariable(depth + 1, 2, 32, VirtualVariableCategory.REGISTER, 16)
+    block = Block(0x400040, 0, statements=[Assignment(depth + 2, dst, expr)])
+
+    new_block = CountingRewriter(update_block=False).walk(block)
+
+    new_expr = new_block.statements[0].src
+    for _ in range(depth):
+        assert isinstance(new_expr, UnaryOp)
+        new_expr = new_expr.operand
+    assert isinstance(new_expr, Const)
+    assert new_expr.value == 2
+    # once to rewrite the constant, once more to see that its replacement is a fixed point
+    assert calls == 2
+
+
+def test_block_rewriter_still_iterates_overridden_handlers_to_a_fixed_point():
+    class Halving(AILBlockRewriter):
+        def _handle_Const(self, expr_idx, expr, stmt_idx, stmt, block):
+            if expr.value > 1:
+                return Const(expr.idx, expr.value // 2, expr.bits, **expr.tags)
+            return expr
+
+    dst = VirtualVariable(1, 2, 32, VirtualVariableCategory.REGISTER, 16)
+    src = UnaryOp(3, UnaryOpKind.Neg, Const(0, 8, 32), bits=32)
+    block = Block(0x400050, 0, statements=[Assignment(2, dst, src)])
+
+    new_block = Halving(update_block=False).walk(block)
+
+    assert new_block.statements[0].src.operand.value == 1
