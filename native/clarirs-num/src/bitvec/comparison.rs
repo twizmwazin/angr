@@ -8,15 +8,9 @@ impl PartialOrd for BitVec {
 
 impl Ord for BitVec {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.words
-            .iter()
-            .zip(other.words.iter())
-            .rev()
-            .find_map(|(l, r)| match l.cmp(r) {
-                std::cmp::Ordering::Equal => None,
-                ord => Some(ord),
-            })
-            .unwrap_or(std::cmp::Ordering::Equal)
+        self.length
+            .cmp(&other.length)
+            .then_with(|| self.words.iter().rev().cmp(other.words.iter().rev()))
     }
 }
 
@@ -95,6 +89,21 @@ mod tests {
         assert!(bv4 > bv3, "2<<64 > 1<<64 in 128-bit should be true");
 
         Ok(())
+    }
+
+    #[test]
+    fn test_ord_is_consistent_with_eq_across_widths() {
+        use std::cmp::Ordering;
+
+        assert_eq!(
+            BitVec::from((1, 8)).cmp(&BitVec::from((1, 16))),
+            Ordering::Less
+        );
+        let wide = BitVec::from(((num_bigint::BigUint::from(1u64) << 64) + 1u8, 128u32));
+        assert_eq!(BitVec::from((5, 64)).cmp(&wide), Ordering::Less);
+        assert_eq!(BitVec::zeros(0).cmp(&BitVec::from((7, 8))), Ordering::Less);
+        assert_eq!(wide.cmp(&BitVec::from((5, 128))), Ordering::Greater);
+        assert_eq!(wide.cmp(&wide.clone()), Ordering::Equal);
     }
 
     #[test]
