@@ -9,12 +9,13 @@ use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use pyo3::exceptions::PyValueError;
 use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple};
+use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
 use crate::ailment::ail_expr::{AilExpression, CFGTarget, ExprInner, Expression, OIdent};
 use crate::ailment::ail_stmt::{AilStatement, Statement, StmtInner};
@@ -580,18 +581,20 @@ impl<'a, 'py> Run<'a, 'py> {
         if uses.len() <= 1 {
             return uses.len();
         }
-        let mut reps: Vec<(StmtRef, i64, &AilExpression)> = Vec::with_capacity(uses.len());
+        // the distinct expressions of each (statement, hash); equal expressions have equal hashes
+        let mut reps: FxHashMap<(StmtRef, i64), Vec<&AilExpression>> =
+            FxHashMap::with_capacity_and_hasher(uses.len(), FxBuildHasher);
+        let mut n = 0;
         for at in uses {
             let site = self.use_site(*at);
             let key = ((at.0, site.stmt_idx), site.expr.cached_hash_or_compute());
-            if !reps
-                .iter()
-                .any(|(s, h, e)| (*s, *h) == key && e.eq_ail(&site.expr))
-            {
-                reps.push((key.0, key.1, &site.expr));
+            let bucket = reps.entry(key).or_default();
+            if !bucket.iter().any(|e| e.eq_ail(&site.expr)) {
+                bucket.push(&site.expr);
+                n += 1;
             }
         }
-        reps.len()
+        n
     }
 
     /// The distinct use sites in the iteration order of the Python set of `(vvar, location)` pairs, with the Python
@@ -712,6 +715,10 @@ impl<'a, 'py> Run<'a, 'py> {
     /// Port of `has_store_stmt_in_between_stmts`.
     fn has_store_between(&mut self, def: StmtRef, use_: StmtRef) -> ResultAndReason<bool> {
         self.graph()?;
+        if def.0 == use_.0 {
+            // the search below starts at the use block and does not leave the def block
+            return self.blocks[def.0 as usize].has_store(def.1 + 1, use_.1);
+        }
         let graph = self.graph.as_ref().expect("built above");
         let mut seen = vec![false; self.blocks.len()];
         seen[use_.0 as usize] = true;
@@ -736,6 +743,41 @@ impl<'a, 'py> Run<'a, 'py> {
         Ok(false)
     }
 
+    /// Whether a store in `[start, end)` of a block writes to a constant address that overlaps the global variable.
+    fn is_global_variable_stored(
+        &self,
+        b: u32,
+        start: usize,
+        end: usize,
+        gv_addr: i128,
+        gv_size: i128,
+    ) -> ResultAndReason<bool> {
+        let block = &self.blocks[b as usize];
+        let stores = block.stores()?;
+        let first = stores.partition_point(|s| *s < start);
+        for idx in &stores[first..] {
+            if *idx >= end {
+                break;
+            }
+            let StmtInner::Store { addr, size, .. } = &block.stmt(*idx)?.inner else {
+                unreachable!("a store statement");
+            };
+            let ExprInner::Const { value } = &addr.inner else {
+                continue;
+            };
+            let ConstValue::Int(store_addr) = value else {
+                return Err(Stop::Unsupported("a store address is not a small integer"));
+            };
+            let store_size = *size as i128;
+            if (gv_addr <= *store_addr && *store_addr < gv_addr + gv_size)
+                || (*store_addr <= gv_addr && gv_addr < *store_addr + store_size)
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     fn is_global_variable_updated(
         &mut self,
         varid: i64,
@@ -745,36 +787,24 @@ impl<'a, 'py> Run<'a, 'py> {
         use_: StmtRef,
     ) -> ResultAndReason<bool> {
         self.graph()?;
+        if def.0 == use_.0 {
+            // the traversal below starts at the def block and does not leave the use block
+            return self.is_global_variable_stored(def.0, def.1, use_.1, gv_addr, gv_size);
+        }
         let graph = self.graph.as_ref().expect("built above");
         // traverse a graph slice from the def block to the use block and check if the global variable is updated
         let mut seen = vec![false; self.blocks.len()];
         seen[def.0 as usize] = true;
         let mut queue = VecDeque::from([def.0]);
         while let Some(b) = queue.pop_front() {
-            let block = &self.blocks[b as usize];
             let start = if b == def.0 { def.1 } else { 0 }; // inclusive
-            let end = if b == use_.0 { use_.1 } else { block.len() }; // exclusive
-            let stores = block.stores()?;
-            let first = stores.partition_point(|s| *s < start);
-            for idx in &stores[first..] {
-                if *idx >= end {
-                    break;
-                }
-                let StmtInner::Store { addr, size, .. } = &block.stmt(*idx)?.inner else {
-                    unreachable!("a store statement");
-                };
-                let ExprInner::Const { value } = &addr.inner else {
-                    continue;
-                };
-                let ConstValue::Int(store_addr) = value else {
-                    return Err(Stop::Unsupported("a store address is not a small integer"));
-                };
-                let store_size = *size as i128;
-                if (gv_addr <= *store_addr && *store_addr < gv_addr + gv_size)
-                    || (*store_addr <= gv_addr && gv_addr < *store_addr + store_size)
-                {
-                    return Ok(true);
-                }
+            let end = if b == use_.0 {
+                use_.1
+            } else {
+                self.blocks[b as usize].len()
+            }; // exclusive
+            if self.is_global_variable_stored(b, start, end, gv_addr, gv_size)? {
+                return Ok(true);
             }
             if b == use_.0 {
                 continue;
@@ -1181,13 +1211,8 @@ impl<'a, 'py> Run<'a, 'py> {
 
             let n_distinct = self.count_distinct(&uses); // deduplicate
             // the distinct use statements, in the order of the use list
-            let mut use_stmts: Vec<StmtRef> = Vec::new();
-            for at in &uses {
-                let s = self.use_stmt_ref(*at);
-                if !use_stmts.contains(&s) {
-                    use_stmts.push(s);
-                }
-            }
+            let use_stmts: IndexSet<StmtRef, FxBuildHasher> =
+                uses.iter().map(|at| self.use_stmt_ref(*at)).collect();
             let src_has_tmp = has_tmp_expr(src);
 
             if (reg || param)
@@ -1205,6 +1230,7 @@ impl<'a, 'py> Run<'a, 'py> {
                 for s in &use_stmts {
                     if self.has_store_between(def_ref, *s)? {
                         can_replace = false;
+                        break;
                     }
                 }
                 if can_replace {
@@ -1335,8 +1361,10 @@ impl<'a, 'py> Run<'a, 'py> {
                     let gv_size = (inner.bits / 8) as i128;
                     let mut updated = false;
                     for s in &use_stmts {
-                        updated |=
-                            self.is_global_variable_updated(varid, gv_addr, gv_size, def_ref, *s)?;
+                        if self.is_global_variable_updated(varid, gv_addr, gv_size, def_ref, *s)? {
+                            updated = true;
+                            break;
+                        }
                     }
                     if !updated {
                         self.replace_at_distinct_uses(&uses, n_distinct, src)?;
@@ -1613,18 +1641,12 @@ impl<'a, 'py> Run<'a, 'py> {
                 let src: &AilExpression = &src;
 
                 // the number of distinct uses
-                let mut reps: Vec<(usize, AilExpression)> = Vec::new();
-                for site in groups.iter().flat_map(|g| g.iter()) {
-                    let e = site.expr();
-                    if !reps.iter().any(|(s, r)| {
-                        *s == site.stmt_idx
-                            && r.cached_hash_or_compute() == e.cached_hash_or_compute()
-                            && r.eq_ail(&e)
-                    }) {
-                        reps.push((site.stmt_idx, e));
-                    }
-                }
-                let n_uses = reps.len();
+                let n_uses = groups
+                    .iter()
+                    .flat_map(|g| g.iter())
+                    .map(TmpSite::use_key)
+                    .collect::<FxHashSet<_>>()
+                    .len();
 
                 let value: Bound<'py, PyAny>;
                 let mut check_stores = false;

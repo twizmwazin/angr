@@ -11,6 +11,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PyTuple};
+use rustc_hash::FxHashMap;
 
 use crate::ailment::ail_expr::{AilExpression, ExprInner, Expression, PhiEntry};
 use crate::ailment::ail_stmt::{AilStatement, Statement, StmtInner};
@@ -69,16 +70,12 @@ fn has_reference_to_vvar(stmt: &AilStatement, varid: i64) -> bool {
     })
 }
 
-/// Port of `BlockSimplifier._phi_collapses_to_const`.
-fn phi_collapses_to_const(
-    src_and_vvars: &[PhiEntry],
-    repls: &Bound<'_, PyDict>,
-    constant: &AilExpression,
-) -> ResultAndReason<bool> {
-    let ExprInner::Const { value } = &constant.inner else {
-        return Ok(false);
-    };
-    let mut const_by_varid: HashMap<i64, Bound<'_, Expression>> = HashMap::new();
+/// The constant that the replacements of one location give each vvar (the last one, when several keys are vvars with
+/// the same varid).
+type ConstByVarid<'py> = FxHashMap<i64, Bound<'py, Expression>>;
+
+fn const_by_varid<'py>(repls: &Bound<'py, PyDict>) -> ResultAndReason<ConstByVarid<'py>> {
+    let mut const_by_varid = ConstByVarid::default();
     for (k, v) in repls.iter() {
         let (Ok(k), Ok(v)) = (k.cast_into::<Expression>(), v.cast_into::<Expression>()) else {
             return Err(Stop::Unsupported("a replacement is not an Expression"));
@@ -89,23 +86,35 @@ fn phi_collapses_to_const(
             const_by_varid.insert(*varid, v);
         }
     }
+    Ok(const_by_varid)
+}
+
+/// Port of `BlockSimplifier._phi_collapses_to_const`.
+fn phi_collapses_to_const(
+    src_and_vvars: &[PhiEntry],
+    const_by_varid: &ConstByVarid<'_>,
+    constant: &AilExpression,
+) -> bool {
+    let ExprInner::Const { value } = &constant.inner else {
+        return false;
+    };
     for entry in src_and_vvars {
         let Some(ExprInner::VirtualVariable { varid, .. }) = entry.vvar.as_ref().map(|v| &v.inner)
         else {
-            return Ok(false);
+            return false;
         };
         let Some(c) = const_by_varid.get(varid) else {
-            return Ok(false);
+            return false;
         };
         let c = &c.get().expr;
         let ExprInner::Const { value: c_value } = &c.inner else {
-            return Ok(false);
+            return false;
         };
         if !c.likes(constant) || c_value != value {
-            return Ok(false);
+            return false;
         }
     }
-    Ok(true)
+    true
 }
 
 fn assignment(stmt: &AilStatement, dst: &Arc<AilExpression>, src: AilExpression) -> Statement {
@@ -235,6 +244,10 @@ fn run<'py>(
         codelocs.push(codeloc);
     }
 
+    // the constant replacements of the vvars of each group, built when a phi statement first needs them
+    let mut group_consts: Vec<Option<ConstByVarid<'py>>> = Vec::new();
+    group_consts.resize_with(groups.len(), || None);
+
     let mut replaced = false;
     let mut sizes: HashMap<usize, i64> = HashMap::new();
     // the statements that have rejected a replacement
@@ -344,7 +357,15 @@ fn run<'py>(
                     new_stmt = Some(assignment(stmt, dst, new.clone()));
                 } else if let ExprInner::Phi { src_and_vvars } = &src.inner
                     && matches!(new.inner, ExprInner::Const { .. })
-                    && phi_collapses_to_const(src_and_vvars, &groups[item.group], &new)?
+                    && phi_collapses_to_const(
+                        src_and_vvars,
+                        match &mut group_consts[item.group] {
+                            Some(consts) => consts,
+                            // the replacements of a location do not change during the run
+                            consts => consts.insert(const_by_varid(&groups[item.group])?),
+                        },
+                        &new,
+                    )
                 {
                     // a phi collapses when every source is rewritten to the same constant
                     replaced = true;

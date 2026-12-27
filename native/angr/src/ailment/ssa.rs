@@ -19,6 +19,7 @@ use pyo3::exceptions::{PyAssertionError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyList, PySet, PyTuple};
+use rustc_hash::FxBuildHasher;
 
 use crate::ailment::ail_expr::{AilExpression, CFGTarget, ExprInner, Expression, OIdent};
 use crate::ailment::ail_stmt::{AilStatement, Statement, StmtInner};
@@ -133,6 +134,13 @@ pub(crate) struct TmpSite {
 }
 
 impl TmpSite {
+    /// What tells the `(Tmp, stmt_idx)` pairs of the uses of one tmp apart: two sites with the same `tmp_idx` have
+    /// equal keys exactly when their statements are the same and their `Tmp` expressions are equal (`eq_ail` of a
+    /// `Tmp` compares `idx`, `tmp_idx`, and `bits`).
+    pub(crate) fn use_key(&self) -> (usize, i64, u32) {
+        (self.stmt_idx, self.expr.idx, self.expr.bits)
+    }
+
     pub(crate) fn expr(&self) -> AilExpression {
         self.expr.clone()
     }
@@ -1317,14 +1325,14 @@ fn scan_block(
     raw.tmp_uses = uses.tmp_uses;
 
     // group tmp uses by (tmp_idx, bits), first-use order, like the ``defaultdict(set)`` of the Python collector
-    let mut tmp_use_groups: Vec<((i64, u32), Vec<TmpSite>)> = Vec::new();
+    let mut tmp_use_groups: IndexMap<(i64, u32), Vec<TmpSite>, FxBuildHasher> = IndexMap::default();
     for site in raw.tmp_uses {
-        let key = (site.tmp_idx, site.expr.bits);
-        match tmp_use_groups.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, v)) => v.push(site),
-            None => tmp_use_groups.push((key, vec![site])),
-        }
+        tmp_use_groups
+            .entry((site.tmp_idx, site.expr.bits))
+            .or_default()
+            .push(site);
     }
+    let tmp_use_groups: Vec<((i64, u32), Vec<TmpSite>)> = tmp_use_groups.into_iter().collect();
 
     Ok((
         BlockDefUse {
