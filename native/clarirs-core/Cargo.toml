@@ -11,6 +11,7 @@ repository = { workspace = true }
 
 [dependencies]
 ahash = "0.8.12"
+imbl = "7.1.0"
 clarirs-num = { path = "../clarirs-num" }
 num-bigint = "0.4.6"
 num-traits = "0.2"

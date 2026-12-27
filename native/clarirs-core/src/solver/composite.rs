@@ -1,4 +1,6 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use imbl::OrdSet;
 
 use crate::prelude::*;
 
@@ -50,7 +52,7 @@ impl<'c, S: Solver<'c>> CompositeSolver<'c, S> {
     }
 
     /// Return the child IDs that own any of the given variables (deduplicated).
-    fn child_ids_for_vars(&self, vars: &BTreeSet<InternedString>) -> Vec<usize> {
+    fn child_ids_for_vars(&self, vars: &OrdSet<InternedString>) -> Vec<usize> {
         let set: HashSet<usize> = vars
             .iter()
             .filter_map(|v| self.var_to_child.get(v).copied())
@@ -102,7 +104,7 @@ impl<'c, S: Solver<'c>> CompositeSolver<'c, S> {
     /// solver is created.
     fn with_solver_for<T>(
         &mut self,
-        vars: &BTreeSet<InternedString>,
+        vars: &OrdSet<InternedString>,
         f: impl FnOnce(&mut S) -> Result<T, ClarirsError>,
     ) -> Result<T, ClarirsError> {
         let ids = self.child_ids_for_vars(vars);
@@ -130,7 +132,7 @@ impl<'c, S: Solver<'c>> CompositeSolver<'c, S> {
 
 impl<'c, S: Solver<'c>> Solver<'c> for CompositeSolver<'c, S> {
     fn add(&mut self, constraint: &AstRef<'c>) -> Result<(), ClarirsError> {
-        let vars: BTreeSet<InternedString> = constraint.variables().clone();
+        let vars = constraint.variables().clone();
 
         if vars.is_empty() {
             // Concrete constraint — record unsat if false. claripy does not
@@ -198,7 +200,7 @@ impl<'c, S: Solver<'c>> Solver<'c> for CompositeSolver<'c, S> {
             return self.satisfiable();
         }
 
-        let mut vars: BTreeSet<InternedString> = BTreeSet::new();
+        let mut vars: OrdSet<InternedString> = OrdSet::new();
         for constraint in extra {
             if constraint.variables().is_empty() {
                 if constraint.is_false() {
@@ -271,7 +273,7 @@ impl<'c, S: Solver<'c>> Solver<'c> for CompositeSolver<'c, S> {
         }
         // Every value in a row must come from one model, so the query runs on
         // the (possibly merged) child that constrains all of the expressions.
-        let vars: BTreeSet<InternedString> = exprs
+        let vars: OrdSet<InternedString> = exprs
             .iter()
             .flat_map(|expr| expr.variables().iter().cloned())
             .collect();

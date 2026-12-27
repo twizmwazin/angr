@@ -221,7 +221,7 @@ impl PySolver {
         // Group constraints by shared variables (transitively).
         let mut groups: Vec<(BTreeSet<InternedString>, Vec<AstRef<'static>>)> = Vec::new();
         for constraint in constraints {
-            let vars = constraint.variables().clone();
+            let vars = constraint.variables().iter().cloned().collect();
             let (mut merged_vars, mut merged_constraints) = (vars, vec![constraint]);
             let mut remaining = Vec::with_capacity(groups.len());
             for (group_vars, group_constraints) in groups {

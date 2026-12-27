@@ -1,6 +1,6 @@
-use std::collections::BTreeSet;
 use std::fmt::Debug;
-use std::sync::Arc;
+
+use imbl::OrdSet;
 
 use crate::ast::node::AstRef;
 use crate::prelude::*;
@@ -253,35 +253,29 @@ impl<'c> AstOp<'c> {
         )
     }
 
-    /// The variables below this op, or `None` if there are none. When one
-    /// child's set already holds them all, that set is shared, not copied.
-    pub fn variables(&self) -> Option<Arc<BTreeSet<InternedString>>> {
+    /// The variables below this op. The widest child's set is extended with
+    /// what the other children add, so the result shares structure with it.
+    pub fn variables(&self) -> OrdSet<InternedString> {
         match self {
             AstOp::BoolS(s) | AstOp::BVS(s, _) | AstOp::FPS(s, _) | AstOp::StringS(s) => {
-                Some(Arc::new(BTreeSet::from([s.clone()])))
+                OrdSet::unit(s.clone())
             }
             _ => {
-                let mut widest: Option<Arc<BTreeSet<InternedString>>> = None;
+                let mut vars = self
+                    .child_iter()
+                    .max_by_key(|child| child.variables.len())
+                    .map(|child| child.variables.clone())
+                    .unwrap_or_default();
                 for child in self.child_iter() {
-                    if let Some(vars) = &child.variables
-                        && widest.as_ref().is_none_or(|w| vars.len() > w.len())
-                    {
-                        widest = Some(vars.clone());
+                    if !child.variables.ptr_eq(&vars) {
+                        for var in &child.variables {
+                            if !vars.contains(var) {
+                                vars.insert(var.clone());
+                            }
+                        }
                     }
                 }
-                let widest = widest?;
-                let mut union: Option<BTreeSet<InternedString>> = None;
-                for child in self.child_iter() {
-                    if let Some(vars) = &child.variables
-                        && !Arc::ptr_eq(vars, &widest)
-                        && !vars.is_subset(&widest)
-                    {
-                        union
-                            .get_or_insert_with(|| (*widest).clone())
-                            .extend(vars.iter().cloned());
-                    }
-                }
-                Some(union.map_or(widest, Arc::new))
+                vars
             }
         }
     }

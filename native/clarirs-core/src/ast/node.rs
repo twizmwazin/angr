@@ -5,6 +5,8 @@ use std::{
     sync::{Arc, atomic::AtomicU64},
 };
 
+use imbl::OrdSet;
+
 use crate::{
     ast::op::{AstOp, AstOpChildIter, AstType},
     context::structural_hash,
@@ -19,7 +21,7 @@ pub struct AstNode<'c> {
     ast_type: AstType,
     ctx: &'c Context<'c>,
     hash: u64,
-    pub(crate) variables: Option<Arc<BTreeSet<InternedString>>>,
+    pub(crate) variables: OrdSet<InternedString>,
     depth: u32,
     symbolic: bool,
     simplifiable: bool,
@@ -68,7 +70,7 @@ impl<'c> AstNode<'c> {
         let depth = 1 + op.child_iter().map(|c| c.depth()).max().unwrap_or(0);
         // Symbolic propagates from: having variables, the op itself being inherently
         // symbolic (e.g. VSA Union/Intersection/Widen), or any child being symbolic.
-        let symbolic = variables.is_some()
+        let symbolic = !variables.is_empty()
             || op.is_inherently_symbolic()
             || op.child_iter().any(|c| c.symbolic());
 
@@ -152,10 +154,8 @@ impl<'c> AstNode<'c> {
         !self.symbolic
     }
 
-    pub fn variables(&self) -> &BTreeSet<InternedString> {
-        self.variables
-            .as_deref()
-            .unwrap_or(const { &BTreeSet::new() })
+    pub fn variables(&self) -> &OrdSet<InternedString> {
+        &self.variables
     }
 
     pub fn size(&self) -> u32 {
@@ -294,7 +294,7 @@ mod tests {
         let ext = ctx.zero_ext(low.clone(), 504)?;
         let sum = ctx.add(wide.clone(), ctx.xor2(wide.clone(), ext.clone())?)?;
         for node in [&low, &ext, &sum] {
-            assert!(std::ptr::eq(node.variables(), wide.variables()));
+            assert!(node.variables().ptr_eq(wide.variables()));
         }
         Ok(())
     }
@@ -310,7 +310,7 @@ mod tests {
             .map(|v| v.as_str().to_owned())
             .collect();
         assert_eq!(names, ["x", "y"]);
-        assert!(!std::ptr::eq(xy.variables(), x.variables()));
+        assert!(!xy.variables().ptr_eq(x.variables()));
 
         let k = ctx.add(
             ctx.bvv(BitVec::from((1, 8)))?,
