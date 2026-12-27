@@ -3,7 +3,7 @@
 //! `replace_and_build` is the implementation of `BlockSimplifier.replace_and_build`.
 //! `BlockSimplifier._replace_and_build_py` is the Python implementation, which no longer runs.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use indexmap::IndexMap;
@@ -249,9 +249,6 @@ fn run<'py>(
     }
 
     let mut replaced = false;
-    let mut sizes: HashMap<usize, i64> = HashMap::new();
-    // the statements that have rejected a replacement
-    let mut saturated: HashSet<usize> = HashSet::new();
     let reject = |item: &Item<'py>| -> PyResult<()> {
         match limit_rejections {
             Some(rejections) => rejections.append((&codelocs[item.group], &item.old)),
@@ -262,28 +259,20 @@ fn run<'py>(
     for (stmt_idx, items) in &by_stmt {
         let stmt_idx = *stmt_idx;
         let watch_growth = items.len() >= growth_watch_min_replacements;
-        macro_rules! size_of_stmt {
-            () => {
-                match sizes.get(&stmt_idx) {
-                    Some(v) => *v,
-                    None => {
-                        let v = rendering_size(&stmts[stmt_idx].statement().__str__(py)?);
-                        sizes.insert(stmt_idx, v);
-                        v
-                    }
-                }
-            };
-        }
-        if watch_growth && size_of_stmt!() > max_stmt_size {
-            // the statement is too large
-            for item in items {
-                reject(item)?;
-            }
-            continue;
-        }
+        // Each statement is visited once (`by_stmt` is keyed by statement index) and has at least one replacement,
+        // so its growth state is local to this iteration.
+        // The rendering size of the statement with the replacements applied so far; only tracked under `watch_growth`.
+        let mut size: i64 = if watch_growth {
+            rendering_size(&stmts[stmt_idx].statement().__str__(py)?)
+        } else {
+            0
+        };
+        // whether the statement has rejected a replacement for its size
+        let mut saturated = false;
 
         for (item_idx, item) in items.iter().enumerate() {
-            if watch_growth && (saturated.contains(&stmt_idx) || size_of_stmt!() > max_stmt_size) {
+            // the statement is too large (possibly from the start), or takes no more replacements
+            if watch_growth && (saturated || size > max_stmt_size) {
                 for item in &items[item_idx..] {
                     reject(item)?;
                 }
@@ -404,14 +393,14 @@ fn run<'py>(
                 continue;
             };
             if watch_growth {
-                let grown = size_of_stmt!() + rendering_size(&Expression::wrap(new).__str__(py)?);
+                let grown = size + rendering_size(&Expression::wrap(new).__str__(py)?);
                 if grown > max_stmt_size {
                     // the statement rejects the replacement and takes no more replacements
-                    saturated.insert(stmt_idx);
+                    saturated = true;
                     reject(item)?;
                     continue;
                 }
-                sizes.insert(stmt_idx, grown);
+                size = grown;
             }
             replaced = true;
             stmts[stmt_idx] = Current::Rebuilt(new_stmt);
