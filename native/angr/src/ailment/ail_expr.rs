@@ -35,101 +35,6 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 // ---------------------------------------------------------------------------
-// Rounding mode payload
-// ---------------------------------------------------------------------------
-
-/// The rounding mode of a float ``Convert`` / ``BinaryOp``: either the typed
-/// [`RoundingMode`] enum (the usual, resolved form) or an arbitrary AIL
-/// expression -- VEX sometimes carries the rounding mode in a tmp, which only
-/// becomes a constant later in the decompilation pipeline.
-///
-/// The rounding mode is significant to every comparison relation --
-/// ``__eq__`` / ``likes`` / ``matches`` all observe it, as the legacy
-/// Python AIL did (``Convert.likes`` and ``BinaryOp.likes`` both compared
-/// ``self.rounding_mode``). Two float conversions that round differently
-/// compute different values and are not the same expression.
-///
-/// It remains a payload rather than an operand in one narrow sense: the
-/// operand walks (``replace`` / recursive maps) still do not descend into
-/// the expression form.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub enum RoundingModeOrExpr {
-    Mode(RoundingMode),
-    Expr(Arc<AilExpression>),
-}
-
-impl RoundingModeOrExpr {
-    /// Compare two payloads under `MODE`. The expression form recurses
-    /// through [`AilExpression::cmp_ail`], so a rounding mode still held
-    /// in a tmp observes the same idx-awareness and SSA relaxations as
-    /// any other subtree.
-    pub fn cmp_ail<const MODE: u8>(&self, other: &RoundingModeOrExpr) -> bool {
-        match (self, other) {
-            (RoundingModeOrExpr::Mode(a), RoundingModeOrExpr::Mode(b)) => a == b,
-            (RoundingModeOrExpr::Expr(a), RoundingModeOrExpr::Expr(b)) => a.cmp_ail::<MODE>(b),
-            // A resolved mode and an unresolved tmp are not interchangeable
-            // even when the tmp would later resolve to that mode.
-            _ => false,
-        }
-    }
-
-    /// [`Self::cmp_ail`] lifted over the ``Option`` the variants store.
-    pub fn opt_cmp_ail<const MODE: u8>(a: &Option<Self>, b: &Option<Self>) -> bool {
-        match (a, b) {
-            (None, None) => true,
-            (Some(x), Some(y)) => x.cmp_ail::<MODE>(y),
-            _ => false,
-        }
-    }
-}
-
-impl Hash for RoundingModeOrExpr {
-    fn hash<H: Hasher>(&self, h: &mut H) {
-        match self {
-            RoundingModeOrExpr::Mode(m) => {
-                0u8.hash(h);
-                m.hash(h);
-            }
-            RoundingModeOrExpr::Expr(e) => {
-                1u8.hash(h);
-                e.cached_hash_or_compute().hash(h);
-            }
-        }
-    }
-}
-
-impl<'py> FromPyObject<'_, 'py> for RoundingModeOrExpr {
-    type Error = PyErr;
-
-    fn extract(obj: pyo3::Borrowed<'_, 'py, PyAny>) -> Result<Self, Self::Error> {
-        if let Ok(m) = obj.extract::<RoundingMode>() {
-            return Ok(RoundingModeOrExpr::Mode(m));
-        }
-        if let Ok(e) = obj.cast::<Expression>() {
-            return Ok(RoundingModeOrExpr::Expr(Arc::new(e.get().expr.clone())));
-        }
-        Err(PyTypeError::new_err(
-            "rounding_mode must be a RoundingMode, an Expression, or None",
-        ))
-    }
-}
-
-impl<'py> IntoPyObject<'py> for &RoundingModeOrExpr {
-    type Target = PyAny;
-    type Output = Bound<'py, PyAny>;
-    type Error = PyErr;
-
-    fn into_pyobject(self, py: Python<'py>) -> Result<Self::Output, Self::Error> {
-        match self {
-            RoundingModeOrExpr::Mode(m) => Ok(m.into_pyobject(py)?.into_any()),
-            RoundingModeOrExpr::Expr(e) => Ok(Expression::wrap((**e).clone())
-                .into_pyobject(py)?
-                .into_any()),
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
 // Variant payload
 // ---------------------------------------------------------------------------
 
@@ -211,7 +116,7 @@ pub enum ExprInner {
         is_signed: bool,
         from_type: ConvertType,
         to_type: ConvertType,
-        rounding_mode: Option<RoundingModeOrExpr>,
+        rounding_mode: Option<RoundingMode>,
         /// lane count of a vector conversion; from_bits/to_bits stay the total widths
         vector_count: Option<u32>,
     },
@@ -226,7 +131,7 @@ pub enum ExprInner {
         op: AilBinaryOp,
         operands: [Arc<AilExpression>; 2],
         signed: bool,
-        rounding_mode: Option<RoundingModeOrExpr>,
+        rounding_mode: Option<RoundingMode>,
         vector_count: Option<i64>,
         vector_size: Option<i64>,
     },
@@ -1197,7 +1102,7 @@ impl AilExpression {
                         is_signed: *is_signed,
                         from_type: *from_type,
                         to_type: *to_type,
-                        rounding_mode: rounding_mode.clone(),
+                        rounding_mode: *rounding_mode,
                         vector_count: *vector_count,
                     }),
                 )
@@ -1243,7 +1148,7 @@ impl AilExpression {
                         op: *op,
                         operands: [rl, rr],
                         signed: *signed,
-                        rounding_mode: rounding_mode.clone(),
+                        rounding_mode: *rounding_mode,
                         vector_count: *vector_count,
                         vector_size: *vector_size,
                     }),
@@ -1778,7 +1683,7 @@ impl AilExpression {
                 is_signed: *is_signed,
                 from_type: *from_type,
                 to_type: *to_type,
-                rounding_mode: rounding_mode.clone(),
+                rounding_mode: *rounding_mode,
                 vector_count: *vector_count,
             },
             ExprInner::Reinterpret {
@@ -1805,7 +1710,7 @@ impl AilExpression {
                 op: *op,
                 operands: [recurse(&operands[0])?, recurse(&operands[1])?],
                 signed: *signed,
-                rounding_mode: rounding_mode.clone(),
+                rounding_mode: *rounding_mode,
                 vector_count: *vector_count,
                 vector_size: *vector_size,
             },
@@ -2128,7 +2033,7 @@ impl AilExpression {
                     && a_tt == b_tt
                     && a_vc == b_vc
                     && self.bits == other.bits
-                    && RoundingModeOrExpr::opt_cmp_ail::<MODE>(a_rm, b_rm)
+                    && a_rm == b_rm
                     && a_o.cmp_ail::<MODE>(b_o)
             }
             (
@@ -2174,7 +2079,7 @@ impl AilExpression {
                 op_a == op_b
                     && s_a == s_b
                     && self.bits == other.bits
-                    && RoundingModeOrExpr::opt_cmp_ail::<MODE>(rm_a, rm_b)
+                    && rm_a == rm_b
                     && ops_a[0].cmp_ail::<MODE>(&ops_b[0])
                     && ops_a[1].cmp_ail::<MODE>(&ops_b[1])
             }
@@ -2771,7 +2676,7 @@ impl Expression {
         operand: AilExpression,
         from_type: Option<ConvertType>,
         to_type: Option<ConvertType>,
-        rounding_mode: Option<RoundingModeOrExpr>,
+        rounding_mode: Option<RoundingMode>,
         vector_count: Option<u32>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
@@ -2836,7 +2741,7 @@ impl Expression {
         operands: [AilExpression; 2],
         signed: bool,
         bits: Option<u32>,
-        rounding_mode: Option<RoundingModeOrExpr>,
+        rounding_mode: Option<RoundingMode>,
         vector_count: Option<i64>,
         vector_size: Option<i64>,
         kwargs: Option<Tags>,
@@ -4095,13 +4000,13 @@ impl Expression {
     }
 
     /// Convert.rounding_mode / BinaryOp.rounding_mode -- a ``RoundingMode``
-    /// enum member, an ``Expression`` (unresolved, e.g. a VEX tmp rounding
-    /// mode before constant propagation), or ``None``.
+    /// enum member, or ``None`` when the op has no rounding mode or it is
+    /// only known at run time.
     #[getter]
-    fn rounding_mode(&self) -> Option<&RoundingModeOrExpr> {
+    fn rounding_mode(&self) -> Option<RoundingMode> {
         match &self.expr.inner {
             ExprInner::Convert { rounding_mode, .. }
-            | ExprInner::BinaryOp { rounding_mode, .. } => rounding_mode.as_ref(),
+            | ExprInner::BinaryOp { rounding_mode, .. } => *rounding_mode,
             _ => None,
         }
     }

@@ -17,9 +17,7 @@ use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 
-use crate::ailment::ail_expr::{
-    AilExpression, CFGTarget, DirtyExpr, ExprInner, RoundingModeOrExpr,
-};
+use crate::ailment::ail_expr::{AilExpression, CFGTarget, DirtyExpr, ExprInner};
 use crate::ailment::ail_stmt::{AilStatement, StmtInner};
 use crate::ailment::block::Block;
 use crate::ailment::const_value::ConstValue;
@@ -889,7 +887,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
         idx: i64,
         operand: AilExpression,
         vector_count: u32,
-        rounding_mode: Option<RoundingModeOrExpr>,
+        rounding_mode: Option<RoundingMode>,
     ) -> AilExpression {
         let from_type = convert_type_of(simop.from_type.as_deref());
         let to_type = convert_type_of(simop.to_type.as_deref());
@@ -1026,7 +1024,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             let from_size = simop.from_size.unwrap_or(0);
             let to_size = simop.to_size.unwrap_or(0);
             if simop.from_type.as_deref() == Some("I") && simop.to_type.as_deref() == Some("F") {
-                let rm = vex_rm_value(&operands[0]);
+                let rm = Some(vex_rm_value(&operands[0]));
                 let operand = operands.pop().unwrap();
                 let idx = self.next_atom();
                 return Ok(new_convert(
@@ -1037,7 +1035,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                     operand,
                     ConvertType::TypeInt,
                     ConvertType::TypeFp,
-                    Some(rm),
+                    rm,
                     self.tags(),
                 ));
             }
@@ -1046,7 +1044,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             } else if simop.from_type.as_deref() == Some("F")
                 && simop.to_type.as_deref() == Some("F")
             {
-                let rm = vex_rm_value(&operands[0]);
+                let rm = Some(vex_rm_value(&operands[0]));
                 let operand = operands.pop().unwrap();
                 let idx = self.next_atom();
                 return Ok(new_convert(
@@ -1057,13 +1055,13 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                     operand,
                     ConvertType::TypeFp,
                     ConvertType::TypeFp,
-                    Some(rm),
+                    rm,
                     self.tags(),
                 ));
             } else if simop.from_type.as_deref() == Some("F")
                 && simop.to_type.as_deref() == Some("I")
             {
-                let rm = vex_rm_value(&operands[0]);
+                let rm = Some(vex_rm_value(&operands[0]));
                 let operand = operands.pop().unwrap();
                 let idx = self.next_atom();
                 return Ok(new_convert(
@@ -1074,7 +1072,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                     operand,
                     ConvertType::TypeFp,
                     ConvertType::TypeInt,
-                    Some(rm),
+                    rm,
                     self.tags(),
                 ));
             }
@@ -1205,7 +1203,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
         lhs: AilExpression,
         rhs: AilExpression,
         scalar_bits: u32,
-        rm: Option<RoundingModeOrExpr>,
+        rm: Option<RoundingMode>,
     ) -> Result<AilExpression, ConvErr> {
         let lhs = self.unwrap_scalar_lane(lhs, scalar_bits)?;
         let rhs = self.unwrap_scalar_lane(rhs, scalar_bits)?;
@@ -1282,10 +1280,10 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             if let Some(op_name) = f64r32_op_name(&op.label()) {
                 // PPC fadds/fsubs/fmuls/fdivs: the F64 result rounded to single precision
                 let rm_e = self.convert_expr(&args[0])?;
-                let rm = vex_rm_value(&rm_e);
+                let rm = Some(vex_rm_value(&rm_e));
                 let lhs = self.convert_expr(&args[1])?;
                 let rhs = self.convert_expr(&args[2])?;
-                let e = self.fp_binop_rm(op_name, lhs, rhs, bits, rm.clone());
+                let e = self.fp_binop_rm(op_name, lhs, rhs, bits, rm);
                 return Ok(self.round_f64_to_f32(e, rm));
             }
             if let Some(e) = self.convert_math_triop(&op.label(), &args[1], &args[2], bits)? {
@@ -1307,14 +1305,14 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                     operands.len().saturating_sub(1)
                 ))));
             }
-            let rm = vex_rm_value(&operands[0]);
+            let rm = Some(vex_rm_value(&operands[0]));
             let rhs = operands.pop().unwrap();
             let lhs = operands.pop().unwrap();
             if simop.vector_zero
                 && let Some(scalar_op) = scalar_in_vector_op_name(Some(op_name.as_str()))
                 && let Some(scalar_bits) = simop.vector_size
             {
-                return self.scalar_in_vector_op(scalar_op, lhs, rhs, scalar_bits, Some(rm));
+                return self.scalar_in_vector_op(scalar_op, lhs, rhs, scalar_bits, rm);
             }
             // packed FP ops (Add64Fx2, Mul32Fx4, ...) are lane-wise: keep the "V" op name and the lane layout
             let op_name = float_op_name(&op_name)
@@ -1340,7 +1338,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 lhs,
                 rhs,
                 false, // floating-point operations have no signedness
-                Some(rm),
+                rm,
                 Some(bits),
                 vector_count,
                 vector_size,
@@ -1383,7 +1381,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             // PPC frsp: round the F64 to single precision; the result stays an F64
             let rm = self.convert_expr(a1)?;
             let x = self.convert_expr(a2)?;
-            return Ok(Some(self.round_f64_to_f32(x, vex_rm_value(&rm))));
+            return Ok(Some(self.round_f64_to_f32(x, Some(vex_rm_value(&rm)))));
         }
         if label == "Iop_RndF128" {
             // s390x fixbr: same shape as Iop_RoundF128toInt, (rm Round x)
@@ -1463,7 +1461,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                     rhs,
                     ConvertType::TypeFp,
                     ConvertType::TypeInt,
-                    Some(RoundingModeOrExpr::Mode(RoundingMode::RmTowardsZero)),
+                    Some(RoundingMode::RmTowardsZero),
                     self.tags(),
                 );
                 Ok(Some(self.fp_binop(AilBinaryOp::Scale, lhs, exp, bits)))
@@ -1550,7 +1548,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
         lhs: AilExpression,
         rhs: AilExpression,
         bits: u32,
-        rm: RoundingModeOrExpr,
+        rm: Option<RoundingMode>,
     ) -> AilExpression {
         let idx = self.next_atom();
         new_binop(
@@ -1559,7 +1557,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             lhs,
             rhs,
             true,
-            Some(rm),
+            rm,
             Some(bits),
             None,
             None,
@@ -1617,11 +1615,11 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             return Err(ConvErr::Unsupported);
         }
         let rm_e = self.convert_expr(&args[0])?;
-        let rm = vex_rm_value(&rm_e);
+        let rm = Some(vex_rm_value(&rm_e));
         let a = self.convert_expr(&args[1])?;
         let b = self.convert_expr(&args[2])?;
         let c = self.convert_expr(&args[3])?;
-        let mul = self.fp_binop_rm(AilBinaryOp::MulF, a, b, bits, rm.clone());
+        let mul = self.fp_binop_rm(AilBinaryOp::MulF, a, b, bits, rm);
         let mut e = self.fp_binop_rm(
             if sub {
                 AilBinaryOp::SubF
@@ -1631,7 +1629,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             mul,
             c,
             bits,
-            rm.clone(),
+            rm,
         );
         if neg {
             e = self.fp_unop(AilUnaryOp::NegF, e, bits);
@@ -1644,7 +1642,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
 
     /// `Conv(32->64F, Conv(64->32F, x))`: an F64 rounded to single precision (PPC `frsp`,
     /// `fadds` & co.).
-    fn round_f64_to_f32(&mut self, e: AilExpression, rm: RoundingModeOrExpr) -> AilExpression {
+    fn round_f64_to_f32(&mut self, e: AilExpression, rm: Option<RoundingMode>) -> AilExpression {
         let idx = self.next_atom();
         let narrowed = new_convert(
             idx,
@@ -1654,7 +1652,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             e,
             ConvertType::TypeFp,
             ConvertType::TypeFp,
-            Some(rm),
+            rm,
             self.tags(),
         );
         let idx = self.next_atom();
@@ -2344,7 +2342,7 @@ fn new_binop(
     lhs: AilExpression,
     rhs: AilExpression,
     signed: bool,
-    rounding_mode: Option<RoundingModeOrExpr>,
+    rounding_mode: Option<RoundingMode>,
     bits: Option<u32>,
     vector_count: Option<i64>,
     vector_size: Option<i64>,
@@ -2378,7 +2376,7 @@ fn new_convert(
     operand: AilExpression,
     from_type: ConvertType,
     to_type: ConvertType,
-    rounding_mode: Option<RoundingModeOrExpr>,
+    rounding_mode: Option<RoundingMode>,
     tags: Tags,
 ) -> AilExpression {
     new_convert_v(
@@ -2405,7 +2403,7 @@ fn new_convert_v(
     operand: AilExpression,
     from_type: ConvertType,
     to_type: ConvertType,
-    rounding_mode: Option<RoundingModeOrExpr>,
+    rounding_mode: Option<RoundingMode>,
     vector_count: Option<u32>,
     tags: Tags,
 ) -> AilExpression {
@@ -2438,7 +2436,7 @@ fn convert_type_of(t: Option<&str>) -> ConvertType {
 
 /// Rounding mode baked into an op name (`Iop_F32toI32Sx4_RZ`), if any. The deprecated `_DEP`
 /// forms carry no rounding mode at all.
-fn suffix_rounding_mode(name: &str) -> Option<RoundingModeOrExpr> {
+fn suffix_rounding_mode(name: &str) -> Option<RoundingMode> {
     let mode = match name.rsplit_once('_')?.1 {
         "RZ" => RoundingMode::RmTowardsZero,
         "RN" => RoundingMode::RmNearestTiesEven,
@@ -2446,7 +2444,7 @@ fn suffix_rounding_mode(name: &str) -> Option<RoundingModeOrExpr> {
         "RP" => RoundingMode::RmTowardsPositiveInf,
         _ => return None,
     };
-    Some(RoundingModeOrExpr::Mode(mode))
+    Some(mode)
 }
 
 /// `(lane count, lane bits)` of an `Iop_CmpUN<bits>F[0]x<count>` unordered lane compare.
@@ -2528,22 +2526,22 @@ fn op_label(op: u32) -> String {
 
 /// The rounding-mode operand of a float op: a Const int operand maps to the
 /// typed `RoundingMode` enum -- `4` is `Irrm_NEAREST_TIE_AWAY_0`, anything
-/// else is `value & 0b11`; any other expression (e.g. a tmp -- VEX sometimes
-/// carries the rounding mode in a tmp that only becomes a constant later in
-/// the decompilation pipeline) is passed through as-is.
-fn vex_rm_value(rm: &AilExpression) -> RoundingModeOrExpr {
-    if let ExprInner::Const { value } = &rm.inner {
-        let mode = match value {
-            ConstValue::Int(4) => Some(4),
-            ConstValue::Int(v) => Some((v & 3) as i64),
-            ConstValue::BigInt(b) => i64::try_from(b & num_bigint::BigInt::from(3)).ok(),
-            ConstValue::Float(_) => None,
-        };
-        if let Some(m) = mode.and_then(RoundingMode::from_int) {
-            return RoundingModeOrExpr::Mode(m);
-        }
-    }
-    RoundingModeOrExpr::Expr(Arc::new(rm.clone()))
+/// else is `value & 0b11`. Any other expression (e.g. a tmp derived from
+/// MXCSR / FPSCR) is a rounding mode only known at run time, which AIL does
+/// not model: like C without `FENV_ACCESS`, it is taken to be the default
+/// round-to-nearest-even.
+fn vex_rm_value(rm: &AilExpression) -> RoundingMode {
+    let ExprInner::Const { value } = &rm.inner else {
+        return RoundingMode::RmNearestTiesEven;
+    };
+    let mode = match value {
+        ConstValue::Int(4) => Some(4),
+        ConstValue::Int(v) => Some((v & 3) as i64),
+        ConstValue::BigInt(b) => i64::try_from(b & num_bigint::BigInt::from(3)).ok(),
+        ConstValue::Float(_) => None,
+    };
+    mode.and_then(RoundingMode::from_int)
+        .unwrap_or(RoundingMode::RmNearestTiesEven)
 }
 
 // ===========================================================================

@@ -146,9 +146,8 @@ class TestGetITmpWidth(unittest.TestCase):
 
 class TestNonConstRoundingMode(unittest.TestCase):
     """VEX sometimes carries the rounding mode in a tmp (e.g. ARM ``vcvtr``
-    reads it from FPSCR); the converter must pass it through as an AIL
-    ``Expression`` rather than dropping it, so the decompilation pipeline can
-    resolve it to a constant later."""
+    reads it from FPSCR). AIL does not model run-time rounding modes: the
+    converter assumes the default round-to-nearest-even."""
 
     # vcvtr.s32.f64 s0, d1 ; bx lr -- F64toI32S(t_rm, t_val) with a computed rm
     block_bytes = bytes.fromhex("410bbdee1eff2fe1")
@@ -165,7 +164,7 @@ class TestNonConstRoundingMode(unittest.TestCase):
                     return found
         return None
 
-    def test_tmp_rounding_mode_is_expression(self):
+    def test_tmp_rounding_mode_is_default(self):
         arch = archinfo.arch_from_id("armel")
         irsb = pyvex.IRSB(self.block_bytes, 0x1000, _vex_arch(arch), opt_level=1)
         from_py = VEXIRSBConverter.convert(irsb, ailment.Manager())
@@ -173,26 +172,10 @@ class TestNonConstRoundingMode(unittest.TestCase):
         assert from_py == from_lift
 
         conv = next(c for c in (self._find_convert(getattr(s, "src", s)) for s in from_py.statements) if c is not None)
-        rm = conv.rounding_mode
-        assert isinstance(rm, ailment.expression.Expression)
-        assert isinstance(rm, ailment.Expr.Tmp)
-        # a rebuilt Convert accepts the expression form back
-        rebuilt = ailment.Expr.Convert(
-            conv.idx,
-            conv.from_bits,
-            conv.to_bits,
-            conv.is_signed,
-            conv.operand,
-            from_type=conv.from_type,
-            to_type=conv.to_type,
-            rounding_mode=rm,
-            **dict(conv.tags),
-        )
-        assert rebuilt == conv
-        # serde round-trip keeps the expression form
+        assert conv.rounding_mode == RoundingMode.RM_NearestTiesEven
         assert pickle.loads(pickle.dumps(from_py)) == from_py
 
-    def test_const_rounding_mode_still_enum(self):
+    def test_const_rounding_mode(self):
         arch = archinfo.arch_from_id("i386")
         irsb = pyvex.IRSB(bytes.fromhex("d8c1c3"), 0x1000, _vex_arch(arch), opt_level=1)  # fadd st0, st1 ; ret
         blk = VEXIRSBConverter.convert(irsb, ailment.Manager())
@@ -477,11 +460,11 @@ class TestVectorConversions(unittest.TestCase):
         assert f2i.rounding_mode == RoundingMode.RM_TowardsZero
         assert str(f2i).startswith("ConvV(32F->s32x4, ")
 
-        # Iop_I32StoF32x4; cvtdq2ps takes its rounding mode from MXCSR, so it stays an expression
+        # Iop_I32StoF32x4; cvtdq2ps takes its rounding mode from MXCSR, which is assumed to hold the default
         assert (i2f.from_bits, i2f.to_bits, i2f.vector_count) == (128, 128, 4)
         assert i2f.from_type == ailment.Expr.Convert.TYPE_INT and i2f.to_type == ailment.Expr.Convert.TYPE_FP
         assert i2f.is_signed
-        assert isinstance(i2f.rounding_mode, ailment.Expr.Expression)
+        assert i2f.rounding_mode == RoundingMode.RM_NearestTiesEven
 
         # the field survives a rebuild, equality, hashing, and pickling
         rebuilt = ailment.Expr.Convert(
@@ -686,9 +669,9 @@ class TestFusedMultiplyAdd(unittest.TestCase):
         self._fma("AMD64", "c4e271a9c2c3", ailment.Expr.BinaryOpKind.AddF, 32)
 
     def test_ppc64_fmadd_fmsub(self):
-        # fmadd f1, f1, f12, f0 ; blr: the rounding mode is a tmp derived from fpround
+        # fmadd f1, f1, f12, f0 ; blr: the rounding mode is a tmp derived from fpround, assumed to be the default
         outer = self._fma("PPC64", "fc21033a4e800020", ailment.Expr.BinaryOpKind.AddF, 64)
-        assert isinstance(outer.rounding_mode, ailment.Expr.Expression)
+        assert outer.rounding_mode == RoundingMode.RM_NearestTiesEven
         # fmsub f1, f1, f12, f0 ; blr
         self._fma("PPC64", "fc21033c4e800020", ailment.Expr.BinaryOpKind.SubF, 64)
 
@@ -722,7 +705,7 @@ class TestPPCSinglePrecisionOps(unittest.TestCase):
             narrow = e.operand
             assert isinstance(narrow, ailment.Expr.Convert) and (narrow.from_bits, narrow.to_bits) == (64, 32)
             assert narrow.from_type == ailment.Expr.Convert.TYPE_FP and narrow.to_type == ailment.Expr.Convert.TYPE_FP
-            assert isinstance(narrow.rounding_mode, ailment.Expr.Expression)
+            assert narrow.rounding_mode == RoundingMode.RM_NearestTiesEven
             inner.append(narrow.operand)
         return inner
 

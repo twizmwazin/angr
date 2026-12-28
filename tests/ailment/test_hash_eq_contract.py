@@ -182,27 +182,6 @@ class TestHashEqContract(unittest.TestCase):
         )
         assert a == same and hash(a) == hash(same)
 
-    def test_rounding_mode_as_expression(self):
-        """An unresolved rounding mode held in an expression still compares.
-
-        VEX sometimes carries the mode in a tmp. That form recurses through
-        ``cmp_ail``, so it observes the same idx-awareness as any subtree --
-        and a resolved mode is never interchangeable with an unresolved one.
-        """
-        op = eu.Const(1, 5, 32)
-        t1, t2 = eu.Tmp(2, 3, 32), eu.Tmp(2, 4, 32)
-        a = eu.Convert(ROOT, 32, 64, True, op, rounding_mode=t1)
-        b = eu.Convert(ROOT, 32, 64, True, op, rounding_mode=t2)
-        assert a != b, "different tmps carry different modes"
-        _assert_contract("Convert/rounding_mode-expr", a, b)
-
-        same = eu.Convert(ROOT, 32, 64, True, op, rounding_mode=eu.Tmp(2, 3, 32))
-        assert a == same and hash(a) == hash(same)
-
-        resolved = eu.Convert(ROOT, 32, 64, True, op, rounding_mode=RoundingMode.RM_TowardsZero)
-        assert a != resolved, "a tmp is not interchangeable with a resolved mode"
-        _assert_contract("Convert/rounding_mode-mixed", a, resolved)
-
     def test_string_literal_bits(self):
         """``bits`` is significant for ``StringLiteral``, and is hashed."""
         a, b = eu.StringLiteral(ROOT, "abc", 32), eu.StringLiteral(ROOT, "abc", 64)

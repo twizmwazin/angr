@@ -20,9 +20,7 @@ use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyList, PySet, PyTuple};
 
-use crate::ailment::ail_expr::{
-    AilExpression, CFGTarget, ExprInner, Expression, OIdent, RoundingModeOrExpr,
-};
+use crate::ailment::ail_expr::{AilExpression, CFGTarget, ExprInner, Expression, OIdent};
 use crate::ailment::ail_stmt::{AilStatement, Statement, StmtInner};
 use crate::ailment::block::Block;
 use crate::ailment::const_value::ConstValue;
@@ -874,12 +872,6 @@ impl VexHelperFinder {
         }
     }
 
-    fn rounding_mode(&mut self, rm: &Option<RoundingModeOrExpr>) {
-        if let Some(RoundingModeOrExpr::Expr(e)) = rm {
-            self.expr(e);
-        }
-    }
-
     fn stmt(&mut self, stmt: &AilStatement) {
         match &stmt.inner {
             StmtInner::Assignment { dst, src } | StmtInner::WeakAssignment { dst, src } => {
@@ -978,26 +970,14 @@ impl VexHelperFinder {
                 }
             }
             ExprInner::UnaryOp { operand, .. } => self.expr(operand),
-            ExprInner::Convert {
-                operand,
-                rounding_mode,
-                ..
-            } => {
-                self.expr(operand);
-                self.rounding_mode(rounding_mode);
-            }
+            ExprInner::Convert { operand, .. } => self.expr(operand),
             ExprInner::Reinterpret { operand, .. } => {
                 self.dirty_or_reinterpret = true;
                 self.expr(operand);
             }
-            ExprInner::BinaryOp {
-                operands,
-                rounding_mode,
-                ..
-            } => {
+            ExprInner::BinaryOp { operands, .. } => {
                 self.expr(&operands[0]);
                 self.expr(&operands[1]);
-                self.rounding_mode(rounding_mode);
             }
             ExprInner::Load {
                 addr, guard, alt, ..

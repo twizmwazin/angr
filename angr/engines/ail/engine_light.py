@@ -34,14 +34,9 @@ _AIL_RM_TO_CLARIPY = {
 }
 
 
-def _claripy_rm(rm: object) -> object:
-    """Resolve an AIL ``RoundingMode`` to a ``claripy.fp.RM`` value.
-
-    Falls back to claripy's default when ``rm`` is ``None`` or is still an
-    unresolved ``Expression`` (VEX sometimes carries the rounding mode in a
-    tmp that only becomes a constant later in the decompilation pipeline).
-    """
-    if not isinstance(rm, RoundingMode):
+def _claripy_rm(rm: RoundingMode | None) -> claripy.fp.RM:
+    """Resolve an AIL ``RoundingMode`` to a ``claripy.fp.RM`` value, falling back to claripy's default for ``None``."""
+    if rm is None:
         return claripy.fp.RM.default()
     return _AIL_RM_TO_CLARIPY[rm]
 
