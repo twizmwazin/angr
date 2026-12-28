@@ -18,6 +18,7 @@ from angr.analyses.decompiler.structuring.phoenix import PhoenixStructurer
 from angr.analyses.decompiler.structuring.sailr import SAILRStructurer
 from angr.analyses.decompiler.utils import sequence_to_blocks
 from angr.knowledge_plugins.cfg import IndirectJump, IndirectJumpType
+from angr.rustylib.ailment import Tags
 
 
 class TestNestedSwitches(unittest.TestCase):
@@ -40,7 +41,11 @@ class TestNestedSwitches(unittest.TestCase):
             return Block(
                 addr,
                 4,
-                statements=[Jump(manager.next_atom(), Load(manager.next_atom(), address, 4, "Iend_LE"), ins_addr=addr)],
+                statements=[
+                    Jump(
+                        manager.next_atom(), Load(manager.next_atom(), address, 4, "Iend_LE"), tags=Tags(ins_addr=addr)
+                    )
+                ],
             )
 
         outer_index = BinaryOp(

@@ -27,6 +27,7 @@ from angr.enums import Flavors
 from angr.go.sim_type import GoSimTypeFunction, GoSimTypeMap
 from angr.go.utils.names import call_target_name
 from angr.go.utils.types import go_type_at, go_type_name_at
+from angr.rustylib.ailment import Tags
 from angr.utils.go_runtime import normalize_go_func_name
 
 if TYPE_CHECKING:
@@ -124,7 +125,7 @@ class _RefReplacer(AILBlockRewriter):
 
     def _handle_VirtualVariable(self, expr_idx, expr, stmt_idx, stmt, block):
         if expr.varid in self._len_ids:
-            return Call(expr.idx, "len", [self._new], bits=expr.bits, go_result_type="int", tags=expr.tags)
+            return Call(expr.idx, "len", [self._new], bits=expr.bits, tags=expr.tags | Tags(go_result_type="int"))
         return expr
 
     def _handle_UnaryOp(self, expr_idx, expr, stmt_idx, stmt, block):
@@ -136,7 +137,7 @@ class _RefReplacer(AILBlockRewriter):
     def _handle_Extract(self, expr_idx, expr, stmt_idx, stmt, block):
         v = _first_word(expr)
         if v is not None and v.varid in self._len_ids:
-            return Call(expr.idx, "len", [self._new], bits=64, go_result_type="int", tags=expr.tags)
+            return Call(expr.idx, "len", [self._new], bits=64, tags=expr.tags | Tags(go_result_type="int"))
         return super()._handle_Extract(expr_idx, expr, stmt_idx, stmt, block)
 
 
@@ -694,10 +695,8 @@ class SmallMapFolder(_StackScan):
             "make",
             [],
             bits=64,
-            go_type_args=[map_name],
-            go_result_type=map_name,
-            is_prototype_guessed=False,
-            **{k: v for k, v in tags.items() if k != "is_prototype_guessed"},
+            tags=Tags(go_type_args=[map_name], go_result_type=map_name, is_prototype_guessed=False)
+            | {k: v for k, v in tags.items() if k != "is_prototype_guessed"},
         )
         with contextlib.suppress(Exception):
             proto = GoSimTypeFunction([], p.kb.go_signatures.type(map_name)).with_arch(p.project.arch)

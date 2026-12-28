@@ -12,6 +12,7 @@ from angr.analyses.decompiler.region_walker import RegionWalker
 from angr.analyses.decompiler.structurer_nodes import EmptyBlockNotice
 from angr.analyses.reaching_definitions import ReachingDefinitionsAnalysis
 from angr.code_location import CodeLocation
+from angr.rustylib.ailment import Tags
 
 from .optimization_pass import OptimizationPass, OptimizationPassStage
 
@@ -204,9 +205,11 @@ class ITEExprConverter(OptimizationPass):
             cond,
             expr_0,
             expr_1,
-            ins_addr=expr_0.tags["ins_addr"],
-            vex_block_addr=expr_0.tags["vex_block_addr"],
-            vex_stmt_idx=expr_0.tags["vex_stmt_idx"],
+            tags=Tags(
+                ins_addr=expr_0.tags["ins_addr"],
+                vex_block_addr=expr_0.tags["vex_block_addr"],
+                vex_stmt_idx=expr_0.tags["vex_stmt_idx"],
+            ),
         )
 
         # remove the two assignments

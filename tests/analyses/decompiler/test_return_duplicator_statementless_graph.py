@@ -12,10 +12,11 @@ from angr.ailment import Block
 from angr.ailment.expression import Call, Const, VirtualVariable, VirtualVariableCategory
 from angr.ailment.statement import Assignment, Jump, Label, Return
 from angr.analyses.decompiler.optimization_passes.return_duplicator_base import ReturnDuplicatorBase
+from angr.rustylib.ailment import Tags
 
 
 def _label(addr):
-    return Label(0, f"LABEL_{addr:x}", ins_addr=addr, block_idx=0)
+    return Label(0, f"LABEL_{addr:x}", tags=Tags(ins_addr=addr, block_idx=0))
 
 
 class TestReturnDuplicatorStatementlessGraph(unittest.TestCase):
@@ -37,14 +38,16 @@ class TestReturnDuplicatorStatementlessGraph(unittest.TestCase):
     def test_a_statementless_block_ahead_of_a_return_is_still_a_return_graph(self):
         # the new check must reject only graphs that hold nothing, not graphs that merely start empty
         empty = Block(0x400100, 0, statements=[_label(0x400100)])
-        returns = Block(0x400104, 1, statements=[_label(0x400104), Return(0, [], ins_addr=0x400104)])
+        returns = Block(0x400104, 1, statements=[_label(0x400104), Return(0, [], tags=Tags(ins_addr=0x400104))])
         graph = networkx.DiGraph()
         graph.add_edge(empty, returns)
 
         assert ReturnDuplicatorBase._is_simple_return_graph(graph) is True
 
     def test_a_jump_only_graph_is_still_rejected(self):
-        block = Block(0x400100, 2, statements=[_label(0x400100), Jump(0, Const(1, 0x400200, 32), ins_addr=0x400100)])
+        block = Block(
+            0x400100, 2, statements=[_label(0x400100), Jump(0, Const(1, 0x400200, 32), tags=Tags(ins_addr=0x400100))]
+        )
         graph = networkx.DiGraph()
         graph.add_node(block)
 
@@ -53,14 +56,14 @@ class TestReturnDuplicatorStatementlessGraph(unittest.TestCase):
     def test_a_call_with_a_result_ahead_of_a_void_return_is_not_a_return_graph(self):
         # v = f(); return; is the tail of a void function, and duplicating it repeats the call at every predecessor
         result = VirtualVariable(1, 1, 64, VirtualVariableCategory.REGISTER, oident=16)
-        call = Call(2, Const(3, 0x400300, 64), args=[], bits=64, ins_addr=0x400100)
+        call = Call(2, Const(3, 0x400300, 64), args=[], bits=64, tags=Tags(ins_addr=0x400100))
         block = Block(
             0x400100,
             8,
             statements=[
                 _label(0x400100),
-                Assignment(4, result, call, ins_addr=0x400100),
-                Return(5, [], ins_addr=0x400105),
+                Assignment(4, result, call, tags=Tags(ins_addr=0x400100)),
+                Return(5, [], tags=Tags(ins_addr=0x400105)),
             ],
         )
         graph = networkx.DiGraph()
@@ -75,8 +78,8 @@ class TestReturnDuplicatorStatementlessGraph(unittest.TestCase):
             8,
             statements=[
                 _label(0x400100),
-                Assignment(4, result, Const(2, 0, 64), ins_addr=0x400100),
-                Return(5, [], ins_addr=0x400105),
+                Assignment(4, result, Const(2, 0, 64), tags=Tags(ins_addr=0x400100)),
+                Return(5, [], tags=Tags(ins_addr=0x400105)),
             ],
         )
         graph = networkx.DiGraph()

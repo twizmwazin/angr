@@ -55,6 +55,7 @@ from angr.analyses.decompiler.utils import (
     switch_jumptable_first_case,
 )
 from angr.knowledge_plugins.cfg import IndirectJump, IndirectJumpType
+from angr.rustylib.ailment import Tags
 from angr.utils.ail import is_head_controlled_loop_block, is_phi_assignment
 from angr.utils.companionset import CompanionSet
 from angr.utils.constants import SWITCH_MISSING_DEFAULT_NODE_ADDR
@@ -331,7 +332,7 @@ class PhoenixStructurer(StructurerBase):
             jump = Jump(
                 self.ail_manager.next_atom(),
                 Const(self.ail_manager.next_atom(), head_addr, self.project.arch.bits),
-                ins_addr=node.addr,
+                tags=Tags(ins_addr=node.addr),
             )
             return Block(node.addr, 0, statements=[jump])
 
@@ -615,7 +616,7 @@ class PhoenixStructurer(StructurerBase):
                             self.ail_manager.next_atom(),
                             Const(self.ail_manager.next_atom(), right.addr, self.project.arch.bits),
                             0,
-                            ins_addr=last_stmt.tags["ins_addr"],
+                            tags=Tags(ins_addr=last_stmt.tags["ins_addr"]),
                         )
                         jump_node = Block(last_stmt.tags["ins_addr"], None, statements=[cond_jump])
                         cond_jump_node = ConditionNode(last_stmt.tags["ins_addr"], None, edge_cond_right, jump_node)
@@ -798,7 +799,7 @@ class PhoenixStructurer(StructurerBase):
                                         self.ail_manager.next_atom(),
                                         stmts,
                                         self.cond_proc.convert_claripy_bool_ast(edge_cond_succhead),
-                                        ins_addr=succ.addr,
+                                        tags=Tags(ins_addr=succ.addr),
                                     )
                                 if not phi_stmts:
                                     drop_succ = True
@@ -1180,7 +1181,7 @@ class PhoenixStructurer(StructurerBase):
                                 self.ail_manager.next_atom(),
                                 Const(self.ail_manager.next_atom(), successor.addr, self.project.arch.bits),
                                 target_idx=successor.idx if isinstance(successor, (Block, MultiNode)) else 0,
-                                ins_addr=last_src_stmt.tags["ins_addr"],
+                                tags=Tags(ins_addr=last_src_stmt.tags["ins_addr"]),
                             )
                             break_node = Block(last_src_stmt.tags["ins_addr"], None, statements=[break_stmt])
                         else:
@@ -1193,7 +1194,7 @@ class PhoenixStructurer(StructurerBase):
                                     self.ail_manager.next_atom(),
                                     Const(self.ail_manager.next_atom(), successor.addr, self.project.arch.bits),
                                     target_idx=successor.idx if isinstance(successor, (Block, MultiNode)) else 0,
-                                    ins_addr=last_src_stmt.tags["ins_addr"],
+                                    tags=Tags(ins_addr=last_src_stmt.tags["ins_addr"]),
                                 )
                                 break_node_inner = Block(last_src_stmt.tags["ins_addr"], None, statements=[break_stmt])
                                 fallthrough_stmt = Jump(
@@ -1204,7 +1205,7 @@ class PhoenixStructurer(StructurerBase):
                                         self.project.arch.bits,
                                     ),
                                     target_idx=successor.idx if isinstance(successor, (Block, MultiNode)) else 0,
-                                    ins_addr=last_src_stmt.tags["ins_addr"],
+                                    tags=Tags(ins_addr=last_src_stmt.tags["ins_addr"]),
                                 )
                                 break_node_inner_fallthrough = Block(
                                     last_src_stmt.tags["ins_addr"], None, statements=[fallthrough_stmt]
@@ -1229,7 +1230,7 @@ class PhoenixStructurer(StructurerBase):
                                     self.ail_manager.next_atom(),
                                     Const(self.ail_manager.next_atom(), successor.addr, self.project.arch.bits),
                                     target_idx=successor.idx if isinstance(successor, (MultiNode, Block)) else 0,
-                                    ins_addr=exit_stmt.tags["ins_addr"],
+                                    tags=Tags(ins_addr=exit_stmt.tags["ins_addr"]),
                                 )
                                 break_node_inner = Block(exit_stmt.tags["ins_addr"], None, statements=[break_stmt])
                                 break_node_inner_fallthrough = Block(
@@ -1251,14 +1252,14 @@ class PhoenixStructurer(StructurerBase):
                                     self.ail_manager.next_atom(),
                                     Const(self.ail_manager.next_atom(), successor.addr, self.project.arch.bits),
                                     target_idx=successor.idx if isinstance(successor, (Block, MultiNode)) else 0,
-                                    ins_addr=last_src_stmt.tags["ins_addr"],
+                                    tags=Tags(ins_addr=last_src_stmt.tags["ins_addr"]),
                                 )
                                 break_node_inner = Block(last_src_stmt.tags["ins_addr"], None, statements=[break_stmt])
                                 fallthrough_stmt = Jump(
                                     self.ail_manager.next_atom(),
                                     other_target,
                                     target_idx=successor.idx if isinstance(successor, (Block, MultiNode)) else 0,
-                                    ins_addr=last_src_stmt.tags["ins_addr"],
+                                    tags=Tags(ins_addr=last_src_stmt.tags["ins_addr"]),
                                 )
                                 break_node_inner_fallthrough = Block(
                                     last_src_stmt.tags["ins_addr"], None, statements=[fallthrough_stmt]
@@ -2086,7 +2087,7 @@ class PhoenixStructurer(StructurerBase):
                 self.ail_manager.next_atom(),
                 Const(self.ail_manager.next_atom(), node_default_addr, self.project.arch.bits),
                 node_default_idx if isinstance(node_default_idx, int) else 0,
-                ins_addr=SWITCH_MISSING_DEFAULT_NODE_ADDR,
+                tags=Tags(ins_addr=SWITCH_MISSING_DEFAULT_NODE_ADDR),
             )
             node_default = Block(SWITCH_MISSING_DEFAULT_NODE_ADDR, 0, statements=[jmp_to_default_node])
             self._region.add_edge(node, node_default)
@@ -2805,8 +2806,7 @@ class PhoenixStructurer(StructurerBase):
                             self.ail_manager.next_atom(),
                             Const(self.ail_manager.next_atom(), entry_addr, self.project.arch.bits),
                             target_idx=entry_idx,
-                            ins_addr=0,
-                            stmt_idx=0,
+                            tags=Tags(ins_addr=0, stmt_idx=0),
                         )
                     ],
                 )
@@ -2876,7 +2876,7 @@ class PhoenixStructurer(StructurerBase):
                         self.ail_manager.next_atom(),
                         Const(self.ail_manager.next_atom(), switch_end_addr, self.project.arch.bits),
                         0,
-                        ins_addr=scnode.addr,
+                        tags=Tags(ins_addr=scnode.addr),
                     )
                     new_node = SequenceNode(scnode.addr, nodes=[scnode, Block(scnode.addr, 0, statements=[jump])])
                     self.replace_nodes_both(scnode, new_node)
@@ -2925,7 +2925,7 @@ class PhoenixStructurer(StructurerBase):
             self.ail_manager.next_atom(),
             Const(self.ail_manager.next_atom(), target.addr, self.project.arch.bits),
             target_idx=target.idx if isinstance(target, (Block, MultiNode)) else 0,
-            ins_addr=last.addr,
+            tags=Tags(ins_addr=last.addr),
         )
         case_node.nodes.append(Block(last.addr, 0, statements=[jump]))
 
@@ -2973,8 +2973,7 @@ class PhoenixStructurer(StructurerBase):
                     self.ail_manager.next_atom(),
                     Const(self.ail_manager.next_atom(), node_default.addr, self.project.arch.bits),
                     target_idx=target_idx,
-                    ins_addr=SWITCH_MISSING_DEFAULT_NODE_ADDR,
-                    stmt_idx=0,
+                    tags=Tags(ins_addr=SWITCH_MISSING_DEFAULT_NODE_ADDR, stmt_idx=0),
                 )
             ],
         )
@@ -3124,7 +3123,7 @@ class PhoenixStructurer(StructurerBase):
                         self.ail_manager.next_atom(),
                         Const(self.ail_manager.next_atom(), head.addr, self.project.arch.bits),
                         0,
-                        ins_addr=out_src.addr,
+                        tags=Tags(ins_addr=out_src.addr),
                     )
                     jump_node = Block(out_src.addr, 0, statements=[jump_stmt])
                     case_node.nodes.append(jump_node)
@@ -3540,7 +3539,7 @@ class PhoenixStructurer(StructurerBase):
                                             self.ail_manager.next_atom(),
                                             Const(self.ail_manager.next_atom(), right.addr, self.project.arch.bits),
                                             target_idx=right.idx if isinstance(right, (Block, MultiNode)) else 0,
-                                            ins_addr=new_cond_node.addr,
+                                            tags=Tags(ins_addr=new_cond_node.addr),
                                         )
                                     ],
                                 )
@@ -3619,7 +3618,7 @@ class PhoenixStructurer(StructurerBase):
                                 Jump(
                                     self.ail_manager.next_atom(),
                                     Const(self.ail_manager.next_atom(), right.addr, self.project.arch.bits),
-                                    ins_addr=new_cond_node.addr,
+                                    tags=Tags(ins_addr=new_cond_node.addr),
                                 )
                             ],
                         )
@@ -3744,7 +3743,7 @@ class PhoenixStructurer(StructurerBase):
             # create the condition node
             left_cond_expr = self.cond_proc.convert_claripy_bool_ast(left_cond)
             left_cond_expr_neg = UnaryOp(
-                self.ail_manager.next_atom(), UnaryOpKind.Not, left_cond_expr, ins_addr=start_node.addr
+                self.ail_manager.next_atom(), UnaryOpKind.Not, left_cond_expr, tags=Tags(ins_addr=start_node.addr)
             )
             left_right_cond_expr = self.cond_proc.convert_claripy_bool_ast(left_right_cond)
             if self._has_phi_assignments(left):
@@ -3758,13 +3757,13 @@ class PhoenixStructurer(StructurerBase):
                 assert r is not None
                 stmts, _ = r
                 left_right_cond_expr = MultiStatementExpression(
-                    self.ail_manager.next_atom(), stmts, left_right_cond_expr, ins_addr=left.addr
+                    self.ail_manager.next_atom(), stmts, left_right_cond_expr, tags=Tags(ins_addr=left.addr)
                 )
             cond = BinaryOp(
                 self.ail_manager.next_atom(),
                 BinaryOpKind.LogicalOr,
                 [left_cond_expr_neg, left_right_cond_expr],
-                ins_addr=start_node.addr,
+                tags=Tags(ins_addr=start_node.addr),
             )
             cond_jump = ConditionalJump(
                 self.ail_manager.next_atom(),
@@ -3773,8 +3772,7 @@ class PhoenixStructurer(StructurerBase):
                 Const(self.ail_manager.next_atom(), succ.addr, self.project.arch.bits),
                 true_target_idx=right.idx if isinstance(right, (Block, MultiNode)) else 0,
                 false_target_idx=succ.idx if isinstance(succ, (Block, MultiNode)) else 0,
-                ins_addr=start_node.addr,
-                stmt_idx=0,
+                tags=Tags(ins_addr=start_node.addr, stmt_idx=0),
             )
             new_cond_node = Block(start_node.addr, None, statements=[cond_jump])
             self._remove_last_statement_if_jump(start_node)
@@ -3802,23 +3800,29 @@ class PhoenixStructurer(StructurerBase):
                 assert r is not None
                 stmts, _ = r
                 right_left_cond_expr = MultiStatementExpression(
-                    self.ail_manager.next_atom(), stmts, right_left_cond_expr, ins_addr=left.addr
+                    self.ail_manager.next_atom(), stmts, right_left_cond_expr, tags=Tags(ins_addr=left.addr)
                 )
             cond = BinaryOp(
                 self.ail_manager.next_atom(),
                 BinaryOpKind.LogicalOr,
                 [left_cond_expr, right_left_cond_expr],
-                ins_addr=start_node.addr,
+                tags=Tags(ins_addr=start_node.addr),
             )
             cond_jump = ConditionalJump(
                 self.ail_manager.next_atom(),
                 cond,
-                Const(self.ail_manager.next_atom(), left.addr, self.project.arch.bits, ins_addr=start_node.addr),
-                Const(self.ail_manager.next_atom(), else_node.addr, self.project.arch.bits, ins_addr=start_node.addr),
+                Const(
+                    self.ail_manager.next_atom(), left.addr, self.project.arch.bits, tags=Tags(ins_addr=start_node.addr)
+                ),
+                Const(
+                    self.ail_manager.next_atom(),
+                    else_node.addr,
+                    self.project.arch.bits,
+                    tags=Tags(ins_addr=start_node.addr),
+                ),
                 true_target_idx=left.idx if isinstance(left, (Block, MultiNode)) else 0,
                 false_target_idx=else_node.idx if isinstance(else_node, (Block, MultiNode)) else 0,
-                ins_addr=start_node.addr,
-                stmt_idx=0,
+                tags=Tags(ins_addr=start_node.addr, stmt_idx=0),
             )
             new_cond_node = Block(start_node.addr, None, statements=[cond_jump])
             self._remove_last_statement_if_jump(start_node)
@@ -3846,16 +3850,16 @@ class PhoenixStructurer(StructurerBase):
                 assert r is not None
                 stmts, _ = r
                 left_succ_cond_expr = MultiStatementExpression(
-                    self.ail_manager.next_atom(), stmts, left_succ_cond_expr, ins_addr=left.addr
+                    self.ail_manager.next_atom(), stmts, left_succ_cond_expr, tags=Tags(ins_addr=left.addr)
                 )
             left_succ_cond_expr_neg = UnaryOp(
-                self.ail_manager.next_atom(), UnaryOpKind.Not, left_succ_cond_expr, ins_addr=start_node.addr
+                self.ail_manager.next_atom(), UnaryOpKind.Not, left_succ_cond_expr, tags=Tags(ins_addr=start_node.addr)
             )
             cond = BinaryOp(
                 self.ail_manager.next_atom(),
                 BinaryOpKind.LogicalAnd,
                 [left_cond_expr, left_succ_cond_expr_neg],
-                ins_addr=start_node.addr,
+                tags=Tags(ins_addr=start_node.addr),
             )
             cond_jump = ConditionalJump(
                 self.ail_manager.next_atom(),
@@ -3864,8 +3868,7 @@ class PhoenixStructurer(StructurerBase):
                 Const(self.ail_manager.next_atom(), succ.addr, self.project.arch.bits),
                 true_target_idx=right.idx if isinstance(right, (Block, MultiNode)) else 0,
                 false_target_idx=succ.idx if isinstance(succ, (Block, MultiNode)) else 0,
-                ins_addr=start_node.addr,
-                stmt_idx=0,
+                tags=Tags(ins_addr=start_node.addr, stmt_idx=0),
             )
             new_cond_node = Block(start_node.addr, None, statements=[cond_jump])
             self._remove_last_statement_if_jump(start_node)
@@ -3892,13 +3895,13 @@ class PhoenixStructurer(StructurerBase):
                 assert r is not None
                 stmts, _ = r
                 left_right_cond_expr = MultiStatementExpression(
-                    self.ail_manager.next_atom(), stmts, left_right_cond_expr, ins_addr=left.addr
+                    self.ail_manager.next_atom(), stmts, left_right_cond_expr, tags=Tags(ins_addr=left.addr)
                 )
             cond = BinaryOp(
                 self.ail_manager.next_atom(),
                 BinaryOpKind.LogicalAnd,
                 [left_cond_expr, left_right_cond_expr],
-                ins_addr=start_node.addr,
+                tags=Tags(ins_addr=start_node.addr),
             )
             cond_jump = ConditionalJump(
                 self.ail_manager.next_atom(),
@@ -3907,8 +3910,7 @@ class PhoenixStructurer(StructurerBase):
                 Const(self.ail_manager.next_atom(), else_node.addr, self.project.arch.bits),
                 true_target_idx=right.idx if isinstance(right, (Block, MultiNode)) else 0,
                 false_target_idx=else_node.idx if isinstance(else_node, (Block, MultiNode)) else 0,
-                ins_addr=start_node.addr,
-                stmt_idx=0,
+                tags=Tags(ins_addr=start_node.addr, stmt_idx=0),
             )
             new_cond_node = Block(start_node.addr, None, statements=[cond_jump])
             self._remove_last_statement_if_jump(start_node)
@@ -4357,7 +4359,9 @@ class PhoenixStructurer(StructurerBase):
                     0,
                     statements=[
                         Jump(
-                            self.ail_manager.next_atom(), goto0_target, ins_addr=last_stmt.tags["ins_addr"], stmt_idx=0
+                            self.ail_manager.next_atom(),
+                            goto0_target,
+                            tags=Tags(ins_addr=last_stmt.tags["ins_addr"], stmt_idx=0),
                         )
                     ],
                 )
@@ -4367,7 +4371,9 @@ class PhoenixStructurer(StructurerBase):
                     0,
                     statements=[
                         Jump(
-                            self.ail_manager.next_atom(), goto1_target, ins_addr=last_stmt.tags["ins_addr"], stmt_idx=0
+                            self.ail_manager.next_atom(),
+                            goto1_target,
+                            tags=Tags(ins_addr=last_stmt.tags["ins_addr"], stmt_idx=0),
                         )
                     ],
                 )
@@ -4400,8 +4406,7 @@ class PhoenixStructurer(StructurerBase):
                     Jump(
                         self.ail_manager.next_atom(),
                         Const(self.ail_manager.next_atom(), target_addr, self.project.arch.bits),
-                        ins_addr=stmt_addr,
-                        stmt_idx=0,
+                        tags=Tags(ins_addr=stmt_addr, stmt_idx=0),
                     )
                 ],
             )

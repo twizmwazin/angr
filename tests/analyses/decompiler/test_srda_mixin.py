@@ -15,6 +15,7 @@ from angr.ailment.expression import VirtualVariableCategory as VVC
 from angr.ailment.statement import Assignment, Return
 from angr.analyses.decompiler.mixins import SRDAMixin
 from angr.analyses.decompiler.variable_map import VariableMap
+from angr.rustylib.ailment import Tags
 from angr.sim_type import SimTypeBottom
 
 
@@ -25,7 +26,11 @@ class TestSRDAMixin(unittest.TestCase):
         func = proj.kb.functions.function(addr=0, create=True)
         macro = FunctionLikeMacro(1, "format", [Const(2, 1, 64)], bits=64)
         vvar = VirtualVariable(3, 10, 64, VVC.REGISTER, oident=16)
-        block = Block(0, 1, statements=[Assignment(4, vvar, macro, ins_addr=0), Return(5, [vvar], ins_addr=0)])
+        block = Block(
+            0,
+            1,
+            statements=[Assignment(4, vvar, macro, tags=Tags(ins_addr=0)), Return(5, [vvar], tags=Tags(ins_addr=0))],
+        )
         graph = networkx.DiGraph()
         graph.add_node(block)
         variable_map = VariableMap()

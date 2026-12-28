@@ -5,7 +5,7 @@ import logging
 import pyvex
 
 from angr.engines.pcode.lifter import IRSB as PCodeIRSB
-from angr.rustylib.ailment import BinaryOpKind, ExpressionKind, UnaryOpKind, VEXIRSBConverter
+from angr.rustylib.ailment import BinaryOpKind, ExpressionKind, Tags, UnaryOpKind, VEXIRSBConverter
 
 from . import expression, statement
 from .block import Block
@@ -63,6 +63,7 @@ __all__ = [
     "Register",
     "Statement",
     "Stmt",
+    "Tags",
     "Tmp",
     "UnaryOp",
     "UnaryOpKind",

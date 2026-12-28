@@ -20,6 +20,7 @@ from angr.analyses.decompiler.structurer_nodes import (
 )
 from angr.analyses.decompiler.structuring.phoenix import PhoenixStructurer
 from angr.analyses.decompiler.utils import sequence_to_blocks
+from angr.rustylib.ailment import Tags
 from tests.common import bin_location, load_project_with_scoped_cfg, print_decompilation_result
 
 from .test_rust_cfg_transformation import _dangling_terminators
@@ -57,7 +58,9 @@ class TestPhoenixLastResortIsolation(unittest.TestCase):
 
     @staticmethod
     def _block(m, addr):
-        return Block(addr, 1, statements=[Jump(m.next_atom(), Const(m.next_atom(), addr + 1, 64), ins_addr=addr)])
+        return Block(
+            addr, 1, statements=[Jump(m.next_atom(), Const(m.next_atom(), addr + 1, 64), tags=Tags(ins_addr=addr))]
+        )
 
     @staticmethod
     def _refine(graph, head, whitelist_edges=()):
@@ -173,7 +176,7 @@ class TestPhoenixLastResortIsolation(unittest.TestCase):
             m.next_atom(),
             Register(m.next_atom(), 16, 32),
             case_addrs,
-            ins_addr=addr,
+            tags=Tags(ins_addr=addr),
         )
         return Block(addr, 1, statements=[head])
 

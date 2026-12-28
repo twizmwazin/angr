@@ -11,6 +11,7 @@ from angr.ailment.statement import Assignment, ConditionalJump, Jump, Label
 from angr.analyses.analysis import Analysis, register_analysis
 from angr.analyses.s_reaching_definitions import SRDAModel, SReachingDefinitions
 from angr.knowledge_plugins.functions import Function
+from angr.rustylib.ailment import Tags
 from angr.utils.ssa import is_phi_assignment
 
 if TYPE_CHECKING:
@@ -315,10 +316,10 @@ class GraphDephicationVVarMapping(Analysis):  # pylint:disable=abstract-method
                             vvar.bits,
                             new_category,
                             oident=new_oident,
-                            ins_addr=ins_addr,
+                            tags=Tags(ins_addr=ins_addr),
                         )
                         assignment = Assignment(
-                            self.ail_manager.next_atom(), new_vvar, vvar, ins_addr=ins_addr, dephi=True
+                            self.ail_manager.next_atom(), new_vvar, vvar, tags=Tags(ins_addr=ins_addr, dephi=True)
                         )
                         self._append_stmt(the_block, assignment, old_vvarid=varid, new_vvarid=new_vvar_id)
 
@@ -363,9 +364,11 @@ class GraphDephicationVVarMapping(Analysis):  # pylint:disable=abstract-method
                 phi_vvar.category,
                 oident=phi_vvar.oident,
                 reg_vvars=phi_vvar.reg_vvars,
-                ins_addr=ins_addr,
+                tags=Tags(ins_addr=ins_addr),
             )
-            assignment = Assignment(self.ail_manager.next_atom(), phi_vvar, new_vvar, ins_addr=ins_addr, dephi=True)
+            assignment = Assignment(
+                self.ail_manager.next_atom(), phi_vvar, new_vvar, tags=Tags(ins_addr=ins_addr, dephi=True)
+            )
 
             phi_stmt = the_block.statements[phidef_stmt_idx]
             replaced, phi_stmt = phi_stmt.replace(phi_vvar, new_vvar)

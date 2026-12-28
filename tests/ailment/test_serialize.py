@@ -54,7 +54,10 @@ from angr.ailment.statement import (
     Store,
     WeakAssignment,
 )
-from angr.rustylib.ailment import RoundingMode  # pylint:disable=import-error,no-name-in-module
+from angr.rustylib.ailment import (
+    RoundingMode,  # pylint:disable=import-error,no-name-in-module
+    Tags,
+)
 
 
 def roundtrip(obj):
@@ -358,7 +361,7 @@ class TestSerialize(unittest.TestCase):
             4,
             "Iend_LE",
             guard=Const(0, 1, 1),
-            offset=0x20,
+            tags=Tags(offset=0x20),
         )
         st2 = roundtrip(st)
         assert isinstance(st2, Store)

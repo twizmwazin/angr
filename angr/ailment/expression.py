@@ -129,38 +129,38 @@ else:
     class Const(metaclass=_AilMarkerMeta):
         """Marker for ``Expression`` instances whose variant is ``Const``.
 
-        ``Const(idx, value, bits, tags=tags, **kwargs)`` returns an ``Expression`` --
+        ``Const(idx, value, bits, tags=tags)`` returns an ``Expression`` --
         the marker class is not in the instance's MRO.
         """
 
         _kind = EK.Const
 
-        def __new__(cls, idx, value, bits, *, tags=None, **kwargs) -> _Expression:  # type: ignore[misc]
-            return _Expression._new_const(idx, value, bits, tags=tags, **kwargs)
+        def __new__(cls, idx, value, bits, *, tags=None) -> _Expression:  # type: ignore[misc]
+            return _Expression._new_const(idx, value, bits, tags=tags)
 
     class Tmp(metaclass=_AilMarkerMeta):
         """Marker for ``Expression`` instances whose variant is ``Tmp``."""
 
         _kind = EK.Tmp
 
-        def __new__(cls, idx, tmp_idx, bits, *, tags=None, **kwargs) -> _Expression:  # type: ignore[misc]
-            return _Expression._new_tmp(idx, tmp_idx, bits, tags=tags, **kwargs)
+        def __new__(cls, idx, tmp_idx, bits, *, tags=None) -> _Expression:  # type: ignore[misc]
+            return _Expression._new_tmp(idx, tmp_idx, bits, tags=tags)
 
     class Register(metaclass=_AilMarkerMeta):
         """Marker for ``Expression`` instances whose variant is ``Register``."""
 
         _kind = EK.Register
 
-        def __new__(cls, idx, reg_offset, bits, *, tags=None, **kwargs) -> _Expression:  # type: ignore[misc]
-            return _Expression._new_register(idx, reg_offset, bits, tags=tags, **kwargs)
+        def __new__(cls, idx, reg_offset, bits, *, tags=None) -> _Expression:  # type: ignore[misc]
+            return _Expression._new_register(idx, reg_offset, bits, tags=tags)
 
     class ComboRegister(metaclass=_AilMarkerMeta):
         """Marker for ``Expression`` instances whose variant is ``ComboRegister``."""
 
         _kind = EK.ComboRegister
 
-        def __new__(cls, idx, registers, *, bits=None, tags=None, **kwargs) -> _Expression:  # type: ignore[misc]
-            return _Expression._new_combo_register(idx, registers, bits=bits, tags=tags, **kwargs)
+        def __new__(cls, idx, registers, *, bits=None, tags=None) -> _Expression:  # type: ignore[misc]
+            return _Expression._new_combo_register(idx, registers, bits=bits, tags=tags)
 
     class IRegister(metaclass=_AilMarkerMeta):
         """Marker for ``Expression`` instances whose variant is ``IRegister``: a register addressed through a VEX
@@ -179,7 +179,6 @@ else:
             array_nElems=1,
             array_shift=0,
             tags=None,
-            **kwargs,
         ) -> _Expression:
             return _Expression._new_iregister(
                 idx,
@@ -190,7 +189,6 @@ else:
                 array_nElems=array_nElems,
                 array_shift=array_shift,
                 tags=tags,
-                **kwargs,
             )
 
     class Phi(metaclass=_AilMarkerMeta):
@@ -198,8 +196,8 @@ else:
 
         _kind = EK.Phi
 
-        def __new__(cls, idx, bits, src_and_vvars, *, tags=None, **kwargs) -> _Expression:  # type: ignore[misc]
-            return _Expression._new_phi(idx, bits, src_and_vvars, tags=tags, **kwargs)
+        def __new__(cls, idx, bits, src_and_vvars, *, tags=None) -> _Expression:  # type: ignore[misc]
+            return _Expression._new_phi(idx, bits, src_and_vvars, tags=tags)
 
     class VirtualVariable(metaclass=_AilMarkerMeta):
         """Marker for ``Expression`` instances whose variant is ``VirtualVariable``."""
@@ -216,7 +214,6 @@ else:
             reg_vvars=None,
             *,
             tags=None,
-            **kwargs,
         ) -> _Expression:
             return _Expression._new_virtual_variable(
                 idx,
@@ -226,7 +223,6 @@ else:
                 oident=oident,
                 reg_vvars=reg_vvars,
                 tags=tags,
-                **kwargs,
             )
 
     class UnaryOp(metaclass=_AilMarkerMeta):
@@ -242,9 +238,8 @@ else:
             bits=None,
             *,
             tags=None,
-            **kwargs,
         ) -> _Expression:
-            return _Expression._new_unary_op(idx, op, operand, bits=bits, tags=tags, **kwargs)
+            return _Expression._new_unary_op(idx, op, operand, bits=bits, tags=tags)
 
     class Convert(metaclass=_AilMarkerMeta):
         """Marker for ``Expression`` instances whose variant is ``Convert``."""
@@ -270,7 +265,6 @@ else:
             vector_count=None,
             *,
             tags=None,
-            **kwargs,
         ) -> _Expression:
             return _Expression._new_convert(
                 idx,
@@ -283,7 +277,6 @@ else:
                 rounding_mode=rounding_mode,
                 vector_count=vector_count,
                 tags=tags,
-                **kwargs,
             )
 
     class Reinterpret(metaclass=_AilMarkerMeta):
@@ -301,11 +294,8 @@ else:
             operand,
             *,
             tags=None,
-            **kwargs,
         ) -> _Expression:
-            return _Expression._new_reinterpret(
-                idx, from_bits, from_type, to_bits, to_type, operand, tags=tags, **kwargs
-            )
+            return _Expression._new_reinterpret(idx, from_bits, from_type, to_bits, to_type, operand, tags=tags)
 
     _BINOP_FIXED_BITS = {
         BinaryOpKind.CmpF: 32,
@@ -372,7 +362,6 @@ else:
             vector_count=None,
             vector_size=None,
             tags=None,
-            **kwargs,
         ) -> _Expression:
             if bits is None:
                 bits = _binop_bits_for(op, operands)
@@ -386,7 +375,6 @@ else:
                 vector_count=vector_count,
                 vector_size=vector_size,
                 tags=tags,
-                **kwargs,
             )
 
     class ITE(metaclass=_AilMarkerMeta):
@@ -402,33 +390,32 @@ else:
             iffalse,
             *,
             tags=None,
-            **kwargs,
         ) -> _Expression:
-            return _Expression._new_ite(idx, cond, iftrue, iffalse, tags=tags, **kwargs)
+            return _Expression._new_ite(idx, cond, iftrue, iffalse, tags=tags)
 
     class Extract(metaclass=_AilMarkerMeta):
         """Marker for ``Expression`` instances whose variant is ``Extract``."""
 
         _kind = EK.Extract
 
-        def __new__(cls, idx, bits, base, offset, endness, *, tags=None, **kwargs) -> _Expression:  # type: ignore[misc]
-            return _Expression._new_extract(idx, bits, base, offset, endness, tags=tags, **kwargs)
+        def __new__(cls, idx, bits, base, offset, endness, *, tags=None) -> _Expression:  # type: ignore[misc]
+            return _Expression._new_extract(idx, bits, base, offset, endness, tags=tags)
 
     class Insert(metaclass=_AilMarkerMeta):
         """Marker for ``Expression`` instances whose variant is ``Insert``."""
 
         _kind = EK.Insert
 
-        def __new__(cls, idx, base, offset, value, endness, *, tags=None, **kwargs) -> _Expression:  # type: ignore[misc]
-            return _Expression._new_insert(idx, base, offset, value, endness, tags=tags, **kwargs)
+        def __new__(cls, idx, base, offset, value, endness, *, tags=None) -> _Expression:  # type: ignore[misc]
+            return _Expression._new_insert(idx, base, offset, value, endness, tags=tags)
 
     class StringLiteral(metaclass=_AilMarkerMeta):
         """Marker for ``Expression`` instances whose variant is ``StringLiteral``."""
 
         _kind = EK.StringLiteral
 
-        def __new__(cls, idx, data, bits, *, tags=None, **kwargs) -> _Expression:  # type: ignore[misc]
-            return _Expression._new_string_literal(idx, data, bits, tags=tags, **kwargs)
+        def __new__(cls, idx, data, bits, *, tags=None) -> _Expression:  # type: ignore[misc]
+            return _Expression._new_string_literal(idx, data, bits, tags=tags)
 
     class BasePointerOffset(metaclass=_AilMarkerMeta):
         """Marker for ``Expression`` instances whose variant is ``BasePointerOffset``.
@@ -448,17 +435,16 @@ else:
             offset,
             *,
             tags=None,
-            **kwargs,
         ) -> _Expression:
-            return _Expression._new_base_pointer_offset(idx, bits, base, offset, tags=tags, **kwargs)
+            return _Expression._new_base_pointer_offset(idx, bits, base, offset, tags=tags)
 
     class StackBaseOffset(metaclass=_AilMarkerMeta):
         """Marker for ``Expression`` instances whose variant is ``StackBaseOffset``."""
 
         _kind = EK.StackBaseOffset
 
-        def __new__(cls, idx, bits, offset, *, tags=None, **kwargs) -> _Expression:  # type: ignore[misc]
-            return _Expression._new_stack_base_offset(idx, bits, offset, tags=tags, **kwargs)
+        def __new__(cls, idx, bits, offset, *, tags=None) -> _Expression:  # type: ignore[misc]
+            return _Expression._new_stack_base_offset(idx, bits, offset, tags=tags)
 
     class Call(metaclass=_AilMarkerMeta):
         """Marker for ``Expression`` instances whose variant is ``Call``.
@@ -479,7 +465,6 @@ else:
             arg_vvars=None,
             *,
             tags=None,
-            **kwargs,
         ) -> _Expression:
             return _Expression._new_call(
                 idx,
@@ -488,7 +473,6 @@ else:
                 bits=bits,
                 arg_vvars=arg_vvars,
                 tags=tags,
-                **kwargs,
             )
 
     class Struct(metaclass=_AilMarkerMeta):
@@ -496,32 +480,32 @@ else:
 
         _kind = EK.Struct
 
-        def __new__(cls, idx, name, fields, field_offsets, bits, *, tags=None, **kwargs) -> _Expression:  # type: ignore[misc]
-            return _Expression._new_struct(idx, name, fields, field_offsets, bits, tags=tags, **kwargs)
+        def __new__(cls, idx, name, fields, field_offsets, bits, *, tags=None) -> _Expression:  # type: ignore[misc]
+            return _Expression._new_struct(idx, name, fields, field_offsets, bits, tags=tags)
 
     class RustEnum(metaclass=_AilMarkerMeta):
         """Marker for ``Expression`` instances whose variant is ``RustEnum``."""
 
         _kind = EK.RustEnum
 
-        def __new__(cls, idx, name, fields, bits, *, tags=None, **kwargs) -> _Expression:  # type: ignore[misc]
-            return _Expression._new_rust_enum(idx, name, fields, bits, tags=tags, **kwargs)
+        def __new__(cls, idx, name, fields, bits, *, tags=None) -> _Expression:  # type: ignore[misc]
+            return _Expression._new_rust_enum(idx, name, fields, bits, tags=tags)
 
     class Array(metaclass=_AilMarkerMeta):
         """Marker for ``Expression`` instances whose variant is ``Array``."""
 
         _kind = EK.Array
 
-        def __new__(cls, idx, elements, bits, *, tags=None, **kwargs) -> _Expression:  # type: ignore[misc]
-            return _Expression._new_array(idx, elements, bits, tags=tags, **kwargs)
+        def __new__(cls, idx, elements, bits, *, tags=None) -> _Expression:  # type: ignore[misc]
+            return _Expression._new_array(idx, elements, bits, tags=tags)
 
     class Let(metaclass=_AilMarkerMeta):
         """Marker for ``Expression`` instances whose variant is ``Let``."""
 
         _kind = EK.Let
 
-        def __new__(cls, idx, defs, src, *, tags=None, **kwargs) -> _Expression:  # type: ignore[misc]
-            return _Expression._new_let(idx, defs, src, tags=tags, **kwargs)
+        def __new__(cls, idx, defs, src, *, tags=None) -> _Expression:  # type: ignore[misc]
+            return _Expression._new_let(idx, defs, src, tags=tags)
 
     class Macro(metaclass=_AilMarkerMeta):
         """Marker for ``Expression`` instances whose variant is ``Macro`` (abstract).
@@ -534,8 +518,8 @@ else:
         _kind = EK.Macro
         _kinds = frozenset({EK.Macro, EK.FunctionLikeMacro})
 
-        def __new__(cls, idx, name, delimiter="()", *, tags=None, **kwargs) -> _Expression:  # type: ignore[misc]
-            return _Expression._new_macro(idx, name, delimiter=delimiter, tags=tags, **kwargs)
+        def __new__(cls, idx, name, delimiter="()", *, tags=None) -> _Expression:  # type: ignore[misc]
+            return _Expression._new_macro(idx, name, delimiter=delimiter, tags=tags)
 
     class FunctionLikeMacro(metaclass=_AilMarkerMeta):
         """Marker for ``Expression`` instances whose variant is ``FunctionLikeMacro``."""
@@ -551,11 +535,8 @@ else:
             delimiter="()",
             *,
             tags=None,
-            **kwargs,
         ) -> _Expression:
-            return _Expression._new_function_like_macro(
-                idx, name, args, bits=bits, delimiter=delimiter, tags=tags, **kwargs
-            )
+            return _Expression._new_function_like_macro(idx, name, args, bits=bits, delimiter=delimiter, tags=tags)
 
     class DirtyExpression(metaclass=_AilMarkerMeta):
         """Marker for ``Expression`` instances whose variant is ``DirtyExpression``."""
@@ -574,7 +555,6 @@ else:
             msize=None,
             bits,
             tags=None,
-            **kwargs,
         ) -> _Expression:
             return _Expression._new_dirty_expression(
                 idx,
@@ -586,7 +566,6 @@ else:
                 msize=msize,
                 bits=bits,
                 tags=tags,
-                **kwargs,
             )
 
     class VEXCCallExpression(metaclass=_AilMarkerMeta):
@@ -594,16 +573,16 @@ else:
 
         _kind = EK.VEXCCallExpression
 
-        def __new__(cls, idx, callee, operands, bits, *, tags=None, **kwargs) -> _Expression:  # type: ignore[misc]
-            return _Expression._new_vex_ccall_expression(idx, callee, operands, bits, tags=tags, **kwargs)
+        def __new__(cls, idx, callee, operands, bits, *, tags=None) -> _Expression:  # type: ignore[misc]
+            return _Expression._new_vex_ccall_expression(idx, callee, operands, bits, tags=tags)
 
     class MultiStatementExpression(metaclass=_AilMarkerMeta):
         """Marker for ``Expression`` instances whose variant is ``MultiStatementExpression``."""
 
         _kind = EK.MultiStatementExpression
 
-        def __new__(cls, idx, stmts, expr, *, tags=None, **kwargs) -> _Expression:  # type: ignore[misc]
-            return _Expression._new_multi_statement_expression(idx, stmts, expr, tags=tags, **kwargs)
+        def __new__(cls, idx, stmts, expr, *, tags=None) -> _Expression:  # type: ignore[misc]
+            return _Expression._new_multi_statement_expression(idx, stmts, expr, tags=tags)
 
     class Load(metaclass=_AilMarkerMeta):
         """Marker for ``Expression`` instances whose variant is ``Load``."""
@@ -620,9 +599,8 @@ else:
             guard=None,
             alt=None,
             tags=None,
-            **kwargs,
         ) -> _Expression:
-            return _Expression._new_load(idx, addr, size, endness, guard=guard, alt=alt, tags=tags, **kwargs)
+            return _Expression._new_load(idx, addr, size, endness, guard=guard, alt=alt, tags=tags)
 
 
 if not TYPE_CHECKING:

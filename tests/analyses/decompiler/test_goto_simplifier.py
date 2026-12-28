@@ -12,6 +12,7 @@ from angr.ailment.expression import Const
 from angr.ailment.statement import Jump
 from angr.analyses.decompiler.region_simplifiers.goto import GotoSimplifier
 from angr.analyses.decompiler.structurer_nodes import SequenceNode
+from angr.rustylib.ailment import Tags
 
 
 class TestGotoSimplifier(unittest.TestCase):
@@ -29,7 +30,11 @@ class TestGotoSimplifier(unittest.TestCase):
 
         def goto_block(addr: int, target: int) -> Block:
             return Block(
-                addr, 2, statements=[Jump(manager.next_atom(), Const(manager.next_atom(), target, 64), ins_addr=addr)]
+                addr,
+                2,
+                statements=[
+                    Jump(manager.next_atom(), Const(manager.next_atom(), target, 64), tags=Tags(ins_addr=addr))
+                ],
             )
 
         # The first goto targets a block of the function that is no longer in the structured output

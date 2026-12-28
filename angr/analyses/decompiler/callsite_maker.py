@@ -26,6 +26,7 @@ from angr.enums import Flavors
 from angr.errors import AngrTypeError
 from angr.knowledge_plugins.key_definitions.constants import OP_BEFORE
 from angr.procedures.stubs.format_parser import FormatParser, FormatSpecifier
+from angr.rustylib.ailment import Tags
 from angr.sim_type import (
     SimType,
     SimTypeBottom,
@@ -268,10 +269,12 @@ class CallSiteMaker:
                             self._atom_idx(),
                             offset,
                             size * 8,
-                            reg_name=arg_loc.reg_name
-                            if x87_offset is None
-                            else self.project.arch.translate_register_name(offset, size),
-                            ins_addr=last_stmt.tags["ins_addr"],
+                            tags=Tags(
+                                reg_name=arg_loc.reg_name
+                                if x87_offset is None
+                                else self.project.arch.translate_register_name(offset, size),
+                                ins_addr=last_stmt.tags["ins_addr"],
+                            ),
                         )
                         arg_expr = reg
                 elif isinstance(arg_loc, SimStackArg):
@@ -615,7 +618,10 @@ class CallSiteMaker:
         reg_offset, reg_size = self.project.arch.registers[loc.reg_name]
         tags = {k: v for k, v in tags.items() if k != "reg_name"}
         return Expr.Register(
-            self._atom_idx(), reg_offset, reg_size * self.project.arch.byte_width, reg_name=loc.reg_name, tags=tags
+            self._atom_idx(),
+            reg_offset,
+            reg_size * self.project.arch.byte_width,
+            tags=Tags(tags) | Tags(reg_name=loc.reg_name),
         )
 
     def _find_variable_from_definition(self, def_: Definition):
@@ -723,7 +729,7 @@ class CallSiteMaker:
                             vvar.category,
                             oident=vvar.oident,
                             reg_vvars=vvar.reg_vvars,
-                            ins_addr=call_addr,
+                            tags=Tags(ins_addr=call_addr),
                         )
                     if v.bits // self.project.arch.byte_width > size:
                         v = Expr.Convert(
@@ -732,7 +738,7 @@ class CallSiteMaker:
                             size * self.project.arch.byte_width,
                             False,
                             v,
-                            ins_addr=call_addr,
+                            tags=Tags(ins_addr=call_addr),
                         )
                     return None, v
 
@@ -741,7 +747,7 @@ class CallSiteMaker:
                 Expr.StackBaseOffset(self._atom_idx(), self.project.arch.bits, sp_offset),
                 size,
                 self.project.arch.memory_endness,
-                func_arg=True,
+                tags=Tags(func_arg=True),
             )
 
         return None, Expr.Load(
@@ -749,7 +755,7 @@ class CallSiteMaker:
             Expr.StackBaseOffset(self._atom_idx(), self.project.arch.bits, offset),
             size,
             self.project.arch.memory_endness,
-            func_arg=True,
+            tags=Tags(func_arg=True),
         )
 
     @staticmethod
@@ -875,7 +881,9 @@ class CallSiteMaker:
         for loc in ret_loc.locations:
             assert isinstance(loc, SimRegArg)
             reg_offset, reg_size = self.project.arch.registers[loc.reg_name]
-            regs.append(Expr.Register(self._atom_idx(), reg_offset, reg_size * 8, reg_name=loc.reg_name, tags=tags))
+            regs.append(
+                Expr.Register(self._atom_idx(), reg_offset, reg_size * 8, tags=Tags(tags) | Tags(reg_name=loc.reg_name))
+            )
         return Expr.ComboRegister(self._atom_idx(), regs, tags=tags)
 
     def _expand_arglocs(

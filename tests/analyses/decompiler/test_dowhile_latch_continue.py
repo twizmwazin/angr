@@ -16,6 +16,7 @@ from angr.ailment.statement import ConditionalJump, Jump
 from angr.analyses.decompiler.condition_processor import ConditionProcessor
 from angr.analyses.decompiler.structurer_nodes import ContinueNode, LoopNode, SequenceNode
 from angr.analyses.decompiler.structuring.phoenix import PhoenixStructurer
+from angr.rustylib.ailment import Tags
 from tests.common import bin_location, load_project_with_scoped_cfg, print_decompilation_result
 
 test_location = os.path.join(bin_location, "tests")
@@ -85,7 +86,7 @@ class TestDoWhileLatchContinue(unittest.TestCase):
         exists anywhere in the function.
         """
         m = Manager()
-        jump = Jump(m.next_atom(), Const(m.next_atom(), LATCH_ADDR, 64), ins_addr=0x110)
+        jump = Jump(m.next_atom(), Const(m.next_atom(), LATCH_ADDR, 64), tags=Tags(ins_addr=0x110))
         block, inner, loop_seq, loop_node = _loop_body_with(jump)
 
         # this path of _rewrite_jumps_to_continues() reads no instance state, so a bare structurer can drive it
@@ -113,7 +114,7 @@ class TestDoWhileLatchContinue(unittest.TestCase):
             condition,
             Const(m.next_atom(), LATCH_ADDR, 64),
             Const(m.next_atom(), 0x300, 64),
-            ins_addr=0x110,
+            tags=Tags(ins_addr=0x110),
         )
         block, inner, loop_seq, loop_node = _loop_body_with(condjump)
 

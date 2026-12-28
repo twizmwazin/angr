@@ -70,6 +70,7 @@ from angr.analyses.decompiler.structured_codegen.c import _float32_repr
 from angr.analyses.decompiler.utils import _PeepholeExprsWalker, peephole_optimize_exprs
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.analyses.decompiler.x87_fsw import CMPF_OUTCOMES, evaluate_over_fsw, lower_cmpf_value, store_forwarder
+from angr.rustylib.ailment import Tags
 from angr.sim_type import SimTypeFloat, SimTypeFunction
 from angr.utils.ail import BlockDefs
 
@@ -278,7 +279,7 @@ class TestFpNegationSubexprs(unittest.TestCase):
         for i in range(1, depth + 1):
             expr = UnaryOp(i, UnaryOpKind.Not, expr, bits=64) if i % 2 == 0 else Convert(i, 64, 64, False, expr)
         dst = VirtualVariable(depth + 1, 11, 64, category=VirtualVariableCategory.REGISTER, oident=24)
-        stmt = Assignment(depth + 2, dst, expr, ins_addr=0x400000)
+        stmt = Assignment(depth + 2, dst, expr, tags=Tags(ins_addr=0x400000))
 
         visited = 0
         stack = list(_stmt_subexprs(stmt))
@@ -291,7 +292,7 @@ class TestFpNegationSubexprs(unittest.TestCase):
         assert FpNegation._block_has_sign_xor(block) is False
 
     def test_macros(self):
-        macro = Macro(1, "M", bits=64)
+        macro = Macro(1, "M", tags=Tags(bits=64))
         assert tuple(_expr_subexprs(macro)) == ()
         assert tuple(_expr_subexprs(FunctionLikeMacro(2, "F", [macro], bits=64))) == (macro,)
 
@@ -460,7 +461,7 @@ class TestSSEBitwiseSelect(unittest.TestCase):
         a = Const(1, 10, 32)
         b = Const(2, 20, 32)
         cond = BinaryOp(3, BinaryOpKind.CmpEQ, [Const(4, 1, 32), Const(5, 0, 32)], False, bits=1)
-        ite = ITE(6, cond, a, b, bits=32)
+        ite = ITE(6, cond, a, b, tags=Tags(bits=32))
         extract = Extract(7, 8, ite, Const(8, 0, 32), "Iend_LE")
         result = self._opt(extract)
         assert isinstance(result, ITE)
@@ -474,7 +475,7 @@ class TestSSEBitwiseSelect(unittest.TestCase):
         a = VirtualVariable(1, 10, 64, category=VirtualVariableCategory.REGISTER, oident=72)
         b = VirtualVariable(2, 11, 64, category=VirtualVariableCategory.REGISTER, oident=88)
         ne = BinaryOp(3, BinaryOpKind.CmpNEF, [a, b], False)
-        ite = ITE(4, ne, Const(5, 0, 32), Const(6, 1, 32), bits=32)
+        ite = ITE(4, ne, Const(5, 0, 32), Const(6, 1, 32), tags=Tags(bits=32))
         result = self._opt(Extract(7, 8, ite, Const(8, 0, 32), "Iend_LE"))
         assert isinstance(result, ITE) and result.bits == 8
         assert isinstance(result.cond, BinaryOp) and result.cond.likes(ne)
@@ -636,7 +637,7 @@ class TestSSEVectorLaneLowering(unittest.TestCase):
             bits=128,
             vector_count=2,
             vector_size=64,
-            **kw,
+            tags=kw,
         )
 
     def test_psrlq_exponent_extraction(self):
@@ -1404,7 +1405,7 @@ class TestControlWordReadCCall(unittest.TestCase):
         bits = proj.arch.bits
         ccall = VEXCCallExpression(None, callee, [Tmp(None, 1, bits)], bits=bits)
         if rename:
-            ccall = VEXCCallExpression(None, "_ccall", [Tmp(None, 1, bits)], bits=bits, vex_callee=callee)
+            ccall = VEXCCallExpression(None, "_ccall", [Tmp(None, 1, bits)], bits=bits, tags=Tags(vex_callee=callee))
         result = CCALL_REWRITERS[proj.arch.name](ccall, proj, Manager()).result
         assert result is not None and result.bits == bits
         call = result.operand if isinstance(result, Convert) else result

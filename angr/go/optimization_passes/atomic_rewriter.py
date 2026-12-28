@@ -47,6 +47,7 @@ from angr.analyses.decompiler.mixins.cfg_transformation_mixin import CFGTransfor
 from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.go.sim_type import GoSimTypeFunction
+from angr.rustylib.ailment import Tags
 
 l = logging.getLogger(__name__)
 
@@ -364,10 +365,8 @@ class GoAtomicRewriter(OptimizationPass, CFGTransformationMixin):
                 name,
                 [cas.addr, operand],
                 bits=bits,
-                go_result_type=_result_type(name, bits),
-                go_atomic=kind,
-                is_prototype_guessed=False,
-                tags=tags,
+                tags=Tags(tags)
+                | Tags(go_result_type=_result_type(name, bits), go_atomic=kind, is_prototype_guessed=False),
             )
             # after a successful swap the loaded value and the old slot are the same; arm64 reads the result from
             # the slot and x86 from the load, so the loaded value's uses after the swap read the slot instead
@@ -389,10 +388,8 @@ class GoAtomicRewriter(OptimizationPass, CFGTransformationMixin):
                 CAS_OLD,
                 [cas.addr, self._to_bits(cas.expd_lo, bits), self._to_bits(cas.data_lo, bits)],
                 bits=bits,
-                go_result_type=_result_type(CAS_OLD, bits),
-                go_atomic="cas",
-                is_prototype_guessed=False,
-                tags=tags,
+                tags=Tags(tags)
+                | Tags(go_result_type=_result_type(CAS_OLD, bits), go_atomic="cas", is_prototype_guessed=False),
             )
             new[k] = Assignment(cas.idx, cas.old_lo, call, tags=tags)
         return [s for j, s in enumerate(new) if j == k or not self._is_retry_exit(s, cas)]
@@ -715,10 +712,8 @@ class GoAtomicCasFolder(OptimizationPass):
             f"atomic.CompareAndSwapInt{bits}",
             list(call.args),
             bits=1,
-            go_atomic="cas_bool",
-            go_elem_type=_result_type(CAS_OLD, bits),
-            go_result_type="bool",
-            tags=tags,
+            tags=Tags(tags)
+            | Tags(go_atomic="cas_bool", go_elem_type=_result_type(CAS_OLD, bits), go_result_type="bool"),
         )
 
     def set_prototype(self, call: Call) -> None:

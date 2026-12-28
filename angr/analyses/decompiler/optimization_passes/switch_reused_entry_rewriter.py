@@ -9,6 +9,7 @@ from angr.ailment.expression import Const
 from angr.ailment.statement import Jump
 from angr.analyses.decompiler.utils import switch_jump_tables, update_jump_target_idx
 from angr.knowledge_plugins.cfg import IndirectJumpType
+from angr.rustylib.ailment import Tags
 
 from .optimization_pass import OptimizationPass, OptimizationPassStage
 
@@ -112,10 +113,10 @@ class SwitchReusedEntryRewriter(OptimizationPass):
                         self.manager.next_atom(),
                         entry_node.addr,
                         self.project.arch.bits,
-                        ins_addr=entry_node.addr,
+                        tags=Tags(ins_addr=entry_node.addr),
                     ),
                     target_idx=entry_node.idx,
-                    ins_addr=entry_node.addr,
+                    tags=Tags(ins_addr=entry_node.addr),
                 )
                 goto_node = Block(
                     entry_node.addr,

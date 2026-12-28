@@ -17,6 +17,7 @@ from angr.analyses.decompiler.utils import call_exprs_in_graph
 from angr.analyses.purity import AILPurityAnalysis, AILPurityResultType
 from angr.calling_conventions import PointerWrapper
 from angr.knowledge_plugins.cfg.memory_data import MemoryDataSort
+from angr.rustylib.ailment import Tags
 from angr.sim_type import SimTypeBottom, SimTypeChar, SimTypePointer
 from angr.sim_variable import SimRegisterVariable, SimStackVariable
 
@@ -283,16 +284,16 @@ class DataTransformationEmbedder(Analysis):
                     "malloc",
                     args=[Const(None, buf_size, self.project.arch.bits)],
                     bits=self.project.arch.bits,
-                    ins_addr=callsite_insaddr,
+                    tags=Tags(ins_addr=callsite_insaddr),
                 )
-                alloc_stmt = Assignment(None, dst, alloc_expr, ins_addr=callsite_insaddr)
+                alloc_stmt = Assignment(None, dst, alloc_expr, tags=Tags(ins_addr=callsite_insaddr))
 
                 str_id = self.project.kb.custom_strings.allocate(data)
                 src_expr = Const(
                     self.clinic.ail_manager.next_atom(),
                     str_id,
                     self.project.arch.bits,
-                    ins_addr=callsite_insaddr,
+                    tags=Tags(ins_addr=callsite_insaddr),
                 )
                 self.clinic.variable_map.set_custom_string(src_expr)
                 assign_stmt = SideEffectStatement(
@@ -301,9 +302,9 @@ class DataTransformationEmbedder(Analysis):
                         None,
                         "memcpy",
                         args=[dst, src_expr, Const(None, len(data), self.project.arch.bits)],
-                        ins_addr=callsite_insaddr,
+                        tags=Tags(ins_addr=callsite_insaddr),
                     ),
-                    ins_addr=callsite_insaddr,
+                    tags=Tags(ins_addr=callsite_insaddr),
                 )
                 new_stmts += [alloc_stmt, assign_stmt]
 
@@ -327,7 +328,7 @@ class DataTransformationEmbedder(Analysis):
                         None,
                         arg.operand,
                         value_expr,
-                        ins_addr=callsite_insaddr,
+                        tags=Tags(ins_addr=callsite_insaddr),
                     )
                     new_stmts.append(alloc_stmt)
                 else:
@@ -602,20 +603,22 @@ class DataTransformationEmbedder(Analysis):
         for vvar_id, v in var_values.items():
             old_vvar, old_assignment = var_assignments[vvar_id]
             if isinstance(old_assignment, Call):  # TODO: Ensure it's a buffer-allocating call
-                assign_stmt = Assignment(None, old_vvar, old_assignment, ins_addr=addr)
+                assign_stmt = Assignment(None, old_vvar, old_assignment, tags=Tags(ins_addr=addr))
                 stmts.append(assign_stmt)
                 buffer_addr = v.concrete_value
                 str_id = self.project.kb.custom_strings.allocate(known_buffers[buffer_addr])
-                src_expr = Const(self.clinic.ail_manager.next_atom(), str_id, v.size(), ins_addr=addr)
+                src_expr = Const(self.clinic.ail_manager.next_atom(), str_id, v.size(), tags=Tags(ins_addr=addr))
                 self.clinic.variable_map.set_custom_string(src_expr)
-                size_expr = Const(None, len(known_buffers[buffer_addr]), v.size(), ins_addr=addr)
+                size_expr = Const(None, len(known_buffers[buffer_addr]), v.size(), tags=Tags(ins_addr=addr))
                 memcpy_stmt = SideEffectStatement(
-                    None, Call(None, "memcpy", args=[old_vvar, src_expr, size_expr], ins_addr=addr), ins_addr=addr
+                    None,
+                    Call(None, "memcpy", args=[old_vvar, src_expr, size_expr], tags=Tags(ins_addr=addr)),
+                    tags=Tags(ins_addr=addr),
                 )
                 stmts.append(memcpy_stmt)
             else:
-                const_expr = Const(None, v.concrete_value, v.size(), ins_addr=addr)
-                assign_stmt = Assignment(None, old_vvar, const_expr, ins_addr=addr)
+                const_expr = Const(None, v.concrete_value, v.size(), tags=Tags(ins_addr=addr))
+                assign_stmt = Assignment(None, old_vvar, const_expr, tags=Tags(ins_addr=addr))
                 stmts.append(assign_stmt)
 
         return Block(addr, 0, statements=stmts)

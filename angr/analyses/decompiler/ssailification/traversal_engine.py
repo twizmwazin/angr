@@ -31,6 +31,7 @@ from angr.engines.light import SimEngineLightAIL, ail_binop_handler, ail_unop_ha
 from angr.enums import Flavors
 from angr.go.sim_type import GoSimTypeFunction
 from angr.knowledge_plugins.functions.function import Function
+from angr.rustylib.ailment import Tags
 from angr.sim_type import PointerDisposition, SimTypePointer
 from angr.utils.ssa import get_reg_offset_base_and_size
 
@@ -481,7 +482,9 @@ class SimEngineSSATraversal(SimEngineLightAIL[TraversalState, Value, None, None]
         key = (loc, base_off)
         cdef = self._clobber_defs.get(key)
         if cdef is None:
-            cdef = Register(self._next_atom(), full_offset, full_size * self.project.arch.byte_width, clobber=True)
+            cdef = Register(
+                self._next_atom(), full_offset, full_size * self.project.arch.byte_width, tags=Tags(clobber=True)
+            )
             self._clobber_defs[key] = cdef
             self.clobber_defs_by_loc[(loc.addr, loc.block_idx, loc.stmt_idx)].append(cdef)
         return cdef

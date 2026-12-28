@@ -15,6 +15,7 @@ from angr.analyses.decompiler.region_overlay import OverlayManager
 from angr.analyses.decompiler.structurer_nodes import ConditionNode
 from angr.analyses.decompiler.structuring.phoenix import PhoenixStructurer
 from angr.analyses.decompiler.utils import sequence_to_blocks
+from angr.rustylib.ailment import Tags
 
 
 class TestPhoenixIfThenBackEdge(unittest.TestCase):
@@ -32,7 +33,7 @@ class TestPhoenixIfThenBackEdge(unittest.TestCase):
         manager = Manager()
 
         head = Block(0x400000, 4, statements=[], idx=3)
-        ret = Block(0x400020, 4, statements=[Return(manager.next_atom(), [], ins_addr=0x400020)])
+        ret = Block(0x400020, 4, statements=[Return(manager.next_atom(), [], tags=Tags(ins_addr=0x400020))])
         targets = [head.addr, ret.addr] if reverse else [ret.addr, head.addr]
         indices = [head.idx, ret.idx] if reverse else [ret.idx, head.idx]
         guard = Block(
@@ -46,7 +47,7 @@ class TestPhoenixIfThenBackEdge(unittest.TestCase):
                     Const(manager.next_atom(), targets[1], 64),
                     true_target_idx=indices[0],
                     false_target_idx=indices[1],
-                    ins_addr=0x400010,
+                    tags=Tags(ins_addr=0x400010),
                 )
             ],
         )

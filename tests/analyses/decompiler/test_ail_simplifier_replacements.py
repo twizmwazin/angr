@@ -15,6 +15,7 @@ from angr.ailment.statement import Assignment, ConditionalJump, Return
 from angr.analyses.decompiler.ail_simplifier import AILSimplifier
 from angr.analyses.decompiler.block_simplifier import BlockSimplifier
 from angr.code_location import AILCodeLocation
+from angr.rustylib.ailment import Tags
 
 HEAD_ADDR = 0x1000
 EXIT_ADDR = 0x2000
@@ -50,18 +51,18 @@ class _Case:
             HEAD_ADDR,
             8,
             statements=[
-                Assignment(0, self._vvar(3), self.value, ins_addr=HEAD_ADDR),
+                Assignment(0, self._vvar(3), self.value, tags=Tags(ins_addr=HEAD_ADDR)),
                 ConditionalJump(
                     1,
                     cond,
                     Const(self.manager.next_atom(), EXIT_ADDR, 64),
                     Const(self.manager.next_atom(), 0x3000, 64),
-                    ins_addr=HEAD_ADDR + 4,
+                    tags=Tags(ins_addr=HEAD_ADDR + 4),
                 ),
             ],
             idx=0,
         )
-        self.exit = Block(EXIT_ADDR, 4, statements=[Return(0, [ret_expr], ins_addr=EXIT_ADDR)], idx=0)
+        self.exit = Block(EXIT_ADDR, 4, statements=[Return(0, [ret_expr], tags=Tags(ins_addr=EXIT_ADDR))], idx=0)
         self.replacements = {
             (HEAD_ADDR, 0): {COND_LOC: {self.cond_use: self.value}},
             (EXIT_ADDR, 0): {RET_LOC: {self.ret_use: self.value}},
@@ -133,7 +134,7 @@ class TestReplacementRejections(unittest.TestCase):
         deep_stmt = case.exit.statements[0]
         assert isinstance(deep_stmt, Return)
         shallow_use = case._vvar(3)
-        stmt = Return(0, [case._add(deep_stmt.ret_exprs[0], shallow_use)], ins_addr=EXIT_ADDR)
+        stmt = Return(0, [case._add(deep_stmt.ret_exprs[0], shallow_use)], tags=Tags(ins_addr=EXIT_ADDR))
         block = Block(EXIT_ADDR, 4, statements=[stmt], idx=0)
         replacements = {(EXIT_ADDR, 0): {RET_LOC: {case.ret_use: case.value, shallow_use: case.value}}}
 

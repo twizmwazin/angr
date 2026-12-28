@@ -418,19 +418,6 @@ impl Tags {
         }
     }
 
-    /// Resolve the tags of a constructor call: ``tags`` is the full tags object (``tags=old.tags``, or any
-    /// mapping), ``kwargs`` are individual tags given as keyword arguments, which win on conflicts.
-    pub fn from_ctor_args(tags: Option<Tags>, kwargs: Option<Tags>) -> Tags {
-        match (tags, kwargs) {
-            (Some(tags), None) => tags,
-            (None, kwargs) => kwargs.unwrap_or_default(),
-            (Some(mut tags), Some(kwargs)) => {
-                Python::attach(|py| tags.merge(py, kwargs));
-                tags
-            }
-        }
-    }
-
     pub fn to_py_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let d = PyDict::new(py);
         for k in self.keys() {
@@ -528,10 +515,15 @@ impl TagsView {
 #[pymethods]
 impl TagsView {
     #[new]
-    #[pyo3(signature = (mapping=None))]
-    fn new_py(mapping: Option<Tags>) -> PyResult<Self> {
+    #[pyo3(signature = (mapping=None, /, **kwargs))]
+    fn new_py(py: Python<'_>, mapping: Option<Tags>, kwargs: Option<Tags>) -> PyResult<Self> {
+        // ``Tags(ins_addr=0x1000)``, ``Tags(mapping)``, or both (the keyword arguments win).
+        let mut inner = mapping.unwrap_or_default();
+        if let Some(kwargs) = kwargs {
+            inner.merge(py, kwargs);
+        }
         Ok(Self {
-            inner: mapping.unwrap_or_default(),
+            inner,
             read_only: false,
         })
     }

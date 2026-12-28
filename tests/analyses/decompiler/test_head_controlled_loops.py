@@ -13,6 +13,7 @@ from angr.ailment import Block
 from angr.ailment.expression import Const, Register
 from angr.ailment.statement import Assignment, ConditionalJump, Return
 from angr.analyses import Decompiler
+from angr.rustylib.ailment import Tags
 from angr.utils.ail import is_head_controlled_loop_block
 from tests.common import bin_location, load_project_with_scoped_cfg, print_decompilation_result, set_decompiler_option
 
@@ -102,7 +103,7 @@ class TestHeadControlledLoops(unittest.TestCase):
                 12,
                 statements=[
                     Assignment(0, Register(1, 0, 64), c(1)),
-                    ConditionalJump(2, c(1), true_target, false_target, ins_addr=0x1004),
+                    ConditionalJump(2, c(1), true_target, false_target, tags=Tags(ins_addr=0x1004)),
                     Assignment(3, Register(4, 8, 64), c(2)),
                     Return(5, []),
                 ],

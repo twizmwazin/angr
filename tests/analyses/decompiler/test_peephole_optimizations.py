@@ -58,6 +58,7 @@ from angr.analyses.decompiler.peephole_optimizations import (
 )
 from angr.analyses.decompiler.peephole_optimizations.remove_redundant_ite_branch import RemoveRedundantITEBranches
 from angr.analyses.decompiler.utils import peephole_optimize_expr
+from angr.rustylib.ailment import Tags
 from angr.utils.ail import BlockDefs, GraphVVarDefs
 from tests.common import bin_location
 
@@ -213,7 +214,7 @@ class TestPeepholeOptimizations(unittest.TestCase):
             ailment.Expr.Const(manager.next_atom(), 0xA000, proj.arch.bits),
             proj.arch.bytes,
             archinfo.Endness.LE,
-            ins_addr=0x400100,
+            tags=Tags(ins_addr=0x400100),
         )
         opt = ConstantDereferences(proj, proj.kb, manager, 0)
         optimized = opt.optimize(expr)
@@ -971,13 +972,13 @@ class TestPeepholeBlockContextFixpoint(unittest.TestCase):
             manager.next_atom(),
             v10,
             BinaryOp(manager.next_atom(), BinaryOpKind.Sar, [v5, self._unfolded_31(manager)], False, bits=32),
-            ins_addr=0x400000,
+            tags=Tags(ins_addr=0x400000),
         )
         stmt1 = Assignment(
             manager.next_atom(),
             v11,
             BinaryOp(manager.next_atom(), BinaryOpKind.Concat, [v10, v5], False, bits=64),
-            ins_addr=0x400004,
+            tags=Tags(ins_addr=0x400004),
         )
         block = Block(0x400000, 8, statements=[stmt0, stmt1])
 
@@ -1005,7 +1006,7 @@ class TestPeepholeBlockContextFixpoint(unittest.TestCase):
                 manager.next_atom(),
                 self._vvar(11, 64),
                 BinaryOp(manager.next_atom(), BinaryOpKind.Concat, [high, v5], False, bits=64),
-                ins_addr=0x400000,
+                tags=Tags(ins_addr=0x400000),
             )
             block = Block(0x400000, 4, statements=[stmt])
             simp = BlockSimplifier(proj, block, manager, peephole_optimizations=[ConcatSimplifier])
@@ -1040,14 +1041,14 @@ class TestPeepholeBlockContextFixpoint(unittest.TestCase):
                 manager.next_atom(), BinaryOpKind.Add, [v5, Const(manager.next_atom(), 3, 32)], False, bits=32
             ),  # iftrue
             v5,  # iffalse
-            bits=32,
+            tags=Tags(bits=32),
         )
-        stmt0 = Assignment(manager.next_atom(), v10, ite, ins_addr=0x400000)
+        stmt0 = Assignment(manager.next_atom(), v10, ite, tags=Tags(ins_addr=0x400000))
         stmt1 = Assignment(
             manager.next_atom(),
             v11,
             BinaryOp(manager.next_atom(), BinaryOpKind.Sar, [v10, Const(manager.next_atom(), 2, 8)], False, bits=32),
-            ins_addr=0x400004,
+            tags=Tags(ins_addr=0x400004),
         )
         block = Block(0x400000, 8, statements=[stmt0, stmt1])
 

@@ -17,6 +17,7 @@ from angr.ailment.expression import (
 )
 from angr.ailment.utils import is_lsb_overwrite
 from angr.analyses.decompiler.variable_map import variable_map_of
+from angr.rustylib.ailment import Tags
 from angr.sim_type import SimTypeFloat
 
 from .base import PeepholeOptimizationExprBase
@@ -296,7 +297,7 @@ class RemoveRedundantConversions(PeepholeOptimizationExprBase):
                     operand_expr.op,
                     inner_conv.operand,
                     bits=expr.to_bits,
-                    ins_addr=operand_expr.tags.get("ins_addr"),
+                    tags=Tags(ins_addr=operand_expr.tags.get("ins_addr")),
                 )
         if isinstance(operand_expr, BinaryOp) and not (
             operand_expr.op in FLOAT_OPS and expr.from_type == Convert.TYPE_INT

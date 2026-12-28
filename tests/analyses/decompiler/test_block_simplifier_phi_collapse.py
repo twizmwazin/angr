@@ -11,6 +11,7 @@ from angr.ailment.expression import Const, Expression, Phi, Tmp, VirtualVariable
 from angr.ailment.manager import Manager
 from angr.ailment.statement import Assignment
 from angr.analyses.decompiler.block_simplifier import AILCodeLocation, BlockSimplifier
+from angr.rustylib.ailment import Tags
 
 
 class TestBlockSimplifierPhiCollapse(unittest.TestCase):
@@ -22,9 +23,9 @@ class TestBlockSimplifierPhiCollapse(unittest.TestCase):
 
         srcs = [vvar(72), vvar(52), vvar(63)]
         phi = Phi(manager.next_atom(), 32, [((0x41EAC3 + i, 0), v) for i, v in enumerate(srcs)])
-        phi_stmt = Assignment(manager.next_atom(), vvar(15), phi, ins_addr=0x41EAC3)
+        phi_stmt = Assignment(manager.next_atom(), vvar(15), phi, tags=Tags(ins_addr=0x41EAC3))
         tmp = Tmp(manager.next_atom(), 21, 32)
-        tmp_stmt = Assignment(manager.next_atom(), vvar(99), tmp, ins_addr=0x41EAC3)
+        tmp_stmt = Assignment(manager.next_atom(), vvar(99), tmp, tags=Tags(ins_addr=0x41EAC3))
         block = Block(0x41EAC3, 8, statements=[phi_stmt, tmp_stmt])
         return block, srcs, tmp
 

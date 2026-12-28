@@ -14,6 +14,7 @@ from angr.calling_conventions import SimRegArg, default_cc_for_project
 from angr.enums import Flavors
 from angr.go.knowledge_plugins.go_signatures import _result_registers
 from angr.go.sim_type import GoSimTypeTuple
+from angr.rustylib.ailment import Tags
 from angr.utils.go_runtime import normalize_go_func_name
 from angr.utils.ssa import get_reg_offset_base_and_size
 
@@ -323,7 +324,7 @@ class GoCallResultBinder(OptimizationPass):
         if count == 1:
             if stmt.ret_expr is not None:
                 return None
-            reg = Register(self.manager.next_atom(), self._regs[0], arch.bits, reg_name=self._names[0])
+            reg = Register(self.manager.next_atom(), self._regs[0], arch.bits, tags=Tags(reg_name=self._names[0]))
             return SideEffectStatement(stmt.idx, stmt.expr, reg, stmt.fp_ret_expr, tags=stmt.tags)
         sigs = self.kb.go_signatures
         # what an earlier decompilation of this function learned about the words read here (GoPrototypeInference)
@@ -336,7 +337,8 @@ class GoCallResultBinder(OptimizationPass):
         except Exception:  # pylint:disable=broad-exception-caught
             return None
         regs: list[Expression] = [
-            Register(self.manager.next_atom(), self._regs[w], arch.bits, reg_name=self._names[w]) for w in range(count)
+            Register(self.manager.next_atom(), self._regs[w], arch.bits, tags=Tags(reg_name=self._names[w]))
+            for w in range(count)
         ]
         # call sites are made after this stage; CallSiteMaker puts this result type on the site prototype
         returnty = types[0] if len(types) == 1 else GoSimTypeTuple(types)

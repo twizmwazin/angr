@@ -10,10 +10,11 @@ from angr.ailment import Block
 from angr.ailment.expression import Const, Register
 from angr.ailment.statement import Assignment, Jump
 from angr.analyses.decompiler.clinic import Clinic
+from angr.rustylib.ailment import Tags
 
 
 def _jump(target, ins_addr=0x400100):
-    return Jump(0, Const(1, target, 32), ins_addr=ins_addr)
+    return Jump(0, Const(1, target, 32), tags=Tags(ins_addr=ins_addr))
 
 
 class TestITETriangleRelistedBlock(unittest.TestCase):
@@ -38,7 +39,9 @@ class TestITETriangleRelistedBlock(unittest.TestCase):
         assert relifted.statements[-1].likes(_jump(0x400200))
 
     def test_a_head_that_does_not_end_in_a_jump_is_accepted_unchanged(self):
-        patched = Block(0x400100, 4, statements=[Assignment(0, Register(1, 8, 32), Const(2, 1, 32), ins_addr=0x400100)])
+        patched = Block(
+            0x400100, 4, statements=[Assignment(0, Register(1, 8, 32), Const(2, 1, 32), tags=Tags(ins_addr=0x400100))]
+        )
         relifted = Block(0x400100, 4, statements=[_jump(0x400104)])
 
         assert Clinic._remove_redundant_jump_blocks_repatch_relifted_block(patched, relifted) is True

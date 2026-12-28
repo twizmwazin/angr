@@ -16,6 +16,7 @@ from angr.ailment.expression import BinaryOp, BinaryOpKind, Const, Load, Tmp, Vi
 from angr.ailment.statement import Assignment, Jump, Return
 from angr.analyses.s_propagator import SPropagator
 from angr.knowledge_plugins.functions import Function
+from angr.rustylib.ailment import Tags
 from tests.common import WORKER, bin_location, load_project_with_scoped_cfg, print_decompilation_result
 
 test_location = os.path.join(bin_location, "tests")
@@ -107,15 +108,15 @@ class TestPropagatorRules(unittest.TestCase):
                     0,
                     Tmp(91, 0, bits),
                     BinaryOp(92, BinaryOpKind.Add, [vvar(10, bits), vvar(11, bits)]),
-                    ins_addr=BLOCK_A,
+                    tags=Tags(ins_addr=BLOCK_A),
                 ),
                 Assignment(
                     1,
                     vvar(1),
-                    Load(93, addr, 4, proj.arch.memory_endness, ins_addr=BLOCK_A + 4),
-                    ins_addr=BLOCK_A + 4,
+                    Load(93, addr, 4, proj.arch.memory_endness, tags=Tags(ins_addr=BLOCK_A + 4)),
+                    tags=Tags(ins_addr=BLOCK_A + 4),
                 ),
-                Jump(2, Const(94, BLOCK_B, bits), ins_addr=BLOCK_A + 8),
+                Jump(2, Const(94, BLOCK_B, bits), tags=Tags(ins_addr=BLOCK_A + 8)),
             ],
             idx=0,
         )
@@ -123,8 +124,10 @@ class TestPropagatorRules(unittest.TestCase):
             BLOCK_B,
             8,
             statements=[
-                Assignment(0, vvar(2), BinaryOp(95, BinaryOpKind.Add, [vvar(1), Const(96, 1, 32)]), ins_addr=BLOCK_B),
-                Return(1, [vvar(2)], ins_addr=BLOCK_B + 4),
+                Assignment(
+                    0, vvar(2), BinaryOp(95, BinaryOpKind.Add, [vvar(1), Const(96, 1, 32)]), tags=Tags(ins_addr=BLOCK_B)
+                ),
+                Return(1, [vvar(2)], tags=Tags(ins_addr=BLOCK_B + 4)),
             ],
             idx=0,
         )

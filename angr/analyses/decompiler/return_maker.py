@@ -14,6 +14,7 @@ from angr.calling_conventions import (
     SimStructArg,
 )
 from angr.enums import Flavors
+from angr.rustylib.ailment import Tags
 from angr.sim_type import SimTypeBottom
 from angr.utils.types import dereference_simtype_by_lib
 
@@ -106,8 +107,10 @@ class ReturnMaker(AILGraphWalker):
                         self._next_atom(),
                         reg[0],
                         ret_val.size * self.arch.byte_width,
-                        reg_name=self.arch.translate_register_name(reg[0], ret_val.size),
-                        ins_addr=stmt.tags.get("ins_addr"),  # pyright: ignore[reportTypedDictNotRequiredAccess]
+                        tags=Tags(
+                            reg_name=self.arch.translate_register_name(reg[0], ret_val.size),
+                            ins_addr=stmt.tags.get("ins_addr"),
+                        ),  # pyright: ignore[reportTypedDictNotRequiredAccess]
                     )
                 )
         elif isinstance(ret_val, SimComboArg):
@@ -120,8 +123,10 @@ class ReturnMaker(AILGraphWalker):
                                 self._next_atom(),
                                 reg[0],
                                 ret_val_loc.size * self.arch.byte_width,
-                                reg_name=self.arch.translate_register_name(reg[0], ret_val_loc.size),
-                                ins_addr=stmt.tags.get("ins_addr"),  # pyright: ignore[reportTypedDictNotRequiredAccess]
+                                tags=Tags(
+                                    reg_name=self.arch.translate_register_name(reg[0], ret_val_loc.size),
+                                    ins_addr=stmt.tags.get("ins_addr"),
+                                ),  # pyright: ignore[reportTypedDictNotRequiredAccess]
                             )
                         )
                 elif isinstance(ret_val_loc, SimStackArg):
@@ -139,7 +144,7 @@ class ReturnMaker(AILGraphWalker):
                     ret_expr,
                     deref_size,
                     self.arch.memory_endness,
-                    ins_addr=stmt.tags.get("ins_addr"),  # pyright: ignore[reportTypedDictNotRequiredAccess]
+                    tags=Tags(ins_addr=stmt.tags.get("ins_addr")),  # pyright: ignore[reportTypedDictNotRequiredAccess]
                 )
                 for ret_expr in new_ret_exprs
             ]
@@ -149,7 +154,7 @@ class ReturnMaker(AILGraphWalker):
         """A result the callee leaves in the caller's frame (Go's ABI0): read it back from the stack slot."""
         addr = ailment.Expr.StackBaseOffset(self._next_atom(), self.arch.bits, loc.stack_offset)
         return ailment.Expr.Load(
-            self._next_atom(), addr, loc.size, self.arch.memory_endness, ins_addr=stmt.tags.get("ins_addr")
+            self._next_atom(), addr, loc.size, self.arch.memory_endness, tags=Tags(ins_addr=stmt.tags.get("ins_addr"))
         )
 
     @classmethod

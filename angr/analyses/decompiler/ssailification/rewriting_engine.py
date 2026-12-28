@@ -49,6 +49,7 @@ from angr.ailment.statement import (
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.calling_conventions import call_clobbered_regs
 from angr.engines.light.engine import SimEngineNostmtAIL, ail_binop_handler, ail_unop_handler
+from angr.rustylib.ailment import Tags
 from angr.sim_type import SimTypeInt, SimTypeNum
 from angr.utils.ail import is_head_controlled_loop_jump
 
@@ -861,7 +862,7 @@ class SimEngineSSARewriting(
         if size > vvar.size:
             if self._fail_fast:
                 assert False, "Invariant failure: we generated a vvar which is smaller than one of its uses"
-            remainder = Const(self.ail_manager.next_atom(), 0, size * 8 - vvar.bits, uninitalized=True)
+            remainder = Const(self.ail_manager.next_atom(), 0, size * 8 - vvar.bits, tags=Tags(uninitalized=True))
             order = [vvar, remainder] if endness == archinfo.Endness.LE else [remainder, vvar]
             return BinaryOp(
                 self.ail_manager.next_atom(),
@@ -908,7 +909,7 @@ class SimEngineSSARewriting(
             else:
                 raise TypeError(vvar.category)
             if base is None:
-                base = Const(self.ail_manager.next_atom(), 0, vvar.bits, uninitialized=True)
+                base = Const(self.ail_manager.next_atom(), 0, vvar.bits, tags=Tags(uninitialized=True))
             endness = (
                 self.project.arch.memory_endness
                 if vvar.was_stack or (vvar.was_parameter and vvar.parameter_category == VirtualVariableCategory.STACK)
@@ -918,7 +919,10 @@ class SimEngineSSARewriting(
                 base = BinaryOp(
                     self.ail_manager.next_atom(),
                     BinaryOpKind.Concat,
-                    [base, Const(self.ail_manager.next_atom(), 0, vvar.bits - base.bits, uninitialized=True)],
+                    [
+                        base,
+                        Const(self.ail_manager.next_atom(), 0, vvar.bits - base.bits, tags=Tags(uninitialized=True)),
+                    ],
                     bits=vvar.bits,
                 )
             elif base.bits > vvar.bits:

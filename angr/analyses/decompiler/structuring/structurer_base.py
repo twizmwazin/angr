@@ -38,6 +38,7 @@ from angr.analyses.decompiler.utils import (
 )
 from angr.errors import AngrDecompilationError
 from angr.knowledge_plugins.cfg import IndirectJump
+from angr.rustylib.ailment import Tags
 
 if TYPE_CHECKING:
     from angr.analyses.decompiler.region_overlay import RegionOverlay
@@ -225,7 +226,7 @@ class StructurerBase(Analysis):
                         self.ail_manager.next_atom(),
                         ailment.Expr.Const(self.ail_manager.next_atom(), switch_end_addr, self.project.arch.bits),
                         target_idx=0,
-                        ins_addr=cond_node.addr,
+                        tags=Tags(ins_addr=cond_node.addr),
                     )
                     case_node.nodes.append(ailment.Block(cond_node.addr, 0, statements=[goto_stmt], idx=0))
 

@@ -14,6 +14,7 @@ from angr.ailment.expression import Call, Const, VirtualVariable, VirtualVariabl
 from angr.ailment.statement import Assignment, Return, SideEffectStatement
 from angr.analyses.decompiler.stackarg_offset_manager import StackArgOffsetManager
 from angr.analyses.s_reaching_definitions import VVarLocator
+from angr.rustylib.ailment import Tags
 
 ADDR = 0x400000
 
@@ -27,8 +28,8 @@ class TestStackArgOffsetManager(unittest.TestCase):
             ADDR,
             8,
             statements=[
-                Assignment(1, stack_arg, Const(3, 5, 64), ins_addr=ADDR),
-                Assignment(4, other, Const(6, 7, 64), ins_addr=ADDR + 4),
+                Assignment(1, stack_arg, Const(3, 5, 64), tags=Tags(ins_addr=ADDR)),
+                Assignment(4, other, Const(6, 7, 64), tags=Tags(ins_addr=ADDR + 4)),
             ],
             idx=0,
         )
@@ -36,8 +37,8 @@ class TestStackArgOffsetManager(unittest.TestCase):
             ADDR + 8,
             8,
             statements=[
-                SideEffectStatement(7, Call(8, Const(9, 0x500000, 64)), ins_addr=ADDR + 8),
-                Return(10, [], ins_addr=ADDR + 12),
+                SideEffectStatement(7, Call(8, Const(9, 0x500000, 64)), tags=Tags(ins_addr=ADDR + 8)),
+                Return(10, [], tags=Tags(ins_addr=ADDR + 12)),
             ],
             idx=0,
         )

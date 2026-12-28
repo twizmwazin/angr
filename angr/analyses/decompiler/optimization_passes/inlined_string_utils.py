@@ -23,6 +23,7 @@ from angr.ailment.expression import (
 )
 from angr.ailment.statement import Assignment, Statement, Store
 from angr.ailment.tagged_object import TagDict
+from angr.rustylib.ailment import Tags
 from angr.utils.endness import ail_const_to_be
 from angr.utils.ssa import phi_assignment_get_src
 
@@ -294,7 +295,7 @@ class InlinedStringCopySimplifierBase(OptimizationPass):
 
     def _stack_vvar_ref(self, vvar: VirtualVariable, offset: int) -> Expression:
         bits = self.project.arch.bits
-        ref = UnaryOp(self.manager.next_atom(), UnaryOpKind.Reference, vvar, bits=bits, extra_def=True)
+        ref = UnaryOp(self.manager.next_atom(), UnaryOpKind.Reference, vvar, bits=bits, tags=Tags(extra_def=True))
         if offset == vvar.stack_offset:
             return ref
         delta = Const(self.manager.next_atom(), offset - vvar.stack_offset, bits)

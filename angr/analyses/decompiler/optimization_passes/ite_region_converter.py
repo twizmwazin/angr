@@ -7,6 +7,7 @@ from angr.ailment.block import Block
 from angr.ailment.expression import ITE, Call, Const, Phi, VirtualVariable
 from angr.ailment.statement import Assignment, ConditionalJump, Jump, SideEffectStatement, Statement
 from angr.analyses.decompiler.utils import remove_labels, to_ail_supergraph
+from angr.rustylib.ailment import Tags
 from angr.utils.ail import is_phi_assignment
 from angr.utils.graph import subgraph_between_nodes
 
@@ -306,8 +307,7 @@ class ITERegionConverter(OptimizationPass):
                     stmt.idx,
                     stmt.dst,
                     new_src_and_vvars[0][1],
-                    tags=stmt.tags,
-                    dephi=True,
+                    tags=stmt.tags | Tags(dephi=True),
                 )
             else:
                 new_phi = Phi(

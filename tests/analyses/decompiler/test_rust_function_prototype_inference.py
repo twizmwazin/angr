@@ -37,6 +37,7 @@ from angr.rust.sim_type import (
     RustSimTypeReference,
     RustSimTypeResult,
 )
+from angr.rustylib.ailment import Tags
 from tests.common import minimal_project
 
 
@@ -160,12 +161,16 @@ def _retbuf_graph(pre_defined: bool):
     def const(v, bits=64):
         return Const(m.next_atom(), v, bits)
 
-    b0_stmts = [Assignment(m.next_atom(), slot(), const(0), ins_addr=0x10)] if pre_defined else []
-    b0 = Block(0x10, 4, statements=[*b0_stmts, Jump(m.next_atom(), const(0x20), ins_addr=0x14)])
-    cond = BinaryOp(m.next_atom(), BinaryOpKind.CmpEQ, [slot(), const(5)], False, ins_addr=0x20)
-    b1 = Block(0x20, 4, statements=[ConditionalJump(m.next_atom(), cond, const(0x30), const(0x40), ins_addr=0x20)])
+    b0_stmts = [Assignment(m.next_atom(), slot(), const(0), tags=Tags(ins_addr=0x10))] if pre_defined else []
+    b0 = Block(0x10, 4, statements=[*b0_stmts, Jump(m.next_atom(), const(0x20), tags=Tags(ins_addr=0x14))])
+    cond = BinaryOp(m.next_atom(), BinaryOpKind.CmpEQ, [slot(), const(5)], False, tags=Tags(ins_addr=0x20))
+    b1 = Block(
+        0x20, 4, statements=[ConditionalJump(m.next_atom(), cond, const(0x30), const(0x40), tags=Tags(ins_addr=0x20))]
+    )
     call = Call(
-        m.next_atom(), const(0x1000), args=[UnaryOp(m.next_atom(), UnaryOpKind.Reference, slot(), ins_addr=0x30)]
+        m.next_atom(),
+        const(0x1000),
+        args=[UnaryOp(m.next_atom(), UnaryOpKind.Reference, slot(), tags=Tags(ins_addr=0x30))],
     )
     struct16 = RustSimStruct(OrderedDict({"a": _u64(), "b": _u64()}), name="struct16", pack=True)
     vm.set_prototype(
@@ -176,11 +181,11 @@ def _retbuf_graph(pre_defined: bool):
         0x30,
         8,
         statements=[
-            SideEffectStatement(m.next_atom(), call, ins_addr=0x30),
-            Jump(m.next_atom(), const(0x20), ins_addr=0x34),
+            SideEffectStatement(m.next_atom(), call, tags=Tags(ins_addr=0x30)),
+            Jump(m.next_atom(), const(0x20), tags=Tags(ins_addr=0x34)),
         ],
     )
-    b3 = Block(0x40, 4, statements=[Return(m.next_atom(), [], ins_addr=0x40)])
+    b3 = Block(0x40, 4, statements=[Return(m.next_atom(), [], tags=Tags(ins_addr=0x40))])
     graph = networkx.DiGraph([(b0, b1), (b1, b2), (b1, b3), (b2, b1)])
     return func, m, graph, b2
 

@@ -56,6 +56,7 @@ from angr.go.sim_type import (
 from angr.go.utils.copies import copy_roots
 from angr.go.utils.names import call_target_name
 from angr.go.utils.types import go_type_at, go_type_name_at
+from angr.rustylib.ailment import Tags
 from angr.sim_type import SimType
 from angr.utils.go_runtime import normalize_go_func_name
 
@@ -1166,10 +1167,12 @@ class GoRuntimeRewriter(OptimizationPass):
             "closure",
             args=[self._const_bits(code), *[c.copy() for c in captures]],
             bits=self.project.arch.bits,
-            go_render="closure",
-            go_capture_names=list(names),
-            go_result_type=result_type,
-            is_prototype_guessed=False,
+            tags=Tags(
+                go_render="closure",
+                go_capture_names=list(names),
+                go_result_type=result_type,
+                is_prototype_guessed=False,
+            ),
         )
         returnty = func_ty if func_ty is not None else self._go_type("*runtime.funcval")
         if returnty is not None:

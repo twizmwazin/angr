@@ -10,6 +10,7 @@ from angr.analyses.decompiler.optimization_passes.optimization_pass import Optim
 from angr.calling_conventions import SimArrayArg, SimComboArg, SimRegArg, SimStructArg
 from angr.enums import Flavors
 from angr.go.sim_type import GoSimType
+from angr.rustylib.ailment import Tags
 from angr.sim_type import SimTypeBottom, SimTypeFunction, SimTypeNum
 from angr.utils.go_runtime import normalize_go_func_name
 from angr.utils.ssa import get_reg_offset_base_and_size
@@ -136,8 +137,7 @@ class GoResultWidener(OptimizationPass):
                         self.manager.next_atom(),
                         self._regs[i],
                         arch.bits,
-                        reg_name=self._names[i],
-                        ins_addr=stmt.tags.get("ins_addr"),
+                        tags=Tags(reg_name=self._names[i], ins_addr=stmt.tags.get("ins_addr")),
                     )
                 )
             tags = dict(stmt.tags)

@@ -17,6 +17,7 @@ from angr.analyses.decompiler.region_overlay import OverlayManager
 from angr.analyses.decompiler.sequence_walker import SequenceWalker
 from angr.analyses.decompiler.structurer_nodes import ContinueNode, LoopNode
 from angr.analyses.decompiler.structuring.phoenix import PhoenixStructurer
+from angr.rustylib.ailment import Tags
 
 
 class TestPhoenixUnformedLoopContinues(unittest.TestCase):
@@ -42,12 +43,14 @@ class TestPhoenixUnformedLoopContinues(unittest.TestCase):
                 addr,
                 4,
                 statements=[
-                    ConditionalJump(manager.next_atom(), cond, const(true_addr), const(false_addr), ins_addr=addr)
+                    ConditionalJump(
+                        manager.next_atom(), cond, const(true_addr), const(false_addr), tags=Tags(ins_addr=addr)
+                    )
                 ],
             )
 
         def goto_block(addr, target):
-            return Block(addr, 4, statements=[Jump(manager.next_atom(), const(target), ins_addr=addr)])
+            return Block(addr, 4, statements=[Jump(manager.next_atom(), const(target), tags=Tags(ins_addr=addr))])
 
         h_addr, b_addr, c_addr, d_addr, e_addr, x_addr, s_addr = (0x400000 + 0x10 * i for i in range(7))
         h = cond_block(h_addr, 8, b_addr, d_addr)
@@ -56,7 +59,7 @@ class TestPhoenixUnformedLoopContinues(unittest.TestCase):
         d = cond_block(d_addr, 20, h_addr, e_addr)
         e = goto_block(e_addr, s_addr)
         x = goto_block(x_addr, s_addr)
-        s = Block(s_addr, 4, statements=[Return(manager.next_atom(), [const(0)], ins_addr=s_addr)])
+        s = Block(s_addr, 4, statements=[Return(manager.next_atom(), [const(0)], tags=Tags(ins_addr=s_addr))])
         graph = networkx.DiGraph([(h, b), (h, d), (b, c), (b, x), (c, h), (c, e), (d, h), (d, e), (e, s), (x, s)])
         overlay = OverlayManager(graph)
         region = overlay.root.create_subregion(h, [h, b, c, d, e, x], cyclic=True)

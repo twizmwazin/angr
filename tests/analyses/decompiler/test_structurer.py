@@ -18,6 +18,7 @@ from angr.analyses import Decompiler
 from angr.analyses.decompiler.decompilation_options import get_structurer_option
 from angr.analyses.decompiler.structurer_nodes import IncompleteSwitchCaseNode, SequenceNode
 from angr.analyses.decompiler.structuring import DreamStructurer, PhoenixStructurer
+from angr.rustylib.ailment import Tags
 from tests.common import bin_location, load_project_with_scoped_cfg, print_decompilation_result
 
 test_location = os.path.join(bin_location, "tests")
@@ -418,8 +419,8 @@ class TestStructurer(unittest.TestCase):
 
     def test_loop_breaks_not_created_inside_incomplete_switch_cases(self):
         manager = Manager()
-        goto = Jump(manager.next_atom(), Const(manager.next_atom(), 0x30, 32), ins_addr=0x21)
-        case_block = Block(0x20, 2, statements=[Label(manager.next_atom(), "LABEL_20", ins_addr=0x20), goto])
+        goto = Jump(manager.next_atom(), Const(manager.next_atom(), 0x30, 32), tags=Tags(ins_addr=0x21))
+        case_block = Block(0x20, 2, statements=[Label(manager.next_atom(), "LABEL_20", tags=Tags(ins_addr=0x20)), goto])
         switch_node = IncompleteSwitchCaseNode(0x10, Block(0x10, 2, statements=[]), [case_block])
         loop_body = SequenceNode(0x10, nodes=[switch_node])
 

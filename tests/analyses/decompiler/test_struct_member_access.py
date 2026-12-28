@@ -17,6 +17,7 @@ from angr.analyses.decompiler.structured_codegen.c import (
     CStructuredCodeGenerator,
     FieldReferenceCleanup,
 )
+from angr.rustylib.ailment import Tags
 from angr.sim_type import (
     PointerDisposition,
     SimCppClass,
@@ -95,7 +96,7 @@ class TestStructMemberAccess(unittest.TestCase):
             for stmt in block.statements
             if isinstance(stmt, ailment.Stmt.Assignment) and isinstance(stmt.src, ailment.Expr.Const)
         )
-        src = ailment.Expr.Const(None, 0, stmt.src.bits, type=ty.with_arch(proj.arch), tags=stmt.src.tags)
+        src = ailment.Expr.Const(None, 0, stmt.src.bits, tags=stmt.src.tags | Tags(type=ty.with_arch(proj.arch)))
         typed = ailment.Stmt.Assignment(None, stmt.dst, src, tags=stmt.tags)
         return dec.codegen._handle_Stmt_Assignment(typed).c_repr().strip()
 

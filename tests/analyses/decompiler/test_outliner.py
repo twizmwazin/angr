@@ -15,6 +15,7 @@ from angr.ailment.statement import Assignment, Return
 from angr.analyses.decompiler.clinic import Clinic, ClinicStage
 from angr.analyses.decompiler.decompiler import Decompiler
 from angr.analyses.outliner import Outliner
+from angr.rustylib.ailment import Tags
 from angr.sim_type import SimStruct, SimTypeArray, SimTypeChar, SimTypeWideChar
 from angr.sim_variable import SimRegisterVariable, SimStackVariable
 from tests.common import bin_location
@@ -337,9 +338,12 @@ class TestOutlinerSSAInvariants(TestCase):
             4,
             statements=[
                 Assignment(
-                    None, reg(1), BinaryOp(None, BinaryOpKind.Add, [reg(21), reg(3)], False), ins_addr=func.addr
+                    None,
+                    reg(1),
+                    BinaryOp(None, BinaryOpKind.Add, [reg(21), reg(3)], False),
+                    tags=Tags(ins_addr=func.addr),
                 ),
-                Return(None, [reg(1)], ins_addr=func.addr + 4),
+                Return(None, [reg(1)], tags=Tags(ins_addr=func.addr + 4)),
             ],
         )
         graph = networkx.DiGraph()

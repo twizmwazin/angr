@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 from angr import ailment
 from angr.ailment.expression import BinaryOpKind, negate
+from angr.rustylib.ailment import Tags
 from angr.sim_type import SimTypeDouble, SimTypeFunction, SimTypeInt, SimTypeLongLong, SimTypeShort
 
 if TYPE_CHECKING:
@@ -67,7 +68,7 @@ class CCallRewriterBase:
         if rename_ccalls and self.result is None and ccall.callee != "_ccall":
             # keep the original callee so the ccall can still be rewritten once its operands become constant
             self.result = ailment.Expr.VEXCCallExpression(
-                ccall.idx, "_ccall", ccall.operands, ccall.bits, tags=ccall.tags, vex_callee=ccall.callee
+                ccall.idx, "_ccall", ccall.operands, ccall.bits, tags=ccall.tags | Tags(vex_callee=ccall.callee)
             )
 
     @staticmethod
@@ -93,11 +94,10 @@ class CCallRewriterBase:
         return ailment.Expr.Call(
             ccall.idx,
             "__fxam",
-            calling_convention=None,
-            prototype=SimTypeFunction([SimTypeDouble()], SimTypeInt(signed=False)).with_arch(self.project.arch),
+            tags=ccall.tags
+            | Tags(prototype=SimTypeFunction([SimTypeDouble()], SimTypeInt(signed=False)).with_arch(self.project.arch)),
             args=(value,),
             bits=ccall.bits,
-            tags=ccall.tags,
         )
 
     def _rewrite_control_word_read(
@@ -118,11 +118,9 @@ class CCallRewriterBase:
         call = ailment.Expr.Call(
             ccall.idx if ret_bits == ccall.bits else self.ail_manager.next_atom(),
             name,
-            calling_convention=None,
-            prototype=SimTypeFunction([], ret_ty).with_arch(self.project.arch),
+            tags=ccall.tags | Tags(prototype=SimTypeFunction([], ret_ty).with_arch(self.project.arch)),
             args=(),
             bits=ret_bits,
-            tags=ccall.tags,
         )
         if ret_bits == ccall.bits:
             return call
@@ -458,11 +456,9 @@ class CCallRewriterBase:
         return ailment.Expr.Call(
             self.ail_manager.next_atom(),
             "__readeflags",
-            calling_convention=None,
-            prototype=SimTypeFunction([], ret_ty).with_arch(self.project.arch),
+            tags=ccall.tags | Tags(prototype=SimTypeFunction([], ret_ty).with_arch(self.project.arch)),
             args=(),
             bits=self.project.arch.bits,
-            tags=ccall.tags,
         )
 
     def _masked_flags(self, ccall: ailment.Expr.VEXCCallExpression, mask: int, idx: int) -> ailment.Expr.Expression:

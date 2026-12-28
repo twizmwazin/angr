@@ -12,6 +12,7 @@ from angr.ailment.expression import Const, IRegister, Register, Tmp
 from angr.ailment.statement import Assignment
 from angr.analyses.decompiler.optimization_passes.engine_base import SimplifierAILState
 from angr.analyses.decompiler.optimization_passes.ireg_replacer import IRegReplacerEngine
+from angr.rustylib.ailment import Tags
 
 
 def _make_proj():
@@ -31,7 +32,7 @@ class TestIRegReplacerEngine(unittest.TestCase):
         ix = Const(1, 0xFFFFFFFF, 32)
         ireg = IRegister(2, ix, 64, array_base=904, array_nElems=8, array_shift=3)
         data = Const(3, 42, 64)
-        stmt = Assignment(0, ireg, data, ins_addr=0x1000)
+        stmt = Assignment(0, ireg, data, tags=Tags(ins_addr=0x1000))
 
         block = Block(0x1000, 0, statements=[stmt])
         result = engine.process(state=state, block=block)
@@ -52,7 +53,7 @@ class TestIRegReplacerEngine(unittest.TestCase):
         ix = Const(1, 0, 32)  # ftop=0 -> offset 904
         ireg = IRegister(2, ix, 64, array_base=904, array_nElems=8, array_shift=3)
         dst = Register(3, 16, 64)  # rax
-        stmt = Assignment(0, dst, ireg, ins_addr=0x1000)
+        stmt = Assignment(0, dst, ireg, tags=Tags(ins_addr=0x1000))
 
         block = Block(0x1000, 0, statements=[stmt])
         result = engine.process(state=state, block=block)
@@ -72,10 +73,10 @@ class TestIRegReplacerEngine(unittest.TestCase):
         tmp = Tmp(1, 5, 32)
         ireg = IRegister(2, tmp, 8, array_base=968, array_nElems=8, array_shift=0)
         data = Const(3, 0, 8)
-        stmt = Assignment(0, ireg, data, ins_addr=0x1000)
+        stmt = Assignment(0, ireg, data, tags=Tags(ins_addr=0x1000))
 
         # Also add a normal statement to ensure it survives
-        normal = Assignment(1, Register(4, 16, 64), Const(5, 99, 64), ins_addr=0x1000)
+        normal = Assignment(1, Register(4, 16, 64), Const(5, 99, 64), tags=Tags(ins_addr=0x1000))
 
         block = Block(0x1000, 0, statements=[stmt, normal])
 
@@ -97,7 +98,7 @@ class TestIRegReplacerEngine(unittest.TestCase):
         ix = Const(1, 3, 32)  # ftop=3
         ireg = IRegister(2, ix, 8, array_base=968, array_nElems=8, array_shift=0)
         data = Const(3, 1, 8)
-        stmt = Assignment(0, ireg, data, ins_addr=0x1000)
+        stmt = Assignment(0, ireg, data, tags=Tags(ins_addr=0x1000))
 
         block = Block(0x1000, 0, statements=[stmt])
         result = engine.process(state=state, block=block)

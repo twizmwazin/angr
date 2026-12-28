@@ -12,6 +12,7 @@ from angr.ailment import Block, Manager
 from angr.ailment.expression import Const, Phi, VirtualVariable, VirtualVariableCategory
 from angr.ailment.statement import Assignment, ConditionalJump, Jump, Return, Store
 from angr.rust.optimization_passes import RedundantBlockRemover
+from angr.rustylib.ailment import Tags
 from angr.utils.ail import is_phi_assignment
 
 
@@ -29,14 +30,14 @@ class TestRustRedundantBlockRemover(unittest.TestCase):
         return Const(self.manager.next_atom(), value, 64)
 
     def _define(self, varid: int, value: int, addr: int) -> Assignment:
-        return Assignment(self.manager.next_atom(), self._vvar(varid), self._const(value), ins_addr=addr)
+        return Assignment(self.manager.next_atom(), self._vvar(varid), self._const(value), tags=Tags(ins_addr=addr))
 
     def _jump(self, target: int, addr: int) -> Jump:
-        return Jump(self.manager.next_atom(), self._const(target), ins_addr=addr)
+        return Jump(self.manager.next_atom(), self._const(target), tags=Tags(ins_addr=addr))
 
     def _phi(self, varid: int, srcs: list[tuple[int, int]], addr: int) -> Assignment:
         phi = Phi(self.manager.next_atom(), 64, [((src, 0), self._vvar(src_varid)) for src, src_varid in srcs])
-        return Assignment(self.manager.next_atom(), self._vvar(varid), phi, ins_addr=addr)
+        return Assignment(self.manager.next_atom(), self._vvar(varid), phi, tags=Tags(ins_addr=addr))
 
     def _run(self, graph: networkx.DiGraph) -> networkx.DiGraph:
         with mock.patch.object(angr.Project, "is_rust_binary", new_callable=mock.PropertyMock, return_value=True):
@@ -73,7 +74,7 @@ class TestRustRedundantBlockRemover(unittest.TestCase):
             1,
             statements=[
                 self._phi(5, [(0x400030, 3), (0x400038, 4)], 0x400040),
-                Return(self.manager.next_atom(), [self._vvar(5)], ins_addr=0x400040),
+                Return(self.manager.next_atom(), [self._vvar(5)], tags=Tags(ins_addr=0x400040)),
             ],
         )
         graph.add_edges_from([(left, merge), (right, merge), (merge, tail), (other, tail)])
@@ -99,7 +100,9 @@ class TestRustRedundantBlockRemover(unittest.TestCase):
             1,
             statements=[self._phi(3, [(0x400010, 1), (0x400020, 2)], 0x400030), self._jump(0x400040, 0x400030)],
         )
-        tail = Block(0x400040, 1, statements=[Return(self.manager.next_atom(), [self._vvar(3)], ins_addr=0x400040)])
+        tail = Block(
+            0x400040, 1, statements=[Return(self.manager.next_atom(), [self._vvar(3)], tags=Tags(ins_addr=0x400040))]
+        )
         graph.add_edges_from([(left, merge), (right, merge), (merge, tail)])
 
         out = self._run(graph)
@@ -124,7 +127,9 @@ class TestRustRedundantBlockRemover(unittest.TestCase):
         )
 
     def _store(self, addr: int) -> Store:
-        return Store(self.manager.next_atom(), self._const(0x500000), self._const(4), 8, "Iend_LE", ins_addr=addr)
+        return Store(
+            self.manager.next_atom(), self._const(0x500000), self._const(4), 8, "Iend_LE", tags=Tags(ins_addr=addr)
+        )
 
     @staticmethod
     def _phi_srcs(stmt) -> set[tuple[int, int | None]]:
@@ -135,7 +140,9 @@ class TestRustRedundantBlockRemover(unittest.TestCase):
         graph, _, left, right = self._diamond()
         merge = self._merge_block()
         other = Block(0x400038, 1, statements=[self._store(0x400038), self._jump(0x400040, 0x400038)])
-        tail = Block(0x400040, 1, statements=[Return(self.manager.next_atom(), [self._vvar(3)], ins_addr=0x400040)])
+        tail = Block(
+            0x400040, 1, statements=[Return(self.manager.next_atom(), [self._vvar(3)], tags=Tags(ins_addr=0x400040))]
+        )
         graph.add_edges_from([(left, merge), (right, merge), (merge, tail), (other, tail)])
         # make 0x400038 reachable from the entry
         graph.add_edge(next(iter(graph.predecessors(left))), other)
@@ -156,7 +163,7 @@ class TestRustRedundantBlockRemover(unittest.TestCase):
             ],
         )
         latch = Block(0x400050, 1, statements=[self._store(0x400050), self._jump(0x400040, 0x400050)])
-        end = Block(0x400060, 1, statements=[Return(self.manager.next_atom(), [], ins_addr=0x400060)])
+        end = Block(0x400060, 1, statements=[Return(self.manager.next_atom(), [], tags=Tags(ins_addr=0x400060))])
         graph.add_edges_from(
             [
                 (left, merge),
@@ -180,7 +187,9 @@ class TestRustRedundantBlockRemover(unittest.TestCase):
             self._define(1, 1, 0x400010),
             ConditionalJump(self.manager.next_atom(), self._vvar(0), self._const(0x400030), self._const(0x400040)),
         ]
-        tail = Block(0x400040, 1, statements=[Return(self.manager.next_atom(), [self._vvar(3)], ins_addr=0x400040)])
+        tail = Block(
+            0x400040, 1, statements=[Return(self.manager.next_atom(), [self._vvar(3)], tags=Tags(ins_addr=0x400040))]
+        )
         graph.add_edges_from([(left, merge), (right, merge), (merge, tail), (left, tail)])
 
         out = self._run(graph)

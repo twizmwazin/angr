@@ -30,6 +30,7 @@ from angr.ailment.expression import (
 )
 from angr.ailment.statement import Assignment
 from angr.analyses.decompiler.variable_map import variable_map_of
+from angr.rustylib.ailment import Tags
 from angr.sim_type import SimTypeBottom
 from angr.utils.constants import MAX_ACCESS_SIZE, MAX_POINTSTO_BITS
 
@@ -57,9 +58,9 @@ class TestExpression(unittest.TestCase):
             OrderedDict([(0, field)]),
             OrderedDict([("field_0", 0)]),
             64,
-            ins_addr=0x400000,
+            tags=Tags(ins_addr=0x400000),
         )
-        enum_expr = ailment.expression.RustEnum(102, "Ok", [struct_expr], 64, ins_addr=0x400001)
+        enum_expr = ailment.expression.RustEnum(102, "Ok", [struct_expr], 64, tags=Tags(ins_addr=0x400001))
         ret_stmt = ailment.statement.Return(103, [enum_expr])
 
         copied = ret_stmt.deep_copy(ailment.Manager())
@@ -77,8 +78,8 @@ class TestExpression(unittest.TestCase):
         assert copied_struct.tags == struct_expr.tags
 
     def test_combo_register_and_virtual_variable_accessors(self):
-        reg0 = Register(0, 16, 64, reg_name="rax")
-        reg1 = Register(1, 24, 64, reg_name="rdx")
+        reg0 = Register(0, 16, 64, tags=Tags(reg_name="rax"))
+        reg1 = Register(1, 24, 64, tags=Tags(reg_name="rdx"))
         combo = ComboRegister(2, [reg0, reg1])
 
         assert combo.size == 16
@@ -134,7 +135,7 @@ class TestExpression(unittest.TestCase):
         old = Const(0, 1, 32)
         new = Const(1, 2, 32)
 
-        literal = StringLiteral(2, "hello\n", 48, tag="literal")
+        literal = StringLiteral(2, "hello\n", 48, tags=Tags(tag="literal"))
         assert literal.size == 6
         assert "hello\\n" in repr(literal)
         assert str(literal).startswith("StringLiteral")

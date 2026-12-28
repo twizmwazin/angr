@@ -15,6 +15,7 @@ from angr.ailment.statement import Assignment, Label, Statement
 from angr.analyses.decompiler.ailgraph_walker import traverse_in_order
 from angr.code_location import AILCodeLocation
 from angr.knowledge_plugins.functions.function import Function
+from angr.rustylib.ailment import Tags
 from angr.utils.ail import is_head_controlled_loop_block, same_statements
 from angr.utils.ssa import is_phi_assignment
 
@@ -147,7 +148,7 @@ class RewritingAnalysis:
                         self._ail_manager.next_atom(),
                         reg_bytes * self.project.arch.byte_width,
                         src_and_vvars=[],  # back patch later
-                        ins_addr=node.addr,
+                        tags=Tags(ins_addr=node.addr),
                     )
                     phi_dst = VirtualVariable(
                         self._ail_manager.next_atom(),
@@ -155,7 +156,7 @@ class RewritingAnalysis:
                         reg_bytes * self.project.arch.byte_width,
                         VirtualVariableCategory.REGISTER,
                         oident=reg_offset,
-                        ins_addr=node.addr,
+                        tags=Tags(ins_addr=node.addr),
                     )
                     self._engine_ail.current_vvar_id += 1
 
@@ -166,7 +167,7 @@ class RewritingAnalysis:
                         self._ail_manager.next_atom(),
                         stack_size * self.project.arch.byte_width,
                         src_and_vvars=[],  # back patch later
-                        ins_addr=node.addr,
+                        tags=Tags(ins_addr=node.addr),
                     )
                     phi_dst = VirtualVariable(
                         self._ail_manager.next_atom(),
@@ -174,7 +175,7 @@ class RewritingAnalysis:
                         stack_size * self.project.arch.byte_width,
                         VirtualVariableCategory.STACK,
                         oident=stack_offset,
-                        ins_addr=node.addr,
+                        tags=Tags(ins_addr=node.addr),
                     )
                     self._engine_ail.current_vvar_id += 1
                 case _:
@@ -184,7 +185,7 @@ class RewritingAnalysis:
                 self._ail_manager.next_atom(),
                 phi_dst,
                 phi_var,
-                ins_addr=node.addr,
+                tags=Tags(ins_addr=node.addr),
             )
             phi_stmts.append(phi_stmt)
 

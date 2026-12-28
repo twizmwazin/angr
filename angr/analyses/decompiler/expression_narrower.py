@@ -9,6 +9,7 @@ from angr.ailment.expression import ITE, Atom, BinaryOp, Call, Convert, Extract,
 from angr.ailment.statement import Assignment, SideEffectStatement
 from angr.code_location import AILCodeLocation
 from angr.knowledge_plugins.key_definitions import atoms
+from angr.rustylib.ailment import Tags
 
 if TYPE_CHECKING:
     from angr.ailment.block import Block
@@ -433,7 +434,7 @@ class ExpressionNarrower(AILBlockRewriter):
                 and f.from_bits < f.to_bits
                 and t.from_bits == f.from_bits
             ):
-                return ITE(result.idx, result.cond, t.operand, f.operand, bits=t.from_bits, tags=result.tags)
+                return ITE(result.idx, result.cond, t.operand, f.operand, tags=result.tags | Tags(bits=t.from_bits))
         return result
 
     def _handle_SideEffectStatement(

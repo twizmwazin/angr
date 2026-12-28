@@ -12,6 +12,7 @@ from angr.ailment.statement import Jump
 from angr.analyses.decompiler import Decompiler
 from angr.analyses.decompiler.decompilation_options import get_structurer_option
 from angr.analyses.decompiler.utils import switch_extract_bitwiseand_jumptable_info
+from angr.rustylib.ailment import Tags
 from angr.sim_type import SimTypeFunction, parse_signature
 
 
@@ -23,7 +24,7 @@ class TestBoundedSwitches(unittest.TestCase):
             index = Convert(6, index.bits, bits, False, index)
         offset = BinaryOp(0, BinaryOpKind.Mul, [index, Const(1, 4, bits)], False, bits=bits)
         address = BinaryOp(2, BinaryOpKind.Add, [offset, Const(3, 0x400040, bits)], False, bits=bits)
-        return Jump(4, Load(5, address, 4, "Iend_LE"), ins_addr=0x400008)
+        return Jump(4, Load(5, address, 4, "Iend_LE"), tags=Tags(ins_addr=0x400008))
 
     @staticmethod
     def _shift(bits, amount, op=BinaryOpKind.Shr):

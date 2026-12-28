@@ -17,6 +17,7 @@ from angr.ailment.expression import (
 )
 from angr.ailment.statement import Assignment, SideEffectStatement, Store
 from angr.analyses.decompiler.variable_map import variable_map_of
+from angr.rustylib.ailment import Tags
 from angr.sim_type import PointerDisposition, SimTypeFunction, SimTypeLong, SimTypePointer, SimTypeWideChar
 from angr.utils.endness import ail_const_to_be
 
@@ -230,7 +231,9 @@ class InlinedWcscpySimplifier(InlinedStringCopySimplifierBase):
         text = self._wide_string_text(data)
         wstr_type = SimTypePointer(SimTypeWideChar()).with_arch(self.project.arch)
         wstr_type_out = SimTypePointer(SimTypeWideChar(), disposition=PointerDisposition.OUT)
-        str_const = Const(self.manager.next_atom(), self.kb.custom_strings.allocate(text), dst.bits, type=wstr_type)
+        str_const = Const(
+            self.manager.next_atom(), self.kb.custom_strings.allocate(text), dst.bits, tags=Tags(type=wstr_type)
+        )
         variable_map_of(self.manager).set_custom_string(str_const)
         if len(data) == len(text) + 2 and all(text[i : i + 2] != b"\x00\x00" for i in range(0, len(text), 2)):
             # exactly one terminator, and no earlier null character

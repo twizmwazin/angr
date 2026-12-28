@@ -49,6 +49,7 @@ from angr.go.sim_type import (
 from angr.go.utils.graph import conditional_pred
 from angr.go.utils.names import call_target_name, normalize_go_func_name
 from angr.go.utils.types import go_type_name_at
+from angr.rustylib.ailment import Tags
 from angr.utils.ail import get_terminal_call
 from angr.utils.go_runtime import GO_ASSERT_PANIC_NAMES
 
@@ -297,9 +298,7 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
             "typeassert",
             [holder],
             bits=size * 8,
-            go_render="assert",
-            go_assert_type=concrete,
-            tags=self._stmt_tags_of(cond_block),
+            tags=Tags(self._stmt_tags_of(cond_block)) | Tags(go_render="assert", go_assert_type=concrete),
         )
         self._set_result_type(assertion, concrete, arg_type=iface)
         subst = _AssertionSubstituter(self, cond_block, data, val, pointer_shaped, size)
@@ -441,9 +440,8 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
             "[]any",
             elems,
             bits=expr.bits,
-            go_render="slice_literal",
-            go_elem_type="any",
-            **{k: v for k, v in expr.tags.items() if not k.startswith("go_")},
+            tags=Tags(go_render="slice_literal", go_elem_type="any")
+            | {k: v for k, v in expr.tags.items() if not k.startswith("go_")},
         )
         self._set_result_type(literal, "[]any")
         return literal
@@ -533,9 +531,8 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
             expr.name,
             elems,
             bits=expr.bits,
-            go_render="slice_literal",
-            go_elem_type=elem_name,
-            **{k: v for k, v in expr.tags.items() if not k.startswith("go_")},
+            tags=Tags(go_render="slice_literal", go_elem_type=elem_name)
+            | {k: v for k, v in expr.tags.items() if not k.startswith("go_")},
         )
         self._set_result_type(literal, expr.name)
         return literal
@@ -603,9 +600,8 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
             iface_name,
             [value],
             bits=2 * self._ws * self.project.arch.byte_width,
-            go_render="box",
-            go_box_type=concrete,
-            **{**{k: v for k, v in data_word.tags.items() if not k.startswith("go_")}, **self._stmt_tags},
+            tags=Tags(go_render="box", go_box_type=concrete)
+            | {**{k: v for k, v in data_word.tags.items() if not k.startswith("go_")}, **self._stmt_tags},
         )
         self._set_result_type(box, iface_name, arg_type=concrete)
         return box

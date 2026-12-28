@@ -32,6 +32,7 @@ from angr.ailment.statement import Assignment, SideEffectStatement, Statement, S
 from angr.code_location import AILCodeLocation
 from angr.knowledge_plugins.key_definitions import atoms
 from angr.rustylib.ailment import Statement as _RustStatement  # pylint:disable=import-error,no-name-in-module
+from angr.rustylib.ailment import Tags
 from angr.rustylib.ailment import collect_uses_defs as _collect_uses_defs  # pylint:disable=import-error
 
 from .vvar_uses_collector import VVarUsesCollector
@@ -346,7 +347,7 @@ def remove_phi_sources_of_predecessor(node: Block, pred: Block) -> None:
             if len(new_src_and_vvars) == 1 and new_src_and_vvars[0][1] is not None:
                 # a single remaining source is a plain copy, which later propagation can see through
                 node.statements[idx] = Assignment(
-                    stmt.idx, stmt.dst, new_src_and_vvars[0][1], tags=stmt.tags, dephi=True
+                    stmt.idx, stmt.dst, new_src_and_vvars[0][1], tags=stmt.tags | Tags(dephi=True)
                 )
                 continue
             new_phi = Phi(stmt.src.idx, stmt.src.bits, new_src_and_vvars, tags=stmt.src.tags)

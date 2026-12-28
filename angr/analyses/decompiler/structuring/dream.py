@@ -38,6 +38,7 @@ from angr.analyses.decompiler.utils import (
     switch_jumptable_first_case,
 )
 from angr.knowledge_plugins.cfg import IndirectJumpType
+from angr.rustylib.ailment import Tags
 from angr.utils.graph import GraphUtils
 
 from .structurer_base import StructurerBase
@@ -976,8 +977,7 @@ class DreamStructurer(StructurerBase):
                         ailment.Stmt.Jump(
                             self.ail_manager.next_atom(),
                             ailment.Expr.Const(self.ail_manager.next_atom(), entry_addr, self.project.arch.bits),
-                            ins_addr=0,
-                            stmt_idx=0,
+                            tags=Tags(ins_addr=0, stmt_idx=0),
                         )
                     ],
                 )
@@ -1000,8 +1000,7 @@ class DreamStructurer(StructurerBase):
                         ailment.Stmt.Jump(
                             self.ail_manager.next_atom(),
                             ailment.Expr.Const(self.ail_manager.next_atom(), entry_addr, self.project.arch.bits),
-                            ins_addr=0,
-                            stmt_idx=0,
+                            tags=Tags(ins_addr=0, stmt_idx=0),
                         )
                     ],
                 )

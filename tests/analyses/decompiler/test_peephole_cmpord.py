@@ -12,7 +12,7 @@ from angr.ailment.manager import Manager
 from angr.ailment.statement import ConditionalJump
 from angr.analyses.decompiler.condition_processor import ConditionProcessor
 from angr.analyses.decompiler.peephole_optimizations import CmpORDRewriter
-from angr.rustylib.ailment import VEXIRSBConverter
+from angr.rustylib.ailment import Tags, VEXIRSBConverter
 
 
 class TestCmpORDRewriter(unittest.TestCase):
@@ -35,7 +35,7 @@ class TestCmpORDRewriter(unittest.TestCase):
                     BinaryOpKind.CmpORD,
                     [Const(manager.next_atom(), value & 0xFFFFFFFF, 32), Const(manager.next_atom(), 10, 32)],
                     signed,
-                    ins_addr=0x1000,
+                    tags=Tags(ins_addr=0x1000),
                 )
                 operand = compare
                 if wrapper in {"convert", "nested"}:
@@ -68,7 +68,7 @@ class TestCmpORDRewriter(unittest.TestCase):
                     Const(None, 0x1020, 32),
                     true_target_idx=1,
                     false_target_idx=2,
-                    ins_addr=0x1004,
+                    tags=Tags(ins_addr=0x1004),
                 )
                 result = opt.optimize(stmt, 0, None)
                 assert result is not None

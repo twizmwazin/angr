@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-# pylint: disable=missing-class-docstring,no-self-use
 import os.path
 import unittest
 from unittest import TestCase
@@ -14,6 +13,9 @@ from angr.ailment.expression import Const
 from angr.ailment.statement import ConditionalJump, Jump, Label, Return
 from angr.analyses.decompiler.decompiler import Decompiler
 from angr.analyses.decompiler.optimization_passes.duplication_reverter.duplication_reverter import DuplicationReverter
+
+# pylint: disable=missing-class-docstring,no-self-use
+from angr.rustylib.ailment import Tags
 from tests.common import bin_location, load_project_with_scoped_cfg
 
 # sub_401d30 has a duplicate candidate below a block that ends in a call whose callee may or may not return, so the
@@ -74,20 +76,22 @@ class TestDuplicationReverter(TestCase):
         # (busybox setinputfile). The entry stays; the new block moves, and the jump into it follows.
 
         def _label(addr):
-            return Label(0, f"LABEL_{addr:x}", ins_addr=addr, block_idx=0)
+            return Label(0, f"LABEL_{addr:x}", tags=Tags(ins_addr=addr, block_idx=0))
 
-        entry = Block(0x1000, 8, statements=[_label(0x1000), Jump(0, Const(0, 0x1010, 64), ins_addr=0x1000)])
-        mid = Block(0x1010, 8, statements=[_label(0x1010), Jump(0, Const(0, 0x1000, 64), ins_addr=0x1010)])
+        entry = Block(0x1000, 8, statements=[_label(0x1000), Jump(0, Const(0, 0x1010, 64), tags=Tags(ins_addr=0x1000))])
+        mid = Block(0x1010, 8, statements=[_label(0x1010), Jump(0, Const(0, 0x1000, 64), tags=Tags(ins_addr=0x1010))])
         merged = Block(
             0x1000,
             0,
             statements=[
-                ConditionalJump(0, Const(0, 1, 1), Const(0, 0x1020, 64), Const(0, 0x1030, 64), ins_addr=0x1000),
+                ConditionalJump(
+                    0, Const(0, 1, 1), Const(0, 0x1020, 64), Const(0, 0x1030, 64), tags=Tags(ins_addr=0x1000)
+                ),
             ],
             idx=2,
         )
-        left = Block(0x1020, 4, statements=[_label(0x1020), Return(0, [], ins_addr=0x1020)])
-        right = Block(0x1030, 4, statements=[_label(0x1030), Return(0, [], ins_addr=0x1030)])
+        left = Block(0x1020, 4, statements=[_label(0x1020), Return(0, [], tags=Tags(ins_addr=0x1020))])
+        right = Block(0x1030, 4, statements=[_label(0x1030), Return(0, [], tags=Tags(ins_addr=0x1030))])
         graph = networkx.DiGraph()
         for a, b in ((entry, mid), (mid, merged), (merged, left), (merged, right)):
             graph.add_edge(a, b)

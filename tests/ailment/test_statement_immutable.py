@@ -9,11 +9,12 @@ import pytest
 
 from angr.ailment.expression import Const, Tmp
 from angr.ailment.statement import Assignment, ConditionalJump, Jump, Label, Store
+from angr.rustylib.ailment import Tags
 
 
 class TestStatementImmutable(unittest.TestCase):
     def test_fields_and_tags_are_read_only(self):
-        stmt = Assignment(1, Tmp(2, 0, 64), Const(3, 1, 64), ins_addr=0x1000)
+        stmt = Assignment(1, Tmp(2, 0, 64), Const(3, 1, 64), tags=Tags(ins_addr=0x1000))
         with pytest.raises(AttributeError):
             stmt.src = Const(4, 2, 64)
         with pytest.raises(AttributeError):
@@ -34,7 +35,7 @@ class TestStatementImmutable(unittest.TestCase):
         assert stmt.tags == {"ins_addr": 0x1000}
 
     def test_copy_with(self):
-        stmt = Assignment(1, Tmp(2, 0, 64), Const(3, 1, 64), ins_addr=0x1000)
+        stmt = Assignment(1, Tmp(2, 0, 64), Const(3, 1, 64), tags=Tags(ins_addr=0x1000))
         new_stmt = stmt.copy_with(src=Const(4, 2, 64), tags=stmt.tags | {"ins_addr": 0x2000})
         assert new_stmt is not stmt
         assert new_stmt.idx == stmt.idx
@@ -44,7 +45,7 @@ class TestStatementImmutable(unittest.TestCase):
         assert stmt.tags == {"ins_addr": 0x1000}
         assert stmt.copy_with() == stmt
 
-        jump = Jump(5, Const(6, 0x1000, 64), ins_addr=0x1000)
+        jump = Jump(5, Const(6, 0x1000, 64), tags=Tags(ins_addr=0x1000))
         assert jump.copy_with(target=Const(7, 0x2000, 64), target_idx=3).target_idx == 3
         cjump = ConditionalJump(8, Const(9, 1, 1), Const(10, 0x1000, 64), Const(11, 0x2000, 64))
         assert cjump.copy_with(false_target=Const(12, 0x3000, 64)).false_target.value == 0x3000

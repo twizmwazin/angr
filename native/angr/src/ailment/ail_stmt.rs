@@ -935,15 +935,14 @@ impl Statement {
     // --- Per-variant constructor factories ----------------------------
 
     #[staticmethod]
-    #[pyo3(signature = (idx, dst, src, *, tags=None, **kwargs))]
+    #[pyo3(signature = (idx, dst, src, *, tags=None))]
     fn _new_assignment(
         idx: i64,
         dst: AilExpression,
         src: AilExpression,
         tags: Option<Tags>,
-        kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = Tags::from_ctor_args(tags, kwargs);
+        let tags = tags.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(
             idx,
             tags,
@@ -955,15 +954,14 @@ impl Statement {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, dst, src, *, tags=None, **kwargs))]
+    #[pyo3(signature = (idx, dst, src, *, tags=None))]
     fn _new_weak_assignment(
         idx: i64,
         dst: AilExpression,
         src: AilExpression,
         tags: Option<Tags>,
-        kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = Tags::from_ctor_args(tags, kwargs);
+        let tags = tags.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(
             idx,
             tags,
@@ -975,14 +973,9 @@ impl Statement {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, name, *, tags=None, **kwargs))]
-    fn _new_label(
-        idx: i64,
-        name: String,
-        tags: Option<Tags>,
-        kwargs: Option<Tags>,
-    ) -> PyResult<Self> {
-        let tags = Tags::from_ctor_args(tags, kwargs);
+    #[pyo3(signature = (idx, name, *, tags=None))]
+    fn _new_label(idx: i64, name: String, tags: Option<Tags>) -> PyResult<Self> {
+        let tags = tags.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(
             idx,
             tags,
@@ -991,8 +984,7 @@ impl Statement {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, addr, data, size, endness, guard=None, *, tags=None, **kwargs))]
-    #[expect(clippy::too_many_arguments)]
+    #[pyo3(signature = (idx, addr, data, size, endness, guard=None, *, tags=None))]
     fn _new_store(
         idx: i64,
         addr: AilExpression,
@@ -1001,9 +993,8 @@ impl Statement {
         endness: String,
         guard: Option<AilExpression>,
         tags: Option<Tags>,
-        kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = Tags::from_ctor_args(tags, kwargs);
+        let tags = tags.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(
             idx,
             tags,
@@ -1018,15 +1009,14 @@ impl Statement {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, target, target_idx=0, *, tags=None, **kwargs))]
+    #[pyo3(signature = (idx, target, target_idx=0, *, tags=None))]
     fn _new_jump(
         idx: i64,
         target: CFGTarget,
         target_idx: i64,
         tags: Option<Tags>,
-        kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = Tags::from_ctor_args(tags, kwargs);
+        let tags = tags.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(
             idx,
             tags,
@@ -1037,9 +1027,8 @@ impl Statement {
     #[staticmethod]
     #[pyo3(signature = (
         idx, condition, true_target, false_target, *,
-        true_target_idx=0, false_target_idx=0, tags=None, **kwargs
+        true_target_idx=0, false_target_idx=0, tags=None
     ))]
-    #[expect(clippy::too_many_arguments)]
     fn _new_conditional_jump(
         idx: i64,
         condition: AilExpression,
@@ -1048,9 +1037,8 @@ impl Statement {
         true_target_idx: i64,
         false_target_idx: i64,
         tags: Option<Tags>,
-        kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = Tags::from_ctor_args(tags, kwargs);
+        let tags = tags.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(
             idx,
             tags,
@@ -1065,16 +1053,15 @@ impl Statement {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, expr, ret_expr=None, fp_ret_expr=None, *, tags=None, **kwargs))]
+    #[pyo3(signature = (idx, expr, ret_expr=None, fp_ret_expr=None, *, tags=None))]
     fn _new_side_effect_statement(
         idx: i64,
         expr: AilExpression,
         ret_expr: Option<AilExpression>,
         fp_ret_expr: Option<AilExpression>,
         tags: Option<Tags>,
-        kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = Tags::from_ctor_args(tags, kwargs);
+        let tags = tags.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(
             idx,
             tags,
@@ -1087,14 +1074,13 @@ impl Statement {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, ret_exprs, *, tags=None, **kwargs))]
+    #[pyo3(signature = (idx, ret_exprs, *, tags=None))]
     fn _new_return(
         idx: i64,
         ret_exprs: Option<Vec<AilExpression>>,
         tags: Option<Tags>,
-        kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = Tags::from_ctor_args(tags, kwargs);
+        let tags = tags.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(
             idx,
             tags,
@@ -1106,7 +1092,7 @@ impl Statement {
 
     #[staticmethod]
     #[pyo3(signature = (
-        idx, addr, data_lo, data_hi, expd_lo, expd_hi, old_lo, old_hi, endness, *, tags=None, **kwargs
+        idx, addr, data_lo, data_hi, expd_lo, expd_hi, old_lo, old_hi, endness, *, tags=None
     ))]
     #[expect(clippy::too_many_arguments)]
     fn _new_cas(
@@ -1120,9 +1106,8 @@ impl Statement {
         old_hi: Option<AilExpression>,
         endness: String,
         tags: Option<Tags>,
-        kwargs: Option<Tags>,
     ) -> PyResult<Self> {
-        let tags = Tags::from_ctor_args(tags, kwargs);
+        let tags = tags.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(
             idx,
             tags,
@@ -1140,14 +1125,9 @@ impl Statement {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, dirty, *, tags=None, **kwargs))]
-    fn _new_dirty_statement(
-        idx: i64,
-        dirty: AilExpression,
-        tags: Option<Tags>,
-        kwargs: Option<Tags>,
-    ) -> PyResult<Self> {
-        let tags = Tags::from_ctor_args(tags, kwargs);
+    #[pyo3(signature = (idx, dirty, *, tags=None))]
+    fn _new_dirty_statement(idx: i64, dirty: AilExpression, tags: Option<Tags>) -> PyResult<Self> {
+        let tags = tags.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(
             idx,
             tags,
@@ -1158,24 +1138,23 @@ impl Statement {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, *, tags=None, **kwargs))]
-    fn _new_no_op(idx: i64, tags: Option<Tags>, kwargs: Option<Tags>) -> PyResult<Self> {
-        let tags = Tags::from_ctor_args(tags, kwargs);
+    #[pyo3(signature = (idx, *, tags=None))]
+    fn _new_no_op(idx: i64, tags: Option<Tags>) -> PyResult<Self> {
+        let tags = tags.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(idx, tags, StmtInner::NoOp)))
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, switch_variable, case_addrs, *, tags=None, **kwargs))]
+    #[pyo3(signature = (idx, switch_variable, case_addrs, *, tags=None))]
     fn _new_incomplete_switch_case_head_statement(
         idx: i64,
         switch_variable: AilExpression,
         case_addrs: Vec<SwitchCase>,
         tags: Option<Tags>,
-        kwargs: Option<Tags>,
     ) -> PyResult<Self> {
         Ok(Self::wrap(AilStatement::new(
             idx,
-            Tags::from_ctor_args(tags, kwargs),
+            tags.unwrap_or_default(),
             StmtInner::IncompleteSwitchCaseHeadStatement {
                 switch_variable: Arc::new(switch_variable),
                 cases: case_addrs,

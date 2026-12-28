@@ -16,6 +16,7 @@ from angr.analyses.decompiler.structurer_nodes import (
 )
 from angr.analyses.decompiler.utils import first_nonlabel_nonphi_statement, remove_last_statement
 from angr.analyses.decompiler.variable_map import variable_map_of
+from angr.rustylib.ailment import Tags
 from angr.utils.graph import GraphUtils, immediate_dominators
 from angr.utils.ssa import get_vvar_uselocs
 
@@ -348,7 +349,7 @@ class LoweredSwitchSimplifier(StructuringOptimizationPass):
                             Jump(
                                 self.manager.next_atom(),
                                 Const(self.manager.next_atom(), case.target, self.project.arch.bits),
-                                ins_addr=case.original_node.addr,
+                                tags=Tags(ins_addr=case.original_node.addr),
                             )
                         )
                         if case.original_node not in self._block_copies:
@@ -380,7 +381,7 @@ class LoweredSwitchSimplifier(StructuringOptimizationPass):
                     original_head.statements[-1].idx,
                     expr,
                     case_addrs,
-                    ins_addr=original_head.statements[-1].tags["ins_addr"],
+                    tags=Tags(ins_addr=original_head.statements[-1].tags["ins_addr"]),
                 )
                 new_head = original_head.copy()
                 # replace the last instruction of the head node with switch_node

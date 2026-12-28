@@ -144,7 +144,6 @@ class UnwrapOutliner(OptimizationPass, CFAMixin, SRDAMixin, DFAMixin, CFGTransfo
                             target=StringLiteral(self.manager.next_atom(), unwrap_func_name, self.project.arch.bits),
                             args=[cmp_vvar],
                             bits=dst_vvar.bits,
-                            ret_expr=None,
                             tags=last_stmt.tags,
                         )
                         replacement_prototype = RustSimTypeFunction(
@@ -165,7 +164,6 @@ class UnwrapOutliner(OptimizationPass, CFAMixin, SRDAMixin, DFAMixin, CFGTransfo
                     idx=last_stmt.idx,
                     target=StringLiteral(self.manager.next_atom(), unwrap_func_name, self.project.arch.bits),
                     args=[cmp_vvar],
-                    ret_expr=None,
                     tags=last_stmt.tags,
                 )
                 vm.set_prototype(

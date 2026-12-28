@@ -20,6 +20,7 @@ from angr.analyses.decompiler.peephole_optimizations import (
 )
 from angr.analyses.decompiler.peephole_optimizations.base import PeepholeOptimizationExprBase
 from angr.analyses.decompiler.utils import _PeepholeExprsWalker, peephole_optimize_exprs
+from angr.rustylib.ailment import Tags
 
 
 class _RecordingOptimizer(PeepholeOptimizationExprBase):
@@ -95,7 +96,7 @@ class TestPeepholeExprDispatch(unittest.TestCase):
         mul = BinaryOp(13, BinaryOpKind.Mul, [sub, vvar(3)], False, bits=32)
         not_ = UnaryOp(14, UnaryOpKind.Not, mul, bits=32)
         neg = UnaryOp(15, UnaryOpKind.Neg, not_, bits=32)
-        block = Block(0x400000, 4, statements=[Assignment(16, vvar(4), neg, ins_addr=0x400000)])
+        block = Block(0x400000, 4, statements=[Assignment(16, vvar(4), neg, tags=Tags(ins_addr=0x400000))])
 
         assert peephole_optimize_exprs(block, opts) is False
         assert calls == [

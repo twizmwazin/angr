@@ -23,6 +23,7 @@ from angr.ailment.manager import Manager
 from angr.ailment.statement import Assignment, IncompleteSwitchCaseHeadStatement, Statement
 from angr.analyses.decompiler.block_simplifier import BlockSimplifier
 from angr.code_location import AILCodeLocation
+from angr.rustylib.ailment import Tags
 
 
 class RecordingWalker(AILBlockWalker[None, None, list[str]]):
@@ -112,7 +113,7 @@ def test_block_rewriter_rebuilds_rust_ail_expression_containers():
 def _switch_head() -> tuple[VirtualVariable, Statement]:
     vvar = VirtualVariable(0, 7, 32, VirtualVariableCategory.REGISTER, 16)
     switch_variable = BinaryOp(2, BinaryOpKind.Add, [vvar, Const(1, 1, 32)], False, bits=32)
-    return vvar, IncompleteSwitchCaseHeadStatement(3, switch_variable, [], ins_addr=0x400020)
+    return vvar, IncompleteSwitchCaseHeadStatement(3, switch_variable, [], tags=Tags(ins_addr=0x400020))
 
 
 def test_block_viewer_visits_the_variable_of_a_switch_head():

@@ -5,6 +5,7 @@ import unittest
 from angr.ailment import Block, Const
 from angr.ailment.expression import Call, UnaryOp, UnaryOpKind, VirtualVariable, VirtualVariableCategory
 from angr.ailment.statement import Assignment, SideEffectStatement
+from angr.rustylib.ailment import Tags
 from angr.utils.ssa import get_uses_defs, get_vvar_deflocs
 
 
@@ -13,9 +14,9 @@ def _stack_vvar(varid: int) -> VirtualVariable:
 
 
 def _call_block(addr: int, extra_def: bool, tag: list[int]) -> Block:
-    ref = UnaryOp(0, UnaryOpKind.Reference, _stack_vvar(7), bits=64, **({"extra_def": True} if extra_def else {}))
+    ref = UnaryOp(0, UnaryOpKind.Reference, _stack_vvar(7), bits=64, tags=({"extra_def": True} if extra_def else {}))
     call = Call(1, "callee", args=[ref])
-    stmt = SideEffectStatement(2, call, ins_addr=addr, extra_defs=tag)
+    stmt = SideEffectStatement(2, call, tags=Tags(ins_addr=addr, extra_defs=tag))
     return Block(addr, 1, statements=[stmt], idx=0)
 
 
@@ -32,7 +33,9 @@ class TestExtraDefsTag(unittest.TestCase):
     def test_stale_tag_is_rejected(self):
         # the tag survived a rewrite that dropped the Reference; the vvar is still defined by another block, which
         # must not mask the stale tag
-        other = Block(0x2000, 1, statements=[Assignment(0, _stack_vvar(7), Const(1, 0, 64), ins_addr=0x2000)], idx=0)
+        other = Block(
+            0x2000, 1, statements=[Assignment(0, _stack_vvar(7), Const(1, 0, 64), tags=Tags(ins_addr=0x2000))], idx=0
+        )
         stale = _call_block(0x1000, False, [7])
         with self.assertRaises(AssertionError):
             get_vvar_deflocs([stale])

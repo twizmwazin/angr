@@ -47,6 +47,7 @@ from angr.analyses.decompiler.structured_codegen.c_serialize import (
 )
 from angr.knowledge_plugins.structured_code import SpillingDecompilationDict
 from angr.protos import codegen_pb2
+from angr.rustylib.ailment import Tags
 from angr.sim_variable import SimRegisterVariable, SimStackVariable, SimTemporaryVariable
 from angr.utils.ail_serialization import (
     pack_arg_vvars,
@@ -137,8 +138,10 @@ class TestAilSerializationHelpers(unittest.TestCase):
         assert key != key2
 
     def _blocks(self):
-        b0 = AilBlock(0x1000, 4, statements=[Assignment(0, AilTmp(1, 2, 64), Const(2, 1, 64), ins_addr=0x1000)])
-        b1 = AilBlock(0x1004, 4, statements=[Return(3, [], ins_addr=0x1004)])
+        b0 = AilBlock(
+            0x1000, 4, statements=[Assignment(0, AilTmp(1, 2, 64), Const(2, 1, 64), tags=Tags(ins_addr=0x1000))]
+        )
+        b1 = AilBlock(0x1004, 4, statements=[Return(3, [], tags=Tags(ins_addr=0x1004))])
         b2 = AilBlock(0x1008, 4, statements=[], idx=1)
         return b0, b1, b2
 

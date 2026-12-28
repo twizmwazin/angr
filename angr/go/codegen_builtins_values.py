@@ -11,7 +11,7 @@ from typing import Any
 # module import: structured_codegen.go imports this module at its top
 import angr.analyses.decompiler.structured_codegen.go as go_codegen
 from angr.rustylib.ailment import (  # pylint:disable=import-error,no-name-in-module
-    Tags,  # pyright: ignore[reportAttributeAccessIssue]  # the stub calls it TagsView
+    Tags,
 )
 
 

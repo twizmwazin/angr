@@ -31,6 +31,7 @@ from angr.analyses.decompiler import condition_processor as cp_mod
 from angr.analyses.decompiler.condition_processor import ConditionProcessor
 from angr.analyses.decompiler.structurer_nodes import ConditionNode, SequenceNode
 from angr.analyses.decompiler.utils import peephole_optimize_expr
+from angr.rustylib.ailment import Tags
 from tests.common import bin_location
 
 
@@ -66,7 +67,7 @@ class TestConditionProcessor(TestCase):
         arch = archinfo.ArchAMD64()
         manager = ailment.Manager()
         cp = ConditionProcessor(arch, manager)
-        byte = Load(0, _vvar(1, 64, 16), 1, arch.memory_endness, bits=8)
+        byte = Load(0, _vvar(1, 64, 16), 1, arch.memory_endness, tags=Tags(bits=8))
         amount = Convert(2, 8, 64, False, _vvar(3, 8, 24))
         shifted = cp.claripy_ast_from_ail_condition(BinaryOp(4, BinaryOpKind.Shr, [byte, amount], False, bits=8))
         assert shifted.size() == 8
@@ -342,14 +343,18 @@ class TestConditionProcessor(TestCase):
             return BinaryOp(idx, BinaryOpKind.CmpEQ, [_vvar(vvar_idx, 64, 16), Const(idx + 1, 0, 64)], False, bits=1)
 
         head = Block(
-            0x1000, 4, [ConditionalJump(0, _cmp(10, 1), Const(1, 0x1010, 64), Const(2, 0x1020, 64), ins_addr=0x1000)]
+            0x1000,
+            4,
+            [ConditionalJump(0, _cmp(10, 1), Const(1, 0x1010, 64), Const(2, 0x1020, 64), tags=Tags(ins_addr=0x1000))],
         )
-        left = Block(0x1010, 4, [Jump(3, Const(4, 0x1030, 64), ins_addr=0x1010)])
+        left = Block(0x1010, 4, [Jump(3, Const(4, 0x1030, 64), tags=Tags(ins_addr=0x1010))])
         right = Block(
-            0x1020, 4, [ConditionalJump(5, _cmp(20, 2), Const(6, 0x1030, 64), Const(7, 0x1040, 64), ins_addr=0x1020)]
+            0x1020,
+            4,
+            [ConditionalJump(5, _cmp(20, 2), Const(6, 0x1030, 64), Const(7, 0x1040, 64), tags=Tags(ins_addr=0x1020))],
         )
-        join = Block(0x1030, 4, [Return(8, [], ins_addr=0x1030)])
-        exit_ = Block(0x1040, 4, [Return(9, [], ins_addr=0x1040)])
+        join = Block(0x1030, 4, [Return(8, [], tags=Tags(ins_addr=0x1030))])
+        exit_ = Block(0x1040, 4, [Return(9, [], tags=Tags(ins_addr=0x1040))])
         graph = networkx.DiGraph()
         graph.add_edges_from([(head, left), (head, right), (left, join), (right, join), (right, exit_)])
 

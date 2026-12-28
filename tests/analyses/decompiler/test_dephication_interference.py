@@ -20,6 +20,7 @@ from angr.ailment.statement import Assignment, ConditionalJump, Jump, Return
 from angr.analyses.decompiler.clinic import Clinic
 from angr.analyses.decompiler.dephication.graph_vvar_mapping import GraphDephicationVVarMapping
 from angr.analyses.s_liveness import SLivenessAnalysis
+from angr.rustylib.ailment import Tags
 from tests.common import bin_location, load_project_with_scoped_cfg, print_decompilation_result
 
 test_location = os.path.join(bin_location, "tests")
@@ -157,16 +158,21 @@ class TestDephicationWithoutPhi(unittest.TestCase):
             0x400000,
             4,
             statements=[
-                Assignment(0, v(1), Const(0, 1, 64), ins_addr=0x400000),
-                Jump(1, Const(1, 0x400004, 64), ins_addr=0x400001),
+                Assignment(0, v(1), Const(0, 1, 64), tags=Tags(ins_addr=0x400000)),
+                Jump(1, Const(1, 0x400004, 64), tags=Tags(ins_addr=0x400001)),
             ],
         )
         b = Block(
             0x400004,
             4,
             statements=[
-                Assignment(0, v(2), BinaryOp(0, BinaryOpKind.Add, [v(1), Const(0, 1, 64)], bits=64), ins_addr=0x400004),
-                Return(1, [v(2)], ins_addr=0x400005),
+                Assignment(
+                    0,
+                    v(2),
+                    BinaryOp(0, BinaryOpKind.Add, [v(1), Const(0, 1, 64)], bits=64),
+                    tags=Tags(ins_addr=0x400004),
+                ),
+                Return(1, [v(2)], tags=Tags(ins_addr=0x400005)),
             ],
         )
         graph = networkx.DiGraph([(a, b)])
@@ -185,32 +191,36 @@ class TestDephicationWithoutPhi(unittest.TestCase):
             0x400000,
             4,
             statements=[
-                Assignment(0, v(1), Const(0, 1, 64), ins_addr=0x400000),
-                ConditionalJump(1, Const(1, 1, 1), Const(1, 0x400010, 64), Const(1, 0x400020, 64), ins_addr=0x400001),
+                Assignment(0, v(1), Const(0, 1, 64), tags=Tags(ins_addr=0x400000)),
+                ConditionalJump(
+                    1, Const(1, 1, 1), Const(1, 0x400010, 64), Const(1, 0x400020, 64), tags=Tags(ins_addr=0x400001)
+                ),
             ],
         )
         b = Block(
             0x400010,
             4,
             statements=[
-                Assignment(0, v(2), Const(0, 2, 64), ins_addr=0x400010),
-                Jump(1, Const(1, 0x400030, 64), ins_addr=0x400011),
+                Assignment(0, v(2), Const(0, 2, 64), tags=Tags(ins_addr=0x400010)),
+                Jump(1, Const(1, 0x400030, 64), tags=Tags(ins_addr=0x400011)),
             ],
         )
         c = Block(
             0x400020,
             4,
             statements=[
-                Assignment(0, v(3), Const(0, 3, 64), ins_addr=0x400020),
-                Jump(1, Const(1, 0x400030, 64), ins_addr=0x400021),
+                Assignment(0, v(3), Const(0, 3, 64), tags=Tags(ins_addr=0x400020)),
+                Jump(1, Const(1, 0x400030, 64), tags=Tags(ins_addr=0x400021)),
             ],
         )
         d = Block(
             0x400030,
             4,
             statements=[
-                Assignment(0, v(4), Phi(0, 64, [((0x400010, 0), v(2)), ((0x400020, 0), v(3))]), ins_addr=0x400030),
-                Return(1, [v(4)], ins_addr=0x400031),
+                Assignment(
+                    0, v(4), Phi(0, 64, [((0x400010, 0), v(2)), ((0x400020, 0), v(3))]), tags=Tags(ins_addr=0x400030)
+                ),
+                Return(1, [v(4)], tags=Tags(ins_addr=0x400031)),
             ],
         )
         graph = networkx.DiGraph([(a, b), (a, c), (b, d), (c, d)])

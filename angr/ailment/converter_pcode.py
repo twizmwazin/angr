@@ -6,6 +6,7 @@ import pypcode
 from pypcode import OpCode, PcodeOp, Varnode
 
 from angr.engines.pcode.lifter import IRSB
+from angr.rustylib.ailment import Tags
 from angr.utils.constants import DEFAULT_STATEMENT
 
 from .block import Block
@@ -216,7 +217,7 @@ class PCodeIRSBConverter(Converter):
             )
         else:
             assert isinstance(op, UnaryOpKind)
-            out = UnaryOp(self._manager.next_atom(), op, in1, ins_addr=self._manager.ins_addr)
+            out = UnaryOp(self._manager.next_atom(), op, in1, tags=Tags(ins_addr=self._manager.ins_addr))
 
         stmt = self._set_value(self._current_op.output, out)
         self._statements.append(stmt)
@@ -240,7 +241,9 @@ class PCodeIRSBConverter(Converter):
         else:
             assert isinstance(op, BinaryOpKind)
             signed = opcode in {OpCode.INT_SLESS, OpCode.INT_SLESSEQUAL}
-            out = BinaryOp(self._manager.next_atom(), op, [in1, in2], signed, ins_addr=self._manager.ins_addr)
+            out = BinaryOp(
+                self._manager.next_atom(), op, [in1, in2], signed, tags=Tags(ins_addr=self._manager.ins_addr)
+            )
 
         # Zero-extend 1-bit results
         zextend_ops = {
@@ -312,8 +315,7 @@ class PCodeIRSBConverter(Converter):
                 self._manager.next_atom(),
                 offset,
                 size,
-                reg_name=varnode.getRegisterName(),
-                ins_addr=self._manager.ins_addr,
+                tags=Tags(reg_name=varnode.getRegisterName(), ins_addr=self._manager.ins_addr),
             )
         if space_name == "unique":
             offset = self._remap_temp(varnode.offset, varnode.size, is_write)
@@ -336,9 +338,11 @@ class PCodeIRSBConverter(Converter):
                         BinaryOpKind.Shr,
                         [t, Const(self._manager.next_atom(), right_shift_amount * 8, 8)],
                         False,
-                        ins_addr=self._manager.ins_addr,
+                        tags=Tags(ins_addr=self._manager.ins_addr),
                     )
-                return Convert(self._manager.next_atom(), t.bits, size, False, t, ins_addr=self._manager.ins_addr)
+                return Convert(
+                    self._manager.next_atom(), t.bits, size, False, t, tags=Tags(ins_addr=self._manager.ins_addr)
+                )
 
             return Tmp(self._manager.next_atom(), offset, size)
         if space_name.lower() in ["ram", "mem"]:
@@ -350,7 +354,7 @@ class PCodeIRSBConverter(Converter):
                 addr,
                 varnode.size,
                 self._irsb.arch.memory_endness,
-                ins_addr=self._manager.ins_addr,
+                tags=Tags(ins_addr=self._manager.ins_addr),
             )
         raise NotImplementedError
 
@@ -369,7 +373,10 @@ class PCodeIRSBConverter(Converter):
 
         if space_name in ["register", "unique"]:
             return Assignment(
-                self._statement_idx, self._convert_varnode(varnode, True), value, ins_addr=self._manager.ins_addr
+                self._statement_idx,
+                self._convert_varnode(varnode, True),
+                value,
+                tags=Tags(ins_addr=self._manager.ins_addr),
             )
         if space_name.lower() in ["ram", "mem"]:
             addr = Const(self._manager.next_atom(), varnode.offset, self._irsb.arch.bits)
@@ -379,7 +386,7 @@ class PCodeIRSBConverter(Converter):
                 value,
                 varnode.size,
                 self._irsb.arch.memory_endness,
-                ins_addr=self._manager.ins_addr,
+                tags=Tags(ins_addr=self._manager.ins_addr),
             )
         raise NotImplementedError
 
@@ -444,7 +451,11 @@ class PCodeIRSBConverter(Converter):
         cval = Const(self._manager.next_atom(), 0, self._current_op.inputs[0].size * 8)
 
         expr = BinaryOp(
-            self._manager.next_atom(), BinaryOpKind.CmpEQ, [inp, cval], signed=False, ins_addr=self._manager.ins_addr
+            self._manager.next_atom(),
+            BinaryOpKind.CmpEQ,
+            [inp, cval],
+            signed=False,
+            tags=Tags(ins_addr=self._manager.ins_addr),
         )
 
         stmt = self._set_value(out, expr)
@@ -470,7 +481,7 @@ class PCodeIRSBConverter(Converter):
                 off,
                 self._current_op.output.size,
                 self._irsb.arch.memory_endness,
-                ins_addr=self._manager.ins_addr,
+                tags=Tags(ins_addr=self._manager.ins_addr),
             )
             stmt = self._set_value(out, res)
         self._statements.append(stmt)
@@ -499,7 +510,7 @@ class PCodeIRSBConverter(Converter):
                 data,
                 self._current_op.inputs[2].size,
                 self._irsb.arch.memory_endness,
-                ins_addr=self._manager.ins_addr,
+                tags=Tags(ins_addr=self._manager.ins_addr),
             )
         self._statements.append(stmt)
 
@@ -528,7 +539,7 @@ class PCodeIRSBConverter(Converter):
                 )
                 return
 
-        stmt = Jump(self._statement_idx, dest, ins_addr=self._manager.ins_addr)
+        stmt = Jump(self._statement_idx, dest, tags=Tags(ins_addr=self._manager.ins_addr))
         self._statements.append(stmt)
 
     def _convert_cbranch(self) -> None:
@@ -552,7 +563,9 @@ class PCodeIRSBConverter(Converter):
         else:
             # there will be a Jump statement that follows the cbranch
             fallthru = None
-        stmt = ConditionalJump(self._statement_idx, condition, dest, fallthru, ins_addr=self._manager.ins_addr)
+        stmt = ConditionalJump(
+            self._statement_idx, condition, dest, fallthru, tags=Tags(ins_addr=self._manager.ins_addr)
+        )
         self._statements.append(stmt)
 
     def _convert_ret(self) -> None:
@@ -562,9 +575,9 @@ class PCodeIRSBConverter(Converter):
         stmt = Return(
             self._statement_idx,
             [],
-            ins_addr=self._manager.ins_addr,
-            vex_block_addr=self._manager.block_addr,
-            vex_stmt_idx=DEFAULT_STATEMENT,
+            tags=Tags(
+                ins_addr=self._manager.ins_addr, vex_block_addr=self._manager.block_addr, vex_stmt_idx=DEFAULT_STATEMENT
+            ),
         )
         self._statements.append(stmt)
 
@@ -573,7 +586,7 @@ class PCodeIRSBConverter(Converter):
         Convert a p-code indirect branch operation
         """
         dest = self._get_value(self._current_op.inputs[0])
-        stmt = Jump(self._statement_idx, dest, ins_addr=self._manager.ins_addr)
+        stmt = Jump(self._statement_idx, dest, tags=Tags(ins_addr=self._manager.ins_addr))
         self._statements.append(stmt)
 
     def _convert_call(self) -> None:
@@ -585,7 +598,10 @@ class PCodeIRSBConverter(Converter):
             None
             if ret_reg_offset is None
             else Register(
-                self._manager.next_atom(), ret_reg_offset, self._irsb.arch.bits, ins_addr=self._manager.ins_addr
+                self._manager.next_atom(),
+                ret_reg_offset,
+                self._irsb.arch.bits,
+                tags=Tags(ins_addr=self._manager.ins_addr),
             )
         )
         if self._irsb.next is not None:
@@ -595,17 +611,17 @@ class PCodeIRSBConverter(Converter):
         call_expr = Call(
             self._manager.next_atom(),
             dest,
-            ins_addr=self._manager.ins_addr,
-            vex_block_addr=self._manager.block_addr,
-            vex_stmt_idx=DEFAULT_STATEMENT,
+            tags=Tags(
+                ins_addr=self._manager.ins_addr, vex_block_addr=self._manager.block_addr, vex_stmt_idx=DEFAULT_STATEMENT
+            ),
         )
         stmt = SideEffectStatement(
             self._manager.next_atom(),
             call_expr,
             ret_expr=ret_expr,
-            ins_addr=self._manager.ins_addr,
-            vex_block_addr=self._manager.block_addr,
-            vex_stmt_idx=DEFAULT_STATEMENT,
+            tags=Tags(
+                ins_addr=self._manager.ins_addr, vex_block_addr=self._manager.block_addr, vex_stmt_idx=DEFAULT_STATEMENT
+            ),
         )
         self._statements.append(stmt)
 
@@ -615,23 +631,23 @@ class PCodeIRSBConverter(Converter):
         """
         ret_reg_offset = self._irsb.arch.ret_offset
         ret_expr = Register(
-            self._manager.next_atom(), ret_reg_offset, self._irsb.arch.bits, ins_addr=self._manager.ins_addr
+            self._manager.next_atom(), ret_reg_offset, self._irsb.arch.bits, tags=Tags(ins_addr=self._manager.ins_addr)
         )
         dest = self._get_value(self._current_op.inputs[0])
         call_expr = Call(
             self._manager.next_atom(),
             dest,
-            ins_addr=self._manager.ins_addr,
-            vex_block_addr=self._manager.block_addr,
-            vex_stmt_idx=DEFAULT_STATEMENT,
+            tags=Tags(
+                ins_addr=self._manager.ins_addr, vex_block_addr=self._manager.block_addr, vex_stmt_idx=DEFAULT_STATEMENT
+            ),
         )
         stmt = SideEffectStatement(
             self._manager.next_atom(),
             call_expr,
             ret_expr=ret_expr,
-            ins_addr=self._manager.ins_addr,
-            vex_block_addr=self._manager.block_addr,
-            vex_stmt_idx=DEFAULT_STATEMENT,
+            tags=Tags(
+                ins_addr=self._manager.ins_addr, vex_block_addr=self._manager.block_addr, vex_stmt_idx=DEFAULT_STATEMENT
+            ),
         )
         self._statements.append(stmt)
 

@@ -13,7 +13,7 @@ from angr.ailment.expression import BinaryOp, BinaryOpKind, Const, Phi, VirtualV
 from angr.ailment.statement import Assignment, NoOp, Return
 from angr.analyses.s_reaching_definitions.s_rda_model import SRDAModel, populate_model
 from angr.code_location import AILCodeLocation
-from angr.rustylib.ailment import UsesDefs
+from angr.rustylib.ailment import Tags, UsesDefs
 
 
 def _vv(idx: int, varid: int) -> VirtualVariable:
@@ -83,12 +83,18 @@ class TestSRDAModelViews(unittest.TestCase):
             0x1000,
             8,
             statements=[
-                Assignment(1, _vv(10, 1), Const(11, 5, 64), ins_addr=0x1000),
+                Assignment(1, _vv(10, 1), Const(11, 5, 64), tags=Tags(ins_addr=0x1000)),
                 Assignment(
-                    2, _vv(12, 2), BinaryOp(13, BinaryOpKind.Add, [_vv(14, 1), _vv(15, 7)], False), ins_addr=0x1004
+                    2,
+                    _vv(12, 2),
+                    BinaryOp(13, BinaryOpKind.Add, [_vv(14, 1), _vv(15, 7)], False),
+                    tags=Tags(ins_addr=0x1004),
                 ),
                 Assignment(
-                    3, _vv(16, 4), BinaryOp(17, BinaryOpKind.Add, [_vv(18, 1), _vv(19, 1)], False), ins_addr=0x1008
+                    3,
+                    _vv(16, 4),
+                    BinaryOp(17, BinaryOpKind.Add, [_vv(18, 1), _vv(19, 1)], False),
+                    tags=Tags(ins_addr=0x1008),
                 ),
             ],
         )
@@ -98,10 +104,13 @@ class TestSRDAModelViews(unittest.TestCase):
             statements=[
                 Assignment(4, _vv(20, 5), Phi(21, 64, [((0x1000, 0), _vv(22, 2)), ((0x1010, 0), _vv(23, 3))])),
                 Assignment(
-                    5, _vv(24, 3), BinaryOp(25, BinaryOpKind.Add, [_vv(26, 5), _vv(27, 1)], False), ins_addr=0x1010
+                    5,
+                    _vv(24, 3),
+                    BinaryOp(25, BinaryOpKind.Add, [_vv(26, 5), _vv(27, 1)], False),
+                    tags=Tags(ins_addr=0x1010),
                 ),
                 Assignment(6, _vv(32, 6), Phi(33, 64, [((0x1000, 0), None), ((0x1010, 0), _vv(34, 3))])),
-                Return(7, [_vv(28, 3), _vv(29, 8)], ins_addr=0x1014),
+                Return(7, [_vv(28, 3), _vv(29, 8)], tags=Tags(ins_addr=0x1014)),
             ],
         )
         return {(b.addr, b.idx): b for b in (b0, b1)}
@@ -209,12 +218,12 @@ class TestSRDAModelViews(unittest.TestCase):
         definitions = model.all_vvar_definitions
         phi_sources = model.phivarid_to_varids
         b0, b1 = blocks[(0x1000, 0)], blocks[(0x1010, 0)]
-        b0.statements[2] = NoOp(3, ins_addr=0x1008)
+        b0.statements[2] = NoOp(3, tags=Tags(ins_addr=0x1008))
         model.update_after_block_edits([b0])
         self._check(model, blocks)
         assert 4 not in definitions
         # the definition of vvar 3 goes away while the phis still use it
-        b1.statements[1] = NoOp(5, ins_addr=0x1010)
+        b1.statements[1] = NoOp(5, tags=Tags(ins_addr=0x1010))
         model.update_after_block_edits([b1])
         self._check(model, blocks)
         assert definitions[3] == AILCodeLocation.make_extern(3)
@@ -229,7 +238,7 @@ class TestSRDAModelViews(unittest.TestCase):
     def test_views_match_the_reference_dicts_after_a_block_is_added(self):
         blocks = self._blocks()
         model = self._model(blocks)
-        new_block = Block(0x1020, 4, statements=[Assignment(8, _vv(35, 10), _vv(36, 6), ins_addr=0x1020)])
+        new_block = Block(0x1020, 4, statements=[Assignment(8, _vv(35, 10), _vv(36, 6), tags=Tags(ins_addr=0x1020))])
         blocks[(new_block.addr, new_block.idx)] = new_block
         model.update_after_block_edits([new_block])
         self._check(model, blocks)
@@ -244,7 +253,7 @@ class TestSRDAModelViews(unittest.TestCase):
         model.add_implicit_use(8, loc)
         assert model.all_vvar_uses[8] == [(_vv(29, 8), loc), (None, loc)]
         b1 = blocks[(0x1010, 0)]
-        b1.statements[3] = Return(7, [_vv(28, 3)], ins_addr=0x1014)
+        b1.statements[3] = Return(7, [_vv(28, 3)], tags=Tags(ins_addr=0x1014))
         model.update_after_block_edits([b1])
         self._check(model, blocks)
         assert 8 not in model.all_vvar_uses

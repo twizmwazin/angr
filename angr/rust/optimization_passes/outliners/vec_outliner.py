@@ -40,7 +40,6 @@ class VecOutliner(OptimizationPass):
                         StringLiteral(self.manager.next_atom(), "Vec::new", self.project.arch.bits),
                         args=[],
                         bits=3 * self.project.arch.bits,
-                        ret_expr=None,
                         tags=stmt.src.tags,
                     )
                     variable_map_of(self.manager).set_prototype(

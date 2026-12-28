@@ -57,6 +57,7 @@ from angr.go.optimization_passes.prototypes import receiver_type_from_name
 from angr.go.sim_type import GoSimType, GoSimTypeFunction, GoSimTypeInterface, go_type_repr
 from angr.go.utils.names import is_go_closure_name
 from angr.knowledge_plugins.functions.function import Function, PrototypeSource
+from angr.rustylib.ailment import Tags
 from tests.common import bin_location, load_project_with_scoped_cfg, print_decompilation_result
 
 test_location = os.path.join(bin_location, "tests")
@@ -779,21 +780,25 @@ class TestResultPairEvidence(unittest.TestCase):
             BinaryOp(5, BinaryOpKind.CmpEQ, [word, Const(6, 0, 64)]),
             Const(7, 0x20, 64),
             Const(8, 0x30, 64),
-            ins_addr=0x10,
+            tags=Tags(ins_addr=0x10),
         )
         deref8 = Load(9, BinaryOp(10, BinaryOpKind.Add, [word, Const(11, 8, 64)]), 8, "Iend_LE")
         if guarded:
             deref8 = ITE(
-                14, BinaryOp(15, BinaryOpKind.CmpEQ, [word, Const(16, 0, 64)]), Const(17, 0, 64), deref8, bits=64
+                14,
+                BinaryOp(15, BinaryOpKind.CmpEQ, [word, Const(16, 0, 64)]),
+                Const(17, 0, 64),
+                deref8,
+                tags=Tags(bits=64),
             )
         x = VirtualVariable(12, 4, 64, VVC.REGISTER, oident=24)
         block = Block(
             0x10,
             16,
             statements=[
-                Assignment(0, combo, Call(13, "f", [], bits=128), ins_addr=0x10),
+                Assignment(0, combo, Call(13, "f", [], bits=128), tags=Tags(ins_addr=0x10)),
                 nil_check,
-                Assignment(2, x, deref8, ins_addr=0x10),
+                Assignment(2, x, deref8, tags=Tags(ins_addr=0x10)),
             ],
         )
         evidence = _ResultEvidence(cast(GoPrototypeInference, stub), {3: ("f", 2)})

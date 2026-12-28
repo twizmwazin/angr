@@ -30,6 +30,7 @@ from angr.ailment.manager import Manager
 from angr.ailment.statement import Assignment, ConditionalJump, Jump, Statement, Store
 from angr.analyses.decompiler.optimization_passes.x87_status_word_simplifier import X87StatusWordSimplifier
 from angr.analyses.decompiler.peephole_optimizations import X87FpLogicFold
+from angr.rustylib.ailment import Tags
 
 A, B, C, D = 0x1000, 0x1010, 0x1020, 0x1030
 
@@ -138,7 +139,7 @@ class TestX87StatusWordSimplifier(unittest.TestCase):
         assert isinstance(cond, UnaryOp) and cond.op == UnaryOpKind.IsNaN and cond.operand.likes(self.a), cond
 
     def _load_cmpf(self) -> BinaryOp:
-        return _binop(BinaryOpKind.CmpF, Load(None, _vv(102), 8, "Iend_LE", bits=64), self.b, bits=32)
+        return _binop(BinaryOpKind.CmpF, Load(None, _vv(102), 8, "Iend_LE", tags=Tags(bits=64)), self.b, bits=32)
 
     def test_load_operand_is_copied_to_another_block(self):
         blocks = {

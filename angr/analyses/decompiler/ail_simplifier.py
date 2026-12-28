@@ -54,6 +54,7 @@ from angr.knowledge_plugins.key_definitions import atoms
 from angr.knowledge_plugins.key_definitions.definition import Definition
 from angr.knowledge_plugins.propagations.states import Equivalence
 from angr.rustylib.ailment import (  # pylint:disable=import-error
+    Tags,
     block_has_ccalls,
     block_has_dirty_or_reinterpret,
 )
@@ -2697,14 +2698,14 @@ class AILSimplifier(Analysis):
                         codeloc = AILCodeLocation(block.addr, block.idx, idx, stmt.tags.get("ins_addr"))
                         if codeloc in self._assignments_to_remove:
                             # it should be removed
-                            new_statements.append(NoOp(stmt.idx, ins_addr=stmt.tags.get("ins_addr", -1)))
+                            new_statements.append(NoOp(stmt.idx, tags=Tags(ins_addr=stmt.tags.get("ins_addr", -1))))
                             simplified = True
                             continue
 
                         if self._statement_has_call_exprs(stmt) and not _is_flags_read_assignment(stmt):
                             if codeloc in self._calls_to_remove:
                                 # it has a call and must be removed
-                                new_statements.append(NoOp(stmt.idx, ins_addr=stmt.tags.get("ins_addr", -1)))
+                                new_statements.append(NoOp(stmt.idx, tags=Tags(ins_addr=stmt.tags.get("ins_addr", -1))))
                                 simplified = True
                                 continue
                             if (
@@ -2731,18 +2732,20 @@ class AILSimplifier(Analysis):
                             # keep the FP op for the exception it raises
                             assert isinstance(stmt, Assignment)
                             if not stmt.tags.get("fp_exception_probe", False):
-                                stmt = Assignment(stmt.idx, stmt.dst, stmt.src, tags=stmt.tags, fp_exception_probe=True)
+                                stmt = Assignment(
+                                    stmt.idx, stmt.dst, stmt.src, tags=stmt.tags | Tags(fp_exception_probe=True)
+                                )
                                 simplified = True
                         else:
                             # no calls. remove it
-                            new_statements.append(NoOp(stmt.idx, ins_addr=stmt.tags.get("ins_addr", -1)))
+                            new_statements.append(NoOp(stmt.idx, tags=Tags(ins_addr=stmt.tags.get("ins_addr", -1))))
                             simplified = True
                             continue
                     elif isinstance(stmt, SideEffectStatement):
                         codeloc = AILCodeLocation(block.addr, block.idx, idx, stmt.tags.get("ins_addr"))
                         if codeloc in self._calls_to_remove:
                             # this call can be removed
-                            new_statements.append(NoOp(stmt.idx, ins_addr=stmt.tags.get("ins_addr", -1)))
+                            new_statements.append(NoOp(stmt.idx, tags=Tags(ins_addr=stmt.tags.get("ins_addr", -1))))
                             simplified = True
                             continue
 

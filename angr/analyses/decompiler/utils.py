@@ -20,6 +20,7 @@ from angr.analyses.decompiler.peephole_optimizations.base import (
     PeepholeOptimizationExprBase,
     PeepholeOptimizationMultiStmtBase,
 )
+from angr.rustylib.ailment import Tags
 from angr.sim_type import SimStruct, SimType, SimTypeArray, SimUnion, TypeRef
 from angr.utils.ail import BlockDefs, GraphVVarDefs, is_phi_assignment
 
@@ -1059,7 +1060,7 @@ def add_labels(graph: networkx.DiGraph, ail_manager: ailment.Manager):
     nodes_map = {}
     for node in graph:
         lbl = ailment.Stmt.Label(
-            ail_manager.next_atom(), f"LABEL_{node.addr:x}", ins_addr=node.addr, block_idx=node.idx
+            ail_manager.next_atom(), f"LABEL_{node.addr:x}", tags=Tags(ins_addr=node.addr, block_idx=node.idx)
         )
         node_copy = node.copy()
         node_copy.statements = [lbl, *node_copy.statements]

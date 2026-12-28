@@ -8,6 +8,7 @@ from angr.ailment.expression import BinaryOp, BinaryOpKind, Call, Const, Load, U
 from angr.ailment.statement import SideEffectStatement, WeakAssignment
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.knowledge_plugins.key_definitions import atoms
+from angr.rustylib.ailment import Tags
 from angr.sim_type import SimCppClass, SimTypeReference
 
 from .base import PeepholeOptimizationStmtBase
@@ -81,7 +82,7 @@ class RewriteCxxOperatorCalls(PeepholeOptimizationStmtBase):
                 if isinstance(dst_ty, SimTypeReference):
                     dst_ty = dst_ty.refs
                 type_ = {"dst": dst_ty, "src": prototype.args[1]}
-            return WeakAssignment(stmt.idx, stmt.expr.args[0].operand, arg1, type=type_, tags=stmt.tags)  # type: ignore
+            return WeakAssignment(stmt.idx, stmt.expr.args[0].operand, arg1, tags=stmt.tags | Tags(type=type_))  # type: ignore
         return None
 
     def _optimize_operator_add_call(self, stmt: SideEffectStatement) -> WeakAssignment | None:
@@ -106,7 +107,7 @@ class RewriteCxxOperatorCalls(PeepholeOptimizationStmtBase):
                 if isinstance(dst_ty, SimTypeReference):
                     dst_ty = dst_ty.refs
                 type_ = {"dst": dst_ty, "src": prototype.args[1]}
-            return WeakAssignment(stmt.idx, stmt.ret_expr, addition, type=type_, tags=stmt.tags)
+            return WeakAssignment(stmt.idx, stmt.ret_expr, addition, tags=stmt.tags | Tags(type=type_))
         return None
 
     def _optimize_operator_add_assignment(self, stmt: WeakAssignment) -> WeakAssignment | None:

@@ -8,6 +8,7 @@ from angr.ailment.statement import Assignment, ConditionalJump, Jump, Label
 from angr.analyses.decompiler.block_walkers import HasCallExprWalker, HasCallNotification
 from angr.analyses.decompiler.x87_fsw import FSW_C2, SOURCE_FPREM, SOURCE_FPREM1, evaluate_over_fsw
 from angr.code_location import AILCodeLocation
+from angr.rustylib.ailment import Tags
 from angr.utils.ail import dirty_has_side_effects, is_phi_assignment
 from angr.utils.ssa import get_vvar_uselocs
 
@@ -240,7 +241,7 @@ class X87FpremLoopSimplifier(OptimizationPass):
                 assert isinstance(stmt, Assignment) and isinstance(stmt.src, Phi)
                 srcs = [(src, vvar) for src, vvar in stmt.src.src_and_vvars if src != here]
                 if len(srcs) == 1 and srcs[0][1] is not None:
-                    stmt = Assignment(stmt.idx, stmt.dst, srcs[0][1], tags=stmt.tags, dephi=True)
+                    stmt = Assignment(stmt.idx, stmt.dst, srcs[0][1], tags=stmt.tags | Tags(dephi=True))
                 else:
                     stmt = Assignment(
                         stmt.idx, stmt.dst, Phi(stmt.src.idx, stmt.src.bits, srcs, tags=stmt.src.tags), tags=stmt.tags

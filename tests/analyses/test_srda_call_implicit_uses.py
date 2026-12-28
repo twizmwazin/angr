@@ -15,6 +15,7 @@ from angr.ailment.expression import Call, Const, VirtualVariable, VirtualVariabl
 from angr.ailment.statement import Assignment, NoOp, Return, SideEffectStatement
 from angr.analyses.s_reaching_definitions import SRDAModel, SReachingDefinitions, refresh_call_implicit_uses
 from angr.code_location import AILCodeLocation
+from angr.rustylib.ailment import Tags
 
 ADDR = 0x400000
 
@@ -34,8 +35,8 @@ class TestCallImplicitUses(unittest.TestCase):
             ADDR,
             8,
             statements=[
-                Assignment(1, vvar, Const(3, 5, 64), ins_addr=ADDR),
-                Return(4, [], ins_addr=ADDR + 4),
+                Assignment(1, vvar, Const(3, 5, 64), tags=Tags(ins_addr=ADDR)),
+                Return(4, [], tags=Tags(ins_addr=ADDR + 4)),
             ],
             idx=0,
         )
@@ -55,8 +56,8 @@ class TestCallImplicitUses(unittest.TestCase):
             ADDR,
             8,
             statements=[
-                Assignment(1, vvar, Const(3, 5, 64), ins_addr=ADDR),
-                SideEffectStatement(4, Call(5, Const(6, 0x500000, 64)), ins_addr=ADDR + 4),
+                Assignment(1, vvar, Const(3, 5, 64), tags=Tags(ins_addr=ADDR)),
+                SideEffectStatement(4, Call(5, Const(6, 0x500000, 64)), tags=Tags(ins_addr=ADDR + 4)),
             ],
             idx=0,
         )
@@ -64,8 +65,8 @@ class TestCallImplicitUses(unittest.TestCase):
             ADDR + 8,
             8,
             statements=[
-                SideEffectStatement(7, Call(8, Const(9, 0x600000, 64)), ins_addr=ADDR + 8),
-                Return(10, [], ins_addr=ADDR + 12),
+                SideEffectStatement(7, Call(8, Const(9, 0x600000, 64)), tags=Tags(ins_addr=ADDR + 8)),
+                Return(10, [], tags=Tags(ins_addr=ADDR + 12)),
             ],
             idx=0,
         )
@@ -77,7 +78,7 @@ class TestCallImplicitUses(unittest.TestCase):
         # the first call clobbers rdi
         assert model.all_vvar_uses[1] == [(None, first)]
 
-        head.statements[1] = NoOp(4, ins_addr=ADDR + 4)
+        head.statements[1] = NoOp(4, tags=Tags(ins_addr=ADDR + 4))
         model.update_after_block_edits([head])
         assert model.all_vvar_uses[1] == [(None, first)]
         refresh_call_implicit_uses(model, project, ADDR)
@@ -85,7 +86,7 @@ class TestCallImplicitUses(unittest.TestCase):
         assert model.implicit_uses == [(1, ADDR + 8, 0, 0)]
         assert model.canonical_form() == self._build(project, graph).canonical_form()
 
-        tail.statements[0] = NoOp(7, ins_addr=ADDR + 8)
+        tail.statements[0] = NoOp(7, tags=Tags(ins_addr=ADDR + 8))
         model.update_after_block_edits([tail])
         refresh_call_implicit_uses(model, project, ADDR)
         assert 1 not in model.all_vvar_uses

@@ -3,6 +3,7 @@ from __future__ import annotations
 from cle.backends import Blob, Hex
 
 from angr.ailment.expression import Const, Load
+from angr.rustylib.ailment import Tags
 from angr.utils.loader import is_in_readonly_section
 
 from .base import PeepholeOptimizationExprBase
@@ -53,7 +54,9 @@ class ConstantDereferences(PeepholeOptimizationExprBase):
                 if expr.tags.get("long_double_load"):
                     tags["display_hint"] = "double"
 
-                return Const(self.manager.next_atom(), val, expr.bits, tags=tags, deref_src_addr=expr.addr.value)
+                return Const(
+                    self.manager.next_atom(), val, expr.bits, tags=Tags(tags) | Tags(deref_src_addr=expr.addr.value)
+                )
 
             # is it loading from a blob?
             obj = self.project.loader.find_object_containing(expr.addr.value)
@@ -64,7 +67,9 @@ class ConstantDereferences(PeepholeOptimizationExprBase):
                 except KeyError:
                     return None
 
-                return Const(self.manager.next_atom(), val, expr.bits, tags=expr.tags, deref_src_addr=expr.addr.value)
+                return Const(
+                    self.manager.next_atom(), val, expr.bits, tags=expr.tags | Tags(deref_src_addr=expr.addr.value)
+                )
 
         # FIXME: Handle floating point here
 

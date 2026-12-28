@@ -6,7 +6,7 @@ from collections import defaultdict
 
 from angr import ailment
 from angr.analyses.decompiler.stack_item import StackItem, StackItemType
-from angr.rustylib.ailment import BinaryOpKind, UnaryOpKind
+from angr.rustylib.ailment import BinaryOpKind, Tags, UnaryOpKind
 from angr.utils.bits import s2u
 
 from .optimization_pass import OptimizationPass, OptimizationPassStage
@@ -150,7 +150,7 @@ class StackCanarySimplifier(OptimizationPass):
                 pred_copy.statements[-1] = ailment.Stmt.Jump(
                     len(pred_copy.statements) - 1,
                     ailment.Expr.Const(self.manager.next_atom(), ret_node.addr, self.project.arch.bits),
-                    ins_addr=pred_copy.statements[-1].tags["ins_addr"],
+                    tags=Tags(ins_addr=pred_copy.statements[-1].tags["ins_addr"]),
                 )
 
                 self._graph.remove_edge(pred, stack_chk_fail_caller)

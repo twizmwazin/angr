@@ -28,6 +28,7 @@ from angr.ailment.statement import Assignment, ConditionalJump, Jump, Store
 from angr.code_location import CodeLocation
 from angr.engines.light import SimEngineNostmtAIL, ail_binop_handler, ail_unop_handler
 from angr.errors import SimMemoryMissingError
+from angr.rustylib.ailment import Tags
 from angr.storage.memory_mixins import (
     DefaultFillerMixin,
     PagedMemoryMixin,
@@ -751,7 +752,7 @@ class InlinedStringTransformationSimplifier(OptimizationPass):
                         new_value,
                         new_value.size,
                         self.project.arch.memory_endness,
-                        ins_addr=ins_addr,
+                        tags=Tags(ins_addr=ins_addr),
                     )
                 )
             # the final values of loop-defined vvars that are used after the loop
@@ -760,7 +761,7 @@ class InlinedStringTransformationSimplifier(OptimizationPass):
                     src = StackBaseOffset(self.manager.next_atom(), vvar.bits, value)
                 else:
                     src = Const(self.manager.next_atom(), value, vvar.bits)
-                new_tail.append(Assignment(self.manager.next_atom(), vvar, src, ins_addr=ins_addr))
+                new_tail.append(Assignment(self.manager.next_atom(), vvar, src, tags=Tags(ins_addr=ins_addr)))
 
             if new_statements and isinstance(new_statements[-1], (ConditionalJump, Jump)):
                 last_stmt = new_statements[-1]

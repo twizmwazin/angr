@@ -14,6 +14,7 @@ from angr.analyses.decompiler.optimization_passes.optimization_pass import Optim
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.go.sim_type import GoSimTypeFunction
 from angr.go.utils.graph import is_jump_only
+from angr.rustylib.ailment import Tags
 
 from .builtin_rewriter import _VVarCounter
 from .stack_inits import StackClearFolder
@@ -128,7 +129,7 @@ class GoStdlibFolder(OptimizationPass, CFGTransformationMixin):
     def _call(self, idx: int, name: str, args: list, result: str | None, tags) -> Call:
         tags = {k: v for k, v in tags.items() if not k.startswith("go_")}
         extra = {"go_result_type": result} if result is not None else {}
-        call = Call(idx, name, args, bits=self._ws * 8 if result else None, tags=tags, **extra)
+        call = Call(idx, name, args, bits=self._ws * 8 if result else None, tags=Tags(tags) | extra)
         proto = None
         with contextlib.suppress(Exception):
             proto = self.kb.go_signatures.prototype(name)

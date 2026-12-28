@@ -9,6 +9,7 @@ from angr.ailment.statement import ConditionalJump, Jump
 from angr.analyses.decompiler.optimization_passes.duplication_reverter.duplication_reverter import (
     DuplicationReverter,
 )
+from angr.rustylib.ailment import Tags
 
 
 class TestDuplicationReverterTags(unittest.TestCase):
@@ -22,9 +23,7 @@ class TestDuplicationReverterTags(unittest.TestCase):
                 Jump(
                     0,
                     Const(0, 0x2000, 64),
-                    ins_addr=0x1000,
-                    vex_stmt_idx=7,
-                    extra_defs=[41, 42],
+                    tags=Tags(ins_addr=0x1000, vex_stmt_idx=7, extra_defs=[41, 42]),
                 )
             ],
             idx=0,

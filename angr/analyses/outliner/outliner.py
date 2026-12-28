@@ -14,6 +14,7 @@ from angr.analyses.s_liveness import SLivenessAnalysis
 from angr.analyses.s_reaching_definitions import SReachingDefinitions
 from angr.errors import AngrRuntimeError
 from angr.knowledge_plugins.functions import Function
+from angr.rustylib.ailment import Tags
 from angr.utils.graph import Dominators, compute_dominance_frontier
 from angr.utils.ssa import is_phi_assignment
 
@@ -250,12 +251,12 @@ class Outliner(Analysis):
             # Const(None, None, src_node.addr, 64),
             args=callee_arg_vvars_copy,
             bits=self.project.arch.bits,
-            ins_addr=src_node.addr,
+            tags=Tags(ins_addr=src_node.addr),
         )
         switch_vvar = VirtualVariable(
             None, vvar_id, self.project.arch.bits, VirtualVariableCategory.REGISTER, oident=self.project.arch.ret_offset
         )
-        call_stmt = Assignment(None, switch_vvar, call_expr, ins_addr=src_node.addr)
+        call_stmt = Assignment(None, switch_vvar, call_expr, tags=Tags(ins_addr=src_node.addr))
         new_src_node = Block(
             src_node.addr, src_node.original_size, statements=[*head_phis, call_stmt], idx=src_node.idx
         )
@@ -293,7 +294,9 @@ class Outliner(Analysis):
                 new_ret_exprs = [*ret_exprs[:-1], Const(None, frontier_node.addr, self.project.arch.bits)]
             else:
                 new_ret_exprs = ret_exprs
-            ret_stmt = Return(None, new_ret_exprs, ins_addr=max(stmt.tags["ins_addr"] for stmt in ret_node.statements))
+            ret_stmt = Return(
+                None, new_ret_exprs, tags=Tags(ins_addr=max(stmt.tags["ins_addr"] for stmt in ret_node.statements))
+            )
 
             ret_node_succs = list(subgraph.successors(ret_node))
             if len(ret_node_succs) == 0:
@@ -338,7 +341,7 @@ class Outliner(Analysis):
                         Const(None, next_dispatcher_node_addr[0], self.project.arch.bits),
                         true_target_idx=jump_target[1],
                         false_target_idx=next_dispatcher_node_addr[1],
-                        ins_addr=dispatcher_node_addr[0],
+                        tags=Tags(ins_addr=dispatcher_node_addr[0]),
                     )
                     dispatcher_node = Block(dispatcher_node_addr[0], 0, statements=[stmt], idx=dispatcher_node_addr[1])
                     self.parent_graph.add_edge(parent, dispatcher_node)
@@ -389,10 +392,12 @@ class Outliner(Analysis):
                 None,
             )
             if ret_bits is not None:
-                call_expr = Call(None, call_expr.target, args=call_expr.args, bits=ret_bits, ins_addr=src_node.addr)
-                new_src_node.statements = [*head_phis, Return(None, [call_expr], ins_addr=src_node.addr)]
+                call_expr = Call(
+                    None, call_expr.target, args=call_expr.args, bits=ret_bits, tags=Tags(ins_addr=src_node.addr)
+                )
+                new_src_node.statements = [*head_phis, Return(None, [call_expr], tags=Tags(ins_addr=src_node.addr))]
             else:
-                new_src_node.statements.append(Return(None, [], ins_addr=src_node.addr))
+                new_src_node.statements.append(Return(None, [], tags=Tags(ins_addr=src_node.addr)))
 
         return callee_func, subgraph, callee_arg_vvars
 
@@ -408,7 +413,7 @@ class Outliner(Analysis):
         entry_block = Block(
             self._next_block_addr(),
             0,
-            statements=[Jump(None, Const(None, head.addr, bits), target_idx=head.idx, ins_addr=head.addr)],
+            statements=[Jump(None, Const(None, head.addr, bits), target_idx=head.idx, tags=Tags(ins_addr=head.addr))],
         )
         subgraph.add_edge(entry_block, head)
         entry_loc = entry_block.addr, entry_block.idx
@@ -435,9 +440,11 @@ class Outliner(Analysis):
                     stmt.dst.category,
                     oident=stmt.dst.oident,
                     reg_vvars=stmt.dst.reg_vvars,
-                    ins_addr=head.addr,
+                    tags=Tags(ins_addr=head.addr),
                 )
-                caller_phis.append(Assignment(None, value, Phi(None, stmt.src.bits, out_pairs), ins_addr=head.addr))
+                caller_phis.append(
+                    Assignment(None, value, Phi(None, stmt.src.bits, out_pairs), tags=Tags(ins_addr=head.addr))
+                )
             new_phi = Phi(stmt.src.idx, stmt.src.bits, [*in_pairs, (entry_loc, value)], tags=stmt.src.tags)
             head.statements[i] = Assignment(stmt.idx, stmt.dst, new_phi, tags=stmt.tags)
         return entry_block

@@ -33,6 +33,7 @@ from angr.analyses.decompiler.structurer_nodes import (
     SequenceNode,
 )
 from angr.rust.sim_type import RustSimTypeInt, RustSimTypeStrRef
+from angr.rustylib.ailment import Tags
 from angr.sim_type import SimTypeBottom
 from angr.sim_variable import SimStackVariable
 from tests.common import bin_location, load_project_with_scoped_cfg, print_decompilation_result
@@ -126,7 +127,7 @@ class TestRustCodegenHandlers(unittest.TestCase):
     def test_dirty_statement(self):
         m = self._manager()
         dirty = DirtyExpression(m.next_atom(), "amd64g_dirtyhelper_RDTSC", [], bits=64)
-        stmt = DirtyStatement(m.next_atom(), dirty, ins_addr=0x400100)
+        stmt = DirtyStatement(m.next_atom(), dirty, tags=Tags(ins_addr=0x400100))
 
         out = _render(self.codegen._handle(stmt, is_expr=False))
         assert "amd64g_dirtyhelper_RDTSC" in out
@@ -134,7 +135,7 @@ class TestRustCodegenHandlers(unittest.TestCase):
 
     def test_weak_assignment(self):
         m = self._manager()
-        stmt = WeakAssignment(m.next_atom(), self._vvar(m, 1), self._vvar(m, 2), ins_addr=0x400100)
+        stmt = WeakAssignment(m.next_atom(), self._vvar(m, 1), self._vvar(m, 2), tags=Tags(ins_addr=0x400100))
 
         out = _render(self.codegen._handle(stmt, is_expr=False))
         assert "=" in out
@@ -152,7 +153,7 @@ class TestRustCodegenHandlers(unittest.TestCase):
             self._vvar(m, 2, bits=32),
             None,
             "Iend_LE",
-            ins_addr=0x400100,
+            tags=Tags(ins_addr=0x400100),
         )
 
         out = _render(self.codegen._handle(stmt, is_expr=False))
@@ -170,7 +171,7 @@ class TestRustCodegenHandlers(unittest.TestCase):
                 (case_blocks[1], 1, 0x400400, None, 0x400220),
                 (None, "default", 0x400500, None, 0x400230),
             ],
-            ins_addr=0x400100,
+            tags=Tags(ins_addr=0x400100),
         )
 
         out = _render(self.codegen._handle(stmt, is_expr=False))
@@ -183,7 +184,9 @@ class TestRustCodegenHandlers(unittest.TestCase):
     def test_incomplete_switch_case_node(self):
         m = self._manager()
         head = Block(
-            0x400100, 1, statements=[Jump(m.next_atom(), Const(m.next_atom(), 0x400200, 64), ins_addr=0x400100)]
+            0x400100,
+            1,
+            statements=[Jump(m.next_atom(), Const(m.next_atom(), 0x400200, 64), tags=Tags(ins_addr=0x400100))],
         )
         cases = [
             SequenceNode(
@@ -192,7 +195,9 @@ class TestRustCodegenHandlers(unittest.TestCase):
                     Block(
                         0x400200,
                         1,
-                        statements=[Jump(m.next_atom(), Const(m.next_atom(), 0x400300, 64), ins_addr=0x400200)],
+                        statements=[
+                            Jump(m.next_atom(), Const(m.next_atom(), 0x400300, 64), tags=Tags(ins_addr=0x400200))
+                        ],
                     )
                 ],
             )
@@ -270,7 +275,7 @@ class TestRustStoreWidth(unittest.TestCase):
 
     def _store(self, idx: int, value_type, value_bits: int, size: int):
         # the destination is what _access turns into the dereference, so its type is the width written
-        data = Const(idx, 0, value_bits, type=value_type)
+        data = Const(idx, 0, value_bits, tags=Tags(type=value_type))
         # an address inside no section, so the constant handler cannot retype it as a string or a function pointer
         stmt = Store(idx, Const(idx, 0x7FFF00000000, 64), data, size, "Iend_LE")
         return self.codegen._handle(stmt, is_expr=False)

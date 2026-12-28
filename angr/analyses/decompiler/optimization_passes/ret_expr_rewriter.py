@@ -7,6 +7,7 @@ from angr.analyses.decompiler.optimization_passes.optimization_pass import Optim
 from angr.calling_conventions import SimFunctionArgument, SimRegArg, SimStructArg
 from angr.enums import Flavors
 from angr.errors import AngrTypeError
+from angr.rustylib.ailment import Tags
 
 from .rewriter_utils import SideEffectStatementRewriter
 
@@ -66,7 +67,7 @@ class RetExprRewriter(OptimizationPass):
                                 self.manager.next_atom(),
                                 reg_offset,
                                 reg_size * 8,
-                                reg_name=reg_name,
+                                tags=Tags(reg_name=reg_name),
                             )
                             regs.append(reg)
                         ret_expr = ComboRegister(self.manager.next_atom(), regs)

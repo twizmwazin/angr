@@ -15,6 +15,7 @@ from angr.ailment.block import Block
 from angr.ailment.expression import Call, Const, UnaryOp, UnaryOpKind, VirtualVariable, VirtualVariableCategory
 from angr.ailment.statement import Assignment, Return, SideEffectStatement
 from angr.knowledge_plugins.functions import Function
+from angr.rustylib.ailment import Tags
 
 
 class TestAILSimplifierUnifyRefs(unittest.TestCase):
@@ -32,9 +33,9 @@ class TestAILSimplifierUnifyRefs(unittest.TestCase):
             0x401000,
             0x10,
             statements=[
-                Assignment(0, slot(1), rdi, ins_addr=0x401000),
-                SideEffectStatement(1, Call(11, Const(12, 0x402000, 64), args=args), ins_addr=0x401004),
-                Return(2, [slot(3)], ins_addr=0x40100C),
+                Assignment(0, slot(1), rdi, tags=Tags(ins_addr=0x401000)),
+                SideEffectStatement(1, Call(11, Const(12, 0x402000, 64), args=args), tags=Tags(ins_addr=0x401004)),
+                Return(2, [slot(3)], tags=Tags(ins_addr=0x40100C)),
             ],
             idx=0,
         )

@@ -37,6 +37,7 @@ from angr.ailment.statement import (
 )
 from angr.rustylib.ailment import (
     StatementList,
+    Tags,
     UsesDefs,
     block_defuse_is_cached,
     block_has_ccalls,
@@ -59,25 +60,23 @@ def make_blocks() -> list[Block]:
         0x1000,
         16,
         statements=[
-            Assignment(1, vv(10, 1), Const(11, 5, 64), **ins),
-            Assignment(2, vv(12, 2), BinaryOp(13, BinaryOpKind.Add, [vv(14, 1), Const(15, 1, 64)], False), **ins),
-            Assignment(3, Tmp(16, 0, 64), vv(17, 2), **ins),
-            Store(4, vv(18, 2), Tmp(19, 0, 64), 8, "Iend_LE", **ins),
+            Assignment(1, vv(10, 1), Const(11, 5, 64), tags=ins),
+            Assignment(2, vv(12, 2), BinaryOp(13, BinaryOpKind.Add, [vv(14, 1), Const(15, 1, 64)], False), tags=ins),
+            Assignment(3, Tmp(16, 0, 64), vv(17, 2), tags=ins),
+            Store(4, vv(18, 2), Tmp(19, 0, 64), 8, "Iend_LE", tags=ins),
             # extra def: vvar_3 is first seen as the operand of a tagged Reference
             Assignment(
                 5,
                 vv(20, 4),
-                UnaryOp(21, UnaryOpKind.Reference, vv(22, 3), extra_def=True),
-                extra_defs=[3],
-                **ins,
+                UnaryOp(21, UnaryOpKind.Reference, vv(22, 3), tags=Tags(extra_def=True)),
+                tags=Tags(extra_defs=[3]) | ins,
             ),
             # a call that clobbers registers (varid, reg_offset, bits) and returns into vvar_5
             SideEffectStatement(
                 6,
                 Call(23, Const(24, 0x2000, 64), args=[vv(25, 4), vv(26, 3)]),
                 ret_expr=vv(27, 5),
-                clobber_defs=[6, 24, 64, 7, 32, 64],
-                **ins,
+                tags=Tags(clobber_defs=[6, 24, 64, 7, 32, 64]) | ins,
             ),
         ],
     )

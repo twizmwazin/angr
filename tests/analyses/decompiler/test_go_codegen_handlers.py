@@ -28,6 +28,7 @@ from angr.ailment.statement import CAS, DirtyStatement, WeakAssignment
 from angr.analyses.decompiler.structured_codegen.c import CStructuredCodeGenerator
 from angr.analyses.decompiler.structured_codegen.go import GoStructuredCodeGenerator, GoVariable, go_type_str
 from angr.go.sim_type import GoSimStruct
+from angr.rustylib.ailment import Tags
 from angr.sim_type import (
     SimStruct,
     SimTypeBottom,
@@ -100,7 +101,7 @@ class TestGoCodegenHandlers(unittest.TestCase):
 
     def _reg(self, m, name, bits=64):
         offset = self.proj.arch.registers[name][0]
-        return Register(m.next_atom(), offset, bits, reg_name=name)
+        return Register(m.next_atom(), offset, bits, tags=Tags(reg_name=name))
 
     def test_unmapped_register_virtual_variable(self):
         m = Manager()
@@ -124,13 +125,13 @@ class TestGoCodegenHandlers(unittest.TestCase):
 
         m = Manager()
         dirty = DirtyExpression(m.next_atom(), "amd64g_dirtyhelper_RDTSC", [], bits=64)
-        stmt = DirtyStatement(m.next_atom(), dirty, ins_addr=0x400100)
+        stmt = DirtyStatement(m.next_atom(), dirty, tags=Tags(ins_addr=0x400100))
 
         out = _render(self.codegen._handle(stmt, is_expr=False))
         assert "amd64g_dirtyhelper_RDTSC" in out
         assert PLACEHOLDER not in out
 
-        stmt = WeakAssignment(m.next_atom(), self._reg(m, "rax"), self._reg(m, "rbx"), ins_addr=0x400100)
+        stmt = WeakAssignment(m.next_atom(), self._reg(m, "rax"), self._reg(m, "rbx"), tags=Tags(ins_addr=0x400100))
 
         out = _render(self.codegen._handle(stmt, is_expr=False))
         assert "=" in out
@@ -146,7 +147,7 @@ class TestGoCodegenHandlers(unittest.TestCase):
             self._reg(m, "eax", bits=32),
             None,
             "Iend_LE",
-            ins_addr=0x400100,
+            tags=Tags(ins_addr=0x400100),
         )
 
         out = _render(self.codegen._handle(stmt, is_expr=False))

@@ -12,6 +12,7 @@ from angr.ailment import Manager
 from angr.ailment.expression import ITE, Const, UnaryOp, UnaryOpKind, VirtualVariable, VirtualVariableCategory
 from angr.ailment.statement import Assignment, IncompleteSwitchCaseHeadStatement
 from angr.analyses.decompiler.dephication.rewriting_engine import SimEngineDephiRewriting
+from angr.rustylib.ailment import Tags
 from tests.common import bin_location, load_project_with_scoped_cfg, print_decompilation_result
 
 test_location = os.path.join(bin_location, "tests")
@@ -43,7 +44,7 @@ class TestDephicationRewriting(unittest.TestCase):
                 VirtualVariable(m.next_atom(), 4575, 128, VirtualVariableCategory.STACK),
                 bits=64,
             ),
-            ins_addr=0x400100,
+            tags=Tags(ins_addr=0x400100),
         )
 
         out = engine._handle_stmt_Assignment(stmt)
@@ -57,7 +58,7 @@ class TestDephicationRewriting(unittest.TestCase):
             m.next_atom(),
             VirtualVariable(m.next_atom(), 7, 64, VirtualVariableCategory.REGISTER),
             Const(m.next_atom(), 0x1234, 64),
-            ins_addr=0x400100,
+            tags=Tags(ins_addr=0x400100),
         )
 
         out = engine._handle_stmt_Assignment(stmt)
@@ -71,7 +72,7 @@ class TestDephicationRewriting(unittest.TestCase):
             m.next_atom(),
             VirtualVariable(m.next_atom(), 7, 64, VirtualVariableCategory.REGISTER),
             [],
-            ins_addr=0x400100,
+            tags=Tags(ins_addr=0x400100),
         )
 
         out = engine._handle_stmt_IncompleteSwitchCaseHeadStatement(head)
@@ -83,7 +84,7 @@ class TestDephicationRewriting(unittest.TestCase):
             m.next_atom(),
             VirtualVariable(m.next_atom(), 9, 64, VirtualVariableCategory.REGISTER),
             [],
-            ins_addr=0x400100,
+            tags=Tags(ins_addr=0x400100),
         )
         assert engine._handle_stmt_IncompleteSwitchCaseHeadStatement(unmapped) is None
 
@@ -96,7 +97,7 @@ class TestDephicationRewriting(unittest.TestCase):
             m.next_atom(),
             VirtualVariable(m.next_atom(), 11, 64, VirtualVariableCategory.REGISTER),
             VirtualVariable(m.next_atom(), 12, 64, VirtualVariableCategory.REGISTER),
-            ins_addr=0x400100,
+            tags=Tags(ins_addr=0x400100),
         )
 
         assert engine._handle_stmt_Assignment(stmt) == ()
@@ -108,7 +109,7 @@ class TestDephicationRewriting(unittest.TestCase):
             m.next_atom(),
             VirtualVariable(m.next_atom(), 99, 64, VirtualVariableCategory.REGISTER),
             Const(m.next_atom(), 1, 64),
-            ins_addr=0x400100,
+            tags=Tags(ins_addr=0x400100),
         )
 
         # None means "unchanged" to the caller, which then keeps the original statement
@@ -122,7 +123,7 @@ class TestDephicationRewriting(unittest.TestCase):
         cond = VirtualVariable(m.next_atom(), 5, 1, VirtualVariableCategory.REGISTER)
         iffalse = Const(m.next_atom(), 0xFFFFFFFF, 32)
         iftrue = Const(m.next_atom(), 0x11, 32)
-        expr = ITE(m.next_atom(), cond, iftrue, iffalse, ins_addr=0x400100)
+        expr = ITE(m.next_atom(), cond, iftrue, iffalse, tags=Tags(ins_addr=0x400100))
 
         # only the condition is remapped, so the rebuild is driven purely by the new condition
         out = engine._handle_expr_ITE(expr)

@@ -16,7 +16,7 @@ The rustlib surface is intentionally minimal:
 * ``Manager`` -- atom-index allocation + per-conversion scratch state
 * ``VEXIRSBConverter`` -- the VEX -> AIL converter
 * ``VirtualVariableCategory`` / ``ConvertType`` / ``UnaryOpKind`` / ``BinaryOpKind`` -- the AIL enums
-* ``TagsView`` / ``TagsKeyIter`` -- the tag plumbing
+* ``Tags`` / ``TagsKeyIter`` -- the tag plumbing
 
 Variant-specific properties (``Const.value``, ``BinaryOp.op``, ...)
 are accessible on the ``Expression`` / ``Statement`` instance through
@@ -34,10 +34,10 @@ from angr.code_location import AILCodeLocation
 # Tags
 # ---------------------------------------------------------------------------
 
-class TagsView:
-    def __init__(self, mapping: Mapping[str, Any] | TagsView | None = ...) -> None: ...
-    def __or__(self, other: Mapping[str, Any] | TagsView) -> TagsView: ...
-    def __ror__(self, other: Mapping[str, Any] | TagsView) -> TagsView: ...
+class Tags:
+    def __init__(self, mapping: Mapping[str, Any] | Tags | None = ..., /, **tags: Any) -> None: ...
+    def __or__(self, other: Mapping[str, Any] | Tags) -> Tags: ...
+    def __ror__(self, other: Mapping[str, Any] | Tags) -> Tags: ...
     def __getitem__(self, key: str) -> Any: ...
     def __setitem__(self, key: str, value: Any) -> None: ...
     def __delitem__(self, key: str) -> None: ...
@@ -53,6 +53,9 @@ class TagsView:
     def clear(self) -> None: ...
     def copy(self) -> dict[str, Any]: ...
     def __eq__(self, other: object) -> bool: ...
+
+# The Rust name of the class; kept for annotations.
+TagsView = Tags
 
 class TagsKeyIter:
     def __iter__(self) -> Iterator[str]: ...
@@ -349,8 +352,8 @@ class Expression:
     @property
     def size(self) -> int: ...
     @property
-    def tags(self) -> TagsView: ...
-    def copy_with(self, *, idx: int = ..., bits: int = ..., tags: Mapping[str, Any] | TagsView | None = ...) -> Self:
+    def tags(self) -> Tags: ...
+    def copy_with(self, *, idx: int = ..., bits: int = ..., tags: Mapping[str, Any] | Tags | None = ...) -> Self:
         """A copy with the given fields replaced: ``idx``, ``bits``, ``tags`` (all of them) or one of the variant's
         fields that its ``copy_with`` lists. Expressions are immutable; this is how a changed expression is made."""
     @property
@@ -369,16 +372,12 @@ class Expression:
     # One per ``ExprInner`` variant; the Python marker classes
     # (``angr.ailment.expression.Const`` etc.) forward to these.
     @staticmethod
-    def _new_const(
-        idx: int, value: Any, bits: int, *, tags: Mapping[str, Any] | TagsView | None = ..., **kwargs: Any
-    ) -> Expression: ...
+    def _new_const(idx: int, value: Any, bits: int, *, tags: Mapping[str, Any] | Tags | None = ...) -> Expression: ...
     @staticmethod
-    def _new_tmp(
-        idx: int, tmp_idx: int, bits: int, *, tags: Mapping[str, Any] | TagsView | None = ..., **kwargs: Any
-    ) -> Expression: ...
+    def _new_tmp(idx: int, tmp_idx: int, bits: int, *, tags: Mapping[str, Any] | Tags | None = ...) -> Expression: ...
     @staticmethod
     def _new_register(
-        idx: int, reg_offset: int, bits: int, *, tags: Mapping[str, Any] | TagsView | None = ..., **kwargs: Any
+        idx: int, reg_offset: int, bits: int, *, tags: Mapping[str, Any] | Tags | None = ...
     ) -> Expression: ...
     @staticmethod
     def _new_iregister(
@@ -390,8 +389,7 @@ class Expression:
         array_bias: int = ...,
         array_nElems: int = ...,
         array_shift: int = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Expression: ...
     @staticmethod
     def _new_combo_register(
@@ -399,8 +397,7 @@ class Expression:
         registers: Any,
         *,
         bits: int | None = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Expression: ...
     @staticmethod
     def _new_phi(
@@ -408,8 +405,7 @@ class Expression:
         bits: int,
         src_and_vvars: Sequence[tuple[tuple[int, int] | None, VirtualVariable | None]],
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Expression: ...
     @staticmethod
     def _new_virtual_variable(
@@ -420,8 +416,7 @@ class Expression:
         oident: Any | None = ...,
         reg_vvars: Any | None = ...,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Expression: ...
     @staticmethod
     def _new_unary_op(
@@ -430,8 +425,7 @@ class Expression:
         operand: Expression,
         bits: int | None = ...,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Expression: ...
     @staticmethod
     def _new_convert(
@@ -444,8 +438,7 @@ class Expression:
         to_type: ConvertType | None = ...,
         rounding_mode: RoundingMode | Expression | None = ...,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Expression: ...
     @staticmethod
     def _new_reinterpret(
@@ -456,8 +449,7 @@ class Expression:
         to_type: str,
         operand: Expression,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Expression: ...
     @staticmethod
     def _new_binary_op(
@@ -470,8 +462,7 @@ class Expression:
         rounding_mode: RoundingMode | Expression | None = ...,
         vector_count: int | None = ...,
         vector_size: int | None = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Expression: ...
     @staticmethod
     def _new_ite(
@@ -480,8 +471,7 @@ class Expression:
         iftrue: Expression,
         iffalse: Expression,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Expression: ...
     @staticmethod
     def _new_extract(
@@ -491,8 +481,7 @@ class Expression:
         offset: Expression,
         endness: str,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Expression: ...
     @staticmethod
     def _new_insert(
@@ -502,20 +491,19 @@ class Expression:
         value: Expression,
         endness: str,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Expression: ...
     @staticmethod
     def _new_string_literal(
-        idx: int, data: str, bits: int, *, tags: Mapping[str, Any] | TagsView | None = ..., **kwargs: Any
+        idx: int, data: str, bits: int, *, tags: Mapping[str, Any] | Tags | None = ...
     ) -> Expression: ...
     @staticmethod
     def _new_base_pointer_offset(
-        idx: int, bits: int, base: str, offset: Any, *, tags: Mapping[str, Any] | TagsView | None = ..., **kwargs: Any
+        idx: int, bits: int, base: str, offset: Any, *, tags: Mapping[str, Any] | Tags | None = ...
     ) -> Expression: ...
     @staticmethod
     def _new_stack_base_offset(
-        idx: int, bits: int, offset: Any, *, tags: Mapping[str, Any] | TagsView | None = ..., **kwargs: Any
+        idx: int, bits: int, offset: Any, *, tags: Mapping[str, Any] | Tags | None = ...
     ) -> Expression: ...
     @staticmethod
     def _new_load(
@@ -526,8 +514,7 @@ class Expression:
         guard: Expression | None = ...,
         alt: Expression | None = ...,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Expression: ...
     @staticmethod
     def _new_call(
@@ -537,8 +524,7 @@ class Expression:
         bits: int | None = ...,
         arg_vvars: Any | None = ...,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Expression: ...
     @staticmethod
     def _new_dirty_expression(
@@ -551,8 +537,7 @@ class Expression:
         msize: int | None = ...,
         bits: int = ...,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Expression: ...
     @staticmethod
     def _new_vex_ccall_expression(
@@ -561,12 +546,11 @@ class Expression:
         operands: Any,
         bits: int,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Expression: ...
     @staticmethod
     def _new_multi_statement_expression(
-        idx: int, stmts: Any, expr: Expression, *, tags: Mapping[str, Any] | TagsView | None = ..., **kwargs: Any
+        idx: int, stmts: Any, expr: Expression, *, tags: Mapping[str, Any] | Tags | None = ...
     ) -> Expression: ...
     @staticmethod
     def _new_struct(
@@ -576,24 +560,23 @@ class Expression:
         field_offsets: Any,
         bits: int,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Expression: ...
     @staticmethod
     def _new_rust_enum(
-        idx: int, name: str, fields: Any, bits: int, *, tags: Mapping[str, Any] | TagsView | None = ..., **kwargs: Any
+        idx: int, name: str, fields: Any, bits: int, *, tags: Mapping[str, Any] | Tags | None = ...
     ) -> Expression: ...
     @staticmethod
     def _new_array(
-        idx: int, elements: Any, bits: int, *, tags: Mapping[str, Any] | TagsView | None = ..., **kwargs: Any
+        idx: int, elements: Any, bits: int, *, tags: Mapping[str, Any] | Tags | None = ...
     ) -> Expression: ...
     @staticmethod
     def _new_let(
-        idx: int, defs: Any, src: Expression, *, tags: Mapping[str, Any] | TagsView | None = ..., **kwargs: Any
+        idx: int, defs: Any, src: Expression, *, tags: Mapping[str, Any] | Tags | None = ...
     ) -> Expression: ...
     @staticmethod
     def _new_macro(
-        idx: int, name: str, delimiter: str = ..., *, tags: Mapping[str, Any] | TagsView | None = ..., **kwargs: Any
+        idx: int, name: str, delimiter: str = ..., *, tags: Mapping[str, Any] | Tags | None = ...
     ) -> Expression: ...
     @staticmethod
     def _new_function_like_macro(
@@ -603,8 +586,7 @@ class Expression:
         bits: int | None = ...,
         delimiter: str = ...,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Expression: ...
 
     # --- Equality / hash / methods -------------------------------------
@@ -656,7 +638,7 @@ class Statement:
     # --- Header accessors (common to every variant) -------------------
     idx: int
     @property
-    def tags(self) -> TagsView: ...
+    def tags(self) -> Tags: ...
     @property
     def kind(self) -> StatementKind:
         """Variant discriminator. Python-side metaclass uses this for ``isinstance(x, Assignment)`` dispatch."""
@@ -669,7 +651,7 @@ class Statement:
     peephole_optimized: bool
     """True once a peephole-optimization pass has run this statement to fixpoint, letting later passes skip it.
     Runtime-only: never serialized, ignored by ``__eq__``/``__hash__``/``likes()``, and reset on clone."""
-    def copy_with(self, *, idx: int = ..., tags: Mapping[str, Any] | TagsView | None = ...) -> Self:
+    def copy_with(self, *, idx: int = ..., tags: Mapping[str, Any] | Tags | None = ...) -> Self:
         """A copy with the given fields replaced: ``idx``, ``tags`` (all of them) or any constructor field of the
         variant. Statements are immutable; this is how a changed statement is made."""
     # Utility query available on any statement (true only for Assignments
@@ -683,16 +665,14 @@ class Statement:
     # (``angr.ailment.statement.Assignment`` etc.) forward to these.
     @staticmethod
     def _new_assignment(
-        idx: int, dst: Expression, src: Expression, *, tags: Mapping[str, Any] | TagsView | None = ..., **kwargs: Any
+        idx: int, dst: Expression, src: Expression, *, tags: Mapping[str, Any] | Tags | None = ...
     ) -> Statement: ...
     @staticmethod
     def _new_weak_assignment(
-        idx: int, dst: Expression, src: Expression, *, tags: Mapping[str, Any] | TagsView | None = ..., **kwargs: Any
+        idx: int, dst: Expression, src: Expression, *, tags: Mapping[str, Any] | Tags | None = ...
     ) -> Statement: ...
     @staticmethod
-    def _new_label(
-        idx: int, name: str, *, tags: Mapping[str, Any] | TagsView | None = ..., **kwargs: Any
-    ) -> Statement: ...
+    def _new_label(idx: int, name: str, *, tags: Mapping[str, Any] | Tags | None = ...) -> Statement: ...
     @staticmethod
     def _new_store(
         idx: int,
@@ -702,12 +682,11 @@ class Statement:
         endness: str,
         guard: Expression | None = ...,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Statement: ...
     @staticmethod
     def _new_jump(
-        idx: int, target: Any, target_idx: int = ..., *, tags: Mapping[str, Any] | TagsView | None = ..., **kwargs: Any
+        idx: int, target: Any, target_idx: int = ..., *, tags: Mapping[str, Any] | Tags | None = ...
     ) -> Statement: ...
     @staticmethod
     def _new_conditional_jump(
@@ -718,8 +697,7 @@ class Statement:
         *,
         true_target_idx: int = ...,
         false_target_idx: int = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Statement: ...
     @staticmethod
     def _new_side_effect_statement(
@@ -728,13 +706,10 @@ class Statement:
         ret_expr: Expression | None = ...,
         fp_ret_expr: Expression | None = ...,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Statement: ...
     @staticmethod
-    def _new_return(
-        idx: int, ret_exprs: Any, *, tags: Mapping[str, Any] | TagsView | None = ..., **kwargs: Any
-    ) -> Statement: ...
+    def _new_return(idx: int, ret_exprs: Any, *, tags: Mapping[str, Any] | Tags | None = ...) -> Statement: ...
     @staticmethod
     def _new_cas(
         idx: int,
@@ -747,15 +722,14 @@ class Statement:
         old_hi: Expression | None,
         endness: str,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Statement: ...
     @staticmethod
     def _new_dirty_statement(
-        idx: int, dirty: Expression, *, tags: Mapping[str, Any] | TagsView | None = ..., **kwargs: Any
+        idx: int, dirty: Expression, *, tags: Mapping[str, Any] | Tags | None = ...
     ) -> Statement: ...
     @staticmethod
-    def _new_no_op(idx: int, *, tags: Mapping[str, Any] | TagsView | None = ..., **kwargs: Any) -> Statement: ...
+    def _new_no_op(idx: int, *, tags: Mapping[str, Any] | Tags | None = ...) -> Statement: ...
 
     # --- Equality / hash / methods -------------------------------------
     def __hash__(self) -> int: ...
@@ -923,8 +897,7 @@ class Const(Atom):
         value: float,
         bits: int,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -932,7 +905,7 @@ class Const(Atom):
         idx: int = ...,
         bits: int = ...,
         value: Any = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class Tmp(Atom):
@@ -945,8 +918,7 @@ class Tmp(Atom):
         tmp_idx: int,
         bits: int,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -954,7 +926,7 @@ class Tmp(Atom):
         idx: int = ...,
         bits: int = ...,
         tmp_idx: int = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class Register(Atom):
@@ -967,8 +939,7 @@ class Register(Atom):
         reg_offset: int,
         bits: int,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -976,7 +947,7 @@ class Register(Atom):
         idx: int = ...,
         bits: int = ...,
         reg_offset: int = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class ComboRegister(Atom):
@@ -989,8 +960,7 @@ class ComboRegister(Atom):
         registers: list[Expression],
         *,
         bits: int | None = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -998,7 +968,7 @@ class ComboRegister(Atom):
         idx: int = ...,
         bits: int = ...,
         registers: list[Expression] = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class IRegister(Atom):
@@ -1028,8 +998,7 @@ class IRegister(Atom):
         array_bias: int = ...,
         array_nElems: int = ...,
         array_shift: int = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1037,7 +1006,7 @@ class IRegister(Atom):
         idx: int = ...,
         bits: int = ...,
         reg_offset: Expression = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class VirtualVariable(Atom):
@@ -1099,8 +1068,7 @@ class VirtualVariable(Atom):
         oident: Any | None = ...,
         reg_vvars: list[VirtualVariable] | None = ...,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1108,7 +1076,7 @@ class VirtualVariable(Atom):
         idx: int = ...,
         bits: int = ...,
         varid: int = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class Phi(Atom):
@@ -1122,8 +1090,7 @@ class Phi(Atom):
         bits: int,
         src_and_vvars: Sequence[tuple[tuple[int, int] | None, VirtualVariable | None]],
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1131,7 +1098,7 @@ class Phi(Atom):
         idx: int = ...,
         bits: int = ...,
         src_and_vvars: Sequence[tuple[tuple[int, int] | None, VirtualVariable | None]] = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 # --- Op subclasses ---------------------------------------------------------
@@ -1153,8 +1120,7 @@ class UnaryOp(Op):
         operand: Expression,
         bits: int | None = ...,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1162,7 +1128,7 @@ class UnaryOp(Op):
         idx: int = ...,
         bits: int = ...,
         operand: Expression = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class BinaryOp(Op):
@@ -1196,8 +1162,7 @@ class BinaryOp(Op):
         rounding_mode: RoundingMode | Expression | None = ...,
         vector_count: int | None = ...,
         vector_size: int | None = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1206,7 +1171,7 @@ class BinaryOp(Op):
         bits: int = ...,
         operands: Any = ...,
         signed: bool = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class Convert(Op):
@@ -1251,8 +1216,7 @@ class Convert(Op):
         rounding_mode: RoundingMode | Expression | None = ...,
         vector_count: int | None = ...,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1262,7 +1226,7 @@ class Convert(Op):
         operand: Expression = ...,
         from_bits: int = ...,
         is_signed: bool = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class Reinterpret(Op):
@@ -1293,8 +1257,7 @@ class Reinterpret(Op):
         to_type: str,
         operand: Expression,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1302,7 +1265,7 @@ class Reinterpret(Op):
         idx: int = ...,
         bits: int = ...,
         operand: Expression = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class Let(Op):
@@ -1318,15 +1281,14 @@ class Let(Op):
         defs: Any,
         src: Expression,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
         *,
         idx: int = ...,
         bits: int = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 # --- Expression subclasses -------------------------------------------------
@@ -1344,8 +1306,7 @@ class Array(Expression):
         elements: Any,
         bits: int,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1353,7 +1314,7 @@ class Array(Expression):
         idx: int = ...,
         bits: int = ...,
         elements: Any = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class BasePointerOffset(Expression):
@@ -1370,8 +1331,7 @@ class BasePointerOffset(Expression):
         base: str,
         offset: Any,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1380,7 +1340,7 @@ class BasePointerOffset(Expression):
         bits: int = ...,
         base: Any = ...,
         offset: Any = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class StackBaseOffset(Expression):
@@ -1391,7 +1351,7 @@ class StackBaseOffset(Expression):
     def offset(self) -> Any:
         """StackBaseOffset.offset (int)"""
     def __init__(
-        self, idx: int | None, bits: int, offset: Any, *, tags: Mapping[str, Any] | TagsView | None = ..., **kwargs: Any
+        self, idx: int | None, bits: int, offset: Any, *, tags: Mapping[str, Any] | Tags | None = ...
     ) -> None: ...
     def copy_with(
         self,
@@ -1399,7 +1359,7 @@ class StackBaseOffset(Expression):
         idx: int = ...,
         bits: int = ...,
         offset: Any = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class Call(Expression):
@@ -1424,8 +1384,7 @@ class Call(Expression):
         bits: int | None = ...,
         arg_vvars: Any | None = ...,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1435,7 +1394,7 @@ class Call(Expression):
         target: Any = ...,
         args: Any = ...,
         arg_vvars: Any = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class DirtyExpression(Expression):
@@ -1468,8 +1427,7 @@ class DirtyExpression(Expression):
         maddr: Expression | None = ...,
         msize: int | None = ...,
         bits: int,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1479,7 +1437,7 @@ class DirtyExpression(Expression):
         callee: str = ...,
         operands: Any = ...,
         guard: Expression | None = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class Extract(Expression):
@@ -1500,8 +1458,7 @@ class Extract(Expression):
         offset: Expression,
         endness: str,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1511,7 +1468,7 @@ class Extract(Expression):
         base: Any = ...,
         offset: Any = ...,
         endness: str = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class FunctionLikeMacro(Expression):
@@ -1532,8 +1489,7 @@ class FunctionLikeMacro(Expression):
         bits: int | None = ...,
         delimiter: str = ...,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1542,7 +1498,7 @@ class FunctionLikeMacro(Expression):
         bits: int = ...,
         args: Any = ...,
         name: str = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class ITE(Expression):
@@ -1562,8 +1518,7 @@ class ITE(Expression):
         iftrue: Expression,
         iffalse: Expression,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1573,7 +1528,7 @@ class ITE(Expression):
         cond: Expression = ...,
         iftrue: Expression = ...,
         iffalse: Expression = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class Insert(Expression):
@@ -1597,8 +1552,7 @@ class Insert(Expression):
         value: Expression,
         endness: str,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1609,7 +1563,7 @@ class Insert(Expression):
         offset: Any = ...,
         value: Any = ...,
         endness: str = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class Load(Expression):
@@ -1634,8 +1588,7 @@ class Load(Expression):
         *,
         guard: Expression | None = ...,
         alt: Expression | None = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1646,7 +1599,7 @@ class Load(Expression):
         guard: Expression | None = ...,
         endness: str = ...,
         alt: Expression | None = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class Macro(Expression):
@@ -1662,8 +1615,7 @@ class Macro(Expression):
         name: str,
         delimiter: str = ...,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1671,7 +1623,7 @@ class Macro(Expression):
         idx: int = ...,
         bits: int = ...,
         name: str = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class MultiStatementExpression(Expression):
@@ -1689,8 +1641,7 @@ class MultiStatementExpression(Expression):
         stmts: Any,
         expr: Expression,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1699,7 +1650,7 @@ class MultiStatementExpression(Expression):
         bits: int = ...,
         stmts: Any = ...,
         expr: Expression = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class RustEnum(Expression):
@@ -1716,8 +1667,7 @@ class RustEnum(Expression):
         fields: Any,
         bits: int,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1726,7 +1676,7 @@ class RustEnum(Expression):
         bits: int = ...,
         fields: Any = ...,
         name: str = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class StringLiteral(Expression):
@@ -1734,7 +1684,7 @@ class StringLiteral(Expression):
     def data(self) -> Any:
         """StringLiteral.data"""
     def __init__(
-        self, idx: int | None, data: str, bits: int, *, tags: Mapping[str, Any] | TagsView | None = ..., **kwargs: Any
+        self, idx: int | None, data: str, bits: int, *, tags: Mapping[str, Any] | Tags | None = ...
     ) -> None: ...
     def copy_with(
         self,
@@ -1742,7 +1692,7 @@ class StringLiteral(Expression):
         idx: int = ...,
         bits: int = ...,
         data: str = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class Struct(Expression):
@@ -1768,8 +1718,7 @@ class Struct(Expression):
         field_offsets: Any,
         bits: int,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1777,7 +1726,7 @@ class Struct(Expression):
         idx: int = ...,
         bits: int = ...,
         fields: Any = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class VEXCCallExpression(Expression):
@@ -1794,8 +1743,7 @@ class VEXCCallExpression(Expression):
         operands: Any,
         bits: int,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1804,7 +1752,7 @@ class VEXCCallExpression(Expression):
         bits: int = ...,
         callee: str = ...,
         operands: Any = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 # ---------------------------------------------------------------------------
@@ -1831,8 +1779,7 @@ class Assignment(Statement):
         dst: Expression,
         src: Expression,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1840,7 +1787,7 @@ class Assignment(Statement):
         idx: int = ...,
         dst: Expression = ...,
         src: Expression = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class WeakAssignment(Statement):
@@ -1860,8 +1807,7 @@ class WeakAssignment(Statement):
         dst: Expression,
         src: Expression,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1869,7 +1815,7 @@ class WeakAssignment(Statement):
         idx: int = ...,
         dst: Expression = ...,
         src: Expression = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class Label(Statement):
@@ -1877,15 +1823,13 @@ class Label(Statement):
     @property
     def name(self) -> str:
         """Label.name"""
-    def __init__(
-        self, idx: int | None, name: str, *, tags: Mapping[str, Any] | TagsView | None = ..., **kwargs: Any
-    ) -> None: ...
+    def __init__(self, idx: int | None, name: str, *, tags: Mapping[str, Any] | Tags | None = ...) -> None: ...
     def copy_with(
         self,
         *,
         idx: int = ...,
         name: str = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class Store(Statement):
@@ -1914,8 +1858,7 @@ class Store(Statement):
         endness: str,
         guard: Expression | None = ...,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1926,7 +1869,7 @@ class Store(Statement):
         size: int = ...,
         endness: str = ...,
         guard: Expression | None = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class Jump(Statement):
@@ -1944,8 +1887,7 @@ class Jump(Statement):
         target: Any,
         target_idx: int = ...,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1953,7 +1895,7 @@ class Jump(Statement):
         idx: int = ...,
         target: Any = ...,
         target_idx: int = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class ConditionalJump(Statement):
@@ -1983,8 +1925,7 @@ class ConditionalJump(Statement):
         *,
         true_target_idx: int = ...,
         false_target_idx: int = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -1995,7 +1936,7 @@ class ConditionalJump(Statement):
         false_target: Any = ...,
         true_target_idx: int = ...,
         false_target_idx: int = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class SideEffectStatement(Statement):
@@ -2022,8 +1963,7 @@ class SideEffectStatement(Statement):
         ret_expr: Expression | None = ...,
         fp_ret_expr: Expression | None = ...,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -2032,7 +1972,7 @@ class SideEffectStatement(Statement):
         expr: Expression = ...,
         ret_expr: Expression | None = ...,
         fp_ret_expr: Expression | None = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class Return(Statement):
@@ -2041,15 +1981,13 @@ class Return(Statement):
     @property
     def ret_exprs(self) -> Any:
         """Return.ret_exprs"""
-    def __init__(
-        self, idx: int | None, ret_exprs: Any, *, tags: Mapping[str, Any] | TagsView | None = ..., **kwargs: Any
-    ) -> None: ...
+    def __init__(self, idx: int | None, ret_exprs: Any, *, tags: Mapping[str, Any] | Tags | None = ...) -> None: ...
     def copy_with(
         self,
         *,
         idx: int = ...,
         ret_exprs: Sequence[Expression] = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class CAS(Statement):
@@ -2096,8 +2034,7 @@ class CAS(Statement):
         old_hi: Expression | None,
         endness: str,
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -2111,7 +2048,7 @@ class CAS(Statement):
         old_lo: Expression = ...,
         old_hi: Expression | None = ...,
         endness: str = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class DirtyStatement(Statement):
@@ -2119,15 +2056,13 @@ class DirtyStatement(Statement):
     @property
     def dirty(self) -> Expression:
         """DirtyStatement.dirty"""
-    def __init__(
-        self, idx: int | None, dirty: Expression, *, tags: Mapping[str, Any] | TagsView | None = ..., **kwargs: Any
-    ) -> None: ...
+    def __init__(self, idx: int | None, dirty: Expression, *, tags: Mapping[str, Any] | Tags | None = ...) -> None: ...
     def copy_with(
         self,
         *,
         idx: int = ...,
         dirty: Expression = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 class NoOp(Statement):
@@ -2135,7 +2070,7 @@ class NoOp(Statement):
     removed statement so that the indices of the surrounding statements (and code locations referencing them) remain
     stable until the block is compacted.
     """
-    def __init__(self, idx: int | None, *, tags: Mapping[str, Any] | TagsView | None = ..., **kwargs: Any) -> None: ...
+    def __init__(self, idx: int | None, *, tags: Mapping[str, Any] | Tags | None = ...) -> None: ...
 
 # (cmp_node, value, target_addr, target_idx, next_addr)
 type SwitchCase = tuple[Block | None, int | str, int, int | None, int | None]
@@ -2153,8 +2088,7 @@ class IncompleteSwitchCaseHeadStatement(Statement):
         switch_variable: Expression,
         case_addrs: Sequence[SwitchCase],
         *,
-        tags: Mapping[str, Any] | TagsView | None = ...,
-        **kwargs: Any,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> None: ...
     def copy_with(
         self,
@@ -2162,7 +2096,7 @@ class IncompleteSwitchCaseHeadStatement(Statement):
         idx: int = ...,
         switch_variable: Expression = ...,
         case_addrs: Sequence[SwitchCase] = ...,
-        tags: Mapping[str, Any] | TagsView | None = ...,
+        tags: Mapping[str, Any] | Tags | None = ...,
     ) -> Self: ...
 
 # ---------------------------------------------------------------------------

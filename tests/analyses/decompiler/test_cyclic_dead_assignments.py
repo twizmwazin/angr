@@ -24,6 +24,7 @@ from angr.ailment.statement import Assignment, ConditionalJump, Return
 from angr.analyses.decompiler.ail_simplifier import AILSimplifier
 from angr.analyses.s_reaching_definitions.s_rda_model import SRDAModel, populate_model
 from angr.code_location import AILCodeLocation
+from angr.rustylib.ailment import Tags
 
 ENTRY, LOOP, EXIT = 0x400000, 0x400010, 0x400020
 
@@ -38,12 +39,17 @@ def _tmp(varid: int) -> VirtualVariable:
 
 def _tmp_loop_blocks(middle_src=None, exit_stmts: list | None = None) -> dict[tuple[int, int], Block]:
     # v1 = phi(v0, v3); t2 = v1 & 0x0fffffff | 1; v3 = t2 & 0x0fffffff | 2, where t2 is a temporary
-    blocks = _loop_blocks(exit_stmts if exit_stmts is not None else [Return(None, [], ins_addr=EXIT)])
+    blocks = _loop_blocks(exit_stmts if exit_stmts is not None else [Return(None, [], tags=Tags(ins_addr=EXIT))])
     stmts = blocks[(LOOP, 0)].statements
-    stmts[1] = Assignment(None, _tmp(2), middle_src if middle_src is not None else stmts[1].src, ins_addr=LOOP + 4)
+    stmts[1] = Assignment(
+        None, _tmp(2), middle_src if middle_src is not None else stmts[1].src, tags=Tags(ins_addr=LOOP + 4)
+    )
     masked = BinaryOp(None, BinaryOpKind.And, [_tmp(2), Const(None, 0x0FFFFFFF, 32)], False, bits=32)
     stmts[2] = Assignment(
-        None, _reg(3), BinaryOp(None, BinaryOpKind.Or, [masked, Const(None, 2, 32)], False, bits=32), ins_addr=LOOP + 8
+        None,
+        _reg(3),
+        BinaryOp(None, BinaryOpKind.Or, [masked, Const(None, 2, 32)], False, bits=32),
+        tags=Tags(ins_addr=LOOP + 8),
     )
     return blocks
 
@@ -52,7 +58,10 @@ def _update(dst: int, src: int, flag: int, addr: int) -> Assignment:
     # dst = src & 0x0fffffff | flag, the shape of a FPSCR update that only feeds the next one
     masked = BinaryOp(None, BinaryOpKind.And, [_reg(src), Const(None, 0x0FFFFFFF, 32)], False, bits=32)
     return Assignment(
-        None, _reg(dst), BinaryOp(None, BinaryOpKind.Or, [masked, Const(None, flag, 32)], False, bits=32), ins_addr=addr
+        None,
+        _reg(dst),
+        BinaryOp(None, BinaryOpKind.Or, [masked, Const(None, flag, 32)], False, bits=32),
+        tags=Tags(ins_addr=addr),
     )
 
 
@@ -88,15 +97,24 @@ def _loop_blocks(exit_stmts: list) -> dict[tuple[int, int], Block]:
     # v1 = phi(v0, v3); v2 = v1 & 0x0fffffff | 1; v3 = v2 & 0x0fffffff | 2
     counter = BinaryOp(None, BinaryOpKind.CmpLT, [_reg(10), Const(None, 3, 32)], False, bits=1)
     return {
-        (ENTRY, 0): Block(ENTRY, 4, statements=[Assignment(None, _reg(0), Const(None, 0, 32), ins_addr=ENTRY)]),
+        (ENTRY, 0): Block(
+            ENTRY, 4, statements=[Assignment(None, _reg(0), Const(None, 0, 32), tags=Tags(ins_addr=ENTRY))]
+        ),
         (LOOP, 0): Block(
             LOOP,
             12,
             statements=[
-                Assignment(None, _reg(1), Phi(None, 32, [((ENTRY, 0), _reg(0)), ((LOOP, 0), _reg(3))]), ins_addr=LOOP),
+                Assignment(
+                    None,
+                    _reg(1),
+                    Phi(None, 32, [((ENTRY, 0), _reg(0)), ((LOOP, 0), _reg(3))]),
+                    tags=Tags(ins_addr=LOOP),
+                ),
                 _update(2, 1, 1, LOOP + 4),
                 _update(3, 2, 2, LOOP + 8),
-                ConditionalJump(None, counter, Const(None, LOOP, 32), Const(None, EXIT, 32), ins_addr=LOOP + 8),
+                ConditionalJump(
+                    None, counter, Const(None, LOOP, 32), Const(None, EXIT, 32), tags=Tags(ins_addr=LOOP + 8)
+                ),
             ],
         ),
         (EXIT, 0): Block(EXIT, 4, statements=exit_stmts),
@@ -108,8 +126,8 @@ EDGES = [(ENTRY, LOOP), (LOOP, LOOP), (LOOP, EXIT)]
 
 def _last_blocks(last_src) -> dict[tuple[int, int], Block]:
     # v1 = phi(v0, v3); v2 = v1 & 0x0fffffff | 1; v3 = last_src(v2)
-    blocks = _loop_blocks([Return(None, [], ins_addr=EXIT)])
-    blocks[(LOOP, 0)].statements[2] = Assignment(None, _reg(3), last_src(_reg(2)), ins_addr=LOOP + 8)
+    blocks = _loop_blocks([Return(None, [], tags=Tags(ins_addr=EXIT))])
+    blocks[(LOOP, 0)].statements[2] = Assignment(None, _reg(3), last_src(_reg(2)), tags=Tags(ins_addr=LOOP + 8))
     return blocks
 
 
@@ -123,7 +141,7 @@ class TestCyclicDeadAssignments(unittest.TestCase):
                 ENTRY,
                 4,
                 statements=[
-                    Assignment(None, _reg(0), Const(None, 0, 32), ins_addr=ENTRY),
+                    Assignment(None, _reg(0), Const(None, 0, 32), tags=Tags(ins_addr=ENTRY)),
                 ],
             ),
             (LOOP, 0): Block(
@@ -131,14 +149,19 @@ class TestCyclicDeadAssignments(unittest.TestCase):
                 12,
                 statements=[
                     Assignment(
-                        None, _reg(1), Phi(None, 32, [((ENTRY, 0), _reg(0)), ((LOOP, 0), _reg(3))]), ins_addr=LOOP
+                        None,
+                        _reg(1),
+                        Phi(None, 32, [((ENTRY, 0), _reg(0)), ((LOOP, 0), _reg(3))]),
+                        tags=Tags(ins_addr=LOOP),
                     ),
                     _update(2, 1, 1, LOOP + 4),
                     _update(3, 2, 2, LOOP + 8),
-                    ConditionalJump(None, counter, Const(None, LOOP, 32), Const(None, EXIT, 32), ins_addr=LOOP + 8),
+                    ConditionalJump(
+                        None, counter, Const(None, LOOP, 32), Const(None, EXIT, 32), tags=Tags(ins_addr=LOOP + 8)
+                    ),
                 ],
             ),
-            (EXIT, 0): Block(EXIT, 4, statements=[Return(None, [], ins_addr=EXIT)]),
+            (EXIT, 0): Block(EXIT, 4, statements=[Return(None, [], tags=Tags(ins_addr=EXIT))]),
         }
         dead = _cyclic_dead_vvars(blocks, [(ENTRY, LOOP), (LOOP, LOOP), (LOOP, EXIT)])
         assert {1, 2, 3} <= dead, dead
@@ -150,7 +173,7 @@ class TestCyclicDeadAssignments(unittest.TestCase):
                 ENTRY,
                 4,
                 statements=[
-                    Assignment(None, _reg(0), Const(None, 0, 32), ins_addr=ENTRY),
+                    Assignment(None, _reg(0), Const(None, 0, 32), tags=Tags(ins_addr=ENTRY)),
                 ],
             ),
             (LOOP, 0): Block(
@@ -158,28 +181,35 @@ class TestCyclicDeadAssignments(unittest.TestCase):
                 12,
                 statements=[
                     Assignment(
-                        None, _reg(1), Phi(None, 32, [((ENTRY, 0), _reg(0)), ((LOOP, 0), _reg(3))]), ins_addr=LOOP
+                        None,
+                        _reg(1),
+                        Phi(None, 32, [((ENTRY, 0), _reg(0)), ((LOOP, 0), _reg(3))]),
+                        tags=Tags(ins_addr=LOOP),
                     ),
                     _update(2, 1, 1, LOOP + 4),
                     _update(3, 2, 2, LOOP + 8),
-                    ConditionalJump(None, counter, Const(None, LOOP, 32), Const(None, EXIT, 32), ins_addr=LOOP + 8),
+                    ConditionalJump(
+                        None, counter, Const(None, LOOP, 32), Const(None, EXIT, 32), tags=Tags(ins_addr=LOOP + 8)
+                    ),
                 ],
             ),
             # the value of the chain is returned
-            (EXIT, 0): Block(EXIT, 4, statements=[Return(None, [_reg(2)], ins_addr=EXIT)]),
+            (EXIT, 0): Block(EXIT, 4, statements=[Return(None, [_reg(2)], tags=Tags(ins_addr=EXIT))]),
         }
         dead = _cyclic_dead_vvars(blocks, [(ENTRY, LOOP), (LOOP, LOOP), (LOOP, EXIT)])
         assert not ({1, 2, 3} & dead), dead
 
     def test_chain_with_an_implicit_use_is_kept(self):
-        blocks = _loop_blocks([Return(None, [], ins_addr=EXIT)])
+        blocks = _loop_blocks([Return(None, [], tags=Tags(ins_addr=EXIT))])
         model = _model(blocks)
         model.add_implicit_use(2, AILCodeLocation(EXIT, 0, 0, EXIT))
         assert model.implicit_use_ids == {2}
         assert not _cyclic_dead_vvars(blocks, EDGES, model=model)
 
     def test_chain_read_by_a_dead_vvar_is_dead(self):
-        blocks = _loop_blocks([Assignment(None, _reg(4), _reg(2), ins_addr=EXIT), Return(None, [], ins_addr=EXIT)])
+        blocks = _loop_blocks(
+            [Assignment(None, _reg(4), _reg(2), tags=Tags(ins_addr=EXIT)), Return(None, [], tags=Tags(ins_addr=EXIT))]
+        )
         assert not _cyclic_dead_vvars(blocks, EDGES)
         assert _cyclic_dead_vvars(blocks, EDGES, dead={4}) == {1, 2, 3}
 
@@ -187,7 +217,7 @@ class TestCyclicDeadAssignments(unittest.TestCase):
         assert _cyclic_dead_vvars(_tmp_loop_blocks(), EDGES) == {1, 2, 3}
 
     def test_chain_through_a_temporary_read_outside_the_cycle_is_kept(self):
-        blocks = _tmp_loop_blocks(exit_stmts=[Return(None, [_tmp(2)], ins_addr=EXIT)])
+        blocks = _tmp_loop_blocks(exit_stmts=[Return(None, [_tmp(2)], tags=Tags(ins_addr=EXIT))])
         assert not _cyclic_dead_vvars(blocks, EDGES)
 
     def test_chain_through_a_temporary_with_an_implicit_use_is_kept(self):
@@ -202,19 +232,19 @@ class TestCyclicDeadAssignments(unittest.TestCase):
         assert not _cyclic_dead_vvars(_tmp_loop_blocks(middle_src=call), EDGES)
 
     def test_sites_follow_block_edits(self):
-        blocks = _loop_blocks([Return(None, [_reg(2)], ins_addr=EXIT)])
+        blocks = _loop_blocks([Return(None, [_reg(2)], tags=Tags(ins_addr=EXIT))])
         model = _model(blocks)
         assert not _cyclic_dead_vvars(blocks, EDGES, model=model)
 
         exit_block = blocks[(EXIT, 0)]
-        exit_block.statements[0] = Return(None, [], ins_addr=EXIT)
+        exit_block.statements[0] = Return(None, [], tags=Tags(ins_addr=EXIT))
         model.update_after_block_edits([exit_block])
         assert _cyclic_dead_vvars(blocks, EDGES, model=model) == {1, 2, 3}
 
     def test_an_unknown_block_is_added(self):
-        blocks = _loop_blocks([Return(None, [], ins_addr=EXIT)])
+        blocks = _loop_blocks([Return(None, [], tags=Tags(ins_addr=EXIT))])
         model = _model(blocks)
-        unknown = Block(0x400030, 4, statements=[Return(None, [_reg(99)], ins_addr=0x400030)])
+        unknown = Block(0x400030, 4, statements=[Return(None, [_reg(99)], tags=Tags(ins_addr=0x400030))])
         sites = model.current_sites.with_edited_blocks([unknown])
         assert not model.current_sites.has_vvar_uses(99)
         assert sites.vvar_use_locs(99) == [AILCodeLocation(0x400030, 0, 0)]
@@ -230,9 +260,9 @@ class TestCyclicDeadAssignments(unittest.TestCase):
 
     def test_cycle_of_a_phi_and_a_call_is_kept(self):
         # v1 = phi(v0, v3); v3 = call(v1), the shape of `p = next(p)` in a loop
-        blocks = _loop_blocks([Return(None, [], ins_addr=EXIT)])
+        blocks = _loop_blocks([Return(None, [], tags=Tags(ins_addr=EXIT))])
         call = Call(None, Const(None, 0x400500, 32), args=[_reg(1)], bits=32)
-        blocks[(LOOP, 0)].statements[1:3] = [Assignment(None, _reg(3), call, ins_addr=LOOP + 4)]
+        blocks[(LOOP, 0)].statements[1:3] = [Assignment(None, _reg(3), call, tags=Tags(ins_addr=LOOP + 4))]
         assert not _cyclic_dead_vvars(blocks, EDGES)
 
     def test_cycle_through_a_call_inside_an_expression_is_kept(self):
@@ -246,7 +276,9 @@ class TestCyclicDeadAssignments(unittest.TestCase):
         # v11 = phi(v0, v13); v12 = v11 & 0x0fffffff | 1; v13 = v12 & 0x0fffffff | 2 has no call
         blocks = _last_blocks(lambda v2: Call(None, Const(None, 0x400500, 32), args=[v2], bits=32))
         blocks[(LOOP, 0)].statements[3:3] = [
-            Assignment(None, _reg(11), Phi(None, 32, [((ENTRY, 0), _reg(0)), ((LOOP, 0), _reg(13))]), ins_addr=LOOP),
+            Assignment(
+                None, _reg(11), Phi(None, 32, [((ENTRY, 0), _reg(0)), ((LOOP, 0), _reg(13))]), tags=Tags(ins_addr=LOOP)
+            ),
             _update(12, 11, 1, LOOP + 4),
             _update(13, 12, 2, LOOP + 8),
         ]
@@ -255,7 +287,7 @@ class TestCyclicDeadAssignments(unittest.TestCase):
     def test_cycle_through_a_pure_dirty_helper_is_dead(self):
         for kwargs in ({}, {"mfx": "Ifx_Read", "callee": "amd64g_dirtyhelper_loadF80le"}):
             callee = kwargs.pop("callee", "amd64g_dirtyhelper_CPUID")
-            blocks = _last_blocks(lambda v2, c=callee, kw=kwargs: DirtyExpression(None, c, [v2], bits=32, **kw))
+            blocks = _last_blocks(lambda v2, c=callee, kw=kwargs: DirtyExpression(None, c, [v2], bits=32, tags=kw))
             assert _cyclic_dead_vvars(blocks, EDGES) == {1, 2, 3}
 
 

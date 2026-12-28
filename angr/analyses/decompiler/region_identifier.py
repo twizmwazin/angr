@@ -16,6 +16,7 @@ from angr.analyses.analysis import Analysis, register_analysis
 from angr.errors import AngrRuntimeError
 from angr.knowledge_plugins.cfg import IndirectJump
 from angr.knowledge_plugins.functions.function import Function
+from angr.rustylib.ailment import Tags
 from angr.utils.doms import IncrementalDominators
 from angr.utils.graph import GraphUtils, dfs_back_edges, dominates, immediate_dominators, subgraph_between_nodes
 
@@ -799,7 +800,7 @@ class RegionIdentifier(Analysis):
                                 last_stmt.condition,
                                 ailment.Expr.Const(self.ail_manager.next_atom(), condnode_addr, self.project.arch.bits),
                                 last_stmt.false_target,
-                                ins_addr=last_stmt.tags["ins_addr"],
+                                tags=Tags(ins_addr=last_stmt.tags["ins_addr"]),
                             )
                         elif (
                             isinstance(last_stmt.false_target, ailment.Expr.Const)
@@ -810,7 +811,7 @@ class RegionIdentifier(Analysis):
                                 last_stmt.condition,
                                 last_stmt.true_target,
                                 ailment.Expr.Const(self.ail_manager.next_atom(), condnode_addr, self.project.arch.bits),
-                                ins_addr=last_stmt.tags["ins_addr"],
+                                tags=Tags(ins_addr=last_stmt.tags["ins_addr"]),
                             )
                         else:
                             # none of the two branches is jumping out of the loop
@@ -820,7 +821,7 @@ class RegionIdentifier(Analysis):
                             new_last_stmt = Jump(
                                 last_stmt.idx,
                                 ailment.Expr.Const(self.ail_manager.next_atom(), condnode_addr, self.project.arch.bits),
-                                ins_addr=last_stmt.tags["ins_addr"],
+                                tags=Tags(ins_addr=last_stmt.tags["ins_addr"]),
                             )
                         else:
                             # an indirect jump - might be a jump table. ignore it
@@ -1304,7 +1305,7 @@ class RegionIdentifier(Analysis):
                     Jump(
                         self.ail_manager.next_atom(),
                         Const(self.ail_manager.next_atom(), node.addr + node.original_size, self.project.arch.bits),
-                        ins_addr=node.addr,
+                        tags=Tags(ins_addr=node.addr),
                     )
                 )
             else:
@@ -1324,7 +1325,7 @@ class RegionIdentifier(Analysis):
                                 node.addr + node.original_size,
                                 self.project.arch.bits,
                             ),
-                            ins_addr=node.addr,
+                            tags=Tags(ins_addr=node.addr),
                         )
                     )
         elif isinstance(node, MultiNode) and node.nodes:

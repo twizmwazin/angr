@@ -13,6 +13,7 @@ from angr.ailment.expression import Const
 from angr.ailment.statement import Jump
 from angr.analyses.decompiler.utils import switch_jump_tables, update_jump_target_idx
 from angr.knowledge_plugins.cfg import IndirectJumpType
+from angr.rustylib.ailment import Tags
 
 from .optimization_pass import OptimizationPass, OptimizationPassStage
 
@@ -98,9 +99,14 @@ class SwitchDefaultCaseDuplicator(OptimizationPass):
                     switch_head_node = self._get_block(switch_head_addr)
                     goto_stmt = Jump(
                         self.manager.next_atom(),
-                        Const(self.manager.next_atom(), default_addr, self.project.arch.bits, ins_addr=default_addr),
+                        Const(
+                            self.manager.next_atom(),
+                            default_addr,
+                            self.project.arch.bits,
+                            tags=Tags(ins_addr=default_addr),
+                        ),
                         target_idx=default_node.idx,
-                        ins_addr=default_addr,
+                        tags=Tags(ins_addr=default_addr),
                     )
                     goto_node = Block(
                         default_addr,

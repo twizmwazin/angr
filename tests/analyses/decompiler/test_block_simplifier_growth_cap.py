@@ -11,6 +11,7 @@ from angr.ailment.expression import BinaryOp, BinaryOpKind, Const, Register
 from angr.ailment.manager import Manager
 from angr.ailment.statement import Assignment
 from angr.analyses.decompiler.block_simplifier import AILCodeLocation, BlockSimplifier
+from angr.rustylib.ailment import Tags
 
 LEAVES = 16
 
@@ -53,7 +54,7 @@ class TestBlockSimplifierReplacementGrowthCap(unittest.TestCase):
                 for i in range(0, len(level), 2)
             ]
         src = level[0]
-        stmt = Assignment(manager.next_atom(), Register(manager.next_atom(), 16, 64), src, ins_addr=0x1000)
+        stmt = Assignment(manager.next_atom(), Register(manager.next_atom(), 16, 64), src, tags=Tags(ins_addr=0x1000))
         block = Block(0x1000, 1, statements=[stmt])
         # every register in the chain is replaced by a wide expression, all into this one statement
         replacements = {
@@ -106,10 +107,10 @@ class TestAILStatementTextSize(unittest.TestCase):
     def test_size_grows_with_the_expression(self):
         manager = Manager()
         small = Assignment(
-            manager.next_atom(), Register(manager.next_atom(), 16, 64), _wide(manager, 2), ins_addr=0x1000
+            manager.next_atom(), Register(manager.next_atom(), 16, 64), _wide(manager, 2), tags=Tags(ins_addr=0x1000)
         )
         big = Assignment(
-            manager.next_atom(), Register(manager.next_atom(), 16, 64), _wide(manager, 128), ins_addr=0x1000
+            manager.next_atom(), Register(manager.next_atom(), 16, 64), _wide(manager, 128), tags=Tags(ins_addr=0x1000)
         )
         assert len(str(big)) > len(str(small)) * 5
 

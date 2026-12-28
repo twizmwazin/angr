@@ -13,6 +13,7 @@ from angr.ailment.block import Block
 from angr.ailment.expression import BinaryOp, BinaryOpKind, Const, Register
 from angr.ailment.statement import ConditionalJump, Jump
 from angr.analyses.decompiler.mixins.cfg_transformation_mixin import CFGTransformationMixin
+from angr.rustylib.ailment import Tags
 
 
 def _terminator_targets(block):
@@ -55,11 +56,13 @@ class TestRustCFGTransformation(unittest.TestCase):
                     cond,
                     Const(m.next_atom(), 0x200, 64),
                     Const(m.next_atom(), 0x300, 64),
-                    ins_addr=0x100,
+                    tags=Tags(ins_addr=0x100),
                 )
             ],
         )
-        doomed = Block(0x200, 1, statements=[Jump(m.next_atom(), Const(m.next_atom(), 0x400, 64), ins_addr=0x200)])
+        doomed = Block(
+            0x200, 1, statements=[Jump(m.next_atom(), Const(m.next_atom(), 0x400, 64), tags=Tags(ins_addr=0x200))]
+        )
         other = Block(0x300, 1, statements=[])
         successor = Block(0x400, 1, statements=[])
         graph = networkx.DiGraph()
@@ -112,8 +115,12 @@ class TestRustCFGTransformation(unittest.TestCase):
         """orphan -> entry -> body: an optimization pass's entry block with one block left without predecessors in
         front of it."""
         m = Manager()
-        orphan = Block(0x80, 1, statements=[Jump(m.next_atom(), Const(m.next_atom(), 0x100, 64), ins_addr=0x80)])
-        entry = Block(0x100, 1, statements=[Jump(m.next_atom(), Const(m.next_atom(), 0x200, 64), ins_addr=0x100)])
+        orphan = Block(
+            0x80, 1, statements=[Jump(m.next_atom(), Const(m.next_atom(), 0x100, 64), tags=Tags(ins_addr=0x80))]
+        )
+        entry = Block(
+            0x100, 1, statements=[Jump(m.next_atom(), Const(m.next_atom(), 0x200, 64), tags=Tags(ins_addr=0x100))]
+        )
         body = Block(0x200, 1, statements=[])
         graph = networkx.DiGraph()
         graph.add_edge(orphan, entry)

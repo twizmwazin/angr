@@ -38,6 +38,7 @@ from angr.analyses.decompiler.structured_codegen.c import (
 )
 from angr.calling_conventions import SimComboArg
 from angr.knowledge_plugins.functions.function import PrototypeSource
+from angr.rustylib.ailment import Tags
 from angr.sim_type import (
     SimCppClass,
     SimStruct,
@@ -416,7 +417,7 @@ class TestStoreWidth(unittest.TestCase):
 
     def _dst_bits(self, idx: int, value_type, value_bits: int, size: int) -> int:
         # the destination is what _access renders as *(T*)addr, so its type is the width written
-        data = Expr.Const(idx, 0, value_bits, type=value_type)
+        data = Expr.Const(idx, 0, value_bits, tags=Tags(type=value_type))
         stmt = Stmt.Store(idx, Expr.Const(idx, 0x400000, 64), data, size, "Iend_LE")
         assignment = self.codegen._handle(stmt, is_expr=False)
         assert isinstance(assignment, CAssignment)
@@ -562,7 +563,7 @@ class TestMultiRegisterReturn(unittest.TestCase):
         return rendered.c_repr().strip()
 
     def _const(self, value: int, bits: int) -> Expr.Const:
-        return Expr.Const(next(self._idx), value, bits, type=SimTypeNum(bits, signed=False))
+        return Expr.Const(next(self._idx), value, bits, tags=Tags(type=SimTypeNum(bits, signed=False)))
 
     def test_no_return_expression_is_a_bare_return(self):
         assert self._render() == "return;"

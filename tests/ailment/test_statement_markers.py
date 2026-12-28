@@ -11,7 +11,7 @@ import unittest
 
 import angr.ailment.expression as eu  # expression markers
 import angr.ailment.statement as su  # statement markers
-from angr.rustylib.ailment import Statement, StatementKind  # pylint:disable=import-error,no-name-in-module
+from angr.rustylib.ailment import Statement, StatementKind, Tags  # pylint:disable=import-error,no-name-in-module
 
 
 class TestStatementMarkers(unittest.TestCase):
@@ -29,7 +29,7 @@ class TestStatementMarkers(unittest.TestCase):
 
     def test_assignment(self):
         dst, src, _ = self._atoms()
-        a = su.Assignment(0, dst, src, ins_addr=0x100)
+        a = su.Assignment(0, dst, src, tags=Tags(ins_addr=0x100))
         assert a.kind == StatementKind.Assignment
         assert isinstance(a, su.Assignment)
         assert not isinstance(a, su.WeakAssignment)

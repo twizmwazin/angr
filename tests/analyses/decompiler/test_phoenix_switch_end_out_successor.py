@@ -18,6 +18,7 @@ from angr.analyses.decompiler.structurer_nodes import BreakNode, SwitchCaseNode
 from angr.analyses.decompiler.structuring.phoenix import PhoenixStructurer
 from angr.analyses.decompiler.utils import sequence_to_blocks
 from angr.knowledge_plugins.cfg import IndirectJump, IndirectJumpType
+from angr.rustylib.ailment import Tags
 
 
 class TestPhoenixSwitchEndOutSuccessor(unittest.TestCase):
@@ -36,7 +37,9 @@ class TestPhoenixSwitchEndOutSuccessor(unittest.TestCase):
 
         def call(addr, target):
             return SideEffectStatement(
-                manager.next_atom(), Call(manager.next_atom(), constant(target), args=[], bits=32), ins_addr=addr
+                manager.next_atom(),
+                Call(manager.next_atom(), constant(target), args=[], bits=32),
+                tags=Tags(ins_addr=addr),
             )
 
         def cond(reg):
@@ -51,14 +54,23 @@ class TestPhoenixSwitchEndOutSuccessor(unittest.TestCase):
                 statements=[
                     call(addr, target),
                     ConditionalJump(
-                        manager.next_atom(), cond(reg), constant(true_addr), constant(false_addr), ins_addr=addr
+                        manager.next_atom(),
+                        cond(reg),
+                        constant(true_addr),
+                        constant(false_addr),
+                        tags=Tags(ins_addr=addr),
                     ),
                 ],
             )
 
         def goto_block(addr, target, dst_addr):
             return Block(
-                addr, 4, statements=[call(addr, target), Jump(manager.next_atom(), constant(dst_addr), ins_addr=addr)]
+                addr,
+                4,
+                statements=[
+                    call(addr, target),
+                    Jump(manager.next_atom(), constant(dst_addr), tags=Tags(ins_addr=addr)),
+                ],
             )
 
         index = Register(manager.next_atom(), 8, 32)
@@ -70,7 +82,11 @@ class TestPhoenixSwitchEndOutSuccessor(unittest.TestCase):
             4,
             statements=[
                 ConditionalJump(
-                    manager.next_atom(), check_cond, constant(0x400010), constant(0x400070), ins_addr=0x400000
+                    manager.next_atom(),
+                    check_cond,
+                    constant(0x400010),
+                    constant(0x400070),
+                    tags=Tags(ins_addr=0x400000),
                 )
             ],
         )
@@ -79,7 +95,11 @@ class TestPhoenixSwitchEndOutSuccessor(unittest.TestCase):
         dispatch = Block(
             0x400010,
             4,
-            statements=[Jump(manager.next_atom(), Load(manager.next_atom(), address, 4, "Iend_LE"), ins_addr=0x400010)],
+            statements=[
+                Jump(
+                    manager.next_atom(), Load(manager.next_atom(), address, 4, "Iend_LE"), tags=Tags(ins_addr=0x400010)
+                )
+            ],
         )
         # case 0: four conditional exits to OUT, then falls to END
         case0 = [
@@ -91,7 +111,7 @@ class TestPhoenixSwitchEndOutSuccessor(unittest.TestCase):
         case1 = goto_block(0x400060, 0x500040, end_addr)
         default = goto_block(0x400070, 0x500050, end_addr)
         end = goto_block(end_addr, 0x500060, out_addr)
-        out = Block(out_addr, 4, statements=[Return(manager.next_atom(), [constant(0)], ins_addr=out_addr)])
+        out = Block(out_addr, 4, statements=[Return(manager.next_atom(), [constant(0)], tags=Tags(ins_addr=out_addr))])
 
         graph = networkx.DiGraph(
             [
@@ -168,11 +188,15 @@ class TestPhoenixSwitchEndOutSuccessor(unittest.TestCase):
 
         def call(addr, target):
             return SideEffectStatement(
-                manager.next_atom(), Call(manager.next_atom(), constant(target), args=[], bits=32), ins_addr=addr
+                manager.next_atom(),
+                Call(manager.next_atom(), constant(target), args=[], bits=32),
+                tags=Tags(ins_addr=addr),
             )
 
         def ret_block(addr, target):
-            return Block(addr, 4, statements=[call(addr, target), Return(manager.next_atom(), [], ins_addr=addr)])
+            return Block(
+                addr, 4, statements=[call(addr, target), Return(manager.next_atom(), [], tags=Tags(ins_addr=addr))]
+            )
 
         index = Register(manager.next_atom(), 8, 32)
         check_cond = BinaryOp(manager.next_atom(), BinaryOpKind.CmpLE, [index, constant(1)], False, bits=1)
@@ -181,7 +205,11 @@ class TestPhoenixSwitchEndOutSuccessor(unittest.TestCase):
             4,
             statements=[
                 ConditionalJump(
-                    manager.next_atom(), check_cond, constant(0x400010), constant(0x400040), ins_addr=0x400000
+                    manager.next_atom(),
+                    check_cond,
+                    constant(0x400010),
+                    constant(0x400040),
+                    tags=Tags(ins_addr=0x400000),
                 )
             ],
         )
@@ -190,7 +218,11 @@ class TestPhoenixSwitchEndOutSuccessor(unittest.TestCase):
         dispatch = Block(
             0x400010,
             4,
-            statements=[Jump(manager.next_atom(), Load(manager.next_atom(), address, 4, "Iend_LE"), ins_addr=0x400010)],
+            statements=[
+                Jump(
+                    manager.next_atom(), Load(manager.next_atom(), address, 4, "Iend_LE"), tags=Tags(ins_addr=0x400010)
+                )
+            ],
         )
         case0 = ret_block(0x400020, 0x500000)
         case1 = ret_block(0x400030, 0x500010)
@@ -202,13 +234,18 @@ class TestPhoenixSwitchEndOutSuccessor(unittest.TestCase):
             4,
             statements=[
                 call(0x400040, 0x500020),
-                ConditionalJump(manager.next_atom(), cond, constant(0x400050), constant(0x400060), ins_addr=0x400040),
+                ConditionalJump(
+                    manager.next_atom(), cond, constant(0x400050), constant(0x400060), tags=Tags(ins_addr=0x400040)
+                ),
             ],
         )
         default_then = Block(
             0x400050,
             4,
-            statements=[call(0x400050, 0x500030), Jump(manager.next_atom(), constant(0x400060), ins_addr=0x400050)],
+            statements=[
+                call(0x400050, 0x500030),
+                Jump(manager.next_atom(), constant(0x400060), tags=Tags(ins_addr=0x400050)),
+            ],
         )
         default_tail = ret_block(0x400060, 0x500040)
 

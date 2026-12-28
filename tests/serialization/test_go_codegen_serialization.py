@@ -40,6 +40,7 @@ from angr.go.sim_type import (
 )
 from angr.knowledge_plugins.structured_code import SpillingDecompilationDict
 from angr.protos import codegen_pb2  # pylint:disable=no-name-in-module  # pyright: ignore[reportAttributeAccessIssue]
+from angr.rustylib.ailment import Tags
 from angr.sim_type import SimType, SimTypeChar, SimTypeDouble, SimTypeInt, SimTypePointer, SimTypeRef
 from tests.common import bin_location, load_project_with_scoped_cfg
 
@@ -310,9 +311,9 @@ class TestGoNodesNoFixtureProduces(unittest.TestCase):
         assign = g.GoAssignment(var, div, codegen=cg)
         data = const(0x400800, SimTypePointer(SimTypeChar()).with_arch(proj.arch))
         data.string_data = "hello"
-        rax = Register(m.next_atom(), proj.arch.registers["rax"][0], 64, reg_name="rax")
+        rax = Register(m.next_atom(), proj.arch.registers["rax"][0], 64, tags=Tags(reg_name="rax"))
         rdtsc = DirtyExpression(m.next_atom(), "amd64g_dirtyhelper_RDTSC", [], bits=64)
-        label = Label(m.next_atom(), "LABEL_400300", ins_addr=0x400300, block_idx=None)
+        label = Label(m.next_atom(), "LABEL_400300", tags=Tags(ins_addr=0x400300))
         cfunc.statements = body(
             assign,
             copy.copy(assign),  # as ChannelRangeRecovery copies statements: same idx, two nodes

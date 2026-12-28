@@ -35,6 +35,7 @@ from angr.analyses.decompiler.structurer_nodes import (
     LoopNode,
     SequenceNode,
 )
+from angr.rustylib.ailment import Tags
 from tests.common import bin_location, load_project_with_scoped_cfg, print_decompilation_result
 
 test_location = os.path.join(bin_location, "tests")
@@ -197,10 +198,10 @@ class _Builder:
 
     def add(self, varid: int, delta: int):
         src = self.binop(BinaryOpKind.Add, self.var(varid), self.const(delta))
-        return Assignment(self.m.next_atom(), self.var(varid), src, ins_addr=0x1000 + self.m.next_atom())
+        return Assignment(self.m.next_atom(), self.var(varid), src, tags=Tags(ins_addr=0x1000 + self.m.next_atom()))
 
     def mse(self, stmts: list, expr: Expression) -> Expression:
-        return MultiStatementExpression(self.m.next_atom(), stmts, expr, ins_addr=0x2000)
+        return MultiStatementExpression(self.m.next_atom(), stmts, expr, tags=Tags(ins_addr=0x2000))
 
     def block(self, *stmts) -> Block:
         return Block(0x3000 + self.m.next_atom(), 1, statements=list(stmts))

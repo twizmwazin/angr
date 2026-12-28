@@ -14,6 +14,7 @@ from angr.ailment.expression import BinaryOp, BinaryOpKind, Const, Register
 from angr.ailment.statement import Assignment, ConditionalJump, Return
 from angr.analyses.decompiler.structuring import SAILRStructurer
 from angr.analyses.decompiler.utils import sequence_to_blocks
+from angr.rustylib.ailment import Tags
 
 
 class TestPhoenixShortCircuitSuccessor(unittest.TestCase):
@@ -34,15 +35,21 @@ class TestPhoenixShortCircuitSuccessor(unittest.TestCase):
 
     def _cond_block(self, addr, cond, true_addr, false_addr, *, before=()):
         jump = ConditionalJump(
-            self.manager.next_atom(), cond, self._const(true_addr, 64), self._const(false_addr, 64), ins_addr=addr
+            self.manager.next_atom(),
+            cond,
+            self._const(true_addr, 64),
+            self._const(false_addr, 64),
+            tags=Tags(ins_addr=addr),
         )
         return Block(addr, 4, statements=[*before, jump])
 
     def _assign(self, addr, reg, value):
-        return Assignment(self.manager.next_atom(), self._reg(reg), self._const(value), ins_addr=addr)
+        return Assignment(self.manager.next_atom(), self._reg(reg), self._const(value), tags=Tags(ins_addr=addr))
 
     def _ret(self, addr, value):
-        return Block(addr, 4, statements=[Return(self.manager.next_atom(), [self._const(value)], ins_addr=addr)])
+        return Block(
+            addr, 4, statements=[Return(self.manager.next_atom(), [self._const(value)], tags=Tags(ins_addr=addr))]
+        )
 
     def _structure(self, graph, head, structurer_cls=SAILRStructurer):
         ri = self.project.analyses.RegionIdentifier(

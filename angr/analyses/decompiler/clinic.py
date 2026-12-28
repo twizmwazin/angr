@@ -83,6 +83,7 @@ from angr.knowledge_plugins.variables.variable_manager import VariableManagerInt
 from angr.procedures.stubs.UnresolvableCallTarget import UnresolvableCallTarget
 from angr.procedures.stubs.UnresolvableJumpTarget import UnresolvableJumpTarget
 from angr.protos import clinic_pb2
+from angr.rustylib.ailment import Tags
 from angr.serializable import Serializable
 from angr.sim_type import (
     SimCppClass,
@@ -1052,11 +1053,15 @@ class Clinic(Analysis, Serializable):
                             self._ail_manager.next_atom(),
                             reg_offset,
                             reg_arg.bits,
-                            ins_addr=caller_block.addr
-                            + (caller_block.original_size if caller_block.original_size is not None else 0),
+                            tags=Tags(
+                                ins_addr=caller_block.addr
+                                + (caller_block.original_size if caller_block.original_size is not None else 0)
+                            ),
                         ),
-                        ins_addr=caller_block.addr
-                        + (caller_block.original_size if caller_block.original_size is not None else 0),
+                        tags=Tags(
+                            ins_addr=caller_block.addr
+                            + (caller_block.original_size if caller_block.original_size is not None else 0)
+                        ),
                     )
                     caller_block.statements.append(stmt)
                 else:
@@ -1838,8 +1843,7 @@ class Clinic(Analysis, Serializable):
                                     self._ail_manager.next_atom(),
                                     reg_offset,
                                     reg_size * 8,
-                                    ins_addr=callsite_ins_addr,
-                                    reg_name=cc.cc.RETURN_VAL.reg_name,
+                                    tags=Tags(ins_addr=callsite_ins_addr, reg_name=cc.cc.RETURN_VAL.reg_name),
                                 )
                                 last_stmt = ailment.Stmt.SideEffectStatement(
                                     self._ail_manager.next_atom(),
@@ -2158,13 +2162,16 @@ class Clinic(Analysis, Serializable):
                 self._ail_manager.next_atom(),
                 dflag_offset,
                 dflag_size * self.project.arch.byte_width,
-                ins_addr=block.addr,
+                tags=Tags(ins_addr=block.addr),
             )
             forward = ailment.Expr.Const(
-                self._ail_manager.next_atom(), 1, dflag_size * self.project.arch.byte_width, ins_addr=block.addr
+                self._ail_manager.next_atom(),
+                1,
+                dflag_size * self.project.arch.byte_width,
+                tags=Tags(ins_addr=block.addr),
             )
             dflag_assignment = ailment.Stmt.Assignment(
-                self._ail_manager.next_atom(), dflag, forward, ins_addr=block.addr
+                self._ail_manager.next_atom(), dflag, forward, tags=Tags(ins_addr=block.addr)
             )
             converted.statements.insert(0, dflag_assignment)
         elif (
@@ -2187,13 +2194,16 @@ class Clinic(Analysis, Serializable):
                 self._ail_manager.next_atom(),
                 itstate_offset,
                 itstate_size * self.project.arch.byte_width,
-                ins_addr=block.addr,
+                tags=Tags(ins_addr=block.addr),
             )
             cleared = ailment.Expr.Const(
-                self._ail_manager.next_atom(), 0, itstate_size * self.project.arch.byte_width, ins_addr=block.addr
+                self._ail_manager.next_atom(),
+                0,
+                itstate_size * self.project.arch.byte_width,
+                tags=Tags(ins_addr=block.addr),
             )
             itstate_assignment = ailment.Stmt.Assignment(
-                self._ail_manager.next_atom(), itstate, cleared, ins_addr=block.addr
+                self._ail_manager.next_atom(), itstate, cleared, tags=Tags(ins_addr=block.addr)
             )
             converted.statements.insert(0, itstate_assignment)
 
@@ -2516,8 +2526,12 @@ class Clinic(Analysis, Serializable):
                         self._ail_manager.next_atom(),
                         ret_reg_offset,
                         self.project.arch.bits,
-                        reg_name=self.project.arch.translate_register_name(ret_reg_offset, size=self.project.arch.bits),
-                        tags=tags,
+                        tags=Tags(tags)
+                        | Tags(
+                            reg_name=self.project.arch.translate_register_name(
+                                ret_reg_offset, size=self.project.arch.bits
+                            )
+                        ),
                     )
                 else:
                     ret_expr = None
@@ -3270,8 +3284,7 @@ class Clinic(Analysis, Serializable):
                     arg.bits,
                     ailment.Expr.VirtualVariableCategory.PARAMETER,
                     oident=(ailment.Expr.VirtualVariableCategory.REGISTER, arg.reg),
-                    ins_addr=self.function.addr,
-                    vex_block_addr=self.function.addr,
+                    tags=Tags(ins_addr=self.function.addr, vex_block_addr=self.function.addr),
                 )
                 self.vvar_id_start += 1
                 arg_vvars[arg_vvar.varid] = arg_vvar, arg
@@ -3282,8 +3295,7 @@ class Clinic(Analysis, Serializable):
                     arg.bits,
                     ailment.Expr.VirtualVariableCategory.PARAMETER,
                     oident=(ailment.Expr.VirtualVariableCategory.STACK, arg.offset),
-                    ins_addr=self.function.addr,
-                    vex_block_addr=self.function.addr,
+                    tags=Tags(ins_addr=self.function.addr, vex_block_addr=self.function.addr),
                 )
                 self.vvar_id_start += 1
                 arg_vvars[arg_vvar.varid] = arg_vvar, arg
@@ -3298,8 +3310,7 @@ class Clinic(Analysis, Serializable):
                         self.project.arch.bits,
                         ailment.Expr.VirtualVariableCategory.REGISTER,
                         oident=reg_offset,
-                        ins_addr=self.function.addr,
-                        vex_block_addr=self.function.addr,
+                        tags=Tags(ins_addr=self.function.addr, vex_block_addr=self.function.addr),
                     )
                     reg_vvars.append(reg_vvar)
                     self.vvar_id_start += 1
@@ -3309,8 +3320,7 @@ class Clinic(Analysis, Serializable):
                     arg.bits,
                     ailment.Expr.VirtualVariableCategory.PARAMETER,
                     oident=(ailment.Expr.VirtualVariableCategory.COMBO_REGISTER, arg.reg_offsets),
-                    ins_addr=self.function.addr,
-                    vex_block_addr=self.function.addr,
+                    tags=Tags(ins_addr=self.function.addr, vex_block_addr=self.function.addr),
                     reg_vvars=reg_vvars,
                 )
                 self.vvar_id_start += 1
@@ -3621,8 +3631,10 @@ class Clinic(Analysis, Serializable):
                 self._ail_manager.next_atom(),
                 fp_reg_offset,
                 ret_bits,
-                reg_name=self.project.arch.translate_register_name(fp_reg_offset, size=ret_bytes),
-                ins_addr=last_stmt.tags.get("ins_addr"),
+                tags=Tags(
+                    reg_name=self.project.arch.translate_register_name(fp_reg_offset, size=ret_bytes),
+                    ins_addr=last_stmt.tags.get("ins_addr"),
+                ),
             )
             block.statements[-1] = ailment.Stmt.SideEffectStatement(
                 last_stmt.idx, last_stmt.expr, ret_expr=None, fp_ret_expr=fp_ret_expr, tags=last_stmt.tags
@@ -5148,7 +5160,7 @@ class Clinic(Analysis, Serializable):
                             self._ail_manager.next_atom(),
                             self.project.arch.registers["rax"][0],
                             64,
-                            ins_addr=last_stmt.tags["ins_addr"],
+                            tags=Tags(ins_addr=last_stmt.tags["ins_addr"]),
                         )
                         old_cc = self.variable_map.calling_convention(old_call)
                         old_proto = self.variable_map.prototype(old_call)
@@ -6102,7 +6114,7 @@ class Clinic(Analysis, Serializable):
                     self._ail_manager.next_atom(),
                     ailment.Expr.Const(self._ail_manager.next_atom(), intended_head_1.addr, self.project.arch.bits),
                     target_idx=intended_head_1.idx,
-                    ins_addr=o.addr,
+                    tags=Tags(ins_addr=o.addr),
                 )
                 new_head = ailment.Block(o.addr, 1, statements=[jump_stmt], idx=o.idx)
             else:
@@ -6211,7 +6223,7 @@ class Clinic(Analysis, Serializable):
                                             last_stmt.idx,
                                             last_stmt.true_target,
                                             target_idx=last_stmt.true_target.idx,
-                                            ins_addr=last_stmt.tags["ins_addr"],
+                                            tags=Tags(ins_addr=last_stmt.tags["ins_addr"]),
                                         )
                                         pred.statements[-1] = last_stmt
                                 first_cond_jump = first_conditional_jump(pred)
@@ -6282,7 +6294,7 @@ class Clinic(Analysis, Serializable):
 
     def _insert_block_label(self, node: ailment.Block) -> None:
         lbl = ailment.Stmt.Label(
-            self._ail_manager.next_atom(), f"LABEL_{node.addr:x}", ins_addr=node.addr, block_idx=node.idx
+            self._ail_manager.next_atom(), f"LABEL_{node.addr:x}", tags=Tags(ins_addr=node.addr, block_idx=node.idx)
         )
         node.statements.insert(0, lbl)
 

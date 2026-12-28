@@ -18,6 +18,7 @@ from angr.analyses.decompiler.structurer_nodes import SwitchCaseNode
 from angr.analyses.decompiler.structuring.phoenix import PhoenixStructurer
 from angr.analyses.decompiler.utils import sequence_to_blocks
 from angr.knowledge_plugins.cfg import IndirectJump, IndirectJumpType
+from angr.rustylib.ailment import Tags
 
 
 class TestPhoenixSharedSwitchDefault(unittest.TestCase):
@@ -34,11 +35,13 @@ class TestPhoenixSharedSwitchDefault(unittest.TestCase):
 
         def call(addr, target):
             return SideEffectStatement(
-                manager.next_atom(), Call(manager.next_atom(), constant(target), args=[], bits=32), ins_addr=addr
+                manager.next_atom(),
+                Call(manager.next_atom(), constant(target), args=[], bits=32),
+                tags=Tags(ins_addr=addr),
             )
 
         def ret(addr, value):
-            return Block(addr, 4, statements=[Return(manager.next_atom(), [constant(value)], ins_addr=addr)])
+            return Block(addr, 4, statements=[Return(manager.next_atom(), [constant(value)], tags=Tags(ins_addr=addr))])
 
         index = Register(manager.next_atom(), 8, 32)
 
@@ -49,7 +52,11 @@ class TestPhoenixSharedSwitchDefault(unittest.TestCase):
                 4,
                 statements=[
                     ConditionalJump(
-                        manager.next_atom(), cond, constant(dispatch_addr), constant(default_addr), ins_addr=addr
+                        manager.next_atom(),
+                        cond,
+                        constant(dispatch_addr),
+                        constant(default_addr),
+                        tags=Tags(ins_addr=addr),
                     )
                 ],
             )
@@ -60,7 +67,11 @@ class TestPhoenixSharedSwitchDefault(unittest.TestCase):
             return Block(
                 addr,
                 4,
-                statements=[Jump(manager.next_atom(), Load(manager.next_atom(), address, 4, "Iend_LE"), ins_addr=addr)],
+                statements=[
+                    Jump(
+                        manager.next_atom(), Load(manager.next_atom(), address, 4, "Iend_LE"), tags=Tags(ins_addr=addr)
+                    )
+                ],
             )
 
         head_cond = BinaryOp(
@@ -71,7 +82,7 @@ class TestPhoenixSharedSwitchDefault(unittest.TestCase):
             4,
             statements=[
                 ConditionalJump(
-                    manager.next_atom(), head_cond, constant(0x400010), constant(0x400050), ins_addr=0x400000
+                    manager.next_atom(), head_cond, constant(0x400010), constant(0x400050), tags=Tags(ins_addr=0x400000)
                 )
             ],
         )
@@ -84,7 +95,12 @@ class TestPhoenixSharedSwitchDefault(unittest.TestCase):
         merge = ret(0x400090, 30)
         second_cases = [
             Block(
-                addr, 4, statements=[call(addr, target), Jump(manager.next_atom(), constant(merge.addr), ins_addr=addr)]
+                addr,
+                4,
+                statements=[
+                    call(addr, target),
+                    Jump(manager.next_atom(), constant(merge.addr), tags=Tags(ins_addr=addr)),
+                ],
             )
             for addr, target in ((0x400070, 0x500000), (0x400080, 0x500010))
         ]

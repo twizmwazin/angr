@@ -36,6 +36,7 @@ from angr.analyses.decompiler.optimization_passes import (
 from angr.analyses.decompiler.optimization_passes.expr_op_swapper import OpDescriptor, OuterWalker
 from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
 from angr.analyses.decompiler.structurer_nodes import ConditionNode, SequenceNode
+from angr.rustylib.ailment import Tags
 from tests.common import bin_location
 
 log = logging.getLogger(__name__)
@@ -88,7 +89,7 @@ class TestFlipBooleanCmp(unittest.TestCase):
                     BinaryOp(2, BinaryOpKind.CmpLE, [r(0), c(0x1000)], False),
                     c(0x400023),
                     c(0x400037),
-                    ins_addr=0x400001,
+                    tags=Tags(ins_addr=0x400001),
                 ),
             ],
         )
@@ -161,7 +162,7 @@ class TestFlipBooleanCmp(unittest.TestCase):
                     BinaryOp(2, BinaryOpKind.CmpLE, [r(0), c(0x1000)], False),
                     c(0x400023),
                     c(0x400037),
-                    ins_addr=0x400001,
+                    tags=Tags(ins_addr=0x400001),
                 ),
             ],
         )
@@ -227,7 +228,7 @@ class TestDetermineLoadSizes(unittest.TestCase):
         load = Load(1, Const(2, self.STRING_ADDR, 64), UNDETERMINED_SIZE, "Iend_LE")
         graph = networkx.DiGraph()
         graph.add_node(
-            Block(self.STRING_ADDR, 1, statements=[WeakAssignment(0, vvar, load, ins_addr=self.STRING_ADDR)])
+            Block(self.STRING_ADDR, 1, statements=[WeakAssignment(0, vvar, load, tags=Tags(ins_addr=self.STRING_ADDR))])
         )
 
         stmt = self._run(func, graph).statements[0]
@@ -243,7 +244,11 @@ class TestDetermineLoadSizes(unittest.TestCase):
         addition = BinaryOp(3, BinaryOpKind.Add, [vvar, load], False)
         graph = networkx.DiGraph()
         graph.add_node(
-            Block(self.STRING_ADDR, 1, statements=[WeakAssignment(0, vvar, addition, ins_addr=self.STRING_ADDR)])
+            Block(
+                self.STRING_ADDR,
+                1,
+                statements=[WeakAssignment(0, vvar, addition, tags=Tags(ins_addr=self.STRING_ADDR))],
+            )
         )
 
         stmt = self._run(func, graph).statements[0]
@@ -258,7 +263,7 @@ class TestDetermineLoadSizes(unittest.TestCase):
         load = Load(1, Const(2, 0x800000, 64), UNDETERMINED_SIZE, "Iend_LE")
         graph = networkx.DiGraph()
         graph.add_node(
-            Block(self.STRING_ADDR, 1, statements=[WeakAssignment(0, vvar, load, ins_addr=self.STRING_ADDR)])
+            Block(self.STRING_ADDR, 1, statements=[WeakAssignment(0, vvar, load, tags=Tags(ins_addr=self.STRING_ADDR))])
         )
 
         stmt = self._run(func, graph).statements[0]
@@ -306,13 +311,15 @@ class TestConditionalJumpWithNonConstTarget(unittest.TestCase):
             self.HEAD,
             12,
             statements=[
-                ConditionalJump(7, cond, ITE(6, cond, table_entry, fallthrough), c(self.TAIL), ins_addr=self.HEAD + 0xC)
+                ConditionalJump(
+                    7, cond, ITE(6, cond, table_entry, fallthrough), c(self.TAIL), tags=Tags(ins_addr=self.HEAD + 0xC)
+                )
             ],
         )
         then_block = Block(
             self.THEN,
             8,
-            statements=[Assignment(8, r(0), c(1)), Jump(9, c(self.TAIL), ins_addr=self.THEN + 4)],
+            statements=[Assignment(8, r(0), c(1)), Jump(9, c(self.TAIL), tags=Tags(ins_addr=self.THEN + 4))],
         )
         tail = Block(self.TAIL, 4, statements=[Return(10, [])])
         graph = networkx.DiGraph()
@@ -434,7 +441,12 @@ class TestExprOpSwapper(unittest.TestCase):
     @staticmethod
     def _swap(desc_signed: bool, cond_signed: bool) -> BinaryOp:
         cond = BinaryOp(
-            1, BinaryOpKind.CmpGT, [Register(2, 0, 32), Const(3, 5, 32)], cond_signed, bits=1, ins_addr=0x400010
+            1,
+            BinaryOpKind.CmpGT,
+            [Register(2, 0, 32), Const(3, 5, 32)],
+            cond_signed,
+            bits=1,
+            tags=Tags(ins_addr=0x400010),
         )
         node = ConditionNode(0x400000, None, cond, None)
         desc = {OpDescriptor(0x400000, 0, 0x400010, BinaryOpKind.CmpGT, desc_signed): BinaryOpKind.CmpLT}

@@ -22,6 +22,7 @@ from angr.analyses.decompiler.utils import (
     to_ail_supergraph,
 )
 from angr.knowledge_plugins.key_definitions.atoms import MemoryLocation
+from angr.rustylib.ailment import Tags
 from angr.utils.graph import dominates, immediate_dominators
 
 from .ail_merge_graph import AILBlockSplit, AILMergeGraph
@@ -431,7 +432,7 @@ class DuplicationReverter(StructuringOptimizationPass):
                         self.manager.next_atom(),
                         Const(self.manager.next_atom(), successor.addr, self.project.arch.bits),
                         target_idx=successor.idx,
-                        ins_addr=new_node.addr + 1,
+                        tags=Tags(ins_addr=new_node.addr + 1),
                     )
                     new_node.statements.append(new_last_stmt)
 
@@ -810,7 +811,9 @@ class DuplicationReverter(StructuringOptimizationPass):
                 nop_blk = Block(
                     self.new_block_addr(),
                     0,
-                    statements=[Jump(0, Const(0, 0, self.project.arch.bits), 0, ins_addr=self.new_block_addr())],
+                    statements=[
+                        Jump(0, Const(0, 0, self.project.arch.bits), 0, tags=Tags(ins_addr=self.new_block_addr()))
+                    ],
                 )
                 # point src -> nop -> dst
                 graph.add_edge(src, nop_blk)

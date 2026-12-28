@@ -50,6 +50,7 @@ from angr.analyses.decompiler.utils import copy_graph
 from angr.analyses.outliner import Outliner
 from angr.analyses.s_reaching_definitions import SReachingDefinitionsAnalysis
 from angr.knowledge_plugins.functions import Function
+from angr.rustylib.ailment import Tags
 from angr.sim_type import SimTypeFloat, SimTypeInt
 from angr.utils.ssa import is_phi_assignment
 
@@ -1627,7 +1628,7 @@ class KnownPatternFinder(Analysis):
                 narrowing[0] if narrowing is not None else match.matched_expr.bits,
                 VirtualVariableCategory.TMP,
                 oident=vvar_id,  # TMP-category vvars must carry a tmp idx
-                ins_addr=ins_addr,
+                tags=Tags(ins_addr=ins_addr),
             )
             region_expr = match.matched_expr.copy()
             for old_varid, new_vvar in subst:
@@ -1635,12 +1636,12 @@ class KnownPatternFinder(Analysis):
             (region_expr,) = self._apply_exprs(self._apply_bases([region_expr], rebases, match.base_aliases), lifts)
             if narrowing is not None:
                 region_expr = Convert(
-                    self._next_idx(), region_expr.bits, narrowing[0], False, region_expr, ins_addr=ins_addr
+                    self._next_idx(), region_expr.bits, narrowing[0], False, region_expr, tags=Tags(ins_addr=ins_addr)
                 )
-                lifted = Assignment(self._next_idx(), result_vvar, region_expr, ins_addr=ins_addr)
+                lifted = Assignment(self._next_idx(), result_vvar, region_expr, tags=Tags(ins_addr=ins_addr))
                 replaced, new_anchor = self._place_narrow_result(anchor, match, narrowing[1], result_vvar.copy())
             else:
-                lifted = Assignment(self._next_idx(), result_vvar, region_expr, ins_addr=ins_addr)
+                lifted = Assignment(self._next_idx(), result_vvar, region_expr, tags=Tags(ins_addr=ins_addr))
                 replaced, new_anchor = anchor.replace(match.matched_expr, result_vvar.copy())
             if not replaced:
                 raise UnsupportedOutlineError("failed to replace the matched expression in the anchor statement")
@@ -1692,9 +1693,9 @@ class KnownPatternFinder(Analysis):
                 src.bits,
                 VirtualVariableCategory.TMP,
                 oident=vvar_id,  # TMP-category vvars must carry a tmp idx
-                ins_addr=ins_addr,
+                tags=Tags(ins_addr=ins_addr),
             )
-            stmts.append(Assignment(self._next_idx(), new_dst, src, ins_addr=ins_addr))
+            stmts.append(Assignment(self._next_idx(), new_dst, src, tags=Tags(ins_addr=ins_addr)))
             subst.append((varid, new_dst))
         return stmts, subst
 
@@ -1866,16 +1867,16 @@ class KnownPatternFinder(Analysis):
                 root.bits,
                 VirtualVariableCategory.TMP,
                 oident=vvar_id,  # TMP-category vvars must carry a tmp idx
-                ins_addr=ins_addr,
+                tags=Tags(ins_addr=ins_addr),
             )
             src = BinaryOp(
                 self._next_idx(),
                 BinaryOpKind.Add,
                 [root.copy(), Const(self._next_idx(), off.value, off.bits)],
                 False,
-                ins_addr=ins_addr,
+                tags=Tags(ins_addr=ins_addr),
             )
-            pre.append(Assignment(self._next_idx(), tmp, src, ins_addr=ins_addr))
+            pre.append(Assignment(self._next_idx(), tmp, src, tags=Tags(ins_addr=ins_addr)))
             rewrites.append((root.varid, off.value, tmp))
             new_caps[param.capture] = tmp
         return pre, rewrites, new_caps
@@ -1953,9 +1954,9 @@ class KnownPatternFinder(Analysis):
                 captured.bits,
                 VirtualVariableCategory.TMP,
                 oident=vvar_id,  # TMP-category vvars must carry a tmp idx
-                ins_addr=ins_addr,
+                tags=Tags(ins_addr=ins_addr),
             )
-            pre.append(Assignment(self._next_idx(), tmp, captured.copy(), ins_addr=ins_addr))
+            pre.append(Assignment(self._next_idx(), tmp, captured.copy(), tags=Tags(ins_addr=ins_addr)))
             subs.append((captured, tmp))
             new_caps[param.capture] = tmp
         return pre, subs, new_caps
@@ -2230,9 +2231,9 @@ class KnownPatternFinder(Analysis):
             match.pattern.call_name,
             args=args,
             bits=narrowing[0] if narrowing is not None else match.matched_expr.bits,
-            ins_addr=anchor.tags.get("ins_addr"),
-            known_pattern=match.pattern.name,
-            is_prototype_guessed=False,
+            tags=Tags(
+                ins_addr=anchor.tags.get("ins_addr"), known_pattern=match.pattern.name, is_prototype_guessed=False
+            ),
         )
         if narrowing is not None:
             replaced, new_anchor = self._place_narrow_result(anchor, match, narrowing[1], call)
@@ -2412,11 +2413,11 @@ class KnownPatternFinder(Analysis):
             match.pattern.call_name,
             args=args,
             bits=self.project.arch.bits,
-            ins_addr=ins_addr,
-            known_pattern=match.pattern.name,
-            is_prototype_guessed=False,
+            tags=Tags(ins_addr=ins_addr, known_pattern=match.pattern.name, is_prototype_guessed=False),
         )
-        call_stmt = SideEffectStatement(self._next_idx(), call, ret_expr=None, fp_ret_expr=None, ins_addr=ins_addr)
+        call_stmt = SideEffectStatement(
+            self._next_idx(), call, ret_expr=None, fp_ret_expr=None, tags=Tags(ins_addr=ins_addr)
+        )
 
         stmts = [s for i, s in enumerate(entry_block.statements) if i not in entry_consumed]
         # the guard was the terminator; a leftover Jump would contradict the
@@ -2561,11 +2562,11 @@ class KnownPatternFinder(Analysis):
             match.pattern.call_name,
             args=args,
             bits=self.project.arch.bits,
-            ins_addr=ins_addr,
-            known_pattern=match.pattern.name,
-            is_prototype_guessed=False,
+            tags=Tags(ins_addr=ins_addr, known_pattern=match.pattern.name, is_prototype_guessed=False),
         )
-        call_stmt = SideEffectStatement(self._next_idx(), call, ret_expr=None, fp_ret_expr=None, ins_addr=ins_addr)
+        call_stmt = SideEffectStatement(
+            self._next_idx(), call, ret_expr=None, fp_ret_expr=None, tags=Tags(ins_addr=ins_addr)
+        )
         return dropped, after[0], [*base_stmts, call_stmt]
 
     @staticmethod
@@ -2877,9 +2878,11 @@ class KnownPatternFinder(Analysis):
             pattern.call_name,
             args=args,
             bits=call_bits,
-            ins_addr=ins_addr if ins_addr is not None else old_call.tags.get("ins_addr"),
-            known_pattern=pattern.name,
-            is_prototype_guessed=False,
+            tags=Tags(
+                ins_addr=ins_addr if ins_addr is not None else old_call.tags.get("ins_addr"),
+                known_pattern=pattern.name,
+                is_prototype_guessed=False,
+            ),
         )
         new_stmt: Statement
         if void_call:
