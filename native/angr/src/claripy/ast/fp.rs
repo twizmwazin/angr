@@ -75,6 +75,15 @@ impl From<FPRM> for PyRM {
     }
 }
 
+impl<'c> IntoRoundingMode<'c> for PyRM {
+    fn into_rounding_mode<F: AstFactory<'c>>(
+        self,
+        factory: &'c F,
+    ) -> Result<AstRef<'c>, ClarirsError> {
+        factory.fprmv(self.into())
+    }
+}
+
 impl From<&FPRM> for PyRM {
     fn from(rm: &FPRM) -> PyRM {
         match rm {

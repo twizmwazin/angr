@@ -626,6 +626,9 @@ impl PySolver {
                         .extract::<CoerceString>()
                         .map(|v| v.0)
                         .map_err(|_| cannot_coerce(&value, "string"))?,
+                    AstType::RoundingMode => {
+                        return Err(cannot_coerce(&value, "rounding mode"));
+                    }
                 };
                 Ok(solver.has_true(&solver.context().eq_(&expr, &value)?)?)
             },

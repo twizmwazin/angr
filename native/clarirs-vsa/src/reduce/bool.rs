@@ -93,12 +93,12 @@ pub(crate) fn reduce_bool(
         AstOp::Eq(a, _) => match a.ast_type() {
             AstType::Bool => child(children, 0)?.eq_(child(children, 1)?),
             AstType::BitVec(_) => child_si(children, 0)?.eq_(&child_si(children, 1)?),
-            AstType::Float(_) | AstType::String => from_opaque(ast)?,
+            AstType::Float(_) | AstType::String | AstType::RoundingMode => from_opaque(ast)?,
         },
         AstOp::Neq(a, _) => match a.ast_type() {
             AstType::Bool => !child(children, 0)?.eq_(child(children, 1)?),
             AstType::BitVec(_) => child_si(children, 0)?.ne_(&child_si(children, 1)?),
-            AstType::Float(_) | AstType::String => from_opaque(ast)?,
+            AstType::Float(_) | AstType::String | AstType::RoundingMode => from_opaque(ast)?,
         },
         AstOp::ULT(..) => child_si(children, 0)?.ult(&child_si(children, 1)?),
         AstOp::ULE(..) => child_si(children, 0)?.ule(&child_si(children, 1)?),

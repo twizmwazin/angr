@@ -584,6 +584,22 @@ mod tests {
     }
 
     #[test]
+    fn test_solver_symbolic_rounding_mode() -> Result<(), ClarirsError> {
+        let ctx = Context::new();
+        let mut solver = Z3Solver::new(&ctx);
+        let rm = ctx.fprms("rm")?;
+        let fpv = |v: f64| ctx.fpv(Float::from(v));
+
+        // Only rounding toward zero or negative infinity takes 2.5 to 2 and -2.5 to -2.
+        let round = |v: f64| ctx.fp_round_to_integral(fpv(v)?, &rm);
+        solver.add(&ctx.fp_eq(round(2.7)?, fpv(2.0)?)?)?;
+        solver.add(&ctx.fp_eq(round(-2.7)?, fpv(-2.0)?)?)?;
+        assert!(solver.satisfiable()?);
+        assert_eq!(solver.eval(&rm)?, ctx.fprmv(FPRM::TowardZero)?);
+        Ok(())
+    }
+
+    #[test]
     fn test_solver_simple() -> Result<(), ClarirsError> {
         let ctx = Context::new();
 

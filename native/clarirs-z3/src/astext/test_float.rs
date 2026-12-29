@@ -1210,3 +1210,55 @@ mod rounding_folds {
         }
     }
 }
+
+// ---------------------------------------------------------------
+// Rounding modes as ASTs
+// ---------------------------------------------------------------
+mod rounding_mode {
+    use super::*;
+
+    #[test]
+    fn concrete_round_trips() {
+        let ctx = Context::new();
+        for rm in [
+            FPRM::NearestTiesToEven,
+            FPRM::NearestTiesToAway,
+            FPRM::TowardPositive,
+            FPRM::TowardNegative,
+            FPRM::TowardZero,
+        ] {
+            let ast = ctx.fprmv(rm).unwrap();
+            assert_eq!(round_trip(&ctx, &ast).unwrap(), ast);
+        }
+    }
+
+    #[test]
+    fn symbolic_round_trips() {
+        let ctx = Context::new();
+        let rm = ctx.fprms("rm").unwrap();
+        let z3_ast = rm.to_z3().unwrap();
+        assert_eq!(z3_ast.decl_kind(), DeclKind::Uninterpreted);
+        assert_eq!(z3_ast.symbol_name().as_deref(), Some("rm"));
+        assert_eq!(round_trip(&ctx, &rm).unwrap(), rm);
+
+        let x = ctx.fps("x", FSort::f64()).unwrap();
+        let selected = ctx
+            .ite(
+                ctx.bools("c").unwrap(),
+                ctx.fprmv(FPRM::TowardZero).unwrap(),
+                &rm,
+            )
+            .unwrap();
+        for ast in [
+            ctx.fp_add(&x, &x, &rm).unwrap(),
+            ctx.fp_fma(&x, &x, &x, &selected).unwrap(),
+            ctx.fp_sqrt(&x, &selected).unwrap(),
+            ctx.fp_to_fp(&x, FSort::f32(), &rm).unwrap(),
+            ctx.fp_to_sbv(&x, 32, &selected).unwrap(),
+            ctx.bv_to_fp_unsigned(ctx.bvs("b", 32).unwrap(), FSort::f64(), &rm)
+                .unwrap(),
+        ] {
+            assert_eq!(round_trip(&ctx, &ast).unwrap(), ast);
+        }
+    }
+}

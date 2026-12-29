@@ -14,6 +14,8 @@ pub enum AstType {
     BitVec(u32),
     Float(FSort),
     String,
+    /// A floating-point rounding mode (SMT-LIB `RoundingMode`).
+    RoundingMode,
 }
 
 impl AstType {
@@ -31,6 +33,10 @@ impl AstType {
 
     pub fn is_string(&self) -> bool {
         matches!(self, AstType::String)
+    }
+
+    pub fn is_rounding_mode(&self) -> bool {
+        matches!(self, AstType::RoundingMode)
     }
 }
 
@@ -100,8 +106,9 @@ pub enum AstOp<'c> {
     Concat(Vec<AstRef<'c>>),
     ByteReverse(AstRef<'c>),
     FpToIEEEBV(AstRef<'c>),
-    FpToUBV(AstRef<'c>, u32, FPRM),
-    FpToSBV(AstRef<'c>, u32, FPRM),
+    /// Float to unsigned/signed bitvector: `(value, rounding mode, width)`.
+    FpToUBV(AstRef<'c>, AstRef<'c>, u32),
+    FpToSBV(AstRef<'c>, AstRef<'c>, u32),
     StrLen(AstRef<'c>),
     StrIndexOf(AstRef<'c>, AstRef<'c>, AstRef<'c>),
     StrToBV(AstRef<'c>),
@@ -116,28 +123,30 @@ pub enum AstOp<'c> {
     FPV(Float),
     FpNeg(AstRef<'c>),
     FpAbs(AstRef<'c>),
-    FpAdd(AstRef<'c>, AstRef<'c>, FPRM),
-    FpSub(AstRef<'c>, AstRef<'c>, FPRM),
-    FpMul(AstRef<'c>, AstRef<'c>, FPRM),
-    FpDiv(AstRef<'c>, AstRef<'c>, FPRM),
-    FpSqrt(AstRef<'c>, FPRM),
+    // Rounding operations take their rounding mode as their last child, an
+    // AST of type [`AstType::RoundingMode`].
+    FpAdd(AstRef<'c>, AstRef<'c>, AstRef<'c>),
+    FpSub(AstRef<'c>, AstRef<'c>, AstRef<'c>),
+    FpMul(AstRef<'c>, AstRef<'c>, AstRef<'c>),
+    FpDiv(AstRef<'c>, AstRef<'c>, AstRef<'c>),
+    FpSqrt(AstRef<'c>, AstRef<'c>),
     /// SMT-LIB `fp.min` / `fp.max`: a NaN operand yields the other.
     FpMin(AstRef<'c>, AstRef<'c>),
     FpMax(AstRef<'c>, AstRef<'c>),
     /// Fused multiply-add `a * b + c`, rounded once (SMT-LIB `fp.fma`).
-    FpFma(AstRef<'c>, AstRef<'c>, AstRef<'c>, FPRM),
+    FpFma(AstRef<'c>, AstRef<'c>, AstRef<'c>, AstRef<'c>),
     /// Round to an integral value in the same sort (SMT-LIB `fp.roundToIntegral`).
-    FpRoundToIntegral(AstRef<'c>, FPRM),
+    FpRoundToIntegral(AstRef<'c>, AstRef<'c>),
     /// Transform a float to another float of a different size, preserving the value.
-    FpToFp(AstRef<'c>, FSort, FPRM),
+    FpToFp(AstRef<'c>, AstRef<'c>, FSort),
     /// Construct a float from sign, exponent, and significand bitvectors
     FpFP(AstRef<'c>, AstRef<'c>, AstRef<'c>),
     /// Transform an IEEE 754 bitvector to a float
     BvToFp(AstRef<'c>, FSort),
     /// Transform a signed 2's complement bitvector to a float
-    BvToFpSigned(AstRef<'c>, FSort, FPRM),
+    BvToFpSigned(AstRef<'c>, AstRef<'c>, FSort),
     /// Transform an unsigned 2's complement bitvector to a float
-    BvToFpUnsigned(AstRef<'c>, FSort, FPRM),
+    BvToFpUnsigned(AstRef<'c>, AstRef<'c>, FSort),
 
     // String leaves and operations
     StringS(InternedString),
@@ -146,6 +155,10 @@ pub enum AstOp<'c> {
     StrSubstr(AstRef<'c>, AstRef<'c>, AstRef<'c>),
     StrReplace(AstRef<'c>, AstRef<'c>, AstRef<'c>),
     BVToStr(AstRef<'c>),
+
+    // Rounding mode leaves
+    FPRMS(InternedString),
+    FPRMV(FPRM),
 }
 
 /// Lists every [`AstOp`] variant once, grouped by child count, and generates the
@@ -157,7 +170,8 @@ macro_rules! ast_op_arity {
         nary: [$($nary:ident),* $(,)?],
         unary: [$($un:ident $(($($unp:ident),*))?),* $(,)?],
         binary: [$($bin:ident $(($($binp:ident),*))?),* $(,)?],
-        ternary: [$($ter:ident $(($($terp:ident),*))?),* $(,)?] $(,)?
+        ternary: [$($ter:ident $(($($terp:ident),*))?),* $(,)?],
+        quaternary: [$($quat:ident),* $(,)?] $(,)?
     ) => {
         impl<'c> AstOp<'c> {
             /// Returns the child AST at the given index, or `None` if out of range.
@@ -178,6 +192,13 @@ macro_rules! ast_op_arity {
                         2 => Some(c),
                         _ => None,
                     },
+                    $(AstOp::$quat(a, b, c, d))|* => match index {
+                        0 => Some(a),
+                        1 => Some(b),
+                        2 => Some(c),
+                        3 => Some(d),
+                        _ => None,
+                    },
                 }
             }
 
@@ -189,6 +210,7 @@ macro_rules! ast_op_arity {
                     $(AstOp::$un(..))|* => 1,
                     $(AstOp::$bin(..))|* => 2,
                     $(AstOp::$ter(..))|* => 3,
+                    $(AstOp::$quat(..))|* => 4,
                 }
             }
 
@@ -201,6 +223,7 @@ macro_rules! ast_op_arity {
                     $(AstOp::$un(_ $($(, $unp)*)?) => AstOp::$un(c(0) $($(, *$unp)*)?),)*
                     $(AstOp::$bin(_, _ $($(, $binp)*)?) => AstOp::$bin(c(0), c(1) $($(, *$binp)*)?),)*
                     $(AstOp::$ter(_, _, _ $($(, $terp)*)?) => AstOp::$ter(c(0), c(1), c(2) $($(, *$terp)*)?),)*
+                    $(AstOp::$quat(..) => AstOp::$quat(c(0), c(1), c(2), c(3)),)*
                 }
             }
         }
@@ -208,22 +231,20 @@ macro_rules! ast_op_arity {
 }
 
 ast_op_arity! {
-    leaf: [BoolS, BoolV, BVS, BVV, FPS, FPV, StringS, StringV],
+    leaf: [BoolS, BoolV, BVS, BVV, FPS, FPV, StringS, StringV, FPRMS, FPRMV],
     nary: [And, Or, Xor, Add, Mul, Concat, Union, Intersection, StrConcat],
     unary: [
         Not, Neg, ByteReverse, ZeroExt(n), SignExt(n), Extract(hi, lo), StrLen, StrToBV,
-        FpToIEEEBV, FpToUBV(size, rm), FpToSBV(size, rm), FpNeg, FpAbs, FpSqrt(rm),
-        FpRoundToIntegral(rm),
-        FpToFp(sort, rm), BvToFp(sort), BvToFpSigned(sort, rm), BvToFpUnsigned(sort, rm),
-        FpIsNan, FpIsInf, StrIsDigit, BVToStr,
+        FpToIEEEBV, FpNeg, FpAbs, BvToFp(sort), FpIsNan, FpIsInf, StrIsDigit, BVToStr,
     ],
     binary: [
         Eq, Neq, ULT, ULE, UGT, UGE, SLT, SLE, SGT, SGE, FpEq, FpLt, FpLeq, FpGt, FpGeq,
         StrContains, StrPrefixOf, StrSuffixOf, Sub, UDiv, SDiv, URem, SRem, ShL, LShR, AShR,
-        RotateLeft, RotateRight, Widen, FpAdd(rm), FpSub(rm), FpMul(rm),
-        FpDiv(rm), FpMin, FpMax,
+        RotateLeft, RotateRight, Widen, FpMin, FpMax, FpSqrt, FpRoundToIntegral,
+        FpToUBV(size), FpToSBV(size), FpToFp(sort), BvToFpSigned(sort), BvToFpUnsigned(sort),
     ],
-    ternary: [ITE, StrIndexOf, FpFP, StrSubstr, StrReplace, FpFma(rm)],
+    ternary: [ITE, StrIndexOf, FpFP, StrSubstr, StrReplace, FpAdd, FpSub, FpMul, FpDiv],
+    quaternary: [FpFma],
 }
 
 impl<'c> AstOp<'c> {
@@ -257,9 +278,11 @@ impl<'c> AstOp<'c> {
     /// child's set already holds them all, that set is shared, not copied.
     pub fn variables(&self) -> Option<Arc<BTreeSet<InternedString>>> {
         match self {
-            AstOp::BoolS(s) | AstOp::BVS(s, _) | AstOp::FPS(s, _) | AstOp::StringS(s) => {
-                Some(Arc::new(BTreeSet::from([s.clone()])))
-            }
+            AstOp::BoolS(s)
+            | AstOp::BVS(s, _)
+            | AstOp::FPS(s, _)
+            | AstOp::StringS(s)
+            | AstOp::FPRMS(s) => Some(Arc::new(BTreeSet::from([s.clone()]))),
             _ => {
                 let mut widest: Option<Arc<BTreeSet<InternedString>>> = None;
                 for child in self.child_iter() {
@@ -346,7 +369,7 @@ impl<'c> AstOp<'c> {
             AstOp::Extract(_, high, low) => AstType::BitVec(high - low + 1),
             AstOp::Concat(v) => AstType::BitVec(v.iter().map(|a| a.size()).sum()),
             AstOp::FpToIEEEBV(a) => AstType::BitVec(a.size()),
-            AstOp::FpToUBV(_, size, _) | AstOp::FpToSBV(_, size, _) => AstType::BitVec(*size),
+            AstOp::FpToUBV(_, _, size) | AstOp::FpToSBV(_, _, size) => AstType::BitVec(*size),
             AstOp::StrLen(_) | AstOp::StrToBV(_) | AstOp::StrIndexOf(..) => AstType::BitVec(64),
 
             // Floats
@@ -363,10 +386,10 @@ impl<'c> AstOp<'c> {
             | AstOp::FpMax(a, _)
             | AstOp::FpFma(a, _, _, _)
             | AstOp::FpRoundToIntegral(a, _) => a.ast_type(),
-            AstOp::FpToFp(_, sort, _)
+            AstOp::FpToFp(_, _, sort)
             | AstOp::BvToFp(_, sort)
-            | AstOp::BvToFpSigned(_, sort, _)
-            | AstOp::BvToFpUnsigned(_, sort, _) => AstType::Float(*sort),
+            | AstOp::BvToFpSigned(_, _, sort)
+            | AstOp::BvToFpUnsigned(_, _, sort) => AstType::Float(*sort),
             AstOp::FpFP(_sign, exp, sig) => {
                 // The significand includes the implicit bit, the mantissa doesn't
                 AstType::Float(FSort::new(exp.size(), sig.size().saturating_sub(1)))
@@ -379,6 +402,9 @@ impl<'c> AstOp<'c> {
             | AstOp::StrSubstr(..)
             | AstOp::StrReplace(..)
             | AstOp::BVToStr(..) => AstType::String,
+
+            // Rounding modes
+            AstOp::FPRMS(..) | AstOp::FPRMV(..) => AstType::RoundingMode,
         }
     }
 
@@ -393,6 +419,12 @@ impl<'c> AstOp<'c> {
             } else {
                 Err(ClarirsError::TypeError(expected.to_string()))
             }
+        }
+        fn rounding_mode(rm: &AstRef<'_>) -> Result<(), ClarirsError> {
+            require(
+                rm.ast_type().is_rounding_mode(),
+                "rounding mode operand must be a rounding mode",
+            )
         }
         fn nonempty<'a, 'c>(v: &'a [AstRef<'c>]) -> Result<&'a AstRef<'c>, ClarirsError> {
             v.first().ok_or_else(|| {
@@ -411,7 +443,9 @@ impl<'c> AstOp<'c> {
             | AstOp::FPS(..)
             | AstOp::FPV(..)
             | AstOp::StringS(..)
-            | AstOp::StringV(..) => Ok(()),
+            | AstOp::StringV(..)
+            | AstOp::FPRMS(..)
+            | AstOp::FPRMV(..) => Ok(()),
 
             // Polymorphic boolean/bitvector operations
             AstOp::Not(a) => require(
@@ -462,36 +496,51 @@ impl<'c> AstOp<'c> {
             | AstOp::FpLeq(a, b)
             | AstOp::FpGt(a, b)
             | AstOp::FpGeq(a, b)
-            | AstOp::FpAdd(a, b, _)
-            | AstOp::FpSub(a, b, _)
-            | AstOp::FpMul(a, b, _)
-            | AstOp::FpDiv(a, b, _)
             | AstOp::FpMin(a, b)
             | AstOp::FpMax(a, b) => require(
                 a.ast_type().is_float() && a.ast_type() == b.ast_type(),
                 "float operation requires float operands of the same sort",
             ),
-            AstOp::FpFma(a, b, c, _) => require(
-                a.ast_type().is_float()
-                    && a.ast_type() == b.ast_type()
-                    && a.ast_type() == c.ast_type(),
-                "float operation requires float operands of the same sort",
-            ),
+            AstOp::FpAdd(a, b, rm)
+            | AstOp::FpSub(a, b, rm)
+            | AstOp::FpMul(a, b, rm)
+            | AstOp::FpDiv(a, b, rm) => {
+                require(
+                    a.ast_type().is_float() && a.ast_type() == b.ast_type(),
+                    "float operation requires float operands of the same sort",
+                )?;
+                rounding_mode(rm)
+            }
+            AstOp::FpFma(a, b, c, rm) => {
+                require(
+                    a.ast_type().is_float()
+                        && a.ast_type() == b.ast_type()
+                        && a.ast_type() == c.ast_type(),
+                    "float operation requires float operands of the same sort",
+                )?;
+                rounding_mode(rm)
+            }
 
             // Unary float operations
             AstOp::FpIsNan(a)
             | AstOp::FpIsInf(a)
             | AstOp::FpNeg(a)
             | AstOp::FpAbs(a)
-            | AstOp::FpSqrt(a, _)
-            | AstOp::FpRoundToIntegral(a, _)
-            | AstOp::FpToFp(a, _, _)
-            | AstOp::FpToIEEEBV(a)
-            | AstOp::FpToUBV(a, _, _)
-            | AstOp::FpToSBV(a, _, _) => require(
+            | AstOp::FpToIEEEBV(a) => require(
                 a.ast_type().is_float(),
                 "float operation requires a float operand",
             ),
+            AstOp::FpSqrt(a, rm)
+            | AstOp::FpRoundToIntegral(a, rm)
+            | AstOp::FpToFp(a, rm, _)
+            | AstOp::FpToUBV(a, rm, _)
+            | AstOp::FpToSBV(a, rm, _) => {
+                require(
+                    a.ast_type().is_float(),
+                    "float operation requires a float operand",
+                )?;
+                rounding_mode(rm)
+            }
 
             // String predicates and operations
             AstOp::StrContains(a, b) | AstOp::StrPrefixOf(a, b) | AstOp::StrSuffixOf(a, b) => {
@@ -533,12 +582,17 @@ impl<'c> AstOp<'c> {
             | AstOp::ByteReverse(a)
             | AstOp::ZeroExt(a, _)
             | AstOp::SignExt(a, _)
-            | AstOp::BvToFp(a, _)
-            | AstOp::BvToFpSigned(a, _, _)
-            | AstOp::BvToFpUnsigned(a, _, _) => require(
+            | AstOp::BvToFp(a, _) => require(
                 a.ast_type().is_bitvec(),
                 "bitvector operation requires a bitvector operand",
             ),
+            AstOp::BvToFpSigned(a, rm, _) | AstOp::BvToFpUnsigned(a, rm, _) => {
+                require(
+                    a.ast_type().is_bitvec(),
+                    "bitvector operation requires a bitvector operand",
+                )?;
+                rounding_mode(rm)
+            }
 
             // N-ary bitvector arithmetic and VSA set operations (same width)
             AstOp::Add(v) | AstOp::Mul(v) | AstOp::Union(v) | AstOp::Intersection(v) => {

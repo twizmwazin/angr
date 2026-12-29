@@ -107,6 +107,14 @@ impl<'c> SimplifyState<'c> {
         Ok(self.children.iter().map(|c| c.clone().unwrap()).collect())
     }
 
+    /// [`Self::get_all_simplified`] for an op with exactly `N` children.
+    fn get_simplified_array<const N: usize>(&self) -> Result<[AstRef<'c>; N], SimplifyError<'c>> {
+        Ok(self
+            .get_all_simplified()?
+            .try_into()
+            .unwrap_or_else(|_| unreachable!("op does not have {N} children")))
+    }
+
     /// Get the best available child: if we have a simplified version, return that,
     /// otherwise return the original child.
     fn get_child_available(&self, index: usize) -> AstRef<'c> {
@@ -163,6 +171,7 @@ fn simplify<'c>(
                     AstType::BitVec(_) => bv::simplify_bv(&mut state, error_on_dbz),
                     AstType::Float(_) => float::simplify_float(&mut state),
                     AstType::String => string::simplify_string(&mut state),
+                    AstType::RoundingMode => float::simplify_rounding_mode(&mut state),
                 },
             };
             match inner_result {

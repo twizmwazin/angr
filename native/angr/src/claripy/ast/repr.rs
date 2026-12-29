@@ -148,6 +148,7 @@ fn type_name(ast: &AstRef<'static>) -> String {
         AstType::BitVec(width) => format!("BV{width}"),
         AstType::Float(sort) => format!("FP{}", sort.size()),
         AstType::String => "String".to_string(),
+        AstType::RoundingMode => "RM".to_string(),
     }
 }
 
@@ -156,6 +157,14 @@ fn type_name(ast: &AstRef<'static>) -> String {
 enum Arg {
     Child(AstRef<'static>),
     Lit(String),
+}
+
+/// A rounding mode argument: a concrete one renders as the Python `RM` member.
+fn rm_arg(rm: &AstRef<'static>) -> Arg {
+    match rm.as_fprm() {
+        Some(rm) => Arg::Lit(fprm_repr(&rm).to_string()),
+        None => Arg::Child(rm.clone()),
+    }
 }
 
 /// The arguments of an operation, in the same order as `Base.args` exposes
@@ -190,20 +199,24 @@ fn args_of(ast: &AstRef<'static>) -> Vec<Arg> {
         AstOp::FpAdd(a, b, rm)
         | AstOp::FpSub(a, b, rm)
         | AstOp::FpMul(a, b, rm)
-        | AstOp::FpDiv(a, b, rm) => vec![
-            Arg::Child(a.clone()),
-            Arg::Child(b.clone()),
-            Arg::Lit(fprm_repr(rm).to_string()),
-        ],
+        | AstOp::FpDiv(a, b, rm) => vec![Arg::Child(a.clone()), Arg::Child(b.clone()), rm_arg(rm)],
         AstOp::FpSqrt(a, rm) | AstOp::FpRoundToIntegral(a, rm) => {
-            vec![Arg::Child(a.clone()), Arg::Lit(fprm_repr(rm).to_string())]
+            vec![Arg::Child(a.clone()), rm_arg(rm)]
         }
         AstOp::FpFma(a, b, c, rm) => vec![
             Arg::Child(a.clone()),
             Arg::Child(b.clone()),
             Arg::Child(c.clone()),
-            Arg::Lit(fprm_repr(rm).to_string()),
+            rm_arg(rm),
         ],
+        // `Base.args` reports only the operand of a conversion.
+        AstOp::FpToUBV(a, ..)
+        | AstOp::FpToSBV(a, ..)
+        | AstOp::FpToFp(a, ..)
+        | AstOp::BvToFpSigned(a, ..)
+        | AstOp::BvToFpUnsigned(a, ..) => vec![Arg::Child(a.clone())],
+        AstOp::FPRMS(name) => vec![Arg::Lit(name.to_string())],
+        AstOp::FPRMV(rm) => vec![Arg::Lit(fprm_repr(rm).to_string())],
 
         _ => ast.child_iter().cloned().map(Arg::Child).collect(),
     }

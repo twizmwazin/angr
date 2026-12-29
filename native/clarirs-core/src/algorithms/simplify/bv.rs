@@ -1376,13 +1376,13 @@ pub(crate) fn simplify_bv<'c>(
                 _ => Ok(ctx.fp_to_ieeebv(inner)?), // Fallback for non-concrete values
             }
         }
-        AstOp::FpToUBV(_, bit_size, fprm) => {
-            let inner = state.get_child_simplified(0)?;
-            match inner.op() {
-                AstOp::FPV(float) => {
+        AstOp::FpToUBV(_, _, bit_size) => {
+            let [inner, rm] = state.get_simplified_array()?;
+            match (inner.op(), rm.as_fprm()) {
+                (AstOp::FPV(float), Some(fprm)) => {
                     // Round by `fprm`, then convert to an unsigned integer (BigUint)
                     let unsigned_value = float
-                        .to_unsigned_biguint_rm(*fprm)
+                        .to_unsigned_biguint_rm(fprm)
                         .unwrap_or(BigUint::zero());
 
                     // Truncate or extend the result to fit within the specified bit size
@@ -1390,22 +1390,22 @@ pub(crate) fn simplify_bv<'c>(
 
                     Ok(ctx.bvv(result_bitvec)?)
                 }
-                _ => Ok(ctx.fp_to_ubv(inner, *bit_size, *fprm)?), // Fallback for non-concrete values
+                _ => Ok(ctx.fp_to_ubv(inner, *bit_size, rm)?), // Fallback for non-concrete values
             }
         }
-        AstOp::FpToSBV(_, bit_size, fprm) => {
-            let inner = state.get_child_simplified(0)?;
-            match inner.op() {
-                AstOp::FPV(float) => {
+        AstOp::FpToSBV(_, _, bit_size) => {
+            let [inner, rm] = state.get_simplified_array()?;
+            match (inner.op(), rm.as_fprm()) {
+                (AstOp::FPV(float), Some(fprm)) => {
                     // Round by `fprm`, then convert to a signed integer (BigInt)
-                    let signed_value = float.to_signed_bigint_rm(*fprm).unwrap_or(BigInt::zero());
+                    let signed_value = float.to_signed_bigint_rm(fprm).unwrap_or(BigInt::zero());
 
                     // Create a BitVec with the result, truncating or extending to fit within the specified bit size
                     let result_bitvec = BitVec::from((signed_value, *bit_size));
 
                     Ok(ctx.bvv(result_bitvec)?)
                 }
-                _ => Ok(ctx.fp_to_sbv(inner, *bit_size, *fprm)?), // Fallback for non-concrete values
+                _ => Ok(ctx.fp_to_sbv(inner, *bit_size, rm)?), // Fallback for non-concrete values
             }
         }
         AstOp::StrLen(..) => {

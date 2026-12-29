@@ -75,7 +75,7 @@ impl<'c> Solver<'c> for VSASolver<'c> {
                         .map(|bv| self.context().bvv(BitVec::from((bv, expr.size()))))
                         .collect::<Result<Vec<_>, _>>()?
                 }
-                AstType::Float(_) | AstType::String => {
+                AstType::Float(_) | AstType::String | AstType::RoundingMode => {
                     return Err(ClarirsError::UnsupportedOperation(
                         "Only boolean and bitvector evaluation is supported in VSASolver"
                             .to_string(),

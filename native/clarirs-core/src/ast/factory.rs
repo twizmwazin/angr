@@ -8,6 +8,43 @@ use crate::context::structural_hash;
 use crate::error::ClarirsError;
 use crate::prelude::*;
 
+/// A rounding mode operand of a float operation: either an AST of type
+/// [`AstType::RoundingMode`], or a concrete [`FPRM`], which becomes an
+/// [`AstOp::FPRMV`] leaf.
+pub trait IntoRoundingMode<'c> {
+    fn into_rounding_mode<F: AstFactory<'c>>(
+        self,
+        factory: &'c F,
+    ) -> Result<AstRef<'c>, ClarirsError>;
+}
+
+impl<'c> IntoRoundingMode<'c> for FPRM {
+    fn into_rounding_mode<F: AstFactory<'c>>(
+        self,
+        factory: &'c F,
+    ) -> Result<AstRef<'c>, ClarirsError> {
+        factory.fprmv(self)
+    }
+}
+
+impl<'c> IntoRoundingMode<'c> for AstRef<'c> {
+    fn into_rounding_mode<F: AstFactory<'c>>(
+        self,
+        _factory: &'c F,
+    ) -> Result<AstRef<'c>, ClarirsError> {
+        Ok(self)
+    }
+}
+
+impl<'c> IntoRoundingMode<'c> for &AstRef<'c> {
+    fn into_rounding_mode<F: AstFactory<'c>>(
+        self,
+        _factory: &'c F,
+    ) -> Result<AstRef<'c>, ClarirsError> {
+        Ok(self.clone())
+    }
+}
+
 pub trait AstFactory<'c>: Sized {
     // Required methods
     fn intern_string(&self, s: impl AsRef<str>) -> InternedString;
@@ -97,6 +134,17 @@ pub trait AstFactory<'c>: Sized {
 
     fn fpv<F: Into<Float>>(&'c self, value: F) -> Result<AstRef<'c>, ClarirsError> {
         self.make_ast(AstOp::FPV(value.into()))
+    }
+
+    /// A symbolic rounding mode.
+    fn fprms<S: AsRef<str>>(&'c self, name: S) -> Result<AstRef<'c>, ClarirsError> {
+        let interned = self.intern_string(name);
+        self.make_ast(AstOp::FPRMS(interned))
+    }
+
+    /// A concrete rounding mode.
+    fn fprmv(&'c self, value: FPRM) -> Result<AstRef<'c>, ClarirsError> {
+        self.make_ast(AstOp::FPRMV(value))
     }
 
     fn strings<S: AsRef<str>>(&'c self, name: S) -> Result<AstRef<'c>, ClarirsError> {
@@ -406,13 +454,17 @@ pub trait AstFactory<'c>: Sized {
         self.make_ast(AstOp::SGE(lhs.into_owned(), rhs.into_owned()))
     }
 
-    fn fp_to_fp<RM: Into<FPRM>, FS: Into<FSort>>(
+    fn fp_to_fp<FS: Into<FSort>>(
         &'c self,
         lhs: impl IntoOwned<AstRef<'c>>,
         sort: FS,
-        rm: RM,
+        rm: impl IntoRoundingMode<'c>,
     ) -> Result<AstRef<'c>, ClarirsError> {
-        self.make_ast(AstOp::FpToFp(lhs.into_owned(), sort.into(), rm.into()))
+        self.make_ast(AstOp::FpToFp(
+            lhs.into_owned(),
+            rm.into_rounding_mode(self)?,
+            sort.into(),
+        ))
     }
 
     fn bv_to_fp<FS: Into<FSort>>(
@@ -436,29 +488,29 @@ pub trait AstFactory<'c>: Sized {
         ))
     }
 
-    fn bv_to_fp_signed<RM: Into<FPRM>, FS: Into<FSort>>(
+    fn bv_to_fp_signed<FS: Into<FSort>>(
         &'c self,
         lhs: impl IntoOwned<AstRef<'c>>,
         sort: FS,
-        rm: RM,
+        rm: impl IntoRoundingMode<'c>,
     ) -> Result<AstRef<'c>, ClarirsError> {
         self.make_ast(AstOp::BvToFpSigned(
             lhs.into_owned(),
+            rm.into_rounding_mode(self)?,
             sort.into(),
-            rm.into(),
         ))
     }
 
-    fn bv_to_fp_unsigned<RM: Into<FPRM>, FS: Into<FSort>>(
+    fn bv_to_fp_unsigned<FS: Into<FSort>>(
         &'c self,
         lhs: impl IntoOwned<AstRef<'c>>,
         sort: FS,
-        rm: RM,
+        rm: impl IntoRoundingMode<'c>,
     ) -> Result<AstRef<'c>, ClarirsError> {
         self.make_ast(AstOp::BvToFpUnsigned(
             lhs.into_owned(),
+            rm.into_rounding_mode(self)?,
             sort.into(),
-            rm.into(),
         ))
     }
 
@@ -466,22 +518,30 @@ pub trait AstFactory<'c>: Sized {
         self.make_ast(AstOp::FpToIEEEBV(lhs.into_owned()))
     }
 
-    fn fp_to_ubv<RM: Into<FPRM>>(
+    fn fp_to_ubv(
         &'c self,
         lhs: impl IntoOwned<AstRef<'c>>,
         width: u32,
-        rm: RM,
+        rm: impl IntoRoundingMode<'c>,
     ) -> Result<AstRef<'c>, ClarirsError> {
-        self.make_ast(AstOp::FpToUBV(lhs.into_owned(), width, rm.into()))
+        self.make_ast(AstOp::FpToUBV(
+            lhs.into_owned(),
+            rm.into_rounding_mode(self)?,
+            width,
+        ))
     }
 
-    fn fp_to_sbv<RM: Into<FPRM>>(
+    fn fp_to_sbv(
         &'c self,
         lhs: impl IntoOwned<AstRef<'c>>,
         width: u32,
-        rm: RM,
+        rm: impl IntoRoundingMode<'c>,
     ) -> Result<AstRef<'c>, ClarirsError> {
-        self.make_ast(AstOp::FpToSBV(lhs.into_owned(), width, rm.into()))
+        self.make_ast(AstOp::FpToSBV(
+            lhs.into_owned(),
+            rm.into_rounding_mode(self)?,
+            width,
+        ))
     }
 
     fn fp_neg(&'c self, lhs: impl IntoOwned<AstRef<'c>>) -> Result<AstRef<'c>, ClarirsError> {
@@ -492,48 +552,67 @@ pub trait AstFactory<'c>: Sized {
         self.make_ast(AstOp::FpAbs(lhs.into_owned()))
     }
 
-    fn fp_add<RM: Into<FPRM>>(
+    fn fp_add(
         &'c self,
         lhs: impl IntoOwned<AstRef<'c>>,
         rhs: impl IntoOwned<AstRef<'c>>,
-        rm: RM,
+        rm: impl IntoRoundingMode<'c>,
     ) -> Result<AstRef<'c>, ClarirsError> {
-        self.make_ast(AstOp::FpAdd(lhs.into_owned(), rhs.into_owned(), rm.into()))
+        self.make_ast(AstOp::FpAdd(
+            lhs.into_owned(),
+            rhs.into_owned(),
+            rm.into_rounding_mode(self)?,
+        ))
     }
 
-    fn fp_sub<RM: Into<FPRM>>(
+    fn fp_sub(
         &'c self,
         lhs: impl IntoOwned<AstRef<'c>>,
         rhs: impl IntoOwned<AstRef<'c>>,
-        rm: RM,
+        rm: impl IntoRoundingMode<'c>,
     ) -> Result<AstRef<'c>, ClarirsError> {
-        self.make_ast(AstOp::FpSub(lhs.into_owned(), rhs.into_owned(), rm.into()))
+        self.make_ast(AstOp::FpSub(
+            lhs.into_owned(),
+            rhs.into_owned(),
+            rm.into_rounding_mode(self)?,
+        ))
     }
 
-    fn fp_mul<RM: Into<FPRM>>(
+    fn fp_mul(
         &'c self,
         lhs: impl IntoOwned<AstRef<'c>>,
         rhs: impl IntoOwned<AstRef<'c>>,
-        rm: RM,
+        rm: impl IntoRoundingMode<'c>,
     ) -> Result<AstRef<'c>, ClarirsError> {
-        self.make_ast(AstOp::FpMul(lhs.into_owned(), rhs.into_owned(), rm.into()))
+        self.make_ast(AstOp::FpMul(
+            lhs.into_owned(),
+            rhs.into_owned(),
+            rm.into_rounding_mode(self)?,
+        ))
     }
 
-    fn fp_div<RM: Into<FPRM>>(
+    fn fp_div(
         &'c self,
         lhs: impl IntoOwned<AstRef<'c>>,
         rhs: impl IntoOwned<AstRef<'c>>,
-        rm: RM,
+        rm: impl IntoRoundingMode<'c>,
     ) -> Result<AstRef<'c>, ClarirsError> {
-        self.make_ast(AstOp::FpDiv(lhs.into_owned(), rhs.into_owned(), rm.into()))
+        self.make_ast(AstOp::FpDiv(
+            lhs.into_owned(),
+            rhs.into_owned(),
+            rm.into_rounding_mode(self)?,
+        ))
     }
 
-    fn fp_sqrt<RM: Into<FPRM>>(
+    fn fp_sqrt(
         &'c self,
         lhs: impl IntoOwned<AstRef<'c>>,
-        rm: RM,
+        rm: impl IntoRoundingMode<'c>,
     ) -> Result<AstRef<'c>, ClarirsError> {
-        self.make_ast(AstOp::FpSqrt(lhs.into_owned(), rm.into()))
+        self.make_ast(AstOp::FpSqrt(
+            lhs.into_owned(),
+            rm.into_rounding_mode(self)?,
+        ))
     }
 
     fn fp_min(
@@ -553,27 +632,30 @@ pub trait AstFactory<'c>: Sized {
     }
 
     /// `a * b + c`, rounded once.
-    fn fp_fma<RM: Into<FPRM>>(
+    fn fp_fma(
         &'c self,
         a: impl IntoOwned<AstRef<'c>>,
         b: impl IntoOwned<AstRef<'c>>,
         c: impl IntoOwned<AstRef<'c>>,
-        rm: RM,
+        rm: impl IntoRoundingMode<'c>,
     ) -> Result<AstRef<'c>, ClarirsError> {
         self.make_ast(AstOp::FpFma(
             a.into_owned(),
             b.into_owned(),
             c.into_owned(),
-            rm.into(),
+            rm.into_rounding_mode(self)?,
         ))
     }
 
-    fn fp_round_to_integral<RM: Into<FPRM>>(
+    fn fp_round_to_integral(
         &'c self,
         lhs: impl IntoOwned<AstRef<'c>>,
-        rm: RM,
+        rm: impl IntoRoundingMode<'c>,
     ) -> Result<AstRef<'c>, ClarirsError> {
-        self.make_ast(AstOp::FpRoundToIntegral(lhs.into_owned(), rm.into()))
+        self.make_ast(AstOp::FpRoundToIntegral(
+            lhs.into_owned(),
+            rm.into_rounding_mode(self)?,
+        ))
     }
 
     /// IEEE 754 equality (`fp.eq`); `eq_` is `=`, and inequality is `not(fp_eq(..))`.

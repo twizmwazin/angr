@@ -40,7 +40,7 @@ impl ReduceResult {
 /// Reduces expressions into abstract domains:
 /// - BitVec expressions are reduced to StridedIntervals
 /// - Bool expressions are reduced to ComparisonResults
-/// - Float and String expressions reduce to [`ReduceResult::Opaque`]; operations
+/// - Float, String and rounding mode expressions reduce to [`ReduceResult::Opaque`]; operations
 ///   that turn them into bitvectors or bools yield top/Maybe unless concrete
 ///
 /// The result is wrapped in a [`ReduceResult`]; callers extract the relevant
@@ -58,7 +58,9 @@ impl<'c> Reduce<'c> for AstRef<'c> {
             |node, children| match node.ast_type() {
                 AstType::BitVec(_) => bv::reduce_bv(&node, children).map(ReduceResult::BitVec),
                 AstType::Bool => bool::reduce_bool(&node, children).map(ReduceResult::Bool),
-                AstType::Float(_) | AstType::String => Ok(ReduceResult::Opaque),
+                AstType::Float(_) | AstType::String | AstType::RoundingMode => {
+                    Ok(ReduceResult::Opaque)
+                }
             },
             &cache,
         )

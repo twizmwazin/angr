@@ -186,18 +186,12 @@ fn to_smtlib_op(ast: &AstRef<'_>, children: &[String]) -> String {
         AstOp::Concat(..) => format!("(concat {})", children.join(" ")),
         AstOp::ByteReverse(..) => format!("(bvreverse {})", children[0]),
         AstOp::FpToIEEEBV(..) => format!("(fp.to_ieee_bv {})", children[0]),
-        AstOp::FpToUBV(_, size, fprm) => format!(
-            "((_ fp.to_ubv {}) {} {})",
-            size,
-            fprm_to_smtlib(fprm),
-            children[0]
-        ),
-        AstOp::FpToSBV(_, size, fprm) => format!(
-            "((_ fp.to_sbv {}) {} {})",
-            size,
-            fprm_to_smtlib(fprm),
-            children[0]
-        ),
+        AstOp::FpToUBV(_, _, size) => {
+            format!("((_ fp.to_ubv {}) {} {})", size, children[1], children[0])
+        }
+        AstOp::FpToSBV(_, _, size) => {
+            format!("((_ fp.to_sbv {}) {} {})", size, children[1], children[0])
+        }
         AstOp::StrLen(..) => format!("(str.len {})", children[0]),
         AstOp::StrIndexOf(..) => format!(
             "(str.indexof {} {} {})",
@@ -221,50 +215,25 @@ fn to_smtlib_op(ast: &AstRef<'_>, children: &[String]) -> String {
         AstOp::FpFP(..) => format!("(fp {} {} {})", children[0], children[1], children[2]),
         AstOp::FpNeg(..) => format!("(fp.neg {})", children[0]),
         AstOp::FpAbs(..) => format!("(fp.abs {})", children[0]),
-        AstOp::FpAdd(_, _, fprm) => format!(
-            "(fp.add {} {} {})",
-            fprm_to_smtlib(fprm),
-            children[0],
-            children[1]
-        ),
-        AstOp::FpSub(_, _, fprm) => format!(
-            "(fp.sub {} {} {})",
-            fprm_to_smtlib(fprm),
-            children[0],
-            children[1]
-        ),
-        AstOp::FpMul(_, _, fprm) => format!(
-            "(fp.mul {} {} {})",
-            fprm_to_smtlib(fprm),
-            children[0],
-            children[1]
-        ),
-        AstOp::FpDiv(_, _, fprm) => format!(
-            "(fp.div {} {} {})",
-            fprm_to_smtlib(fprm),
-            children[0],
-            children[1]
-        ),
-        AstOp::FpSqrt(_, fprm) => format!("(fp.sqrt {} {})", fprm_to_smtlib(fprm), children[0]),
+        AstOp::FpAdd(..) => format!("(fp.add {} {} {})", children[2], children[0], children[1]),
+        AstOp::FpSub(..) => format!("(fp.sub {} {} {})", children[2], children[0], children[1]),
+        AstOp::FpMul(..) => format!("(fp.mul {} {} {})", children[2], children[0], children[1]),
+        AstOp::FpDiv(..) => format!("(fp.div {} {} {})", children[2], children[0], children[1]),
+        AstOp::FpSqrt(..) => format!("(fp.sqrt {} {})", children[1], children[0]),
         AstOp::FpMin(..) => format!("(fp.min {} {})", children[0], children[1]),
         AstOp::FpMax(..) => format!("(fp.max {} {})", children[0], children[1]),
-        AstOp::FpFma(.., fprm) => format!(
+        AstOp::FpFma(..) => format!(
             "(fp.fma {} {} {} {})",
-            fprm_to_smtlib(fprm),
-            children[0],
-            children[1],
-            children[2]
+            children[3], children[0], children[1], children[2]
         ),
-        AstOp::FpRoundToIntegral(_, fprm) => format!(
-            "(fp.roundToIntegral {} {})",
-            fprm_to_smtlib(fprm),
-            children[0]
-        ),
-        AstOp::FpToFp(_, fsort, fprm) => format!(
+        AstOp::FpRoundToIntegral(..) => {
+            format!("(fp.roundToIntegral {} {})", children[1], children[0])
+        }
+        AstOp::FpToFp(_, _, fsort) => format!(
             "((_ to_fp {} {}) {} {})",
             fsort.exponent,
             fsort.mantissa + 1,
-            fprm_to_smtlib(fprm),
+            children[1],
             children[0]
         ),
         AstOp::BvToFp(_, fsort) => format!(
@@ -273,18 +242,18 @@ fn to_smtlib_op(ast: &AstRef<'_>, children: &[String]) -> String {
             fsort.mantissa + 1,
             children[0]
         ),
-        AstOp::BvToFpSigned(_, fsort, fprm) => format!(
+        AstOp::BvToFpSigned(_, _, fsort) => format!(
             "((_ to_fp {} {}) {} {})",
             fsort.exponent,
             fsort.mantissa + 1,
-            fprm_to_smtlib(fprm),
+            children[1],
             children[0]
         ),
-        AstOp::BvToFpUnsigned(_, fsort, fprm) => format!(
+        AstOp::BvToFpUnsigned(_, _, fsort) => format!(
             "((_ to_fp_unsigned {} {}) {} {})",
             fsort.exponent,
             fsort.mantissa + 1,
-            fprm_to_smtlib(fprm),
+            children[1],
             children[0]
         ),
 
@@ -301,6 +270,10 @@ fn to_smtlib_op(ast: &AstRef<'_>, children: &[String]) -> String {
             children[0], children[1], children[2]
         ),
         AstOp::BVToStr(..) => format!("(str.from_bv {})", children[0]),
+
+        // Rounding modes
+        AstOp::FPRMS(s) => smtlib_symbol(s.as_str()),
+        AstOp::FPRMV(fprm) => fprm_to_smtlib(fprm).to_string(),
     }
 }
 
@@ -352,6 +325,7 @@ fn var_declaration(ast: &AstRef<'_>) -> Option<(String, String)> {
             format!("(_ FloatingPoint {} {})", sort.exponent, sort.mantissa + 1),
         )),
         AstOp::StringS(s) => Some((smtlib_symbol(s.as_str()), "String".to_string())),
+        AstOp::FPRMS(s) => Some((smtlib_symbol(s.as_str()), "RoundingMode".to_string())),
         _ => None,
     }
 }
@@ -435,6 +409,30 @@ mod tests {
                 format!("((_ to_fp_unsigned {exponent} {significand}) RNE bv)")
             );
         }
+    }
+
+    #[test]
+    fn test_symbolic_rounding_mode() {
+        let ctx = Context::new();
+        let x = ctx.fps("x", FSort::f64()).unwrap();
+        let rm = ctx.fprms("rm").unwrap();
+        let sum = ctx.fp_add(&x, &x, &rm).unwrap();
+        assert_eq!(sum.to_smtlib(), "(fp.add rm x x)");
+
+        let selected = ctx
+            .ite(
+                ctx.bools("c").unwrap(),
+                ctx.fprmv(FPRM::TowardZero).unwrap(),
+                &rm,
+            )
+            .unwrap();
+        assert_eq!(
+            ctx.fp_sqrt(&x, selected).unwrap().to_smtlib(),
+            "(fp.sqrt (ite c RTZ rm) x)"
+        );
+
+        let benchmark = constraints_to_smtlib(&[ctx.fp_is_nan(&sum).unwrap()]).unwrap();
+        assert!(benchmark.contains("(declare-fun rm () RoundingMode)"));
     }
 
     #[test]

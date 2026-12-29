@@ -71,23 +71,6 @@ fn fsort_to_z3(sort: FSort) -> Z3_sort {
     })
 }
 
-fn parse_fprm_from_z3(z3_ctx: Z3_context, ast: Z3_ast) -> Result<FPRM, ClarirsError> {
-    unsafe {
-        let app = require(Z3_to_app(z3_ctx, ast))?;
-        let decl = require(Z3_get_app_decl(z3_ctx, app))?;
-        match Z3_get_decl_kind(z3_ctx, decl) {
-            DeclKind::FpaRmNearestTiesToEven => Ok(FPRM::NearestTiesToEven),
-            DeclKind::FpaRmTowardPositive => Ok(FPRM::TowardPositive),
-            DeclKind::FpaRmTowardNegative => Ok(FPRM::TowardNegative),
-            DeclKind::FpaRmTowardZero => Ok(FPRM::TowardZero),
-            DeclKind::FpaRmNearestTiesToAway => Ok(FPRM::NearestTiesToAway),
-            _ => Err(ClarirsError::ConversionError(
-                "Unknown rounding mode".to_string(),
-            )),
-        }
-    }
-}
-
 fn mk_bv2int(bv: &RcAst) -> Result<RcAst, ClarirsError> {
     Z3_CONTEXT.with(|&z3_ctx| unsafe { RcAst::try_from(Z3_mk_bv2int(z3_ctx, **bv, false)) })
 }
@@ -322,24 +305,18 @@ impl<'c> AstExtZ3<'c> for AstRef<'c> {
                                 z3_ctx,
                                 **child(children, 0)?,
                             ))?,
-                            AstOp::FpToUBV(_, size, rm) => {
-                                let rm_ast = fprm_to_z3(*rm)?;
-                                RcAst::try_from(Z3_mk_fpa_to_ubv(
-                                    z3_ctx,
-                                    *rm_ast,
-                                    **child(children, 0)?,
-                                    *size,
-                                ))?
-                            }
-                            AstOp::FpToSBV(_, size, rm) => {
-                                let rm_ast = fprm_to_z3(*rm)?;
-                                RcAst::try_from(Z3_mk_fpa_to_sbv(
-                                    z3_ctx,
-                                    *rm_ast,
-                                    **child(children, 0)?,
-                                    *size,
-                                ))?
-                            }
+                            AstOp::FpToUBV(_, _, size) => RcAst::try_from(Z3_mk_fpa_to_ubv(
+                                z3_ctx,
+                                **child(children, 1)?,
+                                **child(children, 0)?,
+                                *size,
+                            ))?,
+                            AstOp::FpToSBV(_, _, size) => RcAst::try_from(Z3_mk_fpa_to_sbv(
+                                z3_ctx,
+                                **child(children, 1)?,
+                                **child(children, 0)?,
+                                *size,
+                            ))?,
                             AstOp::StrLen(..) => {
                                 let str_len = RcAst::try_from(Z3_mk_seq_length(
                                     z3_ctx,
@@ -394,64 +371,57 @@ impl<'c> AstExtZ3<'c> for AstRef<'c> {
                             }
                             AstOp::FpNeg(..) => unop!(z3_ctx, children, Z3_mk_fpa_neg),
                             AstOp::FpAbs(..) => unop!(z3_ctx, children, Z3_mk_fpa_abs),
-                            AstOp::FpAdd(_, _, rm) => {
-                                let rm_ast = fprm_to_z3(*rm)?;
+                            AstOp::FpAdd(..) => {
                                 let a = child(children, 0)?;
                                 let b = child(children, 1)?;
-                                RcAst::try_from(Z3_mk_fpa_add(z3_ctx, *rm_ast, **a, **b))?
+                                let rm = child(children, 2)?;
+                                RcAst::try_from(Z3_mk_fpa_add(z3_ctx, **rm, **a, **b))?
                             }
-                            AstOp::FpSub(_, _, rm) => {
-                                let rm_ast = fprm_to_z3(*rm)?;
+                            AstOp::FpSub(..) => {
                                 let a = child(children, 0)?;
                                 let b = child(children, 1)?;
-                                RcAst::try_from(Z3_mk_fpa_sub(z3_ctx, *rm_ast, **a, **b))?
+                                let rm = child(children, 2)?;
+                                RcAst::try_from(Z3_mk_fpa_sub(z3_ctx, **rm, **a, **b))?
                             }
-                            AstOp::FpMul(_, _, rm) => {
-                                let rm_ast = fprm_to_z3(*rm)?;
+                            AstOp::FpMul(..) => {
                                 let a = child(children, 0)?;
                                 let b = child(children, 1)?;
-                                RcAst::try_from(Z3_mk_fpa_mul(z3_ctx, *rm_ast, **a, **b))?
+                                let rm = child(children, 2)?;
+                                RcAst::try_from(Z3_mk_fpa_mul(z3_ctx, **rm, **a, **b))?
                             }
-                            AstOp::FpDiv(_, _, rm) => {
-                                let rm_ast = fprm_to_z3(*rm)?;
+                            AstOp::FpDiv(..) => {
                                 let a = child(children, 0)?;
                                 let b = child(children, 1)?;
-                                RcAst::try_from(Z3_mk_fpa_div(z3_ctx, *rm_ast, **a, **b))?
+                                let rm = child(children, 2)?;
+                                RcAst::try_from(Z3_mk_fpa_div(z3_ctx, **rm, **a, **b))?
                             }
-                            AstOp::FpSqrt(_, rm) => {
-                                let rm_ast = fprm_to_z3(*rm)?;
-                                RcAst::try_from(Z3_mk_fpa_sqrt(
-                                    z3_ctx,
-                                    *rm_ast,
-                                    **child(children, 0)?,
-                                ))?
-                            }
+                            AstOp::FpSqrt(..) => RcAst::try_from(Z3_mk_fpa_sqrt(
+                                z3_ctx,
+                                **child(children, 1)?,
+                                **child(children, 0)?,
+                            ))?,
                             AstOp::FpMin(..) => binop!(z3_ctx, children, Z3_mk_fpa_min),
                             AstOp::FpMax(..) => binop!(z3_ctx, children, Z3_mk_fpa_max),
-                            AstOp::FpFma(.., rm) => {
-                                let rm_ast = fprm_to_z3(*rm)?;
+                            AstOp::FpFma(..) => {
                                 let a = child(children, 0)?;
                                 let b = child(children, 1)?;
                                 let c = child(children, 2)?;
-                                RcAst::try_from(Z3_mk_fpa_fma(z3_ctx, *rm_ast, **a, **b, **c))?
+                                let rm = child(children, 3)?;
+                                RcAst::try_from(Z3_mk_fpa_fma(z3_ctx, **rm, **a, **b, **c))?
                             }
-                            AstOp::FpRoundToIntegral(_, rm) => {
-                                let rm_ast = fprm_to_z3(*rm)?;
+                            AstOp::FpRoundToIntegral(..) => {
                                 RcAst::try_from(Z3_mk_fpa_round_to_integral(
                                     z3_ctx,
-                                    *rm_ast,
+                                    **child(children, 1)?,
                                     **child(children, 0)?,
                                 ))?
                             }
-                            AstOp::FpToFp(_, sort, rm) => {
-                                let rm_ast = fprm_to_z3(*rm)?;
-                                RcAst::try_from(Z3_mk_fpa_to_fp_float(
-                                    z3_ctx,
-                                    *rm_ast,
-                                    **child(children, 0)?,
-                                    fsort_to_z3(*sort),
-                                ))?
-                            }
+                            AstOp::FpToFp(_, _, sort) => RcAst::try_from(Z3_mk_fpa_to_fp_float(
+                                z3_ctx,
+                                **child(children, 1)?,
+                                **child(children, 0)?,
+                                fsort_to_z3(*sort),
+                            ))?,
                             AstOp::FpFP(..) => {
                                 let sign = child(children, 0)?;
                                 let exp = child(children, 1)?;
@@ -463,24 +433,31 @@ impl<'c> AstExtZ3<'c> for AstRef<'c> {
                                 **child(children, 0)?,
                                 fsort_to_z3(*sort),
                             ))?,
-                            AstOp::BvToFpSigned(_, sort, rm) => {
-                                let rm_ast = fprm_to_z3(*rm)?;
+                            AstOp::BvToFpSigned(_, _, sort) => {
                                 RcAst::try_from(Z3_mk_fpa_to_fp_signed(
                                     z3_ctx,
-                                    *rm_ast,
+                                    **child(children, 1)?,
                                     **child(children, 0)?,
                                     fsort_to_z3(*sort),
                                 ))?
                             }
-                            AstOp::BvToFpUnsigned(_, sort, rm) => {
-                                let rm_ast = fprm_to_z3(*rm)?;
+                            AstOp::BvToFpUnsigned(_, _, sort) => {
                                 RcAst::try_from(Z3_mk_fpa_to_fp_unsigned(
                                     z3_ctx,
-                                    *rm_ast,
+                                    **child(children, 1)?,
                                     **child(children, 0)?,
                                     fsort_to_z3(*sort),
                                 ))?
                             }
+
+                            // Rounding mode leaves
+                            AstOp::FPRMS(s) => {
+                                let s_cstr = std::ffi::CString::new(s.as_str()).unwrap();
+                                let sym = require(Z3_mk_string_symbol(z3_ctx, s_cstr.as_ptr()))?;
+                                let sort = require(Z3_mk_fpa_rounding_mode_sort(z3_ctx))?;
+                                RcAst::try_from(Z3_mk_const(z3_ctx, sym, sort))?
+                            }
+                            AstOp::FPRMV(rm) => fprm_to_z3(*rm)?,
 
                             // String leaves and operations
                             AstOp::StringS(s) => {
@@ -632,6 +609,23 @@ impl<'c> FromZ3<'c> {
                                 ctx.fpv(Float::F64(val))
                             }
                         }
+                        // Z3 presents rounding mode constants as numerals.
+                        SortKind::RoundingMode => {
+                            let app = require(Z3_to_app(z3_ctx, *ast))?;
+                            let decl = require(Z3_get_app_decl(z3_ctx, app))?;
+                            ctx.fprmv(match Z3_get_decl_kind(z3_ctx, decl) {
+                                DeclKind::FpaRmNearestTiesToEven => FPRM::NearestTiesToEven,
+                                DeclKind::FpaRmTowardPositive => FPRM::TowardPositive,
+                                DeclKind::FpaRmTowardNegative => FPRM::TowardNegative,
+                                DeclKind::FpaRmTowardZero => FPRM::TowardZero,
+                                DeclKind::FpaRmNearestTiesToAway => FPRM::NearestTiesToAway,
+                                _ => {
+                                    return Err(ClarirsError::ConversionError(
+                                        "Unknown rounding mode".to_string(),
+                                    ));
+                                }
+                            })
+                        }
                         _ => Err(ClarirsError::ConversionError(
                             "numeral has unsupported sort".to_string(),
                         )),
@@ -643,7 +637,8 @@ impl<'c> FromZ3<'c> {
                     let decl_kind = Z3_get_decl_kind(z3_ctx, decl);
                     let arg_raw = |i| RcAst::try_from(Z3_get_app_arg(z3_ctx, app, i));
                     let arg = |i| self.converted(*arg_raw(i)?);
-                    let rm = |i| parse_fprm_from_z3(z3_ctx, *arg_raw(i)?);
+                    // Rounding modes are ordinary (rounding-mode sorted) arguments.
+                    let rm = arg;
                     let args = || {
                         (0..Z3_get_app_num_args(z3_ctx, app))
                             .map(arg)
@@ -997,6 +992,7 @@ impl<'c> FromZ3<'c> {
                                     ctx.fps(name, fsort)
                                 }
                                 SortKind::Seq => ctx.strings(name),
+                                SortKind::RoundingMode => ctx.fprms(name),
                                 _ => Err(ClarirsError::ConversionError(
                                     "uninterpreted constant has unsupported sort".to_string(),
                                 )),

@@ -42,51 +42,31 @@ pub(crate) fn simplify_float<'c>(
                 _ => Ok(ctx.fp_abs(inner)?),
             }
         }
-        AstOp::FpAdd(_, _, fprm) => {
-            let lhs = state.get_child_simplified(0)?;
-            let rhs = state.get_child_simplified(1)?;
-            match (lhs.op(), rhs.op()) {
-                (AstOp::FPV(float1), AstOp::FPV(float2)) => {
-                    Ok(ctx.fpv(float1.add_rm(float2, *fprm)?)?)
-                }
-                _ => Ok(ctx.fp_add(lhs, rhs, *fprm)?),
+        AstOp::FpAdd(..) | AstOp::FpSub(..) | AstOp::FpMul(..) | AstOp::FpDiv(..) => {
+            let [lhs, rhs, rm] = state.get_simplified_array()?;
+            if let (AstOp::FPV(float1), AstOp::FPV(float2), Some(fprm)) =
+                (lhs.op(), rhs.op(), rm.as_fprm())
+            {
+                let value = match float_expr.op() {
+                    AstOp::FpAdd(..) => float1.add_rm(float2, fprm)?,
+                    AstOp::FpSub(..) => float1.sub_rm(float2, fprm)?,
+                    AstOp::FpMul(..) => float1.mul_rm(float2, fprm)?,
+                    _ => float1.div_rm(float2, fprm)?,
+                };
+                return Ok(ctx.fpv(value)?);
             }
+            Ok(match float_expr.op() {
+                AstOp::FpAdd(..) => ctx.fp_add(lhs, rhs, rm)?,
+                AstOp::FpSub(..) => ctx.fp_sub(lhs, rhs, rm)?,
+                AstOp::FpMul(..) => ctx.fp_mul(lhs, rhs, rm)?,
+                _ => ctx.fp_div(lhs, rhs, rm)?,
+            })
         }
-        AstOp::FpSub(_, _, fprm) => {
-            let lhs = state.get_child_simplified(0)?;
-            let rhs = state.get_child_simplified(1)?;
-            match (lhs.op(), rhs.op()) {
-                (AstOp::FPV(float1), AstOp::FPV(float2)) => {
-                    Ok(ctx.fpv(float1.sub_rm(float2, *fprm)?)?)
-                }
-                _ => Ok(ctx.fp_sub(lhs, rhs, *fprm)?),
-            }
-        }
-        AstOp::FpMul(_, _, fprm) => {
-            let lhs = state.get_child_simplified(0)?;
-            let rhs = state.get_child_simplified(1)?;
-            match (lhs.op(), rhs.op()) {
-                (AstOp::FPV(float1), AstOp::FPV(float2)) => {
-                    Ok(ctx.fpv(float1.mul_rm(float2, *fprm)?)?)
-                }
-                _ => Ok(ctx.fp_mul(lhs, rhs, *fprm)?),
-            }
-        }
-        AstOp::FpDiv(_, _, fprm) => {
-            let lhs = state.get_child_simplified(0)?;
-            let rhs = state.get_child_simplified(1)?;
-            match (lhs.op(), rhs.op()) {
-                (AstOp::FPV(float1), AstOp::FPV(float2)) => {
-                    Ok(ctx.fpv(float1.div_rm(float2, *fprm)?)?)
-                }
-                _ => Ok(ctx.fp_div(lhs, rhs, *fprm)?),
-            }
-        }
-        AstOp::FpSqrt(_, fprm) => {
-            let inner = state.get_child_simplified(0)?;
-            match inner.op() {
-                AstOp::FPV(float_val) => Ok(ctx.fpv(float_val.sqrt(*fprm))?),
-                _ => Ok(ctx.fp_sqrt(inner, *fprm)?),
+        AstOp::FpSqrt(..) => {
+            let [inner, rm] = state.get_simplified_array()?;
+            match (inner.op(), rm.as_fprm()) {
+                (AstOp::FPV(float_val), Some(fprm)) => Ok(ctx.fpv(float_val.sqrt(fprm))?),
+                _ => Ok(ctx.fp_sqrt(inner, rm)?),
             }
         }
         AstOp::FpMin(..) => {
@@ -109,35 +89,31 @@ pub(crate) fn simplify_float<'c>(
                 _ => Ok(ctx.fp_max(arc, arc1)?),
             }
         }
-        AstOp::FpFma(.., fprm) => {
-            let (a, b, c) = (
-                state.get_child_simplified(0)?,
-                state.get_child_simplified(1)?,
-                state.get_child_simplified(2)?,
-            );
-            match (a.op(), b.op(), c.op()) {
-                (AstOp::FPV(fa), AstOp::FPV(fb), AstOp::FPV(fc)) => {
-                    Ok(ctx.fpv(fa.mul_add(fb, fc, *fprm)?)?)
+        AstOp::FpFma(..) => {
+            let [a, b, c, rm] = state.get_simplified_array()?;
+            match (a.op(), b.op(), c.op(), rm.as_fprm()) {
+                (AstOp::FPV(fa), AstOp::FPV(fb), AstOp::FPV(fc), Some(fprm)) => {
+                    Ok(ctx.fpv(fa.mul_add(fb, fc, fprm)?)?)
                 }
-                _ => Ok(ctx.fp_fma(a, b, c, *fprm)?),
+                _ => Ok(ctx.fp_fma(a, b, c, rm)?),
             }
         }
-        AstOp::FpRoundToIntegral(_, fprm) => {
-            let arc = state.get_child_simplified(0)?;
-            match arc.op() {
-                AstOp::FPV(float) => Ok(ctx.fpv(float.round_to_integral(*fprm))?),
-                _ => Ok(ctx.fp_round_to_integral(arc, *fprm)?),
+        AstOp::FpRoundToIntegral(..) => {
+            let [arc, rm] = state.get_simplified_array()?;
+            match (arc.op(), rm.as_fprm()) {
+                (AstOp::FPV(float), Some(fprm)) => Ok(ctx.fpv(float.round_to_integral(fprm))?),
+                _ => Ok(ctx.fp_round_to_integral(arc, rm)?),
             }
         }
-        AstOp::FpToFp(_, fsort, fprm) => {
-            let inner = state.get_child_simplified(0)?;
-            match inner.op() {
-                AstOp::FPV(float_val) if float_val.fsort() == *fsort => Ok(inner),
-                AstOp::FPV(float_val) => {
-                    let converted_value = float_val.convert_to_format(*fsort, *fprm)?;
+        AstOp::FpToFp(_, _, fsort) => {
+            let [inner, rm] = state.get_simplified_array()?;
+            match (inner.op(), rm.as_fprm()) {
+                (AstOp::FPV(float_val), _) if float_val.fsort() == *fsort => Ok(inner),
+                (AstOp::FPV(float_val), Some(fprm)) => {
+                    let converted_value = float_val.convert_to_format(*fsort, fprm)?;
                     Ok(ctx.fpv(converted_value)?)
                 }
-                _ => Ok(ctx.fp_to_fp(inner, *fsort, *fprm)?),
+                _ => Ok(ctx.fp_to_fp(inner, *fsort, rm)?),
             }
         }
         AstOp::BvToFp(_, fsort) => {
@@ -182,31 +158,42 @@ pub(crate) fn simplify_float<'c>(
                 _ => Ok(ctx.bv_to_fp(inner, *fsort)?),
             }
         }
-        AstOp::BvToFpSigned(_, fsort, fprm) => {
-            let inner = state.get_child_simplified(0)?;
-            match inner.op() {
-                AstOp::BVV(bv_val) => {
+        AstOp::BvToFpSigned(_, _, fsort) => {
+            let [inner, rm] = state.get_simplified_array()?;
+            match (inner.op(), rm.as_fprm()) {
+                (AstOp::BVV(bv_val), Some(fprm)) => {
                     // Handle conversion from signed bitvector to float
                     let float_value =
-                        Float::from_bigint_with_rounding(&bv_val.to_bigint(), *fsort, *fprm)?;
+                        Float::from_bigint_with_rounding(&bv_val.to_bigint(), *fsort, fprm)?;
                     Ok(ctx.fpv(float_value)?)
                 }
-                _ => Ok(ctx.bv_to_fp_signed(inner, *fsort, *fprm)?),
+                _ => Ok(ctx.bv_to_fp_signed(inner, *fsort, rm)?),
             }
         }
-        AstOp::BvToFpUnsigned(_, fsort, fprm) => {
-            let inner = state.get_child_simplified(0)?;
-            match inner.op() {
-                AstOp::BVV(bv_val) => {
+        AstOp::BvToFpUnsigned(_, _, fsort) => {
+            let [inner, rm] = state.get_simplified_array()?;
+            match (inner.op(), rm.as_fprm()) {
+                (AstOp::BVV(bv_val), Some(fprm)) => {
                     // Interpret `bv_val` as an unsigned integer and convert to float
                     let float_value =
-                        Float::from_biguint_with_rounding(&bv_val.to_biguint(), *fsort, *fprm)?;
+                        Float::from_biguint_with_rounding(&bv_val.to_biguint(), *fsort, fprm)?;
                     Ok(ctx.fpv(float_value)?)
                 }
-                _ => Ok(ctx.bv_to_fp_unsigned(inner, *fsort, *fprm)?),
+                _ => Ok(ctx.bv_to_fp_unsigned(inner, *fsort, rm)?),
             }
         }
         AstOp::ITE(..) => super::simplify_ite(state),
         _ => unreachable!("non-float op dispatched to simplify_float"),
+    }
+}
+
+/// The simplified rounding mode expression. Rounding modes are leaves or `ITE`s.
+pub(crate) fn simplify_rounding_mode<'c>(
+    state: &mut super::SimplifyState<'c>,
+) -> Result<AstRef<'c>, SimplifyError<'c>> {
+    match state.expr.op() {
+        AstOp::FPRMS(..) | AstOp::FPRMV(..) => Ok(state.expr.clone()),
+        AstOp::ITE(..) => super::simplify_ite(state),
+        _ => unreachable!("non-rounding-mode op dispatched to simplify_rounding_mode"),
     }
 }

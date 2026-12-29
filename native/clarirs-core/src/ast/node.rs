@@ -162,7 +162,15 @@ impl<'c> AstNode<'c> {
         match self.ast_type {
             AstType::BitVec(width) => width,
             AstType::Float(sort) => sort.size(),
-            AstType::Bool | AstType::String => 0,
+            AstType::Bool | AstType::String | AstType::RoundingMode => 0,
+        }
+    }
+
+    /// The rounding mode this node denotes, if it is a concrete rounding mode.
+    pub fn as_fprm(&self) -> Option<FPRM> {
+        match self.op {
+            AstOp::FPRMV(rm) => Some(rm),
+            _ => None,
         }
     }
 

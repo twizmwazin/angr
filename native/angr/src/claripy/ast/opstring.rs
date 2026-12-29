@@ -118,6 +118,10 @@ impl ToOpString for AstRef<'static> {
             AstOp::StrSubstr(..) => "StrSubstr".to_string(),
             AstOp::StrReplace(..) => "StrReplace".to_string(),
             AstOp::BVToStr(..) => "IntToStr".to_string(),
+
+            // Rounding modes
+            AstOp::FPRMS(..) => "FPRMS".to_string(),
+            AstOp::FPRMV(..) => "FPRMV".to_string(),
         }
     }
 }

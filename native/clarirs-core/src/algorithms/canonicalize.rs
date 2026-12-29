@@ -131,6 +131,7 @@ pub fn canonicalize<'c>(
                 AstType::BitVec(size) => ctx.bvs(canonical_name.as_str(), size)?,
                 AstType::Float(sort) => ctx.fps(canonical_name.as_str(), sort)?,
                 AstType::String => ctx.strings(canonical_name.as_str())?,
+                AstType::RoundingMode => ctx.fprms(canonical_name.as_str())?,
             };
             replacement_map.insert(var.clone(), canonical_var);
         }

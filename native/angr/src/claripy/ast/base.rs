@@ -95,6 +95,9 @@ impl Base {
             AstType::String => {
                 PyAstString::new(py, &ast).map(|b| b.into_any().cast_into::<Base>().unwrap())
             }
+            AstType::RoundingMode => Err(ClaripyError::UnsupportedOperation(
+                "rounding mode ASTs have no Python wrapper class".to_string(),
+            )),
         }
     }
 }
@@ -283,6 +286,7 @@ impl Base {
                         AstType::BitVec(size) => ctx.bvs(name.as_str(), size)?,
                         AstType::Float(sort) => ctx.fps(name.as_str(), sort)?,
                         AstType::String => ctx.strings(name.as_str())?,
+                        AstType::RoundingMode => ctx.fprms(name.as_str())?,
                     };
                     dict.set_item(key, Base::from_ast(py, canonical.clone())?)?;
                     canonical

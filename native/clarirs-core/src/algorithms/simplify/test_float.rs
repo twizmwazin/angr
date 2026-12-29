@@ -73,3 +73,54 @@ fn test_min_max_fma_round_fold_constants() -> Result<(), ClarirsError> {
     assert!(matches!(zeros.op(), AstOp::FPV(f) if f.is_zero() && f.sign()));
     Ok(())
 }
+
+#[test]
+fn test_rounding_mode_is_an_ast() -> Result<(), ClarirsError> {
+    let ctx = Context::new();
+    let fpv = |v: f64| ctx.fpv(Float::from(v));
+    let rne = ctx.fprmv(FPRM::NearestTiesToEven)?;
+    let rtz = ctx.fprmv(FPRM::TowardZero)?;
+    assert_eq!(rne.ast_type(), AstType::RoundingMode);
+
+    // A concrete mode passed as an AST builds the same node as an `FPRM`.
+    let x = ctx.fps("x", FSort::f64())?;
+    let sum = ctx.fp_add(&x, &x, &rne)?;
+    assert_eq!(sum, ctx.fp_add(&x, &x, FPRM::NearestTiesToEven)?);
+    assert_eq!(sum.get_child(2), Some(rne.clone()));
+
+    // A rounding mode that simplifies to a constant lets the operation fold.
+    let chosen = ctx.ite(ctx.true_()?, &rtz, &rne)?;
+    assert_eq!(
+        ctx.fp_round_to_integral(fpv(2.5)?, &chosen)?.simplify()?,
+        fpv(2.0)?
+    );
+    assert_eq!(
+        ctx.fp_to_sbv(fpv(-1.7)?, 32, &chosen)?.simplify()?,
+        ctx.bvv(BitVec::from((0xffff_ffffu64, 32)))?
+    );
+
+    // A symbolic one does not, and is one of the expression's variables.
+    let rm = ctx.fprms("rm")?;
+    let symbolic = ctx.fp_div(fpv(1.0)?, fpv(3.0)?, &rm)?;
+    assert!(symbolic.symbolic());
+    assert_eq!(symbolic.variables().len(), 1);
+    assert_eq!(symbolic.simplify()?, symbolic);
+
+    assert_eq!(ctx.eq_(&rne, &rtz)?.simplify()?, ctx.false_()?);
+    assert_eq!(ctx.eq_(&rm, &rm)?.simplify()?, ctx.true_()?);
+    assert_eq!(ctx.neq(&rne, &rtz)?.simplify()?, ctx.true_()?);
+    Ok(())
+}
+
+#[test]
+fn test_rounding_mode_operand_is_type_checked() -> Result<(), ClarirsError> {
+    let ctx = Context::new();
+    let x = ctx.fps("x", FSort::f64())?;
+    let bv = ctx.bvs("bv", 64)?;
+
+    assert!(ctx.fp_add(&x, &x, &bv).is_err());
+    assert!(ctx.fp_sqrt(&x, &x).is_err());
+    assert!(ctx.bv_to_fp_signed(&bv, FSort::f64(), &bv).is_err());
+    assert!(ctx.fp_add(&x, &x, ctx.fprms("rm")?).is_ok());
+    Ok(())
+}

@@ -308,6 +308,19 @@ pub(crate) fn simplify_bool<'c>(
                     )?),
                 }
             }
+            AstType::RoundingMode => {
+                let early_lhs = state.get_child_available(0);
+                let early_rhs = state.get_child_available(1);
+
+                match (early_lhs.op(), early_rhs.op()) {
+                    (AstOp::FPRMV(lhs), AstOp::FPRMV(rhs)) => Ok(ctx.boolv(lhs == rhs)?),
+                    _ if early_lhs == early_rhs => Ok(ctx.true_()?),
+                    _ => Ok(ctx.eq_(
+                        state.get_child_simplified(0)?,
+                        state.get_child_simplified(1)?,
+                    )?),
+                }
+            }
             AstType::String => {
                 let early_lhs = state.get_child_available(0);
                 let early_rhs = state.get_child_available(1);
@@ -483,6 +496,19 @@ pub(crate) fn simplify_bool<'c>(
 
                 match (early_lhs.op(), early_rhs.op()) {
                     (AstOp::FPV(lhs), AstOp::FPV(rhs)) => Ok(ctx.boolv(!lhs.eq_smtlib(rhs)?)?),
+                    _ if early_lhs == early_rhs => Ok(ctx.false_()?),
+                    _ => Ok(ctx.neq(
+                        state.get_child_simplified(0)?,
+                        state.get_child_simplified(1)?,
+                    )?),
+                }
+            }
+            AstType::RoundingMode => {
+                let early_lhs = state.get_child_available(0);
+                let early_rhs = state.get_child_available(1);
+
+                match (early_lhs.op(), early_rhs.op()) {
+                    (AstOp::FPRMV(lhs), AstOp::FPRMV(rhs)) => Ok(ctx.boolv(lhs != rhs)?),
                     _ if early_lhs == early_rhs => Ok(ctx.false_()?),
                     _ => Ok(ctx.neq(
                         state.get_child_simplified(0)?,

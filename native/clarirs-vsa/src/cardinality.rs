@@ -25,6 +25,14 @@ impl Cardinality for AstRef<'_> {
                     Ok(BigUint::one() << sort.size())
                 }
             }
+            // Likewise for rounding modes, of which there are five.
+            AstType::RoundingMode => {
+                if self.simplify()?.as_fprm().is_some() {
+                    Ok(BigUint::one())
+                } else {
+                    Ok(BigUint::from(5u32))
+                }
+            }
             AstType::String => Err(ClarirsError::UnsupportedOperation(
                 "Cardinality is not supported for this type".to_string(),
             )),
