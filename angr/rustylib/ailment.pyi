@@ -571,7 +571,7 @@ class Statement:
     # whose source is a ``Phi``); kept on the base.
     @property
     def is_phi_assignment(self) -> bool:
-        """True iff this is an SSA phi assignment: an ``Assignment`` whose ``dst`` is a ``VirtualVariable`` and whose ``src`` is a ``Phi``.  Cheap projection for the hot ``is_phi_assignment`` helpers in ``angr.utils.ail`` / ``angr.utils.ssa``: answers the question in one FFI call without materializing ``dst`` / ``src`` wrappers (each of which deep-clones its whole subtree)."""
+        """True iff this is an SSA phi assignment: an ``Assignment`` whose ``dst`` is a ``VirtualVariable`` and whose ``src`` is a ``Phi``.  Cheap projection for the hot ``is_phi_assignment`` helpers in ``angr.utils.ail`` / ``angr.utils.ssa``: answers the question in one FFI call without materializing ``dst`` / ``src`` wrappers (each of which allocates a Python object)."""
 
     # --- Variant factories ---------------------------------------------
     # One per ``StmtInner`` variant; the Python marker classes
@@ -857,7 +857,7 @@ class VirtualVariable(Atom):
         """VirtualVariable.oident"""
     @property
     def reg_vvars(self) -> list[VirtualVariable] | None:
-        """VirtualVariable.reg_vvars  Returns ``None`` for non-COMBO_REGISTER vvars, an empty list for COMBO_REGISTER vvars whose sub-registers haven't been populated yet, and a list of ``VirtualVariable`` Expression wrappers otherwise. Each call mints fresh wrappers around clones of the inner ``AilExpression`` nodes (same pattern as ``.operands``)."""
+        """VirtualVariable.reg_vvars  Returns ``None`` for non-COMBO_REGISTER vvars, an empty list for COMBO_REGISTER vvars whose sub-registers haven't been populated yet, and a list of ``VirtualVariable`` Expression wrappers otherwise. Each call mints fresh wrappers that share the inner ``AilExpression`` nodes (same pattern as ``.operands``)."""
     @property
     def was_reg(self) -> bool:
         """VirtualVariable.was_reg"""
@@ -1051,7 +1051,7 @@ class Reinterpret(Op):
 class Let(Op):
     @property
     def defs(self) -> list[Any]:
-        """Let.defs  Returns a fresh ``list[Statement]`` built from the inner ``Vec<Arc<AilStatement>>`` -- each call mints new ``Py<Statement>`` wrappers around clones of the inner statements, matching the wrapper-minting semantics of ``.operands`` / ``Array.elements``."""
+        """Let.defs  Returns a fresh ``list[Statement]`` built from the inner ``Vec<Arc<AilStatement>>`` -- each call mints new ``Py<Statement>`` wrappers that share the inner statements, matching the wrapper-minting semantics of ``.operands`` / ``Array.elements``."""
     @property
     def src(self) -> Expression:
         """Let.src"""

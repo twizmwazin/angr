@@ -247,7 +247,7 @@ fn expr_has_call(e: &AilExpression) -> bool {
         }
         ExprInner::VEXCCallExpression { operands, .. } => operands.iter().any(|e| expr_has_call(e)),
         ExprInner::MultiStatementExpression { stmts, expr } => {
-            stmts.iter().any(stmt_has_call) || expr_has_call(expr)
+            stmts.iter().any(|s| stmt_has_call(s)) || expr_has_call(expr)
         }
         ExprInner::Struct(s) => s.fields.values().any(|f| expr_has_call(f)),
         ExprInner::RustEnum { fields, .. } => fields.iter().any(|f| expr_has_call(f)),

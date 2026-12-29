@@ -289,7 +289,7 @@ impl Block {
     /// ``Statement``; anything else raises ``TypeError``.
     pub fn to_bytes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
         let stmt_list = self.statements.bind(py);
-        let mut stmts: Vec<AilStatement> = Vec::with_capacity(stmt_list.len());
+        let mut stmts: Vec<Arc<AilStatement>> = Vec::with_capacity(stmt_list.len());
         for item in stmt_list.iter() {
             let st = item.cast::<Statement>().map_err(|_| {
                 PyTypeError::new_err(format!(

@@ -19,7 +19,7 @@ use pyo3::exceptions::{PyAttributeError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
-use crate::ailment::ail_expr::{AilExpression, Expression};
+use crate::ailment::ail_expr::{AilExpression, Expression, exprs_of};
 use crate::ailment::block::Block;
 use crate::ailment::enums::StatementKind;
 use crate::ailment::tags::{Tags, TagsView};
@@ -183,7 +183,8 @@ pub struct AilStatement {
     /// Runtime-only marker: true once a peephole-optimization pass has run this statement to
     /// fixpoint, letting later passes skip it. Ignored by `Hash`/`PartialEq`/`likes`, and
     /// conservatively reset on clone (shared references -- the common case, since block copies
-    /// share statement objects -- keep it).
+    /// share statement objects -- keep it, and so do the wrappers and trees that share the node
+    /// through one `Arc`: that is the same statement).
     pub peephole_optimized: std::sync::atomic::AtomicBool,
     pub inner: StmtInner,
 }
@@ -814,12 +815,27 @@ impl AilStatement {
 #[pyclass(name = "Statement", module = "angr.rustylib.ailment", frozen)]
 #[derive(Clone, Debug)]
 pub struct Statement {
-    pub stmt: AilStatement,
+    /// The node, shared with whatever tree it came from or went into (see [`Expression`]).
+    pub stmt: Arc<AilStatement>,
 }
 
 impl Statement {
-    pub fn wrap(stmt: AilStatement) -> Self {
-        Self { stmt }
+    /// Wrap a node, or share one that is already behind an `Arc`.
+    pub fn wrap(stmt: impl Into<Arc<AilStatement>>) -> Self {
+        Self { stmt: stmt.into() }
+    }
+}
+
+/// The nodes of the wrappers that a Python sequence argument was extracted to.
+pub(crate) fn stmts_of(stmts: Vec<Statement>) -> Vec<Arc<AilStatement>> {
+    stmts.into_iter().map(|s| s.stmt).collect()
+}
+
+impl From<&Arc<AilStatement>> for Statement {
+    fn from(stmt: &Arc<AilStatement>) -> Self {
+        Self {
+            stmt: Arc::clone(stmt),
+        }
     }
 }
 
@@ -831,8 +847,8 @@ impl Statement {
     #[pyo3(signature = (idx, dst, src, **kwargs))]
     fn _new_assignment(
         idx: i64,
-        dst: AilExpression,
-        src: AilExpression,
+        dst: Expression,
+        src: Expression,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
         let tags = kwargs.unwrap_or_default();
@@ -840,8 +856,8 @@ impl Statement {
             idx,
             tags,
             StmtInner::Assignment {
-                dst: Arc::new(dst),
-                src: Arc::new(src),
+                dst: dst.expr,
+                src: src.expr,
             },
         )))
     }
@@ -850,8 +866,8 @@ impl Statement {
     #[pyo3(signature = (idx, dst, src, **kwargs))]
     fn _new_weak_assignment(
         idx: i64,
-        dst: AilExpression,
-        src: AilExpression,
+        dst: Expression,
+        src: Expression,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
         let tags = kwargs.unwrap_or_default();
@@ -859,8 +875,8 @@ impl Statement {
             idx,
             tags,
             StmtInner::WeakAssignment {
-                dst: Arc::new(dst),
-                src: Arc::new(src),
+                dst: dst.expr,
+                src: src.expr,
             },
         )))
     }
@@ -880,11 +896,11 @@ impl Statement {
     #[pyo3(signature = (idx, addr, data, size, endness, guard=None, **kwargs))]
     fn _new_store(
         idx: i64,
-        addr: AilExpression,
-        data: AilExpression,
+        addr: Expression,
+        data: Expression,
         size: i32,
         endness: String,
-        guard: Option<AilExpression>,
+        guard: Option<Expression>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
         let tags = kwargs.unwrap_or_default();
@@ -892,11 +908,11 @@ impl Statement {
             idx,
             tags,
             StmtInner::Store {
-                addr: Arc::new(addr),
-                data: Arc::new(data),
+                addr: addr.expr,
+                data: data.expr,
                 size,
                 endness,
-                guard: guard.map(Arc::new),
+                guard: guard.map(|e| e.expr),
             },
         )))
     }
@@ -905,7 +921,7 @@ impl Statement {
     #[pyo3(signature = (idx, target, target_idx=0, **kwargs))]
     fn _new_jump(
         idx: i64,
-        target: AilExpression,
+        target: Expression,
         target_idx: i64,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
@@ -914,7 +930,7 @@ impl Statement {
             idx,
             tags,
             StmtInner::Jump {
-                target: Arc::new(target),
+                target: target.expr,
                 target_idx,
             },
         )))
@@ -927,9 +943,9 @@ impl Statement {
     ))]
     fn _new_conditional_jump(
         idx: i64,
-        condition: AilExpression,
-        true_target: Option<AilExpression>,
-        false_target: Option<AilExpression>,
+        condition: Expression,
+        true_target: Option<Expression>,
+        false_target: Option<Expression>,
         true_target_idx: i64,
         false_target_idx: i64,
         kwargs: Option<Tags>,
@@ -939,9 +955,9 @@ impl Statement {
             idx,
             tags,
             StmtInner::ConditionalJump {
-                condition: Arc::new(condition),
-                true_target: true_target.map(Arc::new),
-                false_target: false_target.map(Arc::new),
+                condition: condition.expr,
+                true_target: true_target.map(|e| e.expr),
+                false_target: false_target.map(|e| e.expr),
                 true_target_idx,
                 false_target_idx,
             },
@@ -952,9 +968,9 @@ impl Statement {
     #[pyo3(signature = (idx, expr, ret_expr=None, fp_ret_expr=None, **kwargs))]
     fn _new_side_effect_statement(
         idx: i64,
-        expr: AilExpression,
-        ret_expr: Option<AilExpression>,
-        fp_ret_expr: Option<AilExpression>,
+        expr: Expression,
+        ret_expr: Option<Expression>,
+        fp_ret_expr: Option<Expression>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
         let tags = kwargs.unwrap_or_default();
@@ -962,9 +978,9 @@ impl Statement {
             idx,
             tags,
             StmtInner::SideEffectStatement {
-                expr: Arc::new(expr),
-                ret_expr: ret_expr.map(Arc::new),
-                fp_ret_expr: fp_ret_expr.map(Arc::new),
+                expr: expr.expr,
+                ret_expr: ret_expr.map(|e| e.expr),
+                fp_ret_expr: fp_ret_expr.map(|e| e.expr),
             },
         )))
     }
@@ -973,7 +989,7 @@ impl Statement {
     #[pyo3(signature = (idx, ret_exprs, **kwargs))]
     fn _new_return(
         idx: i64,
-        ret_exprs: Option<Vec<AilExpression>>,
+        ret_exprs: Option<Vec<Expression>>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
         let tags = kwargs.unwrap_or_default();
@@ -981,11 +997,7 @@ impl Statement {
             idx,
             tags,
             StmtInner::Return {
-                ret_exprs: ret_exprs
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(Arc::new)
-                    .collect(),
+                ret_exprs: exprs_of(ret_exprs.unwrap_or_default()),
             },
         )))
     }
@@ -997,13 +1009,13 @@ impl Statement {
     #[expect(clippy::too_many_arguments)]
     fn _new_cas(
         idx: i64,
-        addr: AilExpression,
-        data_lo: AilExpression,
-        data_hi: Option<AilExpression>,
-        expd_lo: AilExpression,
-        expd_hi: Option<AilExpression>,
-        old_lo: AilExpression,
-        old_hi: Option<AilExpression>,
+        addr: Expression,
+        data_lo: Expression,
+        data_hi: Option<Expression>,
+        expd_lo: Expression,
+        expd_hi: Option<Expression>,
+        old_lo: Expression,
+        old_hi: Option<Expression>,
         endness: String,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
@@ -1012,13 +1024,13 @@ impl Statement {
             idx,
             tags,
             StmtInner::CAS {
-                addr: Arc::new(addr),
-                data_lo: Arc::new(data_lo),
-                data_hi: data_hi.map(Arc::new),
-                expd_lo: Arc::new(expd_lo),
-                expd_hi: expd_hi.map(Arc::new),
-                old_lo: Arc::new(old_lo),
-                old_hi: old_hi.map(Arc::new),
+                addr: addr.expr,
+                data_lo: data_lo.expr,
+                data_hi: data_hi.map(|e| e.expr),
+                expd_lo: expd_lo.expr,
+                expd_hi: expd_hi.map(|e| e.expr),
+                old_lo: old_lo.expr,
+                old_hi: old_hi.map(|e| e.expr),
                 endness,
             },
         )))
@@ -1026,18 +1038,12 @@ impl Statement {
 
     #[staticmethod]
     #[pyo3(signature = (idx, dirty, **kwargs))]
-    fn _new_dirty_statement(
-        idx: i64,
-        dirty: AilExpression,
-        kwargs: Option<Tags>,
-    ) -> PyResult<Self> {
+    fn _new_dirty_statement(idx: i64, dirty: Expression, kwargs: Option<Tags>) -> PyResult<Self> {
         let tags = kwargs.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(
             idx,
             tags,
-            StmtInner::DirtyStatement {
-                dirty: Arc::new(dirty),
-            },
+            StmtInner::DirtyStatement { dirty: dirty.expr },
         )))
     }
 
@@ -1052,7 +1058,7 @@ impl Statement {
     #[pyo3(signature = (idx, switch_variable, case_addrs, **kwargs))]
     fn _new_incomplete_switch_case_head_statement(
         idx: i64,
-        switch_variable: AilExpression,
+        switch_variable: Expression,
         case_addrs: Vec<SwitchCase>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
@@ -1060,7 +1066,7 @@ impl Statement {
             idx,
             kwargs.unwrap_or_default(),
             StmtInner::IncompleteSwitchCaseHeadStatement {
-                switch_variable: Arc::new(switch_variable),
+                switch_variable: switch_variable.expr,
                 cases: case_addrs,
             },
         )))
@@ -1114,7 +1120,7 @@ impl Statement {
     /// Cheap projection for the hot ``is_phi_assignment`` helpers in
     /// ``angr.utils.ail`` / ``angr.utils.ssa``: answers the question in
     /// one FFI call without materializing ``dst`` / ``src`` wrappers
-    /// (each of which deep-clones its whole subtree).
+    /// (each of which allocates a Python object).
     #[getter]
     fn is_phi_assignment(&self) -> bool {
         self.stmt.is_phi_assignment()
@@ -1122,27 +1128,29 @@ impl Statement {
 
     /// Assignment.dst / WeakAssignment.dst (operand subtree)
     #[getter]
-    fn dst(&self) -> PyResult<&AilExpression> {
+    fn dst(&self) -> PyResult<Expression> {
         match &self.stmt.inner {
-            StmtInner::Assignment { dst, .. } | StmtInner::WeakAssignment { dst, .. } => Ok(&**dst),
+            StmtInner::Assignment { dst, .. } | StmtInner::WeakAssignment { dst, .. } => {
+                Ok(dst.into())
+            }
             _ => Err(PyAttributeError::new_err("no 'dst' on this Statement")),
         }
     }
 
     /// Store.addr / CAS.addr
     #[getter]
-    fn addr(&self) -> PyResult<&AilExpression> {
+    fn addr(&self) -> PyResult<Expression> {
         match &self.stmt.inner {
-            StmtInner::Store { addr, .. } | StmtInner::CAS { addr, .. } => Ok(&**addr),
+            StmtInner::Store { addr, .. } | StmtInner::CAS { addr, .. } => Ok(addr.into()),
             _ => Err(PyAttributeError::new_err("no 'addr' on this Statement")),
         }
     }
 
     /// Store.data
     #[getter]
-    fn data(&self) -> PyResult<&AilExpression> {
+    fn data(&self) -> PyResult<Expression> {
         match &self.stmt.inner {
-            StmtInner::Store { data, .. } => Ok(&**data),
+            StmtInner::Store { data, .. } => Ok(data.into()),
             _ => Err(PyAttributeError::new_err("no 'data' on this Statement")),
         }
     }
@@ -1169,9 +1177,9 @@ impl Statement {
 
     /// Store.guard
     #[getter]
-    fn guard(&self) -> PyResult<Option<&AilExpression>> {
+    fn guard(&self) -> PyResult<Option<Expression>> {
         match &self.stmt.inner {
-            StmtInner::Store { guard, .. } => Ok(guard.as_deref()),
+            StmtInner::Store { guard, .. } => Ok(guard.as_ref().map(Expression::from)),
             _ => Err(PyAttributeError::new_err("no 'guard' on this Statement")),
         }
     }
@@ -1179,9 +1187,9 @@ impl Statement {
     /// Jump.target / ConditionalJump callers reach for true_target/false_target
     /// (distinct getters below)
     #[getter]
-    fn target(&self) -> PyResult<&AilExpression> {
+    fn target(&self) -> PyResult<Expression> {
         match &self.stmt.inner {
-            StmtInner::Jump { target, .. } => Ok(&**target),
+            StmtInner::Jump { target, .. } => Ok(Expression::from(target)),
             _ => Err(PyAttributeError::new_err("no 'target' on this Statement")),
         }
     }
@@ -1199,9 +1207,9 @@ impl Statement {
 
     /// ConditionalJump.condition
     #[getter]
-    fn condition(&self) -> PyResult<&AilExpression> {
+    fn condition(&self) -> PyResult<Expression> {
         match &self.stmt.inner {
-            StmtInner::ConditionalJump { condition, .. } => Ok(&**condition),
+            StmtInner::ConditionalJump { condition, .. } => Ok(condition.into()),
             _ => Err(PyAttributeError::new_err(
                 "no 'condition' on this Statement",
             )),
@@ -1210,9 +1218,11 @@ impl Statement {
 
     /// ConditionalJump.true_target
     #[getter]
-    fn true_target(&self) -> PyResult<Option<&AilExpression>> {
+    fn true_target(&self) -> PyResult<Option<Expression>> {
         match &self.stmt.inner {
-            StmtInner::ConditionalJump { true_target, .. } => Ok(true_target.as_deref()),
+            StmtInner::ConditionalJump { true_target, .. } => {
+                Ok(true_target.as_ref().map(Expression::from))
+            }
             _ => Err(PyAttributeError::new_err(
                 "no 'true_target' on this Statement",
             )),
@@ -1221,9 +1231,11 @@ impl Statement {
 
     /// ConditionalJump.false_target
     #[getter]
-    fn false_target(&self) -> PyResult<Option<&AilExpression>> {
+    fn false_target(&self) -> PyResult<Option<Expression>> {
         match &self.stmt.inner {
-            StmtInner::ConditionalJump { false_target, .. } => Ok(false_target.as_deref()),
+            StmtInner::ConditionalJump { false_target, .. } => {
+                Ok(false_target.as_ref().map(Expression::from))
+            }
             _ => Err(PyAttributeError::new_err(
                 "no 'false_target' on this Statement",
             )),
@@ -1258,27 +1270,31 @@ impl Statement {
 
     /// SideEffectStatement.expr
     #[getter]
-    fn expr(&self) -> PyResult<&AilExpression> {
+    fn expr(&self) -> PyResult<Expression> {
         match &self.stmt.inner {
-            StmtInner::SideEffectStatement { expr, .. } => Ok(&**expr),
+            StmtInner::SideEffectStatement { expr, .. } => Ok(expr.into()),
             _ => Err(PyAttributeError::new_err("no 'expr' on this Statement")),
         }
     }
 
     /// SideEffectStatement.ret_expr
     #[getter]
-    fn ret_expr(&self) -> PyResult<Option<&AilExpression>> {
+    fn ret_expr(&self) -> PyResult<Option<Expression>> {
         match &self.stmt.inner {
-            StmtInner::SideEffectStatement { ret_expr, .. } => Ok(ret_expr.as_deref()),
+            StmtInner::SideEffectStatement { ret_expr, .. } => {
+                Ok(ret_expr.as_ref().map(Expression::from))
+            }
             _ => Err(PyAttributeError::new_err("no 'ret_expr' on this Statement")),
         }
     }
 
     /// SideEffectStatement.fp_ret_expr
     #[getter]
-    fn fp_ret_expr(&self) -> PyResult<Option<&AilExpression>> {
+    fn fp_ret_expr(&self) -> PyResult<Option<Expression>> {
         match &self.stmt.inner {
-            StmtInner::SideEffectStatement { fp_ret_expr, .. } => Ok(fp_ret_expr.as_deref()),
+            StmtInner::SideEffectStatement { fp_ret_expr, .. } => {
+                Ok(fp_ret_expr.as_ref().map(Expression::from))
+            }
             _ => Err(PyAttributeError::new_err(
                 "no 'fp_ret_expr' on this Statement",
             )),
@@ -1287,9 +1303,9 @@ impl Statement {
 
     /// Return.ret_exprs
     #[getter]
-    fn ret_exprs(&self) -> PyResult<Vec<&AilExpression>> {
+    fn ret_exprs(&self) -> PyResult<Vec<Expression>> {
         match &self.stmt.inner {
-            StmtInner::Return { ret_exprs } => Ok(ret_exprs.iter().map(|e| &**e).collect()),
+            StmtInner::Return { ret_exprs } => Ok(ret_exprs.iter().map(Expression::from).collect()),
             _ => Err(PyAttributeError::new_err(
                 "no 'ret_exprs' on this Statement",
             )),
@@ -1298,61 +1314,63 @@ impl Statement {
 
     /// CAS.data_lo / data_hi / expd_lo / expd_hi / old_lo / old_hi
     #[getter]
-    fn data_lo(&self) -> PyResult<&AilExpression> {
+    fn data_lo(&self) -> PyResult<Expression> {
         match &self.stmt.inner {
-            StmtInner::CAS { data_lo, .. } => Ok(&**data_lo),
+            StmtInner::CAS { data_lo, .. } => Ok(data_lo.into()),
             _ => Err(PyAttributeError::new_err("no 'data_lo' on this Statement")),
         }
     }
     #[getter]
-    fn data_hi(&self) -> PyResult<Option<&AilExpression>> {
+    fn data_hi(&self) -> PyResult<Option<Expression>> {
         match &self.stmt.inner {
-            StmtInner::CAS { data_hi, .. } => Ok(data_hi.as_deref()),
+            StmtInner::CAS { data_hi, .. } => Ok(data_hi.as_ref().map(Expression::from)),
             _ => Err(PyAttributeError::new_err("no 'data_hi' on this Statement")),
         }
     }
     #[getter]
-    fn expd_lo(&self) -> PyResult<&AilExpression> {
+    fn expd_lo(&self) -> PyResult<Expression> {
         match &self.stmt.inner {
-            StmtInner::CAS { expd_lo, .. } => Ok(&**expd_lo),
+            StmtInner::CAS { expd_lo, .. } => Ok(expd_lo.into()),
             _ => Err(PyAttributeError::new_err("no 'expd_lo' on this Statement")),
         }
     }
     #[getter]
-    fn expd_hi(&self) -> PyResult<Option<&AilExpression>> {
+    fn expd_hi(&self) -> PyResult<Option<Expression>> {
         match &self.stmt.inner {
-            StmtInner::CAS { expd_hi, .. } => Ok(expd_hi.as_deref()),
+            StmtInner::CAS { expd_hi, .. } => Ok(expd_hi.as_ref().map(Expression::from)),
             _ => Err(PyAttributeError::new_err("no 'expd_hi' on this Statement")),
         }
     }
     #[getter]
-    fn old_lo(&self) -> PyResult<&AilExpression> {
+    fn old_lo(&self) -> PyResult<Expression> {
         match &self.stmt.inner {
-            StmtInner::CAS { old_lo, .. } => Ok(&**old_lo),
+            StmtInner::CAS { old_lo, .. } => Ok(old_lo.into()),
             _ => Err(PyAttributeError::new_err("no 'old_lo' on this Statement")),
         }
     }
     #[getter]
-    fn old_hi(&self) -> PyResult<Option<&AilExpression>> {
+    fn old_hi(&self) -> PyResult<Option<Expression>> {
         match &self.stmt.inner {
-            StmtInner::CAS { old_hi, .. } => Ok(old_hi.as_deref()),
+            StmtInner::CAS { old_hi, .. } => Ok(old_hi.as_ref().map(Expression::from)),
             _ => Err(PyAttributeError::new_err("no 'old_hi' on this Statement")),
         }
     }
 
     /// DirtyStatement.dirty
     #[getter]
-    fn dirty(&self) -> PyResult<&AilExpression> {
+    fn dirty(&self) -> PyResult<Expression> {
         match &self.stmt.inner {
-            StmtInner::DirtyStatement { dirty } => Ok(&**dirty),
+            StmtInner::DirtyStatement { dirty } => Ok(dirty.into()),
             _ => Err(PyAttributeError::new_err("no 'dirty' on this Statement")),
         }
     }
     /// Assignment.src / WeakAssignment.src
     #[getter]
-    fn src(&self) -> PyResult<&AilExpression> {
+    fn src(&self) -> PyResult<Expression> {
         match &self.stmt.inner {
-            StmtInner::Assignment { src, .. } | StmtInner::WeakAssignment { src, .. } => Ok(&**src),
+            StmtInner::Assignment { src, .. } | StmtInner::WeakAssignment { src, .. } => {
+                Ok(src.into())
+            }
             _ => Err(PyAttributeError::new_err("no 'src' on this Statement")),
         }
     }
@@ -1367,11 +1385,11 @@ impl Statement {
 
     /// IncompleteSwitchCaseHeadStatement.switch_variable
     #[getter]
-    fn switch_variable(&self) -> PyResult<&AilExpression> {
+    fn switch_variable(&self) -> PyResult<Expression> {
         match &self.stmt.inner {
             StmtInner::IncompleteSwitchCaseHeadStatement {
                 switch_variable, ..
-            } => Ok(&**switch_variable),
+            } => Ok(switch_variable.into()),
             _ => Err(PyAttributeError::new_err(
                 "no 'switch_variable' on this Statement",
             )),
@@ -1491,15 +1509,20 @@ impl Statement {
     /// ``with_tags(tags)`` -- a copy that carries ``tags`` in place of its own. Statements are immutable, tags
     /// included, so this is how a statement gets different tags.
     fn with_tags(&self, tags: Tags) -> Self {
-        let mut new = self.clone();
-        new.stmt.tags = tags;
-        new.stmt.cached_hash.take();
-        new
+        // the node is built anew, not cloned: the operands are shared, the own tags are not copied only to be
+        // dropped, and the result is another statement, with its own `peephole_optimized` and no cached hash
+        Self::wrap(AilStatement::new(
+            self.stmt.idx,
+            tags,
+            self.stmt.inner.clone(),
+        ))
     }
 
     /// ``copy()`` -- shallow clone (same idx).
     fn copy(&self) -> Self {
-        self.clone()
+        // a clone of the node, not of the `Arc`: the copy is another statement, with its own
+        // `peephole_optimized`
+        Self::wrap(AilStatement::clone(&self.stmt))
     }
 
     /// ``deep_copy(manager)`` -- recursive clone with fresh idx.
@@ -1541,13 +1564,13 @@ impl Statement {
     pub fn __str__(&self, py: Python<'_>) -> PyResult<String> {
         match &self.stmt.inner {
             StmtInner::Assignment { dst, src } => {
-                let d = Expression::wrap((**dst).clone()).__str__(py)?;
-                let s = Expression::wrap((**src).clone()).__str__(py)?;
+                let d = Expression::from(dst).__str__(py)?;
+                let s = Expression::from(src).__str__(py)?;
                 Ok(format!("{} = {}", d, s))
             }
             StmtInner::WeakAssignment { dst, src } => {
-                let d = Expression::wrap((**dst).clone()).__str__(py)?;
-                let s = Expression::wrap((**src).clone()).__str__(py)?;
+                let d = Expression::from(dst).__str__(py)?;
+                let s = Expression::from(src).__str__(py)?;
                 Ok(format!("{} =w {}", d, s))
             }
             StmtInner::Label { name } => Ok(format!("Label {}:", name)),
@@ -1559,13 +1582,10 @@ impl Statement {
                 guard,
                 ..
             } => {
-                let a = Expression::wrap((**addr).clone()).__str__(py)?;
-                let d = Expression::wrap((**data).clone()).__str__(py)?;
+                let a = Expression::from(addr).__str__(py)?;
+                let d = Expression::from(data).__str__(py)?;
                 let g = match guard {
-                    Some(gx) => format!(
-                        " (guarded by {})",
-                        Expression::wrap((**gx).clone()).__str__(py)?
-                    ),
+                    Some(gx) => format!(" (guarded by {})", Expression::from(gx).__str__(py)?),
                     None => String::new(),
                 };
                 Ok(format!(
@@ -1573,20 +1593,19 @@ impl Statement {
                     a, d, size, endness, g
                 ))
             }
-            StmtInner::Jump { target, .. } => Ok(format!(
-                "Goto({})",
-                Expression::wrap((**target).clone()).__str__(py)?
-            )),
+            StmtInner::Jump { target, .. } => {
+                Ok(format!("Goto({})", Expression::from(target).__str__(py)?))
+            }
             StmtInner::ConditionalJump {
                 condition,
                 true_target,
                 false_target,
                 ..
             } => {
-                let c = Expression::wrap((**condition).clone()).__str__(py)?;
+                let c = Expression::from(condition).__str__(py)?;
                 let render = |opt: &Option<Arc<AilExpression>>| -> PyResult<String> {
                     match opt {
-                        Some(t) => Expression::wrap((**t).clone()).__str__(py),
+                        Some(t) => Expression::from(t).__str__(py),
                         None => Ok("None".into()),
                     }
                 };
@@ -1594,13 +1613,11 @@ impl Statement {
                 let f = render(false_target)?;
                 Ok(format!("if ({}) {{ Goto {} }} else {{ Goto {} }}", c, t, f))
             }
-            StmtInner::SideEffectStatement { expr, .. } => {
-                Ok(Expression::wrap((**expr).clone()).__str__(py)?)
-            }
+            StmtInner::SideEffectStatement { expr, .. } => Ok(Expression::from(expr).__str__(py)?),
             StmtInner::Return { ret_exprs } => {
                 let parts = ret_exprs
                     .iter()
-                    .map(|e| Expression::wrap((**e).clone()).__str__(py))
+                    .map(|e| Expression::from(e).__str__(py))
                     .collect::<PyResult<Vec<String>>>()?;
                 Ok(format!("Return ({})", parts.join(", ")))
             }
@@ -1614,20 +1631,20 @@ impl Statement {
                 old_hi,
                 endness,
             } => {
-                let a = Expression::wrap((**addr).clone()).__str__(py)?;
-                let dl = Expression::wrap((**data_lo).clone()).__str__(py)?;
+                let a = Expression::from(addr).__str__(py)?;
+                let dl = Expression::from(data_lo).__str__(py)?;
                 let dh = match data_hi {
-                    Some(x) => Expression::wrap((**x).clone()).__str__(py)?,
+                    Some(x) => Expression::from(x).__str__(py)?,
                     None => "None".into(),
                 };
-                let el = Expression::wrap((**expd_lo).clone()).__str__(py)?;
+                let el = Expression::from(expd_lo).__str__(py)?;
                 let eh = match expd_hi {
-                    Some(x) => Expression::wrap((**x).clone()).__str__(py)?,
+                    Some(x) => Expression::from(x).__str__(py)?,
                     None => "None".into(),
                 };
-                let ol = Expression::wrap((**old_lo).clone()).__str__(py)?;
+                let ol = Expression::from(old_lo).__str__(py)?;
                 let oh = match old_hi {
-                    Some(x) => Expression::wrap((**x).clone()).__str__(py)?,
+                    Some(x) => Expression::from(x).__str__(py)?,
                     None => "None".into(),
                 };
                 Ok(format!(
@@ -1635,15 +1652,13 @@ impl Statement {
                     ol, oh, a, el, eh, dl, dh, endness
                 ))
             }
-            StmtInner::DirtyStatement { dirty } => {
-                Ok(Expression::wrap((**dirty).clone()).__str__(py)?)
-            }
+            StmtInner::DirtyStatement { dirty } => Ok(Expression::from(dirty).__str__(py)?),
             StmtInner::NoOp => Ok("NoOp".to_string()),
             StmtInner::IncompleteSwitchCaseHeadStatement {
                 switch_variable,
                 cases,
             } => {
-                let v = Expression::wrap((**switch_variable).clone()).__str__(py)?;
+                let v = Expression::from(switch_variable).__str__(py)?;
                 Ok(format!("switch ({}): {} cases", v, cases.len()))
             }
         }
@@ -1669,17 +1684,15 @@ impl Statement {
 // Conversions
 // ---------------------------------------------------------------------------
 
-/// Extract an [`AilStatement`] from a Python object that must be a
-/// ``Statement`` instance. Used by stmt-bearing expressions
-/// (e.g. MultiStatementExpression).
-impl<'py> FromPyObject<'_, 'py> for AilStatement {
+/// Extract a ``Statement`` argument: a new wrapper that shares the node of the given one.
+impl<'py> FromPyObject<'_, 'py> for Statement {
     type Error = PyErr;
 
     fn extract(obj: pyo3::Borrowed<'_, 'py, PyAny>) -> Result<Self, Self::Error> {
         let s = obj
             .cast::<Statement>()
             .map_err(|_| PyTypeError::new_err("expected a Statement"))?;
-        Ok(s.get().stmt.clone())
+        Ok(s.get().clone())
     }
 }
 
@@ -1691,15 +1704,5 @@ impl<'py> IntoPyObject<'py> for AilStatement {
 
     fn into_pyobject(self, py: Python<'py>) -> Result<Self::Output, Self::Error> {
         Bound::new(py, Statement::wrap(self))
-    }
-}
-
-impl<'py> IntoPyObject<'py> for &AilStatement {
-    type Target = Statement;
-    type Output = Bound<'py, Statement>;
-    type Error = PyErr;
-
-    fn into_pyobject(self, py: Python<'py>) -> Result<Self::Output, Self::Error> {
-        Bound::new(py, Statement::wrap(self.clone()))
     }
 }

@@ -1863,7 +1863,7 @@ fn run<'py>(
                     "a function argument is not an Expression",
                 ));
             };
-            let expr = arg.get().expr.clone();
+            let expr = AilExpression::clone(&arg.get().expr);
             let Some(vvar) = vvar_of(&expr) else {
                 return Err(Stop::Unsupported("a function argument is not a vvar"));
             };
@@ -2012,7 +2012,7 @@ mod tests {
             32,
             1,
             ExprInner::MultiStatementExpression {
-                stmts: vec![jump],
+                stmts: vec![Arc::new(jump)],
                 expr: Arc::new(constant(1)),
             },
         );

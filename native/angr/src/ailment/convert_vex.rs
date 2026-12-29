@@ -1586,12 +1586,12 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
         match r {
             Ok(o) => Ok(o),
             Err(ConvErr::Unsupported) => {
-                let operands = self.convert_list(args)?;
+                let operands = self.convert_list(args)?.into_iter().map(Arc::new).collect();
                 let idx = self.next_atom();
                 Ok(new_dirty_expr_with_operands(
                     idx,
                     format!("unsupported_{op_label}"),
-                    operands.into_iter().map(Arc::new).collect(),
+                    operands,
                     bits,
                     self.tags(),
                 ))
@@ -2032,12 +2032,12 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             } => {
                 // We convert each exclusive access into a dirty helper with a memory effect so that it stays in place.
                 // `__store_exclusive` returns 1 when the store succeeds, which is the VEX semantics.
-                let a = self.convert_expr(&addr)?;
+                let a = Arc::new(self.convert_expr(&addr)?);
                 let (callee, mfx, operands, msize) = match storedata {
                     None => (
                         "__load_exclusive",
                         "Ifx_Read",
-                        vec![Arc::new(a.clone())],
+                        vec![a.clone()],
                         result_bits / 8,
                     ),
                     Some(d) => {
@@ -2046,7 +2046,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                         (
                             "__store_exclusive",
                             "Ifx_Write",
-                            vec![Arc::new(a.clone()), Arc::new(dt)],
+                            vec![a.clone(), Arc::new(dt)],
                             size,
                         )
                     }
@@ -2062,7 +2062,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                         operands,
                         guard: None,
                         mfx: Some(mfx.to_string()),
-                        maddr: Some(Arc::new(a)),
+                        maddr: Some(a),
                         msize: Some(msize as i64),
                     })),
                 );
