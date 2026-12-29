@@ -117,7 +117,7 @@ class SequenceWalker:
                     changed = True
                     nodes_copy[i] = new_node
         else:
-            # we iterate backwards because users of this function may invoke insert_node() directly to insert nodes
+            # we iterate backwards because users of this function may invoke insert_child() directly to insert nodes
             # to the parent node, either before the current node or after the current node. iterating backwards allows
             # us to ensure `i` always points to the right index in node.nodes, even after custom insertions.
             i = len(nodes_copy) - 1

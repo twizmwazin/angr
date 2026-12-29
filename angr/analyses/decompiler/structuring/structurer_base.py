@@ -33,7 +33,6 @@ from angr.analyses.decompiler.structurer_nodes import (
 from angr.analyses.decompiler.utils import (
     extract_jump_targets,
     has_nonlabel_nonphi_statements,
-    insert_node,
     remove_last_statement,
 )
 from angr.errors import AngrDecompilationError
@@ -243,7 +242,7 @@ class StructurerBase(Analysis):
                         # add a new a break statement to its parent
                         break_node = BreakNode(stmt.tags["ins_addr"], switch_end_addr)
                         # insert node
-                        insert_node(parent, "after", break_node, index, label=label)
+                        parent.insert_child("after", break_node, index, label=label)
                         # remove the last statement
                         block.statements = block.statements[:-1]
 
@@ -486,8 +485,8 @@ class StructurerBase(Analysis):
                     break_node = self._loop_create_break_node(stmt, successor_addrs)
                     # insert this node to the parent
                     if isinstance(parent, SwitchCaseNode):
-                        # the parent of the current node is not a container. insert_node() handles it for us.
-                        insert_node(parent, "before", break_node, index, label=label)
+                        # the parent of the current node is not a container. insert_child() handles it for us.
+                        parent.insert_child("before", break_node, index, label=label)
                         # now remove the node from the newly created container
                         if label == "case":
                             # parent.cases[index] is a SequenceNode now
@@ -531,7 +530,7 @@ class StructurerBase(Analysis):
 
                 # replace the original node with nodes in the new_nodes list
                 for new_node in reversed(new_nodes):
-                    insert_node(parent, "after", new_node, index)
+                    parent.insert_child("after", new_node, index)
                 # remove the current node
                 node.statements = []
 
@@ -565,7 +564,7 @@ class StructurerBase(Analysis):
                     # create a continue node
                     continue_node = ContinueNode(stmt.tags["ins_addr"], continue_node_addr)
                     # insert this node to the parent
-                    insert_node(parent, "after", continue_node, index, label=label)  # insert after
+                    parent.insert_child("after", continue_node, index, label=label)  # insert after
                     # remove this statement
                     node.statements = node.statements[:-1]
             elif isinstance(stmt, ailment.Stmt.ConditionalJump):
@@ -587,7 +586,7 @@ class StructurerBase(Analysis):
                         jumpout_stmt = ailment.Stmt.Jump(stmt.idx, other_target, **stmt.tags)
                         jumpout_block = ailment.Block(stmt.tags["ins_addr"], 0, statements=[jumpout_stmt])
                         jumpout_node = ConditionNode(stmt.tags["ins_addr"], None, other_cond, jumpout_block)
-                        insert_node(parent, "after", jumpout_node, index, label=label)
+                        parent.insert_child("after", jumpout_node, index, label=label)
                         index += 1
                         skip_continue_condition = True
 
@@ -599,7 +598,7 @@ class StructurerBase(Analysis):
                         # create a condition node
                         cond_node = ConditionNode(stmt.tags["ins_addr"], None, cond, continue_node)
                     # insert this node to the parent
-                    insert_node(parent, "after", cond_node, index, label=label)
+                    parent.insert_child("after", cond_node, index, label=label)
                     # remove the current conditional jump statement
                     node.statements = node.statements[:-1]
 

@@ -1,4 +1,4 @@
-# pylint:disable=missing-class-docstring
+# pylint:disable=missing-class-docstring,unused-argument
 from __future__ import annotations
 
 from collections import OrderedDict
@@ -53,6 +53,14 @@ class MultiNode:
 
         return f"<MultiNode {self.addr:#x} of {len(self.nodes)} nodes{s}>"
 
+    def insert_child(self, insert_location: str, node, node_idx: int, label=None) -> None:
+        """
+        Insert a node before or after the child at node_idx. See BaseNode.insert_child().
+        """
+        if insert_location not in {"before", "after"}:
+            raise ValueError('"insert_location" must be either "before" or "after"')
+        self.nodes.insert(node_idx + (insert_location == "after"), node)
+
     def __hash__(self):
         # changing self.nodes does not change the hash, which enables in-place editing. hash(MultiNode) is derived from
         # id(), so stable_hash() is used instead to keep the hash (and with it the iteration order of any set of
@@ -102,6 +110,24 @@ class BaseNode:
             return all(BaseNode.test_empty_node(n) for n in node.nodes)
         return False
 
+    def insert_child(self, insert_location: str, node, node_idx: int, label=None) -> None:
+        """
+        Insert a node before or after one of the children of this node. A child that is not a container is replaced
+        in place by a new SequenceNode that holds it and the inserted node.
+
+        :param insert_location: "before" or "after".
+        :param node:            The node to insert.
+        :param node_idx:        Which child to insert next to. Its meaning depends on the type of this node: a
+                                position for sequences, 0 (true) or 1 (false) for conditions, the case for switches.
+        :param label:           Which group of children node_idx refers to, for the nodes that have more than one.
+        """
+        if insert_location not in {"before", "after"}:
+            raise ValueError('"insert_location" must be either "before" or "after"')
+        self._insert_child(insert_location == "after", node, node_idx, label)
+
+    def _insert_child(self, after: bool, node, node_idx: int, label) -> None:
+        raise NotImplementedError(type(self))
+
     def dbg_repr(self, indent=0):
         return " " * indent + f"## dbg_repr not implemented for {type(self).__name__}"
 
@@ -129,6 +155,9 @@ class SequenceNode(BaseNode):
 
     def node_position(self, node):
         return self.nodes.index(node)
+
+    def _insert_child(self, after: bool, node, node_idx: int, label) -> None:
+        self.nodes.insert(node_idx + after, node)
 
     def copy(self):
         return SequenceNode(self.addr, nodes=self.nodes[::])
@@ -162,6 +191,9 @@ class CodeNode(BaseNode):
                 return f"<CodeNode {self.addr:#x}.{self.idx}>"
             return f"<CodeNode {self.addr:#x}>"
         return f"<CodeNode {self.node!r}>"
+
+    def _insert_child(self, after: bool, node, node_idx: int, label) -> None:
+        self.node = SequenceNode(self.addr, nodes=[self.node, node] if after else [node, self.node])
 
     def dbg_repr(self, indent=0):
         indent_str = indent * " "
@@ -202,6 +234,16 @@ class ConditionNode(BaseNode):
         self.true_node = true_node
         self.false_node = false_node
 
+    def _insert_child(self, after: bool, node, node_idx: int, label) -> None:
+        attr = "true_node" if node_idx == 0 else "false_node"
+        branch = getattr(self, attr)
+        if not isinstance(branch, SequenceNode):
+            branch = SequenceNode(
+                self.addr if branch is None else branch.addr, nodes=[] if branch is None else [branch]
+            )
+            setattr(self, attr, branch)
+        branch._insert_child(after, node, 0, None)
+
     def dbg_repr(self, indent=0):
         indent_str = indent * " "
         s = (
@@ -234,6 +276,13 @@ class CascadingConditionNode(BaseNode):
         super().__init__(addr)
         self.condition_and_nodes = condition_and_nodes
         self.else_node = else_node
+
+    def _insert_child(self, after: bool, node, node_idx: int, label) -> None:
+        cond, child_node = self.condition_and_nodes[node_idx]
+        if not isinstance(child_node, SequenceNode):
+            child_node = SequenceNode(child_node.addr, nodes=[child_node])
+            self.condition_and_nodes[node_idx] = (cond, child_node)
+        child_node._insert_child(after, node, 0, None)
 
     def dbg_repr(self, indent=0):
         indent_str = indent * " "
@@ -304,6 +353,15 @@ class LoopNode(BaseNode):
     def __repr__(self):
         return f"<LoopNode {self.sort}@{self.addr:#x}>"
 
+    def _insert_child(self, after: bool, node, node_idx: int, label) -> None:
+        if label == "condition":
+            raise ValueError("Cannot insert nodes into a condition expression.")
+        if label != "body":
+            raise NotImplementedError(label)
+        if not isinstance(self.sequence_node, SequenceNode):
+            self.sequence_node = SequenceNode(self.sequence_node.addr, nodes=[self.sequence_node])
+        self.sequence_node._insert_child(after, node, node_idx, None)
+
     def dbg_repr(self, indent=0):
         # initializer = self.initializer.dbg_repr() if self.initializer is not None else 'None'
         # iterator = self.iterator.dbg_repr() if self.iterator else 'None'
@@ -372,6 +430,22 @@ class SwitchCaseNode(BaseNode):
         self.cases: OrderedDict[int | tuple[int, ...], SequenceNode] = cases
         self.default_node = default_node
 
+    def _insert_child(self, after: bool, node, node_idx, label) -> None:
+        # the children of a switch-case are not containers: always create a new SequenceNode and replace the child
+        # in place. for cases, node_idx is the case number.
+        if label == "switch_expr":
+            raise TypeError("You cannot insert a node after an expression.")
+        if label == "case":
+            nodes = [self.cases[node_idx], node] if after else [node, self.cases[node_idx]]
+            self.cases[node_idx] = SequenceNode(nodes[0].addr, nodes=nodes)
+        elif label == "default":
+            nodes = [self.default_node, node] if after else [node, self.default_node]
+            self.default_node = SequenceNode(nodes[0].addr, nodes=nodes)
+        else:
+            raise TypeError(
+                f'Unsupported label value "{label}". Must be one of the following: switch_expr, case, default.'
+            )
+
     def dbg_repr(self, indent=0) -> str:
         return (
             f"SwitchCaseNode(switch_expr={self.switch_expr}, cases=["
@@ -396,6 +470,16 @@ class IncompleteSwitchCaseNode(BaseNode):
         super().__init__(addr)
         self.head = head
         self.cases: list = cases
+
+    def _insert_child(self, after: bool, node, node_idx: int, label) -> None:
+        if label == "case":
+            nodes = [self.cases[node_idx], node] if after else [node, self.cases[node_idx]]
+            self.cases[node_idx] = SequenceNode(nodes[0].addr, nodes=nodes)
+        elif label == "default":
+            nodes = [self.head, node] if after else [node, self.head]
+            self.head = SequenceNode(nodes[0].addr, nodes=nodes)
+        else:
+            raise TypeError(f'Unsupported label value "{label}". Must be one of the following: case, default.')
 
     def __repr__(self):
         return f"<IncompleteSwitchCase {self.addr:#x} with {len(self.cases)} cases>"

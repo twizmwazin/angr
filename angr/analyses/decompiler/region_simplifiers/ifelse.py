@@ -12,7 +12,7 @@ from angr.analyses.decompiler.structurer_nodes import (
     MultiNode,
     SequenceNode,
 )
-from angr.analyses.decompiler.utils import insert_node, is_statement_terminating
+from angr.analyses.decompiler.utils import is_statement_terminating
 
 
 class IfElseFlattener(SequenceWalker):
@@ -65,7 +65,8 @@ class IfElseFlattener(SequenceWalker):
                     # make it a new node following node
                     else_node = node.false_node
                     node.false_node = None
-                    insert_node(parent, "after", else_node, index, **kwargs)
+                    assert parent is not None
+                    parent.insert_child("after", else_node, index, **kwargs)
 
     def _handle_CascadingCondition(self, node: CascadingConditionNode, parent=None, index=None, **kwargs):
         super()._handle_CascadingCondition(node, parent=parent, index=index, **kwargs)
@@ -88,4 +89,5 @@ class IfElseFlattener(SequenceWalker):
                 # remove the else node and make it a new node following node
                 else_node = node.else_node
                 node.else_node = None
-                insert_node(parent, "after", else_node, index, **kwargs)
+                assert parent is not None
+                parent.insert_child("after", else_node, index, **kwargs)
