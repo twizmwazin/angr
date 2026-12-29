@@ -4,23 +4,30 @@ from collections.abc import Sequence
 from typing import Any, ClassVar, overload
 
 from angr.rustylib.claripy.annotation import Annotation
+from angr.rustylib.claripy.ast.base import Base
 from angr.rustylib.claripy.ast.bits import Bits
 from angr.rustylib.claripy.ast.bool import Bool
 from angr.rustylib.claripy.ast.bv import BV
 
 type _FPLike = FP | float
 
-class RM:
+class RM(Base):
+    """A rounding mode AST. The constants are class attributes; ``RMS`` makes a symbolic one."""
+
     RM_NearestTiesEven: ClassVar[RM]
     RM_NearestTiesAwayFromZero: ClassVar[RM]
     RM_TowardsZero: ClassVar[RM]
     RM_TowardsPositiveInf: ClassVar[RM]
     RM_TowardsNegativeInf: ClassVar[RM]
+    def __init__(self, op: str, args: Sequence[Any], annotations: Sequence[Annotation] | None = None) -> None: ...
     @staticmethod
     def default() -> RM: ...
-    def __eq__(self, value: object, /) -> bool: ...
-    def __ne__(self, value: object, /) -> bool: ...
+    @property
+    def concrete_value(self) -> RM | None: ...
+    def __eq__(self, value: RM, /) -> Bool: ...  # type: ignore[override]
+    def __ne__(self, value: RM, /) -> Bool: ...  # type: ignore[override]
     def __hash__(self) -> int: ...
+    def __reduce__(self) -> tuple[type[RM], tuple[str, list[Any], list[Annotation]]]: ...
 
 class FSort:
     @property
@@ -71,6 +78,7 @@ class FP(Bits):
     def Sqrt(lhs: FP, rm: RM | None = None) -> FP: ...
     def __reduce__(self) -> tuple[type[FP], tuple[str, list[Any], list[Annotation]]]: ...
 
+def RMS(name: str | bytes, explicit_name: bool = False) -> RM: ...
 def FPS(name: str | bytes, sort: FSort, explicit_name: bool = False) -> FP: ...
 def FPV(value: float, sort: FSort) -> FP: ...
 def fpFP(sign: BV, exponent: BV, significand: BV) -> FP: ...
@@ -111,6 +119,7 @@ __all__ = [
     "FSORT_DOUBLE",
     "FSORT_FLOAT",
     "RM",
+    "RMS",
     "FSort",
     "fpAbs",
     "fpAdd",

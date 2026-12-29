@@ -120,8 +120,8 @@ impl ToOpString for AstRef<'static> {
             AstOp::BVToStr(..) => "IntToStr".to_string(),
 
             // Rounding modes
-            AstOp::FPRMS(..) => "FPRMS".to_string(),
-            AstOp::FPRMV(..) => "FPRMV".to_string(),
+            AstOp::FPRMS(..) => "RMS".to_string(),
+            AstOp::FPRMV(..) => "RMV".to_string(),
         }
     }
 }

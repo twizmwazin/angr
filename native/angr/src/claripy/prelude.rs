@@ -8,7 +8,7 @@ pub use crate::claripy::ast::{
     bool::Bool,
     bv::BV,
     coerce::{CoerceBV, CoerceBase, CoerceFP, CoerceString},
-    fp::FP,
+    fp::{FP, PyRoundingMode},
     opstring::ToOpString,
     string::PyAstString,
     util::NameString,

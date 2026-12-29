@@ -7,12 +7,13 @@ from .bool import Bool
 from .bool import false as false
 from .bool import true as true
 from .bv import BV
-from .fp import FP
+from .fp import FP, RM
 from .strings import String
 
 __all__ = [
     "BV",
     "FP",
+    "RM",
     "Base",
     "Bits",
     "Bool",

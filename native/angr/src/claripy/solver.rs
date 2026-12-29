@@ -506,6 +506,13 @@ impl PySolver {
                         } else {
                             None
                         }
+                    } else if let Ok(rm_value) = r.cast::<PyRoundingMode>() {
+                        // A rounding mode solution is the `RM` constant itself.
+                        rm_value
+                            .get()
+                            .inner
+                            .as_fprm()
+                            .map(|_| Ok(r.clone().into_any()))
                     } else {
                         Some(Err(ClaripyError::UnsupportedOperation(
                             "eval: Unsupported type".to_string(),
@@ -561,6 +568,7 @@ impl PySolver {
                     })?
                     .into_bound_py_any(py)?,
                 AstOp::StringV(s) => s.into_bound_py_any(py)?,
+                AstOp::FPRMV(_) => Base::from_ast(py, ast.clone())?.into_any(),
                 _ => {
                     return Err(ClaripyError::UnsupportedOperation(
                         "batch_eval: solver returned a non-constant solution".to_string(),
@@ -626,9 +634,12 @@ impl PySolver {
                         .extract::<CoerceString>()
                         .map(|v| v.0)
                         .map_err(|_| cannot_coerce(&value, "string"))?,
-                    AstType::RoundingMode => {
-                        return Err(cannot_coerce(&value, "rounding mode"));
-                    }
+                    AstType::RoundingMode => value
+                        .cast::<PyRoundingMode>()
+                        .map_err(|_| cannot_coerce(&value, "rounding mode"))?
+                        .get()
+                        .inner
+                        .clone(),
                 };
                 Ok(solver.has_true(&solver.context().eq_(&expr, &value)?)?)
             },

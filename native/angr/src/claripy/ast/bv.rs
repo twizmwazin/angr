@@ -8,7 +8,7 @@ use num_traits::Euclid;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::types::PySlice;
 
-use crate::claripy::ast::fp::{PyFSort, PyRM};
+use crate::claripy::ast::fp::PyFSort;
 use crate::claripy::ast::{and, not, or, xor};
 use crate::claripy::prelude::*;
 use crate::claripy::pyslicemethodsext::PySliceMethodsExt;
@@ -253,13 +253,16 @@ impl BV {
         self_: Bound<'py, BV>,
         sort: Option<PyFSort>,
         signed: bool,
-        rm: Option<PyRM>,
+        rm: Option<Bound<'py, PyRoundingMode>>,
     ) -> Result<Bound<'py, FP>, ClaripyError> {
         let sort = sort.unwrap_or_else(|| {
             PyFSort::from_size(self_.get().size() as u32)
                 .expect("Failed to create FSort from BV size")
         });
-        let rm = rm.unwrap_or_default();
+        let rm = match rm {
+            Some(rm) => rm.get().inner.clone(),
+            None => GLOBAL_CONTEXT.fprmv(FPRM::default())?,
+        };
 
         if signed {
             FP::new(

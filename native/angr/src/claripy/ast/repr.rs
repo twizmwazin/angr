@@ -159,14 +159,6 @@ enum Arg {
     Lit(String),
 }
 
-/// A rounding mode argument: a concrete one renders as the Python `RM` member.
-fn rm_arg(rm: &AstRef<'static>) -> Arg {
-    match rm.as_fprm() {
-        Some(rm) => Arg::Lit(fprm_repr(&rm).to_string()),
-        None => Arg::Child(rm.clone()),
-    }
-}
-
 /// The arguments of an operation, in the same order as `Base.args` exposes
 /// them.
 fn args_of(ast: &AstRef<'static>) -> Vec<Arg> {
@@ -199,15 +191,19 @@ fn args_of(ast: &AstRef<'static>) -> Vec<Arg> {
         AstOp::FpAdd(a, b, rm)
         | AstOp::FpSub(a, b, rm)
         | AstOp::FpMul(a, b, rm)
-        | AstOp::FpDiv(a, b, rm) => vec![Arg::Child(a.clone()), Arg::Child(b.clone()), rm_arg(rm)],
+        | AstOp::FpDiv(a, b, rm) => vec![
+            Arg::Child(a.clone()),
+            Arg::Child(b.clone()),
+            Arg::Child(rm.clone()),
+        ],
         AstOp::FpSqrt(a, rm) | AstOp::FpRoundToIntegral(a, rm) => {
-            vec![Arg::Child(a.clone()), rm_arg(rm)]
+            vec![Arg::Child(a.clone()), Arg::Child(rm.clone())]
         }
         AstOp::FpFma(a, b, c, rm) => vec![
             Arg::Child(a.clone()),
             Arg::Child(b.clone()),
             Arg::Child(c.clone()),
-            rm_arg(rm),
+            Arg::Child(rm.clone()),
         ],
         // `Base.args` reports only the operand of a conversion.
         AstOp::FpToUBV(a, ..)
@@ -233,9 +229,13 @@ fn op_repr(
     details: u8,
     inner_infix_use_par: bool,
 ) -> String {
+    // A rounding mode constant is always written as the `RM` attribute it is.
+    if let AstOp::FPRMV(_) = ast.op() {
+        return args[0].clone();
+    }
     if details < FULL_REPR {
         match ast.op() {
-            AstOp::BVS(name, _) => return name.to_string(),
+            AstOp::BVS(name, _) | AstOp::FPRMS(name) => return name.to_string(),
             AstOp::BoolV(_) => return args[0].clone(),
             AstOp::BVV(value) => {
                 let rendered = bitvec_repr(&value.to_biguint(), value.len());

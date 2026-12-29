@@ -220,6 +220,19 @@ pub fn r#if<'py>(
                 "Sort mismatch in if-then-else: {then_:?} and {else_:?}"
             )))
         }
+    } else if let Ok(then_rm) = then_.cast::<PyRoundingMode>() {
+        if let Ok(else_rm) = else_.cast::<PyRoundingMode>() {
+            Base::from_ast(
+                py,
+                GLOBAL_CONTEXT
+                    .ite(&cond.inner, &then_rm.get().inner, &else_rm.get().inner)?
+                    .simplify()?,
+            )
+        } else {
+            Err(ClaripyError::TypeError(format!(
+                "Sort mismatch in if-then-else: {then_:?} and {else_:?}"
+            )))
+        }
     } else {
         Err(ClaripyError::TypeError(format!(
             "Unsupported type in if-then-else: {then_:?}"

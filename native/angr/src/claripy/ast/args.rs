@@ -1,4 +1,4 @@
-use ast::fp::{PyFSort, PyRM};
+use ast::fp::{PyFSort, rm_name};
 
 use crate::claripy::prelude::*;
 
@@ -48,17 +48,6 @@ fn wrap_child<'py>(
     child: &AstRef<'static>,
 ) -> Result<Bound<'py, PyAny>, ClaripyError> {
     Ok(Base::from_ast(py, child.clone())?.into_any())
-}
-
-/// Exposes a rounding mode child as a member of the Python `RM` enum. Python
-/// has no wrapper class for rounding mode ASTs, so only concrete ones convert.
-fn rm_arg<'py>(py: Python<'py>, rm: &AstRef<'static>) -> Result<Bound<'py, PyAny>, ClaripyError> {
-    let rm = rm.as_fprm().ok_or_else(|| {
-        ClaripyError::UnsupportedOperation(
-            "non-concrete rounding modes cannot be converted to Python".to_string(),
-        )
-    })?;
-    Ok(Bound::new(py, PyRM::from(rm))?.into_any())
 }
 
 impl ExtractPyArgs for AstRef<'static> {
@@ -173,10 +162,10 @@ impl ExtractPyArgs for AstRef<'static> {
             | AstOp::FpSub(a, b, rm)
             | AstOp::FpMul(a, b, rm)
             | AstOp::FpDiv(a, b, rm) => {
-                vec![wrap_child(py, a)?, wrap_child(py, b)?, rm_arg(py, rm)?]
+                vec![wrap_child(py, a)?, wrap_child(py, b)?, wrap_child(py, rm)?]
             }
             AstOp::FpSqrt(a, rm) | AstOp::FpRoundToIntegral(a, rm) => {
-                vec![wrap_child(py, a)?, rm_arg(py, rm)?]
+                vec![wrap_child(py, a)?, wrap_child(py, rm)?]
             }
             AstOp::FpMin(a, b) | AstOp::FpMax(a, b) => {
                 vec![wrap_child(py, a)?, wrap_child(py, b)?]
@@ -185,12 +174,12 @@ impl ExtractPyArgs for AstRef<'static> {
                 wrap_child(py, a)?,
                 wrap_child(py, b)?,
                 wrap_child(py, c)?,
-                rm_arg(py, rm)?,
+                wrap_child(py, rm)?,
             ],
 
             // Rounding mode leaves
             AstOp::FPRMS(name) => vec![name.as_str().into_bound_py_any(py)?],
-            AstOp::FPRMV(rm) => vec![Bound::new(py, PyRM::from(rm))?.into_any()],
+            AstOp::FPRMV(rm) => vec![rm_name(*rm).into_bound_py_any(py)?],
         })
     }
 }

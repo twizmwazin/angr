@@ -272,10 +272,10 @@ impl<'a, 'py> FromPyObject<'a, 'py> for CoerceBase {
         } else if let Ok(string) = CoerceString::extract(val) {
             Ok(CoerceBase(string.0))
         } else {
-            Err(
-                ClaripyError::InvalidArgumentType("Expected Bool, BV, FP, or String".to_string())
-                    .into(),
+            Err(ClaripyError::InvalidArgumentType(
+                "Expected Bool, BV, FP, String, or RM".to_string(),
             )
+            .into())
         }
     }
 }

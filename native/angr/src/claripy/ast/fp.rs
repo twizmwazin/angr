@@ -7,93 +7,33 @@ use pyo3::types::PyTuple;
 use crate::claripy::prelude::*;
 
 static FPS_COUNTER: AtomicUsize = AtomicUsize::new(0);
+static RMS_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
-#[pyclass(
-    name = "RM",
-    module = "angr.rustylib.claripy.fp",
-    frozen,
-    eq,
-    hash,
-    from_py_object
-)]
-#[derive(Clone, PartialEq, Eq, Hash, Default)]
-#[expect(non_camel_case_types)]
-pub enum PyRM {
-    #[default]
-    RM_NearestTiesEven,
-    RM_NearestTiesAwayFromZero,
-    RM_TowardsZero,
-    RM_TowardsPositiveInf,
-    RM_TowardsNegativeInf,
-}
-
-#[pymethods]
-impl PyRM {
-    #[staticmethod]
-    #[expect(clippy::should_implement_trait)]
-    pub fn default() -> PyRM {
-        <PyRM as Default>::default()
-    }
-
-    pub fn __reduce__<'py>(
-        &self,
-        py: Python<'py>,
-    ) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyTuple>)> {
-        let name = match self {
-            PyRM::RM_NearestTiesEven => "RM_NearestTiesEven",
-            PyRM::RM_NearestTiesAwayFromZero => "RM_NearestTiesAwayFromZero",
-            PyRM::RM_TowardsZero => "RM_TowardsZero",
-            PyRM::RM_TowardsPositiveInf => "RM_TowardsPositiveInf",
-            PyRM::RM_TowardsNegativeInf => "RM_TowardsNegativeInf",
-        };
-        let getattr = py.import("builtins")?.getattr("getattr")?;
-        Ok((getattr, (py.get_type::<PyRM>(), name).into_pyobject(py)?))
+/// The Python name of a rounding mode constant.
+pub(crate) fn rm_name(rm: FPRM) -> &'static str {
+    match rm {
+        FPRM::NearestTiesToEven => "RM_NearestTiesEven",
+        FPRM::NearestTiesToAway => "RM_NearestTiesAwayFromZero",
+        FPRM::TowardZero => "RM_TowardsZero",
+        FPRM::TowardPositive => "RM_TowardsPositiveInf",
+        FPRM::TowardNegative => "RM_TowardsNegativeInf",
     }
 }
 
-impl From<PyRM> for FPRM {
-    fn from(rm: PyRM) -> FPRM {
-        match rm {
-            PyRM::RM_NearestTiesEven => FPRM::NearestTiesToEven,
-            PyRM::RM_NearestTiesAwayFromZero => FPRM::NearestTiesToAway,
-            PyRM::RM_TowardsZero => FPRM::TowardZero,
-            PyRM::RM_TowardsPositiveInf => FPRM::TowardPositive,
-            PyRM::RM_TowardsNegativeInf => FPRM::TowardNegative,
-        }
-    }
-}
+const RM_CONSTANTS: [FPRM; 5] = [
+    FPRM::NearestTiesToEven,
+    FPRM::NearestTiesToAway,
+    FPRM::TowardZero,
+    FPRM::TowardPositive,
+    FPRM::TowardNegative,
+];
 
-impl From<FPRM> for PyRM {
-    fn from(rm: FPRM) -> PyRM {
-        match rm {
-            FPRM::NearestTiesToEven => PyRM::RM_NearestTiesEven,
-            FPRM::NearestTiesToAway => PyRM::RM_NearestTiesAwayFromZero,
-            FPRM::TowardZero => PyRM::RM_TowardsZero,
-            FPRM::TowardPositive => PyRM::RM_TowardsPositiveInf,
-            FPRM::TowardNegative => PyRM::RM_TowardsNegativeInf,
-        }
-    }
-}
-
-impl<'c> IntoRoundingMode<'c> for PyRM {
-    fn into_rounding_mode<F: AstFactory<'c>>(
-        self,
-        factory: &'c F,
-    ) -> Result<AstRef<'c>, ClarirsError> {
-        factory.fprmv(self.into())
-    }
-}
-
-impl From<&FPRM> for PyRM {
-    fn from(rm: &FPRM) -> PyRM {
-        match rm {
-            FPRM::NearestTiesToEven => PyRM::RM_NearestTiesEven,
-            FPRM::NearestTiesToAway => PyRM::RM_NearestTiesAwayFromZero,
-            FPRM::TowardZero => PyRM::RM_TowardsZero,
-            FPRM::TowardPositive => PyRM::RM_TowardsPositiveInf,
-            FPRM::TowardNegative => PyRM::RM_TowardsNegativeInf,
-        }
-    }
+/// The rounding mode to use when Python passes none.
+fn rm_or_default(rm: Option<Bound<'_, PyRoundingMode>>) -> Result<AstRef<'static>, ClaripyError> {
+    Ok(match rm {
+        Some(rm) => rm.get().inner.clone(),
+        None => GLOBAL_CONTEXT.fprmv(FPRM::default())?,
+    })
 }
 
 #[pyclass(
@@ -187,6 +127,146 @@ pub fn fsort_double() -> PyFSort {
     PyFSort(FSort::f64())
 }
 
+/// A rounding mode AST. The constants are class attributes (`RM.RM_NearestTiesEven`,
+/// ...); `RMS` makes a symbolic one.
+#[pyclass(name="RM", extends=Base, subclass, frozen, module="angr.rustylib.claripy.ast.fp")]
+pub struct PyRoundingMode {
+    pub(crate) inner: AstRef<'static>,
+}
+
+impl AstWrapper for PyRoundingMode {
+    fn inner(&self) -> &AstRef<'static> {
+        &self.inner
+    }
+}
+
+ast_wrapper!(PyRoundingMode, PY_RM_CACHE, |base, inner| {
+    PyClassInitializer::from(base).add_subclass(PyRoundingMode { inner })
+});
+
+#[pymethods]
+impl PyRoundingMode {
+    #[new]
+    #[pyo3(signature = (op, args, annotations=None))]
+    pub fn py_new<'py>(
+        py: Python<'py>,
+        op: &str,
+        args: Vec<Py<PyAny>>,
+        annotations: Option<Vec<Bound<'py, PyAnnotation>>>,
+    ) -> Result<Py<PyRoundingMode>, ClaripyError> {
+        let inner = match op {
+            "RMS" => GLOBAL_CONTEXT.fprms(&args[0].extract::<String>(py)?)?,
+            "RMV" => {
+                let name = args[0].extract::<String>(py)?;
+                let rm = RM_CONSTANTS
+                    .into_iter()
+                    .find(|rm| rm_name(*rm) == name)
+                    .ok_or_else(|| {
+                        ClaripyError::InvalidArgumentType(format!("Unknown rounding mode {name}"))
+                    })?;
+                GLOBAL_CONTEXT.fprmv(rm)?
+            }
+            "If" => GLOBAL_CONTEXT.ite(
+                &args.ast::<Bool>(py, 0)?,
+                &args.ast::<PyRoundingMode>(py, 1)?,
+                &args.ast::<PyRoundingMode>(py, 2)?,
+            )?,
+            _ => return Err(ClaripyError::InvalidOperation(op.to_string())),
+        };
+
+        let inner_with_annotations = if let Some(annots) = annotations {
+            let annots = annots
+                .iter()
+                .map(PyAnnotation::to_annotation)
+                .collect::<Result<Vec<_>, _>>()?;
+            GLOBAL_CONTEXT.annotate(&inner, annots)?
+        } else {
+            inner
+        };
+
+        // `__new__` reconstructs a node from (op, args, annotations) verbatim,
+        // without simplifying (e.g. when unpickling).
+        Ok(PyRoundingMode::new(py, &inner_with_annotations)?.unbind())
+    }
+
+    /// The default rounding mode, `RM.RM_NearestTiesEven`.
+    #[staticmethod]
+    pub fn default(py: Python<'_>) -> Result<Bound<'_, PyRoundingMode>, ClaripyError> {
+        PyRoundingMode::new(py, &GLOBAL_CONTEXT.fprmv(FPRM::default())?)
+    }
+
+    /// The constant this rounding mode is, or `None` if it is not constant.
+    #[getter]
+    pub fn concrete_value<'py>(
+        &self,
+        py: Python<'py>,
+    ) -> Result<Option<Bound<'py, PyRoundingMode>>, ClaripyError> {
+        self.inner
+            .simplify_ext(false, false)?
+            .as_fprm()
+            .map(|rm| PyRoundingMode::new(py, &GLOBAL_CONTEXT.fprmv(rm)?))
+            .transpose()
+    }
+
+    pub fn __eq__<'py>(
+        &self,
+        py: Python<'py>,
+        other: Bound<'py, PyRoundingMode>,
+    ) -> Result<Bound<'py, Bool>, ClaripyError> {
+        Bool::new(
+            py,
+            &GLOBAL_CONTEXT
+                .eq_(&self.inner, &other.get().inner)?
+                .simplify()?,
+        )
+    }
+
+    pub fn __ne__<'py>(
+        &self,
+        py: Python<'py>,
+        other: Bound<'py, PyRoundingMode>,
+    ) -> Result<Bound<'py, Bool>, ClaripyError> {
+        Bool::new(
+            py,
+            &GLOBAL_CONTEXT
+                .neq(&self.inner, &other.get().inner)?
+                .simplify()?,
+        )
+    }
+
+    // `Base` defines `__hash__`, but Python makes a class unhashable if it
+    // defines `__eq__` without its own `__hash__`, so it must be repeated here.
+    pub fn __hash__(&self) -> usize {
+        self.inner.hash() as usize
+    }
+}
+
+/// Sets the rounding mode constants as attributes of the `RM` class.
+fn add_rm_constants(py: Python) -> PyResult<()> {
+    let class = py.get_type::<PyRoundingMode>();
+    for rm in RM_CONSTANTS {
+        let constant =
+            PyRoundingMode::new(py, &GLOBAL_CONTEXT.fprmv(rm).map_err(ClaripyError::from)?)?;
+        class.setattr(rm_name(rm), constant)?;
+    }
+    Ok(())
+}
+
+/// A symbolic rounding mode.
+#[pyfunction(signature = (name, explicit_name = false))]
+pub fn RMS<'py>(
+    py: Python<'py>,
+    name: NameString,
+    explicit_name: bool,
+) -> Result<Bound<'py, PyRoundingMode>, ClaripyError> {
+    let mut name: String = name.into();
+    if !explicit_name {
+        let counter = RMS_COUNTER.fetch_add(1, Ordering::Relaxed);
+        name = format!("{name}_{counter}");
+    }
+    PyRoundingMode::new_with_name(py, &GLOBAL_CONTEXT.fprms(&name)?, Some(name))
+}
+
 #[pyclass(extends=Bits, subclass, frozen, weakref, module="angr.rustylib.claripy.ast.fp")]
 pub struct FP {
     pub(crate) inner: AstRef<'static>,
@@ -232,23 +312,23 @@ impl FP {
             "fpNeg" => GLOBAL_CONTEXT.fp_neg(&args.ast::<FP>(py, 0)?)?,
             "fpAbs" => GLOBAL_CONTEXT.fp_abs(&args.ast::<FP>(py, 0)?)?,
             "fpAdd" => {
-                let rm: FPRM = args[2].extract::<PyRM>(py)?.into();
+                let rm = args.ast::<PyRoundingMode>(py, 2)?;
                 GLOBAL_CONTEXT.fp_add(&args.ast::<FP>(py, 0)?, &args.ast::<FP>(py, 1)?, rm)?
             }
             "fpSub" => {
-                let rm: FPRM = args[2].extract::<PyRM>(py)?.into();
+                let rm = args.ast::<PyRoundingMode>(py, 2)?;
                 GLOBAL_CONTEXT.fp_sub(&args.ast::<FP>(py, 0)?, &args.ast::<FP>(py, 1)?, rm)?
             }
             "fpMul" => {
-                let rm: FPRM = args[2].extract::<PyRM>(py)?.into();
+                let rm = args.ast::<PyRoundingMode>(py, 2)?;
                 GLOBAL_CONTEXT.fp_mul(&args.ast::<FP>(py, 0)?, &args.ast::<FP>(py, 1)?, rm)?
             }
             "fpDiv" => {
-                let rm: FPRM = args[2].extract::<PyRM>(py)?.into();
+                let rm = args.ast::<PyRoundingMode>(py, 2)?;
                 GLOBAL_CONTEXT.fp_div(&args.ast::<FP>(py, 0)?, &args.ast::<FP>(py, 1)?, rm)?
             }
             "fpSqrt" => {
-                let rm: FPRM = args[1].extract::<PyRM>(py)?.into();
+                let rm = args.ast::<PyRoundingMode>(py, 1)?;
                 GLOBAL_CONTEXT.fp_sqrt(&args.ast::<FP>(py, 0)?, rm)?
             }
             "fpMin" => GLOBAL_CONTEXT.fp_min(
@@ -260,7 +340,7 @@ impl FP {
                 &args[1].cast_bound::<FP>(py)?.get().inner,
             )?,
             "fpFMA" => {
-                let rm: FPRM = args[3].extract::<PyRM>(py)?.into();
+                let rm = args.ast::<PyRoundingMode>(py, 3)?;
                 GLOBAL_CONTEXT.fp_fma(
                     &args[0].cast_bound::<FP>(py)?.get().inner,
                     &args[1].cast_bound::<FP>(py)?.get().inner,
@@ -269,7 +349,7 @@ impl FP {
                 )?
             }
             "fpRoundToIntegral" => {
-                let rm: FPRM = args[1].extract::<PyRM>(py)?.into();
+                let rm = args.ast::<PyRoundingMode>(py, 1)?;
                 GLOBAL_CONTEXT
                     .fp_round_to_integral(&args[0].cast_bound::<FP>(py)?.get().inner, rm)?
             }
@@ -281,13 +361,13 @@ impl FP {
                     GLOBAL_CONTEXT.bv_to_fp(&args.ast::<BV>(py, 0)?, sort)?
                 } else {
                     // (RM, FP, FSort) case - FP to FP conversion
-                    let rm: FPRM = args[0].extract::<PyRM>(py)?.into();
+                    let rm = args.ast::<PyRoundingMode>(py, 0)?;
                     let sort: FSort = args[2].extract::<PyFSort>(py)?.into();
                     GLOBAL_CONTEXT.fp_to_fp(&args.ast::<FP>(py, 1)?, sort, rm)?
                 }
             }
             "fpToFPUnsigned" => {
-                let rm: FPRM = args[0].extract::<PyRM>(py)?.into();
+                let rm = args.ast::<PyRoundingMode>(py, 0)?;
                 let sort: FSort = args[2].extract::<PyFSort>(py)?.into();
                 GLOBAL_CONTEXT.bv_to_fp_unsigned(&args.ast::<BV>(py, 1)?, sort, rm)?
             }
@@ -356,12 +436,12 @@ impl FP {
     pub fn to_fp<'py>(
         self_: Bound<'py, FP>,
         sort: PyFSort,
-        rm: Option<PyRM>,
+        rm: Option<Bound<'py, PyRoundingMode>>,
     ) -> Result<Bound<'py, FP>, ClaripyError> {
         FP::new(
             self_.py(),
             &GLOBAL_CONTEXT
-                .fp_to_fp(&self_.get().inner, sort, rm.unwrap_or_default())?
+                .fp_to_fp(&self_.get().inner, sort, rm_or_default(rm)?)?
                 .simplify()?,
         )
     }
@@ -469,7 +549,7 @@ impl FP {
                 .fp_add(
                     &self.inner,
                     &other.unpack_like(&self.inner)?,
-                    PyRM::default(),
+                    FPRM::default(),
                 )?
                 .simplify()?,
         )
@@ -486,7 +566,7 @@ impl FP {
                 .fp_sub(
                     &self.inner,
                     &other.unpack_like(&self.inner)?,
-                    PyRM::default(),
+                    FPRM::default(),
                 )?
                 .simplify()?,
         )
@@ -503,7 +583,7 @@ impl FP {
                 .fp_mul(
                     &self.inner,
                     &other.unpack_like(&self.inner)?,
-                    PyRM::default(),
+                    FPRM::default(),
                 )?
                 .simplify()?,
         )
@@ -520,7 +600,7 @@ impl FP {
                 .fp_div(
                     &self.inner,
                     &other.unpack_like(&self.inner)?,
-                    PyRM::default(),
+                    FPRM::default(),
                 )?
                 .simplify()?,
         )
@@ -541,20 +621,20 @@ impl FP {
         self_: Bound<'py, FP>,
         size: u32,
         signed: bool,
-        rm: Option<PyRM>,
+        rm: Option<Bound<'py, PyRoundingMode>>,
     ) -> Result<Bound<'py, BV>, ClaripyError> {
         if signed {
             BV::new(
                 self_.py(),
                 &GLOBAL_CONTEXT
-                    .fp_to_sbv(&self_.get().inner, size, rm.unwrap_or_default())?
+                    .fp_to_sbv(&self_.get().inner, size, rm_or_default(rm)?)?
                     .simplify_ext(true, true)?,
             )
         } else {
             BV::new(
                 self_.py(),
                 &GLOBAL_CONTEXT
-                    .fp_to_ubv(&self_.get().inner, size, rm.unwrap_or_default())?
+                    .fp_to_ubv(&self_.get().inner, size, rm_or_default(rm)?)?
                     .simplify_ext(true, true)?,
             )
         }
@@ -565,12 +645,12 @@ impl FP {
     pub fn Sqrt<'py>(
         py: Python<'py>,
         lhs: Bound<'py, FP>,
-        rm: Option<PyRM>,
+        rm: Option<Bound<'py, PyRoundingMode>>,
     ) -> Result<Bound<'py, FP>, ClaripyError> {
         FP::new(
             py,
             &GLOBAL_CONTEXT
-                .fp_sqrt(&lhs.get().inner, rm.unwrap_or_default())?
+                .fp_sqrt(&lhs.get().inner, rm_or_default(rm)?)?
                 .simplify()?,
         )
     }
@@ -639,14 +719,15 @@ pub fn FpToFP<'py>(
         )
     } else if args.len() == 3 {
         // (RM, FP, FSort) case
-        let rm: PyRM = args.get_item(0)?.extract()?;
+        let rm_item = args.get_item(0)?;
+        let rm = rm_item.cast::<PyRoundingMode>()?;
         let fp_item = args.get_item(1)?;
         let fp = fp_item.cast::<FP>()?;
         let sort: PyFSort = args.get_item(2)?.extract()?;
         FP::new(
             py,
             &GLOBAL_CONTEXT
-                .fp_to_fp(&fp.get().inner, sort, rm)?
+                .fp_to_fp(&fp.get().inner, sort, &rm.get().inner)?
                 .simplify()?,
         )
     } else {
@@ -659,14 +740,14 @@ pub fn FpToFP<'py>(
 #[pyfunction(name = "fpToFPUnsigned", signature = (rm, bv, sort))]
 pub fn BvToFpUnsigned<'py>(
     py: Python<'py>,
-    rm: PyRM,
+    rm: Bound<'py, PyRoundingMode>,
     bv: Bound<'py, BV>,
     sort: PyFSort,
 ) -> Result<Bound<'py, FP>, ClaripyError> {
     FP::new(
         py,
         &GLOBAL_CONTEXT
-            .bv_to_fp_unsigned(&bv.get().inner, sort, rm)?
+            .bv_to_fp_unsigned(&bv.get().inner, sort, &rm.get().inner)?
             .simplify()?,
     )
 }
@@ -687,14 +768,14 @@ pub fn fpToIEEEBV<'py>(
 #[pyfunction(name = "fpToUBV", signature = (rm, fp, len))]
 pub fn FpToUbv<'py>(
     py: Python<'py>,
-    rm: PyRM,
+    rm: Bound<'py, PyRoundingMode>,
     fp: Bound<'py, FP>,
     len: u32,
 ) -> Result<Bound<'py, BV>, ClaripyError> {
     BV::new(
         py,
         &GLOBAL_CONTEXT
-            .fp_to_ubv(&fp.get().inner, len, rm)?
+            .fp_to_ubv(&fp.get().inner, len, &rm.get().inner)?
             .simplify_ext(true, true)?,
     )
 }
@@ -702,14 +783,14 @@ pub fn FpToUbv<'py>(
 #[pyfunction(name = "fpToSBV", signature = (rm, fp, len))]
 pub fn FpToBv<'py>(
     py: Python<'py>,
-    rm: PyRM,
+    rm: Bound<'py, PyRoundingMode>,
     fp: Bound<'py, FP>,
     len: u32,
 ) -> Result<Bound<'py, BV>, ClaripyError> {
     BV::new(
         py,
         &GLOBAL_CONTEXT
-            .fp_to_sbv(&fp.get().inner, len, rm)?
+            .fp_to_sbv(&fp.get().inner, len, &rm.get().inner)?
             .simplify_ext(true, true)?,
     )
 }
@@ -727,14 +808,14 @@ pub fn FpAbs<'py>(py: Python<'py>, lhs: Bound<'py, FP>) -> Result<Bound<'py, FP>
 #[pyfunction(name = "fpAdd", signature = (rm, lhs, rhs))]
 pub fn FpAdd<'py>(
     py: Python<'py>,
-    rm: PyRM,
+    rm: Bound<'py, PyRoundingMode>,
     lhs: Bound<'py, FP>,
     rhs: Bound<'py, FP>,
 ) -> Result<Bound<'py, FP>, ClaripyError> {
     FP::new(
         py,
         &GLOBAL_CONTEXT
-            .fp_add(&lhs.get().inner, &rhs.get().inner, rm)?
+            .fp_add(&lhs.get().inner, &rhs.get().inner, &rm.get().inner)?
             .simplify()?,
     )
 }
@@ -742,14 +823,14 @@ pub fn FpAdd<'py>(
 #[pyfunction(name = "fpSub", signature = (rm, lhs, rhs))]
 pub fn FpSub<'py>(
     py: Python<'py>,
-    rm: PyRM,
+    rm: Bound<'py, PyRoundingMode>,
     lhs: Bound<'py, FP>,
     rhs: Bound<'py, FP>,
 ) -> Result<Bound<'py, FP>, ClaripyError> {
     FP::new(
         py,
         &GLOBAL_CONTEXT
-            .fp_sub(&lhs.get().inner, &rhs.get().inner, rm)?
+            .fp_sub(&lhs.get().inner, &rhs.get().inner, &rm.get().inner)?
             .simplify()?,
     )
 }
@@ -757,14 +838,14 @@ pub fn FpSub<'py>(
 #[pyfunction(name = "fpMul", signature = (rm, lhs, rhs))]
 pub fn FpMul<'py>(
     py: Python<'py>,
-    rm: PyRM,
+    rm: Bound<'py, PyRoundingMode>,
     lhs: Bound<'py, FP>,
     rhs: Bound<'py, FP>,
 ) -> Result<Bound<'py, FP>, ClaripyError> {
     FP::new(
         py,
         &GLOBAL_CONTEXT
-            .fp_mul(&lhs.get().inner, &rhs.get().inner, rm)?
+            .fp_mul(&lhs.get().inner, &rhs.get().inner, &rm.get().inner)?
             .simplify()?,
     )
 }
@@ -772,14 +853,14 @@ pub fn FpMul<'py>(
 #[pyfunction(name = "fpDiv", signature = (rm, lhs, rhs))]
 pub fn FpDiv<'py>(
     py: Python<'py>,
-    rm: PyRM,
+    rm: Bound<'py, PyRoundingMode>,
     lhs: Bound<'py, FP>,
     rhs: Bound<'py, FP>,
 ) -> Result<Bound<'py, FP>, ClaripyError> {
     FP::new(
         py,
         &GLOBAL_CONTEXT
-            .fp_div(&lhs.get().inner, &rhs.get().inner, rm)?
+            .fp_div(&lhs.get().inner, &rhs.get().inner, &rm.get().inner)?
             .simplify()?,
     )
 }
@@ -803,7 +884,12 @@ pub fn FpSqrt<'py>(
             &args[1]
                 .cast::<FP>()
                 .map_err(|e| ClaripyError::CastingError(format!("{e}")))?,
-            Some(args[0].extract::<PyRM>()?),
+            Some(
+                args[0]
+                    .cast::<PyRoundingMode>()
+                    .map_err(|e| ClaripyError::CastingError(format!("{e}")))?
+                    .clone(),
+            ),
         ),
         _ => {
             return Err(ClaripyError::InvalidOperation(
@@ -815,7 +901,7 @@ pub fn FpSqrt<'py>(
     FP::new(
         py,
         &GLOBAL_CONTEXT
-            .fp_sqrt(&lhs.get().inner, rm.unwrap_or_default())?
+            .fp_sqrt(&lhs.get().inner, rm_or_default(rm)?)?
             .simplify()?,
     )
 }
@@ -854,7 +940,7 @@ pub fn FpMax<'py>(
 #[pyfunction(name = "fpFMA", signature = (rm, a, b, c))]
 pub fn FpFma<'py>(
     py: Python<'py>,
-    rm: PyRM,
+    rm: Bound<'py, PyRoundingMode>,
     a: Bound<'py, FP>,
     b: Bound<'py, FP>,
     c: Bound<'py, FP>,
@@ -862,7 +948,12 @@ pub fn FpFma<'py>(
     FP::new(
         py,
         &GLOBAL_CONTEXT
-            .fp_fma(&a.get().inner, &b.get().inner, &c.get().inner, rm)?
+            .fp_fma(
+                &a.get().inner,
+                &b.get().inner,
+                &c.get().inner,
+                &rm.get().inner,
+            )?
             .simplify()?,
     )
 }
@@ -871,13 +962,13 @@ pub fn FpFma<'py>(
 #[pyfunction(name = "fpRoundToIntegral", signature = (rm, fp))]
 pub fn FpRoundToIntegral<'py>(
     py: Python<'py>,
-    rm: PyRM,
+    rm: Bound<'py, PyRoundingMode>,
     fp: Bound<'py, FP>,
 ) -> Result<Bound<'py, FP>, ClaripyError> {
     FP::new(
         py,
         &GLOBAL_CONTEXT
-            .fp_round_to_integral(&fp.get().inner, rm)?
+            .fp_round_to_integral(&fp.get().inner, &rm.get().inner)?
             .simplify()?,
     )
 }
@@ -962,12 +1053,15 @@ pub fn FpIsInf<'py>(py: Python<'py>, fp: Bound<'py, FP>) -> Result<Bound<'py, Bo
     Bool::new(py, &GLOBAL_CONTEXT.fp_is_inf(&fp.get().inner)?.simplify()?)
 }
 
-pub(crate) fn import(_: Python, m: &Bound<PyModule>) -> PyResult<()> {
+pub(crate) fn import(py: Python, m: &Bound<PyModule>) -> PyResult<()> {
     m.add_class::<PyFSort>()?;
     m.add_class::<FP>()?;
+    m.add_class::<PyRoundingMode>()?;
+    add_rm_constants(py)?;
 
     add_pyfunctions!(
         m,
+        RMS,
         FPS,
         FPV,
         fpFP,

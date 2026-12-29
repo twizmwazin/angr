@@ -23,17 +23,17 @@ EVEX_STATIC_ROUNDING_ADDR = 0x140135B71
 class TestRoundingModes(TestCase):
     def test_every_mode_libvex_declares_is_answered(self):
         # IRRoundingMode runs 0..8; claripy has the five IEEE modes, so 5, 6, 7 and the invalid 8 have no counterpart
-        assert translate_rm(claripy.BVV(0, 32)) == claripy.fp.RM.RM_NearestTiesEven
-        assert translate_rm(claripy.BVV(1, 32)) == claripy.fp.RM.RM_TowardsNegativeInf
-        assert translate_rm(claripy.BVV(2, 32)) == claripy.fp.RM.RM_TowardsPositiveInf
-        assert translate_rm(claripy.BVV(3, 32)) == claripy.fp.RM.RM_TowardsZero
-        assert translate_rm(claripy.BVV(4, 32)) == claripy.fp.RM.RM_NearestTiesAwayFromZero
+        assert translate_rm(claripy.BVV(0, 32)) is claripy.fp.RM.RM_NearestTiesEven
+        assert translate_rm(claripy.BVV(1, 32)) is claripy.fp.RM.RM_TowardsNegativeInf
+        assert translate_rm(claripy.BVV(2, 32)) is claripy.fp.RM.RM_TowardsPositiveInf
+        assert translate_rm(claripy.BVV(3, 32)) is claripy.fp.RM.RM_TowardsZero
+        assert translate_rm(claripy.BVV(4, 32)) is claripy.fp.RM.RM_NearestTiesAwayFromZero
         for mode in (5, 6, 7, 8):
             with self.assertRaises(UnsupportedIROpError):
                 translate_rm(claripy.BVV(mode, 32))
 
     def test_symbolic_mode_still_falls_back(self):
-        assert translate_rm(claripy.BVS("rm", 32)) == claripy.fp.RM.default()
+        assert translate_rm(claripy.BVS("rm", 32)) is claripy.fp.RM.default()
 
     def test_ties_away_from_zero_is_executable(self):
         # FCVTAS and FCVTAU lift to a conversion with mode 4

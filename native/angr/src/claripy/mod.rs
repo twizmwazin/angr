@@ -165,6 +165,7 @@ pub fn claripy(py: Python, m: &Bound<'_, PyModule>) -> PyResult<()> {
         ast::bv::intersection,
         ast::bv::widen,
         // FP
+        ast::fp::RMS,
         ast::fp::FPS,
         ast::fp::FPV,
         ast::fp::fpFP,
@@ -220,6 +221,7 @@ pub fn claripy(py: Python, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<ast::bool::Bool>()?;
     m.add_class::<ast::bv::BV>()?;
     m.add_class::<ast::fp::FP>()?;
+    m.add_class::<ast::fp::PyRoundingMode>()?;
     m.add_class::<ast::string::PyAstString>()?;
 
     m.add("Annotation", annotation.getattr("Annotation")?)?;
@@ -289,7 +291,7 @@ pub fn claripy(py: Python, m: &Bound<'_, PyModule>) -> PyResult<()> {
 
     // fp
     import_submodule(py, m, "angr.rustylib.claripy", "fp", |py, fp| {
-        fp.add_class::<ast::fp::PyRM>()?;
+        fp.add_class::<ast::fp::PyRoundingMode>()?;
         fp.add_class::<ast::fp::PyFSort>()?;
         fp.add("FSORT_FLOAT", ast::fp::fsort_float())?;
         fp.add("FSORT_DOUBLE", ast::fp::fsort_double())?;
