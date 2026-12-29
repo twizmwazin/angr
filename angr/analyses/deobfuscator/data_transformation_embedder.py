@@ -2,18 +2,18 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import networkx
 
-from angr import claripy, sim_options
+from angr import ailment, claripy, sim_options
 from angr.ail_callable import AILCallable
-from angr.ailment import Block, UnaryOpKind
+from angr.ailment import Address, Block, UnaryOpKind
 from angr.ailment.expression import Call, Const, UnaryOp, VirtualVariable, VirtualVariableCategory
 from angr.ailment.statement import Assignment, SideEffectStatement
 from angr.analyses.analysis import Analysis
 from angr.analyses.decompiler.clinic import ClinicStage
-from angr.analyses.decompiler.utils import call_exprs_in_graph
+from angr.analyses.decompiler.counters.call_counter import AILBlockCallCounter
 from angr.analyses.purity import AILPurityAnalysis, AILPurityResultType
 from angr.calling_conventions import PointerWrapper
 from angr.knowledge_plugins.cfg.memory_data import MemoryDataSort
@@ -29,6 +29,20 @@ if TYPE_CHECKING:
 
 
 _l = logging.getLogger(__name__)
+
+
+def call_exprs_in_graph(
+    graph: networkx.DiGraph, consider_conditions: bool = False
+) -> list[tuple[tuple[Address, int], ailment.expression.Call]]:
+    """
+    Return a list of all call expressions in a given AIL graph.
+    """
+    counter = AILBlockCallCounter(consider_conditions=consider_conditions)
+    for node in graph.nodes:
+        counter.walk(node)
+    # the above has an interface which includes nullable addresses because block can be none
+    # but we always specify block here so we can ignore the Nones
+    return cast(list[tuple[tuple[Address, int], ailment.expression.Call]], counter.call_exprs)
 
 
 class DataTransformationEmbedder(Analysis):

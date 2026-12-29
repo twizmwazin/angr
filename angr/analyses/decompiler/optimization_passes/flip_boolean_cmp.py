@@ -3,21 +3,62 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import networkx
+
 from angr import ailment
 from angr.ailment.expression import Op
 from angr.analyses.decompiler.sequence_walker import SequenceWalker
-from angr.analyses.decompiler.structurer_nodes import ConditionNode
+from angr.analyses.decompiler.structurer_nodes import BaseNode, ConditionNode, MultiNode, SequenceNode
 from angr.analyses.decompiler.utils import (
+    _find_node_in_graph,
+    _flatten_structured_node,
     sequence_to_blocks,
-    structured_node_has_multi_predecessors,
     structured_node_is_simple_return,
-    structured_node_is_simple_return_strict,
 )
 
 from .optimization_pass import OptimizationPassStage, SequenceOptimizationPass
 
 if TYPE_CHECKING:
     from angr.ailment import Manager
+
+
+def structured_node_has_multi_predecessors(
+    node: SequenceNode | MultiNode | ailment.Block, graph: networkx.DiGraph
+) -> bool:
+    if graph is None:
+        return False
+
+    first_block = None
+    if isinstance(node, (SequenceNode, MultiNode)) and node.nodes:
+        flat_blocks = _flatten_structured_node(node)
+        node = flat_blocks[0]
+
+    if isinstance(node, ailment.Block):
+        first_block = node
+
+    if first_block is not None:
+        graph_node = _find_node_in_graph(first_block, graph)
+        if graph_node is not None:
+            return len(list(graph.predecessors(graph_node))) > 1
+
+    return False
+
+
+def structured_node_is_simple_return_strict(node: BaseNode | SequenceNode | MultiNode | ailment.Block) -> bool:
+    """
+    Returns True iff the node exclusively contains a return statement.
+    """
+    if isinstance(node, (SequenceNode, MultiNode)) and node.nodes:
+        flat_blocks = _flatten_structured_node(node)
+        if len(flat_blocks) != 1:
+            return False
+        node = flat_blocks[-1]
+
+    return (
+        isinstance(node, ailment.Block)
+        and len(node.statements) == 1
+        and isinstance(node.statements[0], ailment.Stmt.Return)
+    )
 
 
 class FlipBooleanWalker(SequenceWalker):

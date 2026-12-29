@@ -21,8 +21,8 @@ from angr.utils.graph import GraphUtils, dfs_back_edges, dominates, immediate_do
 
 from .condition_processor import ConditionProcessor
 from .region_overlay import OverlayManager, RegionOverlay, Tx
-from .structurer_nodes import ConditionNode, MultiNode
-from .utils import copy_graph, first_nonlabel_nonphi_statement, replace_last_statement, switch_jump_tables
+from .structurer_nodes import CodeNode, ConditionNode, MultiNode, SequenceNode
+from .utils import copy_graph, first_nonlabel_nonphi_statement, switch_jump_tables
 
 l = logging.getLogger(name=__name__)
 
@@ -34,6 +34,32 @@ type TNode = Tx[Block | MultiNode | ConditionNode]
 type TOverlay = RegionOverlay[Block | MultiNode | ConditionNode]
 type TManager = OverlayManager[Block | MultiNode | ConditionNode]
 type TGraph = "networkx.DiGraph[TNode]"
+
+
+def replace_last_statement(node, old_stmt, new_stmt):
+    if type(node) is CodeNode:
+        replace_last_statement(node.node, old_stmt, new_stmt)
+        return
+    if type(node) is ailment.Block:
+        if node.statements[-1] is old_stmt:
+            node.statements[-1] = new_stmt
+        return
+    if type(node) is MultiNode:
+        if node.nodes:
+            replace_last_statement(node.nodes[-1], old_stmt, new_stmt)
+        return
+    if type(node) is SequenceNode:
+        if node.nodes:
+            replace_last_statement(node.nodes[-1], old_stmt, new_stmt)
+        return
+    if type(node) is ConditionNode:
+        if node.true_node is not None:
+            replace_last_statement(node.true_node, old_stmt, new_stmt)
+        if node.false_node is not None:
+            replace_last_statement(node.false_node, old_stmt, new_stmt)
+        return
+
+    raise NotImplementedError(type(node))
 
 
 class RegionIdentifier(Analysis):

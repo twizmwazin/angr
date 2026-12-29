@@ -149,12 +149,11 @@ from .ssailification.ssailification import Ssailification
 from .stack_item import StackItem, StackItemType
 from .stackarg_offset_manager import StackArgOffsetManager
 from .utils import (
+    const_with_value,
     copy_expr_with_tags,
     replace_statement,
     switch_jump_tables,
     type_fits_variable,
-    update_conditional_jump_target,
-    update_jump_target,
     update_jump_target_idx,
 )
 from .variable_map import VariableMap
@@ -170,6 +169,46 @@ l = logging.getLogger(name=__name__)
 
 
 BlockCache = namedtuple("BlockCache", ("prop",))
+
+
+def update_jump_target(stmt: ailment.Stmt.Jump, old_addr: int, new_addr: int) -> ailment.Stmt.Jump | None:
+    """
+    A copy of a Jump statement that goes to ``new_addr`` instead of ``old_addr``, or None if the statement does not
+    jump to ``old_addr``.
+    """
+    target = stmt.target
+    if isinstance(target, ailment.Expr.Const) and target.value == old_addr:
+        return ailment.Stmt.Jump(stmt.idx, const_with_value(target, new_addr), stmt.target_idx, **stmt.tags)
+    return None
+
+
+def update_conditional_jump_target(
+    stmt: ailment.Stmt.ConditionalJump, old_addr: int, new_addr: int
+) -> ailment.Stmt.ConditionalJump | None:
+    """
+    A copy of a ConditionalJump in which every branch that points to ``old_addr`` points to ``new_addr``, or None if
+    no branch points to ``old_addr``.
+    """
+    changed = False
+    tt = stmt.true_target
+    if isinstance(tt, ailment.Expr.Const) and tt.value == old_addr:
+        tt = const_with_value(tt, new_addr)
+        changed = True
+    ft = stmt.false_target
+    if isinstance(ft, ailment.Expr.Const) and ft.value == old_addr:
+        ft = const_with_value(ft, new_addr)
+        changed = True
+    if not changed:
+        return None
+    return ailment.Stmt.ConditionalJump(
+        stmt.idx,
+        stmt.condition,
+        tt,
+        ft,
+        true_target_idx=stmt.true_target_idx,
+        false_target_idx=stmt.false_target_idx,
+        **stmt.tags,
+    )
 
 
 def _pick_var(candidates: set[SimVariable]) -> SimVariable:

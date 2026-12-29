@@ -6,15 +6,14 @@ import logging
 import pathlib
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import networkx
 
 import angr
 from angr import ailment
-from angr.ailment import Address, AILBlockViewer, BinaryOpKind
+from angr.ailment import AILBlockViewer, BinaryOpKind
 from angr.ailment.block import Block
-from angr.analyses.decompiler.counters.call_counter import AILBlockCallCounter
 from angr.analyses.decompiler.peephole_optimizations.base import (
     PeepholeOptimizationExprBase,
 )
@@ -81,46 +80,6 @@ def replace_statement(block: ailment.Block, old_stmt: ailment.Stmt.Statement, ne
     """
     stmts = block.statements
     stmts[next(i for i, stmt in enumerate(stmts) if stmt is old_stmt)] = new_stmt
-
-
-def update_jump_target(stmt: ailment.Stmt.Jump, old_addr: int, new_addr: int) -> ailment.Stmt.Jump | None:
-    """
-    A copy of a Jump statement that goes to ``new_addr`` instead of ``old_addr``, or None if the statement does not
-    jump to ``old_addr``.
-    """
-    target = stmt.target
-    if isinstance(target, ailment.Expr.Const) and target.value == old_addr:
-        return ailment.Stmt.Jump(stmt.idx, const_with_value(target, new_addr), stmt.target_idx, **stmt.tags)
-    return None
-
-
-def update_conditional_jump_target(
-    stmt: ailment.Stmt.ConditionalJump, old_addr: int, new_addr: int
-) -> ailment.Stmt.ConditionalJump | None:
-    """
-    A copy of a ConditionalJump in which every branch that points to ``old_addr`` points to ``new_addr``, or None if
-    no branch points to ``old_addr``.
-    """
-    changed = False
-    tt = stmt.true_target
-    if isinstance(tt, ailment.Expr.Const) and tt.value == old_addr:
-        tt = const_with_value(tt, new_addr)
-        changed = True
-    ft = stmt.false_target
-    if isinstance(ft, ailment.Expr.Const) and ft.value == old_addr:
-        ft = const_with_value(ft, new_addr)
-        changed = True
-    if not changed:
-        return None
-    return ailment.Stmt.ConditionalJump(
-        stmt.idx,
-        stmt.condition,
-        tt,
-        ft,
-        true_target_idx=stmt.true_target_idx,
-        false_target_idx=stmt.false_target_idx,
-        **stmt.tags,
-    )
 
 
 def update_jump_target_idx(block: ailment.Block, addr: int, old_idx: int | None, new_idx: int) -> bool:
@@ -211,59 +170,6 @@ def remove_last_statement(node):
         raise NotImplementedError(type(node))
 
     return stmt
-
-
-def remove_last_statements(node) -> bool:
-    if type(node) is CodeNode:
-        return remove_last_statements(node.node)
-    if type(node) is ailment.Block:
-        if not node.statements:
-            return False
-        node.statements = node.statements[:-1]
-        return True
-    if type(node) is MultiNode or type(node) is SequenceNode:
-        if node.nodes:
-            remove_last_statements(node.nodes[-1])
-            if BaseNode.test_empty_node(node.nodes[-1]):
-                node.nodes = node.nodes[:-1]
-            return True
-        return False
-    if type(node) is ConditionNode:
-        r = False
-        if node.true_node is None and node.false_node is not None:
-            r |= remove_last_statements(node.false_node)
-        if node.true_node is not None and node.false_node is None:
-            r |= remove_last_statements(node.true_node)
-        return r
-    if type(node) is LoopNode:
-        return remove_last_statements(node.sequence_node)
-    raise NotImplementedError(type(node))
-
-
-def replace_last_statement(node, old_stmt, new_stmt):
-    if type(node) is CodeNode:
-        replace_last_statement(node.node, old_stmt, new_stmt)
-        return
-    if type(node) is ailment.Block:
-        if node.statements[-1] is old_stmt:
-            node.statements[-1] = new_stmt
-        return
-    if type(node) is MultiNode:
-        if node.nodes:
-            replace_last_statement(node.nodes[-1], old_stmt, new_stmt)
-        return
-    if type(node) is SequenceNode:
-        if node.nodes:
-            replace_last_statement(node.nodes[-1], old_stmt, new_stmt)
-        return
-    if type(node) is ConditionNode:
-        if node.true_node is not None:
-            replace_last_statement(node.true_node, old_stmt, new_stmt)
-        if node.false_node is not None:
-            replace_last_statement(node.false_node, old_stmt, new_stmt)
-        return
-
-    raise NotImplementedError(type(node))
 
 
 def extract_jump_targets(stmt):
@@ -363,67 +269,6 @@ def switch_extract_cmp_bounds_from_condition(cond: ailment.Expr.Expression) -> t
             return cmp, cmp_lb, cmp_ub
 
     return None
-
-
-def switch_extract_switch_expr_from_jump_target(target: ailment.Expr.Expression) -> ailment.Expr.Expression | None:
-    """
-    Extract the switch expression from the indirect jump target expression.
-
-    :param target:  The target of the indirect jump statement.
-    :return:        The extracted expression if successful, or None otherwise.
-    """
-
-    # e.g.: Jump (Conv(32->64, (Load(addr=((0x140000000<64> + (vvar_229{reg 80} * 0x4<64>)) + 0x2290<64>),
-    #               size=4,
-    #               endness=Iend_LE
-    #             ) + 0x140000000<32>)))
-
-    found_load = False
-    while True:
-        if isinstance(target, ailment.Expr.Convert):
-            if target.from_bits < target.to_bits:
-                target = target.operand
-            else:
-                return None
-        elif isinstance(target, ailment.Expr.BinaryOp):
-            if target.op == BinaryOpKind.Add:
-                # it must be adding the target expr with a constant
-                if isinstance(target.operands[0], ailment.Expr.Const):
-                    target = target.operands[1]
-                elif isinstance(target.operands[1], ailment.Expr.Const):
-                    target = target.operands[0]
-                else:
-                    return None
-            elif target.op == BinaryOpKind.Mul:
-                # it must be multiplying the target expr with a constant
-                if isinstance(target.operands[0], ailment.Expr.Const):
-                    target = target.operands[1]
-                elif isinstance(target.operands[1], ailment.Expr.Const):
-                    target = target.operands[0]
-                else:
-                    return None
-            elif target.op == BinaryOpKind.And:
-                # it must be and-ing the target expr with a constant
-                if (
-                    isinstance(target.operands[1], ailment.Expr.VirtualVariable)
-                    and isinstance(target.operands[0], ailment.Expr.Const)
-                ) or (
-                    isinstance(target.operands[0], ailment.Expr.VirtualVariable)
-                    and isinstance(target.operands[1], ailment.Expr.Const)
-                ):
-                    break
-                return None
-            else:
-                return None
-        elif isinstance(target, ailment.Expr.Load):
-            # we want the address!
-            found_load = True
-            target = target.addr
-        elif isinstance(target, ailment.Expr.VirtualVariable):
-            break
-        else:
-            return None
-    return target if found_load else None
 
 
 def _is_niche_decoded_index(expr) -> bool:
@@ -957,16 +802,6 @@ def to_ail_supergraph(transition_graph: networkx.DiGraph, allow_fake=False) -> n
     return transition_graph
 
 
-def is_empty_or_label_only_node(node) -> bool:
-    if isinstance(node, ailment.Block):
-        return all(isinstance(stmt, ailment.Stmt.Label) for stmt in node.statements)
-    if isinstance(node, MultiNode):
-        return all(is_empty_or_label_only_node(n) for n in node.nodes)
-    if isinstance(node, SequenceNode):
-        return all(is_empty_or_label_only_node(n) for n in node.nodes)
-    return False
-
-
 def has_nonlabel_nonphi_statements(block: ailment.Block) -> bool:
     return bool(
         block.statements
@@ -1062,28 +897,6 @@ def _find_node_in_graph(node: ailment.Block, graph: networkx.DiGraph) -> ailment
     return None
 
 
-def structured_node_has_multi_predecessors(
-    node: SequenceNode | MultiNode | ailment.Block, graph: networkx.DiGraph
-) -> bool:
-    if graph is None:
-        return False
-
-    first_block = None
-    if isinstance(node, (SequenceNode, MultiNode)) and node.nodes:
-        flat_blocks = _flatten_structured_node(node)
-        node = flat_blocks[0]
-
-    if isinstance(node, ailment.Block):
-        first_block = node
-
-    if first_block is not None:
-        graph_node = _find_node_in_graph(first_block, graph)
-        if graph_node is not None:
-            return len(list(graph.predecessors(graph_node))) > 1
-
-    return False
-
-
 def structured_node_is_simple_return(
     node: SequenceNode | MultiNode, graph: networkx.DiGraph, use_packed_successors=False
 ) -> bool:
@@ -1131,23 +944,6 @@ def structured_node_is_simple_return(
             succs = list(graph.successors(last_graph_block))
             return not succs or succs == [last_graph_block]
     return False
-
-
-def structured_node_is_simple_return_strict(node: BaseNode | SequenceNode | MultiNode | ailment.Block) -> bool:
-    """
-    Returns True iff the node exclusively contains a return statement.
-    """
-    if isinstance(node, (SequenceNode, MultiNode)) and node.nodes:
-        flat_blocks = _flatten_structured_node(node)
-        if len(flat_blocks) != 1:
-            return False
-        node = flat_blocks[-1]
-
-    return (
-        isinstance(node, ailment.Block)
-        and len(node.statements) == 1
-        and isinstance(node.statements[0], ailment.Stmt.Return)
-    )
 
 
 def is_statement_terminating(stmt: ailment.statement.Statement, functions) -> bool:
@@ -1399,20 +1195,6 @@ def decompile_functions(
             decompilation += "\n"
 
     return decompilation
-
-
-def call_exprs_in_graph(
-    graph: networkx.DiGraph, consider_conditions: bool = False
-) -> list[tuple[tuple[Address, int], ailment.expression.Call]]:
-    """
-    Return a list of all call expressions in a given AIL graph.
-    """
-    counter = AILBlockCallCounter(consider_conditions=consider_conditions)
-    for node in graph.nodes:
-        counter.walk(node)
-    # the above has an interface which includes nullable addresses because block can be none
-    # but we always specify block here so we can ignore the Nones
-    return cast(list[tuple[tuple[Address, int], ailment.expression.Call]], counter.call_exprs)
 
 
 def sequence_to_blocks(seq: BaseNode) -> list[ailment.Block]:
