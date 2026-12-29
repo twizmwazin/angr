@@ -14,26 +14,18 @@ use crate::claripy::prelude::*;
 /// a single value, an SI (strided interval annotated BV) if it resolves to a range,
 /// or the original expression if the interval is empty.
 #[pyfunction]
-pub fn reduce<'py>(
-    py: Python<'py>,
-    expr: Bound<'py, Base>,
-) -> Result<Bound<'py, Base>, ClaripyError> {
-    if let Ok(bool_expr) = expr.cast::<Bool>() {
-        let reduced = bool_expr.get().inner.reduce()?.into_bool()?;
-        return match reduced {
-            ComparisonResult::True => Base::from_ast(py, GLOBAL_CONTEXT.true_()?),
-            ComparisonResult::False => Base::from_ast(py, GLOBAL_CONTEXT.false_()?),
+pub fn reduce(py: Python<'_>, expr: AstRef<'static>) -> Result<AstRef<'static>, ClaripyError> {
+    match expr.ast_type() {
+        AstType::Bool => Ok(match expr.reduce()?.into_bool()? {
+            ComparisonResult::True => GLOBAL_CONTEXT.true_()?,
+            ComparisonResult::False => GLOBAL_CONTEXT.false_()?,
             ComparisonResult::Maybe => {
                 use crate::claripy::ast::bool::BoolS;
-                Ok(BoolS(py, "maybe".into(), false)?.into_any().cast_into()?)
+                BoolS(py, "maybe".into(), false)?.get().inner.clone()
             }
-        };
-    }
-
-    if let Ok(bv_expr) = expr.cast::<BV>() {
-        let reduced = bv_expr.get().inner.reduce()?.into_bv()?;
-        let result = match reduced {
-            StridedInterval::Empty { .. } => bv_expr.get().inner.clone(),
+        }),
+        AstType::BitVec(_) => Ok(match expr.reduce()?.into_bv()? {
+            StridedInterval::Empty { .. } => expr,
             StridedInterval::Normal {
                 bits,
                 stride,
@@ -48,13 +40,11 @@ pub fn reduce<'py>(
                         .simplify_ext(true, true)?
                 }
             }
-        };
-        return Base::from_ast(py, result);
+        }),
+        AstType::Float(_) | AstType::String => Err(ClaripyError::TypeError(
+            "reduce: expression must be a Bool or BV".to_string(),
+        )),
     }
-
-    Err(ClaripyError::TypeError(
-        "reduce: expression must be a Bool or BV".to_string(),
-    ))
 }
 
 /// Check if a Bool expression is definitely true via VSA.
@@ -169,10 +159,7 @@ pub fn identical(a: Bound<'_, Base>, b: Bound<'_, Base>) -> Result<bool, Claripy
 /// It simplifies the expression and then reduces it using VSA abstract
 /// interpretation, returning the result as an AST node.
 #[pyfunction]
-pub fn simplify<'py>(
-    py: Python<'py>,
-    expr: Bound<'py, Base>,
-) -> Result<Bound<'py, Base>, ClaripyError> {
+pub fn simplify(py: Python<'_>, expr: AstRef<'static>) -> Result<AstRef<'static>, ClaripyError> {
     reduce(py, expr)
 }
 

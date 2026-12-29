@@ -453,16 +453,15 @@ impl PySolver {
     fn eval_to_ast<'py>(
         &mut self,
         py: Python<'py>,
-        expr: Bound<'py, Base>,
+        expr: AstRef<'static>,
         n: u32,
         extra_constraints: Option<Vec<Bool>>,
         exact: Option<Bound<'py, PyAny>>,
     ) -> Result<Vec<Bound<'py, Base>>, ClaripyError> {
         let exact = Self::extract_exact(exact);
-        let ast = expr.get().ast();
         self.with_extra_constraints(extra_constraints, exact, |solver| {
             solver
-                .eval_n(&ast, n)?
+                .eval_n(&expr, n)?
                 .into_iter()
                 .map(|sol| Base::from_ast(py, sol))
                 .collect()
@@ -473,7 +472,7 @@ impl PySolver {
     fn eval<'py>(
         &mut self,
         py: Python<'py>,
-        expr: Bound<'py, Base>,
+        expr: AstRef<'static>,
         n: u32,
         extra_constraints: Option<Vec<Bool>>,
         exact: Option<Bound<'py, PyAny>>,
@@ -530,7 +529,7 @@ impl PySolver {
     fn batch_eval<'py>(
         &mut self,
         py: Python<'py>,
-        exprs: Vec<Bound<'py, Base>>,
+        exprs: Vec<AstRef<'static>>,
         n: u32,
         extra_constraints: Option<Vec<Bool>>,
         exact: Option<Bound<'py, PyAny>>,
@@ -539,12 +538,11 @@ impl PySolver {
             return Ok(vec![PyTuple::empty(py)]);
         }
 
-        let asts: Vec<AstRef<'static>> = exprs.iter().map(|expr| expr.get().ast()).collect();
         let exact = Self::extract_exact(exact);
 
         let rows: Vec<Vec<AstRef<'static>>> = self
             .with_extra_constraints(extra_constraints, exact, |solver| {
-                solver.batch_eval_n(&asts, n).map_err(ClaripyError::from)
+                solver.batch_eval_n(&exprs, n).map_err(ClaripyError::from)
             })
             .map_err(PyErr::from)?;
 
@@ -747,14 +745,12 @@ impl PySolver {
     /// Add an explicit replacement mapping. The solver will replace occurrences
     /// of `old` with `new` in all future queries. Only supported for
     /// SolverReplacement.
-    fn add_replacement<'py>(
+    fn add_replacement(
         &mut self,
-        old: Bound<'py, Base>,
-        new: Bound<'py, Base>,
+        old: AstRef<'static>,
+        new: AstRef<'static>,
     ) -> Result<(), ClaripyError> {
-        let old_dyn = old.get().ast();
-        let new_dyn = new.get().ast();
-        self.inner.add_replacement(old_dyn, new_dyn)?;
+        self.inner.add_replacement(old, new)?;
         Ok(())
     }
 

@@ -39,46 +39,29 @@ fn import_submodule<'py>(
 }
 
 #[pyfunction(name = "simplify")]
-fn py_simplify<'py>(
-    py: Python<'py>,
-    expr: Bound<'py, Base>,
-) -> Result<Bound<'py, Base>, ClaripyError> {
-    Base::from_ast(py, expr.get().ast().simplify()?)
+fn py_simplify(expr: AstRef<'static>) -> Result<AstRef<'static>, ClaripyError> {
+    Ok(expr.simplify()?)
 }
 
 #[pyfunction(name = "replace")]
-fn py_replace<'py>(
-    expr: Bound<'py, Base>,
-    old: Bound<'py, Base>,
-    new: Bound<'py, Base>,
-) -> Result<Bound<'py, Base>, ClaripyError> {
-    let old_dyn = old.get().ast();
-    let new_dyn = new.get().ast();
-
+fn py_replace(
+    expr: AstRef<'static>,
+    old: AstRef<'static>,
+    new: AstRef<'static>,
+) -> Result<AstRef<'static>, ClaripyError> {
     // Convert new type to old type, if they do not match and both are BV or FP
-    let new_coerced = match (old_dyn.ast_type(), new_dyn.ast_type()) {
-        (AstType::BitVec(_), AstType::Float(_)) => new_dyn.context().fp_to_ieeebv(&new_dyn)?,
-        (AstType::Float(_), AstType::BitVec(_)) => {
-            new_dyn.context().bv_to_fp(&new_dyn, old_dyn.sort())?
-        }
-        _ => new_dyn.clone(),
+    let new_coerced = match (old.ast_type(), new.ast_type()) {
+        (AstType::BitVec(_), AstType::Float(_)) => new.context().fp_to_ieeebv(&new)?,
+        (AstType::Float(_), AstType::BitVec(_)) => new.context().bv_to_fp(&new, old.sort())?,
+        _ => new,
     };
 
-    Base::from_ast(
-        expr.py(),
-        expr.get()
-            .ast()
-            .replace(&old_dyn, &new_coerced)?
-            .simplify()?,
-    )
+    Ok(expr.replace(&old, &new_coerced)?.simplify()?)
 }
 
 #[pyfunction(name = "excavate_ite")]
-fn py_excavate_ite<'py>(
-    py: Python<'py>,
-    expr: Bound<'py, Base>,
-) -> Result<Bound<'py, Base>, ClaripyError> {
-    Base::from_ast(py, expr.get().ast().excavate_ite()?.simplify()?)
+fn py_excavate_ite(expr: AstRef<'static>) -> Result<AstRef<'static>, ClaripyError> {
+    Ok(expr.excavate_ite()?.simplify()?)
 }
 
 /// Minimize the boolean structure of `expr` over its predicates (every
@@ -110,6 +93,12 @@ fn is_false(expr: Bool) -> Result<bool, ClaripyError> {
 /// `angr/__init__.py` additionally aliases it as `angr.claripy`. There is
 /// no top-level `claripy` module.
 pub fn claripy(py: Python, m: &Bound<'_, PyModule>) -> PyResult<()> {
+    // Lets a pyfunction take and return an `AstRef` directly.
+    clarirs_core::ast::python::register_ast_conversions(
+        |obj| Ok(obj.cast::<Base>()?.get().ast()),
+        |py, ast| Ok(Base::from_ast(py, ast)?.into_any()),
+    );
+
     let annotation = import_submodule(
         py,
         m,

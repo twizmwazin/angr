@@ -327,16 +327,13 @@ impl Base {
         Base::from_ast(py, self.inner.simplify_ext(respect_annotations, false)?)
     }
 
-    pub fn replace<'py>(
+    pub fn replace(
         &self,
-        py: Python<'py>,
-        from: Bound<'py, Base>,
-        to: Bound<'py, Base>,
-    ) -> Result<Bound<'py, Base>, ClaripyError> {
-        let from_ast = from.get().ast();
-        let to_ast = to.get().ast();
+        from: AstRef<'static>,
+        to: AstRef<'static>,
+    ) -> Result<AstRef<'static>, ClaripyError> {
         // `replace` builds a new AST, so simplify the result before wrapping it.
-        Base::from_ast(py, self.inner.replace(&from_ast, &to_ast)?.simplify()?)
+        Ok(self.inner.replace(&from, &to)?.simplify()?)
     }
 
     pub fn has_annotation_type(
