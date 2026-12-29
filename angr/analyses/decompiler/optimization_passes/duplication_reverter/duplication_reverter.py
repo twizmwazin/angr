@@ -16,9 +16,7 @@ from angr.analyses.decompiler.block_similarity import index_of_similar_stmts, is
 from angr.analyses.decompiler.counters.boolean_counter import BooleanCounter
 from angr.analyses.decompiler.optimization_passes.optimization_pass import StructuringOptimizationPass
 from angr.analyses.decompiler.utils import (
-    const_with_value,
     remove_labels,
-    set_conditional_jump_targets,
     to_ail_supergraph,
 )
 from angr.knowledge_plugins.key_definitions.atoms import MemoryLocation
@@ -735,10 +733,20 @@ class DuplicationReverter(StructuringOptimizationPass):
             cond_jump = conditional_block.statements[-1]
             assert isinstance(cond_jump, ConditionalJump)
             if true_target == blocks[0]:
-                cond_jump = set_conditional_jump_targets(cond_jump, base_successor.addr, other_successor.addr)
+                true_addr, false_addr = base_successor.addr, other_successor.addr
             else:
-                cond_jump = set_conditional_jump_targets(cond_jump, other_successor.addr, base_successor.addr)
-            conditional_block.statements[-1] = cond_jump
+                true_addr, false_addr = other_successor.addr, base_successor.addr
+            tt, ft = cond_jump.true_target, cond_jump.false_target
+            assert isinstance(tt, Const) and isinstance(ft, Const)
+            conditional_block.statements[-1] = ConditionalJump(
+                cond_jump.idx,
+                cond_jump.condition,
+                Const(tt.idx, true_addr, tt.bits, **tt.tags),
+                Const(ft.idx, false_addr, ft.bits, **ft.tags),
+                true_target_idx=cond_jump.true_target_idx,
+                false_target_idx=cond_jump.false_target_idx,
+                **cond_jump.tags,
+            )
 
             ail_merge_graph.graph.add_edge(new_node, conditional_block)
             return ail_merge_graph
@@ -823,10 +831,10 @@ class DuplicationReverter(StructuringOptimizationPass):
                 true_target, false_target = src_jump.true_target, src_jump.false_target
                 if target_type == "true_target":
                     assert isinstance(true_target, Const)
-                    true_target = const_with_value(true_target, nop_blk.addr)
+                    true_target = Const(true_target.idx, nop_blk.addr, true_target.bits, **true_target.tags)
                 else:
                     assert isinstance(false_target, Const)
-                    false_target = const_with_value(false_target, nop_blk.addr)
+                    false_target = Const(false_target.idx, nop_blk.addr, false_target.bits, **false_target.tags)
                 src.statements[-1] = ConditionalJump(
                     src_jump.idx,
                     src_jump.condition,

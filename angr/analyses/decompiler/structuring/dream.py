@@ -29,7 +29,6 @@ from angr.analyses.decompiler.structurer_nodes import (
     SwitchCaseNode,
 )
 from angr.analyses.decompiler.utils import (
-    extract_jump_targets,
     find_dispatch_jump_target,
     has_nonlabel_nonphi_statements,
     remove_last_statement,
@@ -561,7 +560,7 @@ class DreamStructurer(StructurerBase):
                 return False
         except EmptyBlockNotice:
             return False
-        successor_addrs = extract_jump_targets(last_stmt)
+        successor_addrs = last_stmt.jump_targets
         if len(successor_addrs) != 2:
             return False
 
@@ -1055,7 +1054,7 @@ class DreamStructurer(StructurerBase):
             # do we have a default node?
             case_last_stmt = self.cond_proc.get_last_statement(case_node)
             if isinstance(case_last_stmt, ailment.Stmt.Jump):
-                targets = extract_jump_targets(case_last_stmt)
+                targets = case_last_stmt.jump_targets
                 if len(targets) == 1 and targets[0] == node_b_addr:
                     # jump to the default case is rare - it's more likely that there is no default for this
                     # switch-case struct

@@ -12,7 +12,6 @@ from angr.analyses.decompiler.optimization_passes.optimization_pass import (
 )
 from angr.analyses.decompiler.sequence_walker import SequenceWalker
 from angr.analyses.decompiler.structurer_nodes import ConditionNode
-from angr.analyses.decompiler.utils import replace_statement
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.rust.optimization_passes.pre_pattern_match_simplifier import PrePatternMatchSimplifier
 from angr.rust.sim_type import EnumVariant, RustSimTypeOption, RustSimTypeResult
@@ -104,7 +103,7 @@ class PatternMatchWalker(SequenceWalker, DFAMixin):
                     hidden_stmt = Assignment(
                         move_stmt.idx, move_stmt.dst, move_stmt.src, **{**move_stmt.tags, "hidden": True}
                     )
-                    replace_statement(block, move_stmt, hidden_stmt)
+                    block.replace_statement(move_stmt, hidden_stmt)
                     move_stmts.append(hidden_stmt)
                 else:
                     move_stmts.append(None)

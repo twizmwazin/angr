@@ -9,7 +9,6 @@ from angr.ailment import Address, Block
 from angr.ailment.expression import BinaryOp, BinaryOpKind, Call, Const, Phi, VirtualVariable, VirtualVariableCategory
 from angr.ailment.statement import Assignment, ConditionalJump, Jump, Return
 from angr.analyses.analysis import AnalysesHub, Analysis
-from angr.analyses.decompiler.utils import replace_statement
 from angr.analyses.s_liveness import SLivenessAnalysis
 from angr.analyses.s_reaching_definitions import SReachingDefinitions
 from angr.errors import AngrRuntimeError
@@ -372,8 +371,8 @@ class Outliner(Analysis):
             if len(ret_exprs) > 1:
                 self.dropped_return_values = len(ret_exprs) - 1
                 _l.error("Outlined region seems to have multiple return values. Can't represent this correctly.")
-            replace_statement(
-                new_src_node, call_stmt, Assignment(call_stmt.idx, ret_exprs[0], call_stmt.src, **call_stmt.tags)
+            new_src_node.replace_statement(
+                call_stmt, Assignment(call_stmt.idx, ret_exprs[0], call_stmt.src, **call_stmt.tags)
             )
 
         if self.closed:

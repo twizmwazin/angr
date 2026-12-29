@@ -6,7 +6,7 @@ from collections import defaultdict
 from itertools import count
 
 from angr.analyses.decompiler.counters import AILBlockCallCounter
-from angr.analyses.decompiler.utils import copy_graph, update_jump_target_idx
+from angr.analyses.decompiler.utils import copy_graph
 
 from .optimization_pass import OptimizationPassStage, StructuringOptimizationPass
 
@@ -106,7 +106,7 @@ class CrossJumpReverter(StructuringOptimizationPass):
                 cp.idx = next(self.node_idx)
                 self.out_graph.remove_edge(src, goto_blk)
                 self.out_graph.add_edge(src, cp)
-                update_jump_target_idx(src, goto_blk.addr, goto_blk.idx, cp.idx)
+                src.update_jump_target_idx(goto_blk.addr, goto_blk.idx, cp.idx)
                 for succ in succs:
                     self.out_graph.add_edge(cp, succ)
 

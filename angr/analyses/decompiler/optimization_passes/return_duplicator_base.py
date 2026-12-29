@@ -13,7 +13,7 @@ from angr.analyses.decompiler.counters.call_counter import AILBlockCallCounter
 from angr.analyses.decompiler.region_identifier import RegionIdentifier
 from angr.analyses.decompiler.region_overlay import RegionOverlay
 from angr.analyses.decompiler.structurer_nodes import ConditionNode, MultiNode
-from angr.analyses.decompiler.utils import remove_labels, to_ail_supergraph, update_jump_target_idx
+from angr.analyses.decompiler.utils import remove_labels, to_ail_supergraph
 from angr.utils.ail import has_call, is_phi_assignment
 from angr.utils.ssa import remove_phi_sources_of_predecessor
 
@@ -250,7 +250,7 @@ class ReturnDuplicatorBase:
 
             # modify Jump.target_idx and ConditionalJump.{true,false}_target_idx accordingly
             graph.add_edge(pred, node_copy)
-            update_jump_target_idx(pred, node_copy.addr, None, node_copy.idx)
+            pred.update_jump_target_idx(node_copy.addr, None, node_copy.idx)
 
             for succ in region.successors(node):
                 queue.append((node_copy, succ))

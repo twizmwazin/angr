@@ -10,7 +10,6 @@ from angr.analyses.decompiler.structuring import DreamStructurer, SAILRStructure
 from angr.analyses.decompiler.utils import (
     add_labels,
     remove_labels,
-    set_conditional_jump_targets,
     to_ail_supergraph,
 )
 from angr.utils.graph import subgraph_between_nodes
@@ -88,7 +87,17 @@ class ReturnDeduplicator(OptimizationPass):
         if_stmt = region_head.statements[-1]
         assert isinstance(if_stmt, ConditionalJump)
         new_head = region_head.copy()
-        new_head.statements[-1] = set_conditional_jump_targets(if_stmt, super_true.addr, super_false.addr)
+        tt, ft = if_stmt.true_target, if_stmt.false_target
+        assert isinstance(tt, Const) and isinstance(ft, Const)
+        new_head.statements[-1] = ConditionalJump(
+            if_stmt.idx,
+            if_stmt.condition,
+            Const(tt.idx, super_true.addr, tt.bits, **tt.tags),
+            Const(ft.idx, super_false.addr, ft.bits, **ft.tags),
+            true_target_idx=if_stmt.true_target_idx,
+            false_target_idx=if_stmt.false_target_idx,
+            **if_stmt.tags,
+        )
         # assures that preds still point to this block
         self._update_block(region_head, new_head)
 

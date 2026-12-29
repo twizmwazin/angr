@@ -40,7 +40,6 @@ from angr.analyses.decompiler.structurer_nodes import (
     SwitchCaseNode,
 )
 from angr.analyses.decompiler.utils import (
-    extract_jump_targets,
     find_dispatch_jump_target,
     first_nonlabel_nonphi_statement,
     has_nonlabel_nonphi_statements,
@@ -1963,13 +1962,13 @@ class PhoenixStructurer(StructurerBase):
             cond_node = node.nodes[-1]
             for branch in (cond_node.true_node, cond_node.false_node):
                 if isinstance(branch, Block) and branch.statements:
-                    if any(t in jump_tables for t in extract_jump_targets(branch.statements[-1])):
+                    if any(t in jump_tables for t in branch.statements[-1].jump_targets):
                         return True
         try:
             last_stmt = self.cond_proc.get_last_statement(node)
         except EmptyBlockNotice:
             last_stmt = None
-        if last_stmt is not None and any(t in jump_tables for t in extract_jump_targets(last_stmt)):
+        if last_stmt is not None and any(t in jump_tables for t in last_stmt.jump_targets):
             return True
         # A predecessor in the full graph may not be in the member view
         return node in graph and any(succ.addr in jump_tables for succ in graph.successors(node))
@@ -2142,8 +2141,8 @@ class PhoenixStructurer(StructurerBase):
                 and isinstance(cond_node.false_node, Block)
             ):
                 successor_addrs = [
-                    *extract_jump_targets(cond_node.true_node.statements[-1]),
-                    *extract_jump_targets(cond_node.false_node.statements[-1]),
+                    *cond_node.true_node.statements[-1].jump_targets,
+                    *cond_node.false_node.statements[-1].jump_targets,
                 ]
                 if len(successor_addrs) != 2 or None in successor_addrs:
                     return False
@@ -2163,7 +2162,7 @@ class PhoenixStructurer(StructurerBase):
             if last_stmt is None:
                 return False
 
-            successor_addrs = extract_jump_targets(last_stmt)
+            successor_addrs = last_stmt.jump_targets
             if len(successor_addrs) != 2:
                 return False
 

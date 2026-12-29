@@ -3,11 +3,13 @@
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use pyo3::exceptions::PyTypeError;
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyList, PyType};
 
+use crate::ailment::ail_expr::CFGTarget;
 use crate::ailment::ail_stmt::{AilStatement, Statement, StmtInner};
+use crate::ailment::const_value::ConstValue;
 use crate::ailment::hash_of;
 use crate::ailment::ssa::BlockDefUse;
 use crate::ailment::stmt_list::StatementList;
@@ -101,6 +103,92 @@ impl Block {
         self.idx = value;
         self.cached_hash.take();
         *self.defuse.lock().expect("defuse lock") = None;
+    }
+
+    /// ``replace_statement(old_stmt, new_stmt)`` -- put ``new_stmt`` where this block holds the statement object
+    /// ``old_stmt``. Statements are immutable, and blocks and their copies share them, so a changed statement is
+    /// written into one block at a time.
+    fn replace_statement(
+        &self,
+        py: Python<'_>,
+        old_stmt: &Bound<'_, PyAny>,
+        new_stmt: &Bound<'_, Statement>,
+    ) -> PyResult<()> {
+        let statements = self.statements.bind(py);
+        for (i, stmt) in statements.iter().enumerate() {
+            if stmt.is(old_stmt) {
+                // through StatementList.__setitem__, which keeps the version of the list
+                return statements.as_any().set_item(i, new_stmt);
+            }
+        }
+        Err(PyValueError::new_err("the statement is not in the block"))
+    }
+
+    /// ``update_jump_target_idx(addr, old_idx, new_idx)`` -- retarget the last statement of this block (a ``Jump``
+    /// or a ``ConditionalJump``) from block (``addr``, ``old_idx``) to block (``addr``, ``new_idx``). ``old_idx``
+    /// of ``None`` matches any index. Returns whether a target was updated.
+    ///
+    /// The statement is replaced, not mutated: block copies share statement objects.
+    fn update_jump_target_idx(
+        &self,
+        py: Python<'_>,
+        addr: ConstValue,
+        old_idx: Option<i64>,
+        new_idx: i64,
+    ) -> PyResult<bool> {
+        let statements = self.statements.bind(py);
+        let Some(last) = statements.len().checked_sub(1) else {
+            return Ok(false);
+        };
+        let item = statements.get_item(last)?;
+        let Ok(stmt) = item.cast::<Statement>() else {
+            return Ok(false);
+        };
+        let stmt = &stmt.get().stmt;
+        let goes_to = |target: Option<&CFGTarget>, idx: i64| {
+            target.and_then(CFGTarget::const_value) == Some(&addr)
+                && old_idx.is_none_or(|old_idx| idx == old_idx)
+        };
+        let inner = match &stmt.inner {
+            StmtInner::Jump { target, target_idx } if goes_to(Some(target), *target_idx) => {
+                StmtInner::Jump {
+                    target: target.clone(),
+                    target_idx: new_idx,
+                }
+            }
+            StmtInner::ConditionalJump {
+                condition,
+                true_target,
+                false_target,
+                true_target_idx,
+                false_target_idx,
+            } => {
+                let new_true_idx = if goes_to(true_target.as_ref(), *true_target_idx) {
+                    new_idx
+                } else {
+                    *true_target_idx
+                };
+                let new_false_idx = if goes_to(false_target.as_ref(), *false_target_idx) {
+                    new_idx
+                } else {
+                    *false_target_idx
+                };
+                if (new_true_idx, new_false_idx) == (*true_target_idx, *false_target_idx) {
+                    return Ok(false);
+                }
+                StmtInner::ConditionalJump {
+                    condition: condition.clone(),
+                    true_target: true_target.clone(),
+                    false_target: false_target.clone(),
+                    true_target_idx: new_true_idx,
+                    false_target_idx: new_false_idx,
+                }
+            }
+            _ => return Ok(false),
+        };
+        let new_stmt = Statement::wrap(AilStatement::new(stmt.idx, stmt.tags.clone(), inner));
+        statements.as_any().set_item(last, new_stmt)?;
+        Ok(true)
     }
 
     #[pyo3(signature = (statements=None))]

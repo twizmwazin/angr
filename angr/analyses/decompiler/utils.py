@@ -58,31 +58,6 @@ def type_fits_variable(ty: SimType, variable: SimVariable, arch: Arch) -> bool:
     return size is None or size <= variable.size * arch.byte_width
 
 
-def const_with_value(expr: ailment.Expr.Const, value: int) -> ailment.Expr.Const:
-    """
-    Return a copy of ``expr`` carrying ``value``. AIL expressions are immutable.
-    """
-    return ailment.Expr.Const(expr.idx, value, expr.bits, **expr.tags)
-
-
-def copy_expr_with_tags(expr: ailment.Expr.Expression, **tags) -> ailment.Expr.Expression:
-    """
-    Return a copy of expr (same idx) with tags merged in.
-
-    AIL expressions are immutable, tags included: this is how an expression gets a tag.
-    """
-    return expr.with_tags({**expr.tags, **tags})
-
-
-def replace_statement(block: ailment.Block, old_stmt: ailment.Stmt.Statement, new_stmt: ailment.Stmt.Statement) -> None:
-    """
-    Put ``new_stmt`` where ``block`` holds the statement object ``old_stmt``. Statements are immutable, and blocks and
-    their copies share them, so a changed statement is written into one block at a time.
-    """
-    stmts = block.statements
-    stmts[next(i for i, stmt in enumerate(stmts) if stmt is old_stmt)] = new_stmt
-
-
 def update_jump_target(stmt: ailment.Stmt.Jump, old_addr: int, new_addr: int) -> ailment.Stmt.Jump | None:
     """
     A copy of a Jump statement that goes to ``new_addr`` instead of ``old_addr``, or None if the statement does not
@@ -90,7 +65,9 @@ def update_jump_target(stmt: ailment.Stmt.Jump, old_addr: int, new_addr: int) ->
     """
     target = stmt.target
     if isinstance(target, ailment.Expr.Const) and target.value == old_addr:
-        return ailment.Stmt.Jump(stmt.idx, const_with_value(target, new_addr), stmt.target_idx, **stmt.tags)
+        return ailment.Stmt.Jump(
+            stmt.idx, ailment.Expr.Const(target.idx, new_addr, target.bits, **target.tags), stmt.target_idx, **stmt.tags
+        )
     return None
 
 
@@ -104,11 +81,11 @@ def update_conditional_jump_target(
     changed = False
     tt = stmt.true_target
     if isinstance(tt, ailment.Expr.Const) and tt.value == old_addr:
-        tt = const_with_value(tt, new_addr)
+        tt = ailment.Expr.Const(tt.idx, new_addr, tt.bits, **tt.tags)
         changed = True
     ft = stmt.false_target
     if isinstance(ft, ailment.Expr.Const) and ft.value == old_addr:
-        ft = const_with_value(ft, new_addr)
+        ft = ailment.Expr.Const(ft.idx, new_addr, ft.bits, **ft.tags)
         changed = True
     if not changed:
         return None
@@ -117,68 +94,6 @@ def update_conditional_jump_target(
         stmt.condition,
         tt,
         ft,
-        true_target_idx=stmt.true_target_idx,
-        false_target_idx=stmt.false_target_idx,
-        **stmt.tags,
-    )
-
-
-def update_jump_target_idx(block: ailment.Block, addr: int, old_idx: int | None, new_idx: int) -> bool:
-    """
-    Retarget the last statement of ``block`` (a Jump or ConditionalJump) from block (``addr``, ``old_idx``) to block
-    (``addr``, ``new_idx``). ``old_idx`` of None matches any index. Call it whenever an edge is redirected to a copy of
-    its target block, or the jump keeps naming the original block. Returns True if a target was updated.
-
-    The statement is replaced, not mutated: graph copies share statement objects, and a pass whose result is discarded
-    must not leave the retargeted jump behind in the original graph.
-    """
-    if not block.statements:
-        return False
-    stmt = block.statements[-1]
-    if isinstance(stmt, ailment.Stmt.Jump):
-        target = stmt.target
-        if (
-            isinstance(target, ailment.Expr.Const)
-            and target.value == addr
-            and (old_idx is None or stmt.target_idx == old_idx)
-        ):
-            block.statements[-1] = ailment.Stmt.Jump(stmt.idx, target, target_idx=new_idx, **stmt.tags)
-            return True
-    elif isinstance(stmt, ailment.Stmt.ConditionalJump):
-        tt, ft = stmt.true_target, stmt.false_target
-        true_idx, false_idx = stmt.true_target_idx, stmt.false_target_idx
-        if isinstance(tt, ailment.Expr.Const) and tt.value == addr and (old_idx is None or true_idx == old_idx):
-            true_idx = new_idx
-        if isinstance(ft, ailment.Expr.Const) and ft.value == addr and (old_idx is None or false_idx == old_idx):
-            false_idx = new_idx
-        if (true_idx, false_idx) != (stmt.true_target_idx, stmt.false_target_idx):
-            block.statements[-1] = ailment.Stmt.ConditionalJump(
-                stmt.idx,
-                stmt.condition,
-                tt,
-                ft,
-                true_target_idx=true_idx,
-                false_target_idx=false_idx,
-                **stmt.tags,
-            )
-            return True
-    return False
-
-
-def set_conditional_jump_targets(
-    stmt: ailment.Stmt.ConditionalJump, true_addr: int, false_addr: int
-) -> ailment.Stmt.ConditionalJump:
-    """
-    A copy of a ConditionalJump (with constant targets) whose branches point at ``true_addr`` and ``false_addr``.
-    """
-    tt = stmt.true_target
-    ft = stmt.false_target
-    assert isinstance(tt, ailment.Expr.Const) and isinstance(ft, ailment.Expr.Const)
-    return ailment.Stmt.ConditionalJump(
-        stmt.idx,
-        stmt.condition,
-        const_with_value(tt, true_addr),
-        const_with_value(ft, false_addr),
         true_target_idx=stmt.true_target_idx,
         false_target_idx=stmt.false_target_idx,
         **stmt.tags,
@@ -264,29 +179,6 @@ def replace_last_statement(node, old_stmt, new_stmt):
         return
 
     raise NotImplementedError(type(node))
-
-
-def extract_jump_targets(stmt):
-    """
-    Extract concrete goto targets from a Jump or a ConditionalJump statement.
-
-    :param stmt:    The statement to analyze.
-    :return:        A list of known concrete jump targets.
-    :rtype:         list
-    """
-
-    targets = []
-
-    if isinstance(stmt, ailment.Stmt.Jump):
-        if isinstance(stmt.target, ailment.Expr.Const):
-            targets.append(stmt.target.value)
-    elif isinstance(stmt, ailment.Stmt.ConditionalJump):
-        if isinstance(stmt.true_target, ailment.Expr.Const):
-            targets.append(stmt.true_target.value)
-        if isinstance(stmt.false_target, ailment.Expr.Const):
-            targets.append(stmt.false_target.value)
-
-    return targets
 
 
 def switch_extract_cmp_bounds(

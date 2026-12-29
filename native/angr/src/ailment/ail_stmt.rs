@@ -21,6 +21,7 @@ use pyo3::types::PyBytes;
 
 use crate::ailment::ail_expr::{AilExpression, CFGTarget, Expression};
 use crate::ailment::block::Block;
+use crate::ailment::const_value::ConstValue;
 use crate::ailment::enums::StatementKind;
 use crate::ailment::tags::{Tags, TagsView};
 use crate::ailment::{CmpMode, hash_of};
@@ -1598,6 +1599,26 @@ impl Statement {
         new.stmt.tags = tags;
         new.stmt.cached_hash.take();
         new
+    }
+
+    /// ``jump_targets`` -- the concrete targets of a ``Jump`` or a ``ConditionalJump``: the values of its
+    /// constant targets, true target first. Empty for every other statement.
+    #[getter]
+    fn jump_targets(&self) -> Vec<ConstValue> {
+        let targets: [Option<&CFGTarget>; 2] = match &self.stmt.inner {
+            StmtInner::Jump { target, .. } => [Some(target), None],
+            StmtInner::ConditionalJump {
+                true_target,
+                false_target,
+                ..
+            } => [true_target.as_ref(), false_target.as_ref()],
+            _ => [None, None],
+        };
+        targets
+            .into_iter()
+            .flatten()
+            .filter_map(|target| target.const_value().cloned())
+            .collect()
     }
 
     /// ``copy()`` -- shallow clone (same idx).

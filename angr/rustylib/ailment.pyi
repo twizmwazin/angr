@@ -570,6 +570,10 @@ class Statement:
     def with_tags(self, tags: Mapping[str, Any]) -> Self:
         """A copy that carries ``tags`` in place of its own. Statements are immutable, tags included; this is how
         a statement gets different tags."""
+    @property
+    def jump_targets(self) -> list[int]:
+        """The concrete targets of a ``Jump`` or a ``ConditionalJump``: the values of its constant targets, true
+        target first. Empty for every other statement."""
     # Utility query available on any statement (true only for Assignments
     # whose source is a ``Phi``); kept on the base.
     @property
@@ -699,6 +703,17 @@ class Block:
     def __copy__(self) -> Self: ...
     def __deepcopy__(self, memo: Any) -> Self: ...
     def copy(self, statements: list[Statement] | None = ...) -> Self: ...
+    def replace_statement(self, old_stmt: Statement, new_stmt: Statement) -> None:
+        """Put ``new_stmt`` where this block holds the statement object ``old_stmt``. Statements are immutable, and
+        blocks and their copies share them, so a changed statement is written into one block at a time."""
+    def update_jump_target_idx(self, addr: int, old_idx: int | None, new_idx: int) -> bool:
+        """Retarget the last statement of this block (a ``Jump`` or a ``ConditionalJump``) from block (``addr``,
+        ``old_idx``) to block (``addr``, ``new_idx``). ``old_idx`` of None matches any index. Call it whenever an
+        edge is redirected to a copy of its target block, or the jump keeps naming the original block. Returns True
+        if a target was updated.
+
+        The statement is replaced, not mutated: graph copies share statement objects, and a pass whose result is
+        discarded must not leave the retargeted jump behind in the original graph."""
     def dbg_repr(self, indent: int = ...) -> str: ...
     # --- Serialization -------------------------------------------------
     def to_bytes(self) -> bytes: ...

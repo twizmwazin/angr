@@ -13,7 +13,6 @@ from angr.ailment import Manager
 from angr.ailment.block import Block
 from angr.ailment.expression import Const
 from angr.ailment.statement import ConditionalJump, Jump
-from angr.analyses.decompiler.utils import update_jump_target_idx
 from tests.common import bin_location, print_decompilation_result
 
 test_location = os.path.join(bin_location, "tests")
@@ -29,9 +28,9 @@ class TestDuplicatedBlockJumpTargetIdx(unittest.TestCase):
         m = Manager()
         jump = Jump(m.next_atom(), Const(m.next_atom(), 0x1000, 64), 0, ins_addr=0x10)
         block = Block(0x10, 2, statements=[jump])
-        assert not update_jump_target_idx(block, 0x2000, 0, 3)
-        assert not update_jump_target_idx(block, 0x1000, 1, 3)
-        assert update_jump_target_idx(block, 0x1000, 0, 3)
+        assert not block.update_jump_target_idx(0x2000, 0, 3)
+        assert not block.update_jump_target_idx(0x1000, 1, 3)
+        assert block.update_jump_target_idx(0x1000, 0, 3)
         assert block.statements[-1].target_idx == 3
 
         cjump = ConditionalJump(
@@ -44,7 +43,7 @@ class TestDuplicatedBlockJumpTargetIdx(unittest.TestCase):
             ins_addr=0x20,
         )
         block = Block(0x20, 2, statements=[cjump])
-        assert update_jump_target_idx(block, 0x1000, None, 5)
+        assert block.update_jump_target_idx(0x1000, None, 5)
         assert block.statements[-1].true_target_idx == 5
         assert block.statements[-1].false_target_idx == 5
 

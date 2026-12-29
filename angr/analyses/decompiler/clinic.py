@@ -149,13 +149,10 @@ from .ssailification.ssailification import Ssailification
 from .stack_item import StackItem, StackItemType
 from .stackarg_offset_manager import StackArgOffsetManager
 from .utils import (
-    copy_expr_with_tags,
-    replace_statement,
     switch_jump_tables,
     type_fits_variable,
     update_conditional_jump_target,
     update_jump_target,
-    update_jump_target_idx,
 )
 from .variable_map import VariableMap
 
@@ -2883,7 +2880,7 @@ class Clinic(Analysis, Serializable):
             is_proto_guessed = True if func is None else not func.is_prototype_groundtruth_for(self.flavor)
             block.statements[-1] = ailment.Stmt.SideEffectStatement(
                 last_stmt.idx,
-                copy_expr_with_tags(last_stmt.expr, is_prototype_guessed=is_proto_guessed),
+                last_stmt.expr.with_tags({**last_stmt.expr.tags, "is_prototype_guessed": is_proto_guessed}),
                 ret_expr=last_stmt.ret_expr,
                 fp_ret_expr=last_stmt.fp_ret_expr,
                 **{**last_stmt.tags, "is_prototype_guessed": is_proto_guessed},
@@ -5726,7 +5723,7 @@ class Clinic(Analysis, Serializable):
         false_block_ail.addr = false_block_addr
         false_block_ail.idx = false_block_idx
         for arm in (true_block_ail, false_block_ail):
-            update_jump_target_idx(arm, end_block_ail.addr, None, end_block_ail.idx)
+            arm.update_jump_target_idx(end_block_ail.addr, None, end_block_ail.idx)
 
         # build the conditional jump
         cond_jump_stmt = ailment.Stmt.ConditionalJump(
@@ -6216,7 +6213,7 @@ class Clinic(Analysis, Serializable):
                                 if first_cond_jump is not None and first_cond_jump is not last_stmt:
                                     new_stmt = update_conditional_jump_target(first_cond_jump, node.addr, succs[0].addr)
                                     if new_stmt is not None:
-                                        replace_statement(pred, first_cond_jump, new_stmt)
+                                        pred.replace_statement(first_cond_jump, new_stmt)
                             ail_graph.add_edge(pred, succs[0])
                         ail_graph.remove_node(node)
 

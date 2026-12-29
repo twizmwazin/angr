@@ -31,7 +31,6 @@ from angr.analyses.decompiler.structurer_nodes import (
     SwitchCaseNode,
 )
 from angr.analyses.decompiler.utils import (
-    extract_jump_targets,
     has_nonlabel_nonphi_statements,
     insert_node,
     remove_last_statement,
@@ -165,7 +164,7 @@ class StructurerBase(Analysis):
             if block.statements:
                 stmt = block.statements[-1]
                 if isinstance(stmt, ailment.Stmt.Jump):
-                    for t in extract_jump_targets(stmt):
+                    for t in stmt.jump_targets:
                         goto_addrs[t] += 1
 
         # we need to figure this out
@@ -238,7 +237,7 @@ class StructurerBase(Analysis):
             if block.statements and parent is not None:
                 stmt = block.statements[-1]
                 if isinstance(stmt, ailment.Stmt.Jump):
-                    targets = extract_jump_targets(stmt)
+                    targets = stmt.jump_targets
                     if len(targets) == 1 and next(iter(targets)) == switch_end_addr:
                         # add a new a break statement to its parent
                         break_node = BreakNode(stmt.tags["ins_addr"], switch_end_addr)
@@ -479,7 +478,7 @@ class StructurerBase(Analysis):
                     and parent.nodes[index + 1].addr == stmt.target.value
                 ):
                     continue
-                targets = extract_jump_targets(stmt)
+                targets = stmt.jump_targets
                 if any(target in successor_addrs for target in targets):
                     # This node has an exit to the outside of the loop
                     # create a break or a conditional break node
@@ -559,7 +558,7 @@ class StructurerBase(Analysis):
                 return
             stmt = node.statements[-1]
             if isinstance(stmt, ailment.Stmt.Jump):
-                targets = extract_jump_targets(stmt)
+                targets = stmt.jump_targets
                 if any(target == continue_node_addr for target in targets):
                     # This node has an exit to the continue location of the loop
                     # create a continue node

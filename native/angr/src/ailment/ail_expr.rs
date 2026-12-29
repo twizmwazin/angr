@@ -408,6 +408,19 @@ pub enum CFGTarget {
     Symbol(String),
 }
 
+impl CFGTarget {
+    /// The value of a target that is a ``Const`` expression.
+    pub fn const_value(&self) -> Option<&ConstValue> {
+        match self {
+            CFGTarget::Expr(expr) => match &expr.inner {
+                ExprInner::Const { value } => Some(value),
+                _ => None,
+            },
+            CFGTarget::Symbol(_) => None,
+        }
+    }
+}
+
 /// Extract from a Python value. Accepts an ``Expression`` wrapper or
 /// a ``str``; rejects everything else.
 impl<'py> FromPyObject<'_, 'py> for CFGTarget {

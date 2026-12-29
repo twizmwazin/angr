@@ -13,7 +13,6 @@ from angr.ailment.statement import (
 )
 from angr.analyses.decompiler.mixins import CFAMixin, SSAVariableMixin
 from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
-from angr.analyses.decompiler.utils import copy_expr_with_tags
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.enums import Flavors
 from angr.knowledge_plugins.functions.function import PrototypeSource
@@ -163,7 +162,9 @@ class FunctionPrototypeInference(OptimizationPass, CFAMixin, SSAVariableMixin):
             and isinstance(stmt.dst, VirtualVariable)
             and stmt.dst.was_reg
         ):
-            new_stmt = Assignment(stmt.idx, copy_expr_with_tags(stmt.dst, type=returnty), stmt.src, **stmt.tags)
+            new_stmt = Assignment(
+                stmt.idx, stmt.dst.with_tags({**stmt.dst.tags, "type": returnty}), stmt.src, **stmt.tags
+            )
             self.project.kb.type_hints.add_type_hint(new_stmt.dst, returnty, self._func.addr)
             return new_stmt
         return stmt
