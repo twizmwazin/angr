@@ -1097,9 +1097,10 @@ impl AilExpression {
 
     /// Recursive ``replace`` -- walk the operand subtrees, substituting
     /// any node that ``__eq__``-matches ``old`` (same kind + same idx +
-    /// structural ``likes``). Returns ``None`` when nothing changed, so
-    /// callers can reuse the original instead of allocating a new one.
-    pub fn replace_ail(&self, old: &AilExpression, new: &AilExpression) -> Option<AilExpression> {
+    /// structural ``likes``). Returns ``(changed, rebuilt)`` -- when
+    /// nothing changed, callers can short-circuit and reuse the original
+    /// Python wrapper instead of allocating a new one.
+    pub fn replace_ail(&self, old: &AilExpression, new: &AilExpression) -> (bool, AilExpression) {
         let new_is_vvar = matches!(new.inner, ExprInner::VirtualVariable { .. });
         let replaced = walk::<_, Infallible>(
             self,
@@ -1125,7 +1126,8 @@ impl AilExpression {
             |e, children| Ok(e.with_children(children)),
         );
         match replaced {
-            Ok(replaced) => replaced,
+            Ok(Some(rebuilt)) => (true, rebuilt),
+            Ok(None) => (false, self.clone()),
         }
     }
 
@@ -3561,13 +3563,13 @@ impl Expression {
         if slf.get().expr.eq_ail(&old_expr.get().expr) {
             return Ok((true, new_expr.clone().into_any().unbind()));
         }
-        let Some(rebuilt) = slf
+        let (changed, rebuilt) = slf
             .get()
             .expr
-            .replace_ail(&old_expr.get().expr, &new_expr.get().expr)
-        else {
+            .replace_ail(&old_expr.get().expr, &new_expr.get().expr);
+        if !changed {
             return Ok((false, slf.clone().into_any().unbind()));
-        };
+        }
         Ok((true, Py::new(py, Expression::wrap(rebuilt))?.into_any()))
     }
 
