@@ -367,13 +367,12 @@ mod tests {
         let e = sample();
         for idx in 1..=4 {
             assert!(e.has_atom_ail(&tmp(idx), true));
-            let (changed, rebuilt) = e.replace_ail(&tmp(idx), &tmp(9));
-            assert!(changed);
+            let rebuilt = e.replace_ail(&tmp(idx), &tmp(9)).unwrap();
             assert!(rebuilt.has_atom_ail(&tmp(9), true));
             assert!(!rebuilt.has_atom_ail(&tmp(idx), true));
         }
         assert!(!e.has_atom_ail(&tmp(9), true));
-        assert!(!e.replace_ail(&tmp(9), &tmp(1)).0);
+        assert!(e.replace_ail(&tmp(9), &tmp(1)).is_none());
     }
 
     #[test]

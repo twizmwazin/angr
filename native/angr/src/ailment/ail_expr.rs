@@ -479,35 +479,6 @@ impl CFGTarget {
     pub fn matches(&self, other: &CFGTarget) -> bool {
         self.cmp_ail::<{ CmpMode::Matches.as_u8() }>(other)
     }
-
-    /// Recursively substitute ``old`` with ``new`` inside an ``Expr``
-    /// target. Walks operand subtrees only -- the top-level target is
-    /// NOT checked against ``old``. This mirrors the legacy Jump /
-    /// ConditionalJump / Call target handling where the slot itself
-    /// isn't a substitution candidate; only nodes underneath it are.
-    /// Symbol targets are leaves.
-    pub fn replace_ail(&self, old: &AilExpression, new: &AilExpression) -> (bool, CFGTarget) {
-        match self {
-            CFGTarget::Expr(e) => {
-                let (c, r) = e.replace_ail(old, new);
-                if c {
-                    (true, CFGTarget::Expr(Arc::new(r)))
-                } else {
-                    (false, self.clone())
-                }
-            }
-            CFGTarget::Symbol(_) => (false, self.clone()),
-        }
-    }
-
-    /// True iff this target is an expression that ``likes``-matches
-    /// ``atom`` or contains an inner sub-expression that does.
-    pub fn has_atom_ail(&self, atom: &AilExpression, identity: bool) -> bool {
-        match self {
-            CFGTarget::Expr(e) => e.has_atom_ail(atom, identity),
-            CFGTarget::Symbol(_) => false,
-        }
-    }
 }
 
 /// Mixes into the parent node's hash. An expression target contributes
@@ -1126,18 +1097,9 @@ impl AilExpression {
 
     /// Recursive ``replace`` -- walk the operand subtrees, substituting
     /// any node that ``__eq__``-matches ``old`` (same kind + same idx +
-    /// structural ``likes``). Returns ``(changed, rebuilt)`` -- when
-    /// nothing changed, callers can short-circuit and reuse the original
-    /// Python wrapper instead of allocating a new one.
-    pub fn replace_ail(&self, old: &AilExpression, new: &AilExpression) -> (bool, AilExpression) {
-        match self.replaced(old, new) {
-            Some(rebuilt) => (true, rebuilt),
-            None => (false, self.clone()),
-        }
-    }
-
-    /// [`Self::replace_ail`], with ``None`` for "nothing changed".
-    pub fn replaced(&self, old: &AilExpression, new: &AilExpression) -> Option<AilExpression> {
+    /// structural ``likes``). Returns ``None`` when nothing changed, so
+    /// callers can reuse the original instead of allocating a new one.
+    pub fn replace_ail(&self, old: &AilExpression, new: &AilExpression) -> Option<AilExpression> {
         let new_is_vvar = matches!(new.inner, ExprInner::VirtualVariable { .. });
         let replaced = walk::<_, Infallible>(
             self,
@@ -3599,13 +3561,13 @@ impl Expression {
         if slf.get().expr.eq_ail(&old_expr.get().expr) {
             return Ok((true, new_expr.clone().into_any().unbind()));
         }
-        let (changed, rebuilt) = slf
+        let Some(rebuilt) = slf
             .get()
             .expr
-            .replace_ail(&old_expr.get().expr, &new_expr.get().expr);
-        if !changed {
+            .replace_ail(&old_expr.get().expr, &new_expr.get().expr)
+        else {
             return Ok((false, slf.clone().into_any().unbind()));
-        }
+        };
         Ok((true, Py::new(py, Expression::wrap(rebuilt))?.into_any()))
     }
 

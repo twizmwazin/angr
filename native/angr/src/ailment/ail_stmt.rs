@@ -331,7 +331,7 @@ impl AilStatement {
         let children = self
             .children()
             .into_iter()
-            .map(|c| c.replaced(old_expr, new_expr))
+            .map(|c| c.replace_ail(old_expr, new_expr))
             .collect();
         match self.with_children(children) {
             Some(rebuilt) => (true, rebuilt),

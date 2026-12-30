@@ -369,17 +369,18 @@ fn run<'py>(
                     stmts[stmt_idx] = Current::Rebuilt(s);
                     break;
                 } else {
-                    let (mut r, new_src) = src.replace_ail(old, &new);
-                    if r && let Some(max) = max_expr_depth
+                    let mut new_src = src.replace_ail(old, &new);
+                    if let Some(s) = &new_src
+                        && let Some(max) = max_expr_depth
                         && new.depth > 1
-                        && new_src.depth >= old.depth
-                        && new_src.depth as i64 > max
+                        && s.depth >= old.depth
+                        && s.depth as i64 > max
                     {
                         // a replacement that is too deep is not applied, to prevent exponential blowup
-                        r = false;
+                        new_src = None;
                         reject(item)?;
                     }
-                    new_stmt = r.then(|| assignment(stmt, dst, new_src));
+                    new_stmt = new_src.map(|s| assignment(stmt, dst, s));
                 }
             } else {
                 let (mut r, rebuilt) = stmt.replace_ail_stmt(old, &new);
