@@ -29,6 +29,8 @@ pub enum ClarirsError {
     Unsat,
     #[error("Solver returned unknown: {0}")]
     SolverUnknown(String),
+    #[error("Solver timed out")]
+    SolverTimeout,
     #[error("Empty traversal result")]
     EmptyTraversal,
     #[error("Backend error ({0}): {1}")]

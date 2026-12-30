@@ -61,6 +61,7 @@ impl From<ClarirsError> for ClaripyError {
             ClarirsError::UnsupportedOperation(e) => ClaripyError::UnsupportedOperation(e),
             ClarirsError::Unsat => ClaripyError::Unsat,
             ClarirsError::SolverUnknown(reason) => ClaripyError::SolverInterrupt(reason),
+            ClarirsError::SolverTimeout => ClaripyError::SolverInterrupt("timeout".to_string()),
             _ => ClaripyError::ClarirsError(format!("{e}")),
         }
     }

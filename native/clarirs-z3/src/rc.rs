@@ -413,6 +413,20 @@ impl Drop for RcParamSet {
     }
 }
 
+/// The error for a check that returned unknown. Z3 reports a timeout as
+/// "timeout" from a solver and as "canceled" from an optimizer.
+unsafe fn unknown_error(reason: *const std::ffi::c_char) -> ClarirsError {
+    let reason = if reason.is_null() {
+        "unknown".into()
+    } else {
+        unsafe { CStr::from_ptr(reason) }.to_string_lossy()
+    };
+    match &*reason {
+        "timeout" | "canceled" => ClarirsError::SolverTimeout,
+        _ => ClarirsError::SolverUnknown(reason.into_owned()),
+    }
+}
+
 #[repr(transparent)]
 pub struct RcSolver(Z3_solver);
 
@@ -463,15 +477,8 @@ impl RcSolver {
     }
 
     /// Why the last check() returned Z3_L_UNDEF (e.g. "timeout", "canceled").
-    pub fn reason_unknown(&self) -> String {
-        Z3_CONTEXT.with(|&ctx| unsafe {
-            let reason = Z3_solver_get_reason_unknown(ctx, self.0);
-            if reason.is_null() {
-                "unknown".to_string()
-            } else {
-                CStr::from_ptr(reason).to_string_lossy().into_owned()
-            }
-        })
+    pub fn unknown_error(&self) -> ClarirsError {
+        Z3_CONTEXT.with(|&ctx| unsafe { unknown_error(Z3_solver_get_reason_unknown(ctx, self.0)) })
     }
 
     pub fn get_unsat_core(&mut self) -> Result<RcAstVector, ClarirsError> {
@@ -582,15 +589,9 @@ impl RcOptimize {
     }
 
     /// Why the last check() returned Z3_L_UNDEF (e.g. "timeout", "canceled").
-    pub fn reason_unknown(&self) -> String {
-        Z3_CONTEXT.with(|&ctx| unsafe {
-            let reason = Z3_optimize_get_reason_unknown(ctx, self.0);
-            if reason.is_null() {
-                "unknown".to_string()
-            } else {
-                CStr::from_ptr(reason).to_string_lossy().into_owned()
-            }
-        })
+    pub fn unknown_error(&self) -> ClarirsError {
+        Z3_CONTEXT
+            .with(|&ctx| unsafe { unknown_error(Z3_optimize_get_reason_unknown(ctx, self.0)) })
     }
 
     pub fn get_model(&mut self) -> Result<RcModel, ClarirsError> {

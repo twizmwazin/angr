@@ -308,7 +308,7 @@ impl<'c> Z3Solver<'c> {
             match verdict {
                 Z3_L_TRUE => {}
                 Z3_L_FALSE => return Err(ClarirsError::Unsat),
-                _ => return Err(ClarirsError::SolverUnknown(z3_solver.reason_unknown())),
+                _ => return Err(z3_solver.unknown_error()),
             }
             z3_solver.model()
         })
@@ -342,7 +342,7 @@ impl<'c> Z3Solver<'c> {
         match optimize.check()? {
             Z3_L_TRUE => {}
             Z3_L_FALSE => return Err(ClarirsError::Unsat),
-            _ => return Err(ClarirsError::SolverUnknown(optimize.reason_unknown())),
+            _ => return Err(optimize.unknown_error()),
         }
 
         let model = optimize.get_model()?;
@@ -396,7 +396,7 @@ impl<'c> Solver<'c> for Z3Solver<'c> {
         self.with_checked_solver(|z3_solver, verdict| match verdict {
             Z3_L_TRUE => Ok(true),
             Z3_L_FALSE => Ok(false),
-            _ => Err(ClarirsError::SolverUnknown(z3_solver.reason_unknown())),
+            _ => Err(z3_solver.unknown_error()),
         })
     }
 
@@ -412,7 +412,7 @@ impl<'c> Solver<'c> for Z3Solver<'c> {
             |z3_solver| match z3_solver.check_assumptions(&assumptions)? {
                 Z3_L_TRUE => Ok(true),
                 Z3_L_FALSE => Ok(false),
-                _ => Err(ClarirsError::SolverUnknown(z3_solver.reason_unknown())),
+                _ => Err(z3_solver.unknown_error()),
             },
         )
     }
@@ -494,7 +494,7 @@ impl<'c> Solver<'c> for Z3Solver<'c> {
             match z3_solver.check()? {
                 Z3_L_TRUE => {}
                 Z3_L_FALSE => break,
-                _ => return Err(ClarirsError::SolverUnknown(z3_solver.reason_unknown())),
+                _ => return Err(z3_solver.unknown_error()),
             }
 
             // `Z3_model_eval` is called with model completion, so bits left
@@ -1173,7 +1173,7 @@ mod tests {
 
             assert!(matches!(
                 solver.min_unsigned(&x),
-                Err(ClarirsError::SolverUnknown(_))
+                Err(ClarirsError::SolverTimeout)
             ));
 
             Ok(())
