@@ -1,7 +1,8 @@
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
-use crate::{algorithms::walk, prelude::*};
+use crate::prelude::*;
 
 /// Converts an FPRM rounding mode to its SMT-LIB 2.6 identifier.
 fn fprm_to_smtlib(fprm: &FPRM) -> &'static str {
@@ -320,20 +321,154 @@ fn to_smtlib_limited(ast: &AstRef<'_>, remaining_depth: usize) -> String {
     to_smtlib_op(ast, &children)
 }
 
+/// Name of a symbolic leaf, or `None` when `ast` is not a variable.
+fn symbol_name<'a>(ast: &'a AstRef<'_>) -> Option<&'a str> {
+    match ast.op() {
+        AstOp::BoolS(s) | AstOp::BVS(s, _) | AstOp::FPS(s, _) | AstOp::StringS(s) => {
+            Some(s.as_str())
+        }
+        _ => None,
+    }
+}
+
+/// Picks a prefix for `let`-bound names such that `<prefix><number>` cannot be
+/// one of `symbols`. Starts from z3's `a!` and appends `!` until it is free.
+fn let_prefix(symbols: &HashSet<&str>) -> String {
+    let mut prefix = String::from("a!");
+    while symbols.iter().any(|name| {
+        name.strip_prefix(prefix.as_str())
+            .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()))
+    }) {
+        prefix.push('!');
+    }
+    prefix
+}
+
+/// Renders a whole AST to SMT-LIB, treating it as the DAG it is: every
+/// non-leaf node that is referenced more than once is rendered once, bound to
+/// a name by a `let`, and referred to by that name everywhere else. The output
+/// is therefore linear in the number of distinct nodes rather than in the size
+/// of the unfolded tree.
+///
+/// All bindings are hoisted to the top of the term, which is sound because
+/// clarirs has no binders. SMT-LIB's `let` binds in parallel, so bindings are
+/// grouped into nested `let`s by dependency: a binding is placed in the
+/// outermost `let` that is inside all the bindings it refers to.
+fn to_smtlib_dag(root: &AstRef<'_>) -> String {
+    // Pass 1: iterative DFS computing a post-order of the distinct nodes
+    // (children before parents) and how many times each is referenced.
+    let mut refs: HashMap<u64, usize> = HashMap::new();
+    let mut seen: HashSet<u64> = HashSet::from([root.hash()]);
+    let mut order: Vec<&AstRef<'_>> = Vec::new();
+    let mut stack = vec![(root, root.child_iter())];
+    while let Some((node, children)) = stack.last_mut() {
+        if let Some(child) = children.next() {
+            *refs.entry(child.hash()).or_insert(0) += 1;
+            if seen.insert(child.hash()) {
+                stack.push((child, child.child_iter()));
+            }
+        } else {
+            order.push(node);
+            stack.pop();
+        }
+    }
+    drop(seen);
+
+    let is_bound = |node: &AstRef<'_>| {
+        refs.get(&node.hash()).is_some_and(|&n| n > 1) && node.child_iter().len() > 0
+    };
+
+    // Pass 2: assign each bound node to a `let` group. `avail` is the number of
+    // enclosing `let` groups a node's rendering needs to be inside of; a bound
+    // node goes in the group at that index, and its name needs one more.
+    let mut avail: HashMap<u64, usize> = HashMap::with_capacity(order.len());
+    let mut groups: Vec<Vec<u64>> = Vec::new();
+    for node in &order {
+        let mut level = node
+            .child_iter()
+            .map(|child| avail[&child.hash()])
+            .max()
+            .unwrap_or(0);
+        if is_bound(node) {
+            if groups.len() <= level {
+                groups.resize_with(level + 1, Vec::new);
+            }
+            groups[level].push(node.hash());
+            level += 1;
+        }
+        avail.insert(node.hash(), level);
+    }
+    drop(avail);
+
+    // Number the bindings in the order they are printed.
+    let mut names: HashMap<u64, String> = HashMap::new();
+    if !groups.is_empty() {
+        let symbols: HashSet<&str> = order.iter().filter_map(|node| symbol_name(node)).collect();
+        let prefix = let_prefix(&symbols);
+        for hash in groups.iter().flatten() {
+            names.insert(*hash, format!("{prefix}{}", names.len() + 1));
+        }
+    }
+
+    // Pass 3: render bottom-up. `rendered` holds the text by which a node is
+    // referred to by its parents: its name when bound, its full text otherwise.
+    let mut rendered: HashMap<u64, String> = HashMap::new();
+    let mut definitions: HashMap<u64, String> = HashMap::with_capacity(names.len());
+    let mut body = String::new();
+    for node in &order {
+        let children: Vec<String> = node
+            .child_iter()
+            .map(|child| {
+                let hash = child.hash();
+                if refs[&hash] > 1 {
+                    rendered[&hash].clone()
+                } else {
+                    rendered.remove(&hash).expect("children are rendered first")
+                }
+            })
+            .collect();
+        let text = to_smtlib_op(node, &children);
+        let hash = node.hash();
+        if let Some(name) = names.get(&hash) {
+            definitions.insert(hash, text);
+            rendered.insert(hash, name.clone());
+        } else if hash == root.hash() {
+            body = text;
+        } else {
+            rendered.insert(hash, text);
+        }
+    }
+
+    let mut out = String::new();
+    for group in &groups {
+        out.push_str("(let (");
+        for (i, hash) in group.iter().enumerate() {
+            if i > 0 {
+                out.push(' ');
+            }
+            out.push_str(&format!("({} {})", names[hash], definitions[hash]));
+        }
+        out.push_str(") ");
+    }
+    out.push_str(&body);
+    out.push_str(&")".repeat(groups.len()));
+    out
+}
+
 impl<'c> AstNode<'c> {
     /// Converts the AST to an SMT-LIB 2.6 string representation.
+    ///
+    /// Sub-expressions that occur more than once are bound with `let` and
+    /// rendered a single time, so the output stays proportional to the number
+    /// of distinct nodes even for heavily shared DAGs. Bound names are `a!1`,
+    /// `a!2`, ... (with extra `!`s if a variable already uses such a name).
     pub fn to_smtlib(self: &Arc<Self>) -> String {
-        walk(
-            self.clone(),
-            |_| Ok(None),
-            |node, children| Ok(to_smtlib_op(&node, children)),
-            &(),
-        )
-        .expect("infallible")
+        to_smtlib_dag(self)
     }
 
     /// Returns a depth-limited SMT-LIB representation. Children beyond
-    /// `max_depth` levels are replaced with `...`.
+    /// `max_depth` levels are replaced with `...`. This is a plain tree
+    /// rendering: shared sub-expressions are not `let`-bound.
     pub fn to_smtlib_shallow(self: &Arc<Self>, max_depth: usize) -> String {
         to_smtlib_limited(self, max_depth)
     }
@@ -733,5 +868,93 @@ mod tests {
         let smt = constraints_to_smtlib(&[c]).unwrap();
         assert!(smt.contains("(declare-fun |has space| () (_ BitVec 8))\n"));
         assert!(smt.contains("(assert (= |has space| (_ bv5 8)))\n"));
+    }
+
+    #[test]
+    fn test_let_shared_subexpression() {
+        let ctx = Context::new();
+        let x = ctx.bvs("x", 64).unwrap();
+        let y = ctx.bvs("y", 64).unwrap();
+        let add = ctx.add(&x, &y).unwrap();
+        let mul = ctx.mul(&add, &add).unwrap();
+        assert_eq!(mul.to_smtlib(), "(let ((a!1 (bvadd x y))) (bvmul a!1 a!1))");
+        // The shallow rendering stays a plain tree.
+        assert_eq!(mul.to_smtlib_shallow(2), "(bvmul (bvadd x y) (bvadd x y))");
+    }
+
+    #[test]
+    fn test_let_not_used_for_leaves_or_unshared_nodes() {
+        let ctx = Context::new();
+        let x = ctx.bvs("x", 64).unwrap();
+        let one = ctx.bvv(BitVec::from((1, 64))).unwrap();
+        let a = ctx.udiv(&x, &one).unwrap();
+        let b = ctx.urem(&x, &one).unwrap();
+        assert_eq!(
+            ctx.sub(&a, &b).unwrap().to_smtlib(),
+            "(bvsub (bvudiv x (_ bv1 64)) (bvurem x (_ bv1 64)))"
+        );
+    }
+
+    #[test]
+    fn test_let_nesting_follows_dependencies() {
+        let ctx = Context::new();
+        let x = ctx.bvs("x", 64).unwrap();
+        let y = ctx.bvs("y", 64).unwrap();
+        // Two independent shared nodes share one parallel `let`; a shared node
+        // built from them goes in a nested one.
+        let a = ctx.udiv(&x, &y).unwrap();
+        let b = ctx.urem(&x, &y).unwrap();
+        let c = ctx.sub(&a, &b).unwrap();
+        let d = ctx.sdiv(&c, &c).unwrap();
+        let e = ctx.srem(&d, &a).unwrap();
+        let f = ctx.ult(&e, &b).unwrap();
+        assert_eq!(
+            f.to_smtlib(),
+            "(let ((a!1 (bvudiv x y)) (a!2 (bvurem x y))) \
+             (let ((a!3 (bvsub a!1 a!2))) \
+             (bvult (bvsrem (bvsdiv a!3 a!3) a!1) a!2)))"
+        );
+    }
+
+    #[test]
+    fn test_let_output_is_linear_in_dag_size() {
+        let ctx = Context::new();
+        // 200 levels of `t = t / t`: 2^200 nodes as a tree, 200 as a DAG.
+        let mut t = ctx.bvs("x", 64).unwrap();
+        for _ in 0..200 {
+            t = ctx.udiv(&t, &t).unwrap();
+        }
+        let smt = t.to_smtlib();
+        assert_eq!(smt.matches("bvudiv").count(), 200);
+        assert_eq!(smt.matches("(let ").count(), 199);
+        assert!(smt.starts_with("(let ((a!1 (bvudiv x x))) (let ((a!2 (bvudiv a!1 a!1))) "));
+        assert!(smt.ends_with(&format!("(bvudiv a!199 a!199){}", ")".repeat(199))));
+    }
+
+    #[test]
+    fn test_let_names_avoid_variable_names() {
+        let ctx = Context::new();
+        let x = ctx.bvs("a!1", 64).unwrap();
+        let y = ctx.bvs("a!!7", 64).unwrap();
+        let z = ctx.bvs("a!x", 64).unwrap();
+        let add = ctx.udiv(ctx.udiv(&x, &y).unwrap(), &z).unwrap();
+        let mul = ctx.urem(&add, &add).unwrap();
+        assert_eq!(
+            mul.to_smtlib(),
+            "(let ((a!!!1 (bvudiv (bvudiv a!1 a!!7) a!x))) (bvurem a!!!1 a!!!1))"
+        );
+    }
+
+    #[test]
+    fn test_constraints_to_smtlib_uses_let_per_assert() {
+        let ctx = Context::new();
+        let x = ctx.bvs("x", 8).unwrap();
+        let y = ctx.bvs("y", 8).unwrap();
+        let q = ctx.udiv(&x, &y).unwrap();
+        let c0 = ctx.ult(&q, ctx.urem(&q, &y).unwrap()).unwrap();
+        let c1 = ctx.ugt(&q, &y).unwrap();
+        let smt = constraints_to_smtlib(&[c0, c1]).unwrap();
+        assert!(smt.contains("(assert (let ((a!1 (bvudiv x y))) (bvult a!1 (bvurem a!1 y))))\n"));
+        assert!(smt.contains("(assert (bvugt (bvudiv x y) y))\n"));
     }
 }

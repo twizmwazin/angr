@@ -209,5 +209,47 @@ class TestSmtlibStringLiterals(unittest.TestCase):
                 self.assertEqual(codes, [ord(c) for c in value], smt)
 
 
+class TestSmtlibLetBindings(unittest.TestCase):
+    """Shared sub-expressions are let-bound instead of being rendered once per use."""
+
+    def test_shared_subexpressions_are_let_bound(self):
+        x = claripy.BVS("x", 32, explicit_name=True)
+        y = claripy.BVS("y", 32, explicit_name=True)
+        r = claripy.BVS("r", 32, explicit_name=True)
+        xv, yv = 0x1234567, 0x89ABCDE
+        # 64 levels of t = t * t + y: 2**64 nodes as a tree, a few hundred as a DAG.
+        t, tv = x, xv
+        for _ in range(64):
+            t = t * t + y
+            tv = (tv * tv + yv) & 0xFFFFFFFF
+
+        expr = t.smtlib()
+        self.assertIn("(let ", expr)
+        self.assertLess(len(expr), 20000)
+
+        s = claripy.Solver()
+        s.add(t == r)
+        smt = s.to_smt2()
+        self.assertLess(len(smt), 20000)
+        (assertion,) = z3.parse_smt2_string(smt)
+        values = [(z3.BitVec("x", 32), xv), (z3.BitVec("y", 32), yv), (z3.BitVec("r", 32), tv)]
+        concrete = z3.substitute(assertion, *[(var, z3.BitVecVal(val, 32)) for var, val in values])
+        self.assertTrue(z3.is_true(z3.simplify(concrete)), smt)
+
+    def test_let_names_do_not_capture_variables(self):
+        # A variable named like a let binding must keep referring to the variable.
+        a = claripy.BVS("a!1", 32, explicit_name=True)
+        y = claripy.BVS("y", 32, explicit_name=True)
+        shared = a * y + y
+        s = claripy.Solver()
+        s.add(shared * shared == 0x41, a == 3, y == 5)
+        smt = s.to_smt2()
+        self.assertIn("(let ", smt)
+        self.assertEqual(_declared(smt), {"a!1": z3.BitVecSort(32), "y": z3.BitVecSort(32)}, smt)
+        z = z3.Solver()
+        z.add(z3.parse_smt2_string(smt))
+        self.assertEqual(z.check(), z3.unsat)  # (3 * 5 + 5) ** 2 != 0x41
+
+
 if __name__ == "__main__":
     unittest.main()
