@@ -9,35 +9,12 @@
 //! nested statements (``MultiStatementExpression.stmts``, ``Let.defs``),
 //! a rounding mode in expression form and ``VirtualVariable.reg_vvars``.
 
-use std::borrow::Borrow;
+use std::sync::Arc;
 
 use crate::ailment::ail_expr::{AilExpression, CFGTarget, ExprInner, PhiEntry};
 use crate::ailment::ail_stmt::{AilStatement, StmtInner};
 
-/// Collects children by reference.
-struct Collect<'a>(Vec<&'a AilExpression>);
-
-impl<'a> Collect<'a> {
-    fn add<C: Borrow<AilExpression> + 'a>(&mut self, slots: impl IntoIterator<Item = &'a C>) {
-        self.0
-            .extend(slots.into_iter().map(<C as Borrow<AilExpression>>::borrow));
-    }
-}
-
-/// Overwrites each child slot whose replacement is ``Some``.
-struct Assign<I>(I);
-
-impl<I: Iterator<Item = Option<AilExpression>>> Assign<I> {
-    fn add<'a, C: From<AilExpression> + 'a>(&mut self, slots: impl IntoIterator<Item = &'a mut C>) {
-        for slot in slots {
-            if let Some(Some(new)) = self.0.next() {
-                *slot = C::from(new);
-            }
-        }
-    }
-}
-
-/// Feeds every child slot of an ``ExprInner`` to ``$v.add``, in a fixed
+/// Appends every child slot of an ``ExprInner`` to the ``Vec`` ``$v``, in a fixed
 /// order. ``$inner`` is ``&ExprInner`` or, with a trailing ``mut``,
 /// ``&mut ExprInner``; sharing the match keeps ``children()`` and
 /// ``with_children()`` in agreement about which child is which.
@@ -52,42 +29,42 @@ macro_rules! visit_expr_children {
             | ExprInner::BasePointerOffset { .. }
             | ExprInner::StackBaseOffset { .. }
             | ExprInner::Macro { .. } => {}
-            ExprInner::ComboRegister { registers } => $v.add(registers),
+            ExprInner::ComboRegister { registers } => $v.extend(registers),
             ExprInner::Phi { src_and_vvars } => {
                 for PhiEntry { vvar, .. } in src_and_vvars {
-                    $v.add(vvar);
+                    $v.extend(vvar);
                 }
             }
             ExprInner::UnaryOp { operand, .. }
             | ExprInner::Convert { operand, .. }
-            | ExprInner::Reinterpret { operand, .. } => $v.add([operand]),
-            ExprInner::BinaryOp { operands, .. } => $v.add(operands),
+            | ExprInner::Reinterpret { operand, .. } => $v.extend([operand]),
+            ExprInner::BinaryOp { operands, .. } => $v.extend(operands),
             ExprInner::Load { addr, guard, alt, .. } => {
-                $v.add([addr]);
-                $v.add(guard);
-                $v.add(alt);
+                $v.extend([addr]);
+                $v.extend(guard);
+                $v.extend(alt);
             }
             ExprInner::Call { target, args, arg_vvars } => {
                 visit_target!(target, $v);
-                $v.add(args.into_iter().flatten());
-                $v.add(arg_vvars.into_iter().flatten());
+                $v.extend(args.into_iter().flatten());
+                $v.extend(arg_vvars.into_iter().flatten());
             }
             ExprInner::DirtyExpression(d) => {
-                $v.add(&$($m)? d.operands);
-                $v.add(&$($m)? d.guard);
-                $v.add(&$($m)? d.maddr);
+                $v.extend(&$($m)? d.operands);
+                $v.extend(&$($m)? d.guard);
+                $v.extend(&$($m)? d.maddr);
             }
-            ExprInner::VEXCCallExpression { operands, .. } => $v.add(operands),
-            ExprInner::MultiStatementExpression { expr, .. } => $v.add([expr]),
-            ExprInner::Struct(s) => $v.add((&$($m)? s.fields).into_iter().map(|(_, f)| f)),
-            ExprInner::RustEnum { fields, .. } => $v.add(fields),
-            ExprInner::Array { elements } => $v.add(elements),
-            ExprInner::Let { src, .. } => $v.add([src]),
-            ExprInner::FunctionLikeMacro { args, .. } => $v.add(args.into_iter().flatten()),
-            ExprInner::ITE { cond, iffalse, iftrue } => $v.add([cond, iffalse, iftrue]),
-            ExprInner::Extract { base, offset, .. } => $v.add([base, offset]),
-            ExprInner::Insert { base, offset, value, .. } => $v.add([base, offset, value]),
-            ExprInner::IRegister { reg_offset, .. } => $v.add([reg_offset]),
+            ExprInner::VEXCCallExpression { operands, .. } => $v.extend(operands),
+            ExprInner::MultiStatementExpression { expr, .. } => $v.extend([expr]),
+            ExprInner::Struct(s) => $v.extend((&$($m)? s.fields).into_iter().map(|(_, f)| f)),
+            ExprInner::RustEnum { fields, .. } => $v.extend(fields),
+            ExprInner::Array { elements } => $v.extend(elements),
+            ExprInner::Let { src, .. } => $v.extend([src]),
+            ExprInner::FunctionLikeMacro { args, .. } => $v.extend(args.into_iter().flatten()),
+            ExprInner::ITE { cond, iffalse, iftrue } => $v.extend([cond, iffalse, iftrue]),
+            ExprInner::Extract { base, offset, .. } => $v.extend([base, offset]),
+            ExprInner::Insert { base, offset, value, .. } => $v.extend([base, offset, value]),
+            ExprInner::IRegister { reg_offset, .. } => $v.extend([reg_offset]),
         }
     };
 }
@@ -96,7 +73,7 @@ macro_rules! visit_expr_children {
 macro_rules! visit_target {
     ($target:expr, $v:ident) => {
         if let CFGTarget::Expr(e) = $target {
-            $v.add([e]);
+            $v.extend([e]);
         }
     };
 }
@@ -107,13 +84,13 @@ macro_rules! visit_stmt_children {
         match $inner {
             StmtInner::Label { .. } | StmtInner::NoOp => {}
             StmtInner::Assignment { dst, src } | StmtInner::WeakAssignment { dst, src } => {
-                $v.add([dst, src])
+                $v.extend([dst, src])
             }
             StmtInner::Store {
                 addr, data, guard, ..
             } => {
-                $v.add([addr, data]);
-                $v.add(guard);
+                $v.extend([addr, data]);
+                $v.extend(guard);
             }
             StmtInner::Jump { target, .. } => visit_target!(target, $v),
             StmtInner::ConditionalJump {
@@ -122,7 +99,7 @@ macro_rules! visit_stmt_children {
                 false_target,
                 ..
             } => {
-                $v.add([condition]);
+                $v.extend([condition]);
                 for target in [true_target, false_target].into_iter().flatten() {
                     visit_target!(target, $v);
                 }
@@ -132,11 +109,11 @@ macro_rules! visit_stmt_children {
                 ret_expr,
                 fp_ret_expr,
             } => {
-                $v.add([expr]);
-                $v.add(ret_expr);
-                $v.add(fp_ret_expr);
+                $v.extend([expr]);
+                $v.extend(ret_expr);
+                $v.extend(fp_ret_expr);
             }
-            StmtInner::Return { ret_exprs } => $v.add(ret_exprs),
+            StmtInner::Return { ret_exprs } => $v.extend(ret_exprs),
             StmtInner::CAS {
                 addr,
                 data_lo,
@@ -147,27 +124,36 @@ macro_rules! visit_stmt_children {
                 old_hi,
                 ..
             } => {
-                $v.add([addr, data_lo]);
-                $v.add(data_hi);
-                $v.add([expd_lo]);
-                $v.add(expd_hi);
-                $v.add([old_lo]);
-                $v.add(old_hi);
+                $v.extend([addr, data_lo]);
+                $v.extend(data_hi);
+                $v.extend([expd_lo]);
+                $v.extend(expd_hi);
+                $v.extend([old_lo]);
+                $v.extend(old_hi);
             }
-            StmtInner::DirtyStatement { dirty } => $v.add([dirty]),
+            StmtInner::DirtyStatement { dirty } => $v.extend([dirty]),
             StmtInner::IncompleteSwitchCaseHeadStatement {
                 switch_variable, ..
-            } => $v.add([switch_variable]),
+            } => $v.extend([switch_variable]),
         }
     };
+}
+
+/// Overwrites each slot whose replacement is ``Some``.
+fn assign(slots: Vec<&mut Arc<AilExpression>>, children: Vec<Option<AilExpression>>) {
+    for (slot, child) in slots.into_iter().zip(children) {
+        if let Some(child) = child {
+            *slot = Arc::new(child);
+        }
+    }
 }
 
 impl AilExpression {
     /// The operand sub-expressions of this node, in a fixed order.
     pub fn children(&self) -> Vec<&AilExpression> {
-        let mut v = Collect(Vec::new());
-        visit_expr_children!(&self.inner, v);
-        v.0
+        let mut slots: Vec<&Arc<AilExpression>> = Vec::new();
+        visit_expr_children!(&self.inner, slots);
+        slots.into_iter().map(|c| &**c).collect()
     }
 
     /// This node with each child replaced by the ``Some`` at its position in
@@ -179,8 +165,9 @@ impl AilExpression {
             return None;
         }
         let mut inner = self.inner.clone();
-        let mut v = Assign(children.into_iter());
-        visit_expr_children!(&mut inner, v, mut);
+        let mut slots = Vec::new();
+        visit_expr_children!(&mut inner, slots, mut);
+        assign(slots, children);
         Some(self.rebuilt(inner))
     }
 }
@@ -188,9 +175,9 @@ impl AilExpression {
 impl AilStatement {
     /// The operand expressions of this statement, in a fixed order.
     pub fn children(&self) -> Vec<&AilExpression> {
-        let mut v = Collect(Vec::new());
-        visit_stmt_children!(&self.inner, v);
-        v.0
+        let mut slots: Vec<&Arc<AilExpression>> = Vec::new();
+        visit_stmt_children!(&self.inner, slots);
+        slots.into_iter().map(|c| &**c).collect()
     }
 
     /// The statement counterpart of [`AilExpression::with_children`].
@@ -199,8 +186,9 @@ impl AilStatement {
             return None;
         }
         let mut inner = self.inner.clone();
-        let mut v = Assign(children.into_iter());
-        visit_stmt_children!(&mut inner, v);
+        let mut slots = Vec::new();
+        visit_stmt_children!(&mut inner, slots);
+        assign(slots, children);
         Some(AilStatement::new(self.idx, self.tags.clone(), inner))
     }
 }
@@ -263,12 +251,10 @@ pub fn walk<'a, T, E>(
 
 #[cfg(test)]
 mod tests {
-    use std::convert::Infallible;
-    use std::sync::Arc;
-
     use super::*;
     use crate::ailment::ops::AilBinaryOp;
     use crate::ailment::tags::Tags;
+    use std::convert::Infallible;
 
     fn tmp(tmp_idx: i64) -> AilExpression {
         AilExpression::new(tmp_idx, 0, 32, Tags::default(), ExprInner::Tmp { tmp_idx })

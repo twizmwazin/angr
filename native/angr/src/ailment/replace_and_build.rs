@@ -473,7 +473,13 @@ mod tests {
     }
 
     fn ret(e: AilExpression) -> AilStatement {
-        AilStatement::new(0, Tags::default(), StmtInner::Return { ret_exprs: vec![e] })
+        AilStatement::new(
+            0,
+            Tags::default(),
+            StmtInner::Return {
+                ret_exprs: vec![Arc::new(e)],
+            },
+        )
     }
 
     #[test]

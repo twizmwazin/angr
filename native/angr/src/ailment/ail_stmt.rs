@@ -122,7 +122,7 @@ pub enum StmtInner {
         fp_ret_expr: Option<Arc<AilExpression>>,
     },
     Return {
-        ret_exprs: Vec<AilExpression>,
+        ret_exprs: Vec<Arc<AilExpression>>,
     },
     CAS {
         addr: Arc<AilExpression>,
@@ -735,7 +735,11 @@ impl Statement {
             idx,
             tags,
             StmtInner::Return {
-                ret_exprs: ret_exprs.unwrap_or_default(),
+                ret_exprs: ret_exprs
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(Arc::new)
+                    .collect(),
             },
         )))
     }
@@ -1037,9 +1041,9 @@ impl Statement {
 
     /// Return.ret_exprs
     #[getter]
-    fn ret_exprs(&self) -> PyResult<&[AilExpression]> {
+    fn ret_exprs(&self) -> PyResult<Vec<&AilExpression>> {
         match &self.stmt.inner {
-            StmtInner::Return { ret_exprs } => Ok(ret_exprs),
+            StmtInner::Return { ret_exprs } => Ok(ret_exprs.iter().map(|e| &**e).collect()),
             _ => Err(PyAttributeError::new_err(
                 "no 'ret_exprs' on this Statement",
             )),
@@ -1357,7 +1361,7 @@ impl Statement {
             StmtInner::Return { ret_exprs } => {
                 let parts = ret_exprs
                     .iter()
-                    .map(|e| Expression::wrap(e.clone()).__str__(py))
+                    .map(|e| Expression::wrap((**e).clone()).__str__(py))
                     .collect::<PyResult<Vec<String>>>()?;
                 Ok(format!("Return ({})", parts.join(", ")))
             }

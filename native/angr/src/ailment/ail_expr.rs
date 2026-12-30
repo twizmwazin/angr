@@ -156,7 +156,7 @@ pub struct StructExpr {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DirtyExpr {
     pub callee: String,
-    pub operands: Vec<AilExpression>,
+    pub operands: Vec<Arc<AilExpression>>,
     pub guard: Option<Arc<AilExpression>>,
     pub mfx: Option<String>,
     pub maddr: Option<Arc<AilExpression>>,
@@ -177,7 +177,7 @@ pub enum ExprInner {
     ComboRegister {
         /// Each element must be an AIL ``Register``. The variant invariant
         /// is enforced by ``_new_combo_register`` at construction time.
-        registers: Vec<AilExpression>,
+        registers: Vec<Arc<AilExpression>>,
     },
     /// SSA phi node. ``src_and_vvars`` is a list of
     /// ``((block_addr, block_idx), vvar_id)`` triples; consumers only
@@ -246,14 +246,14 @@ pub enum ExprInner {
         /// ``Hash`` can dispatch without re-extracting from
         /// Python on every call.
         target: CFGTarget,
-        args: Option<Vec<AilExpression>>,
-        arg_vvars: Option<Vec<AilExpression>>,
+        args: Option<Vec<Arc<AilExpression>>>,
+        arg_vvars: Option<Vec<Arc<AilExpression>>>,
     },
     /// Boxed: the payload is large and rare.
     DirtyExpression(Box<DirtyExpr>),
     VEXCCallExpression {
         callee: String,
-        operands: Vec<AilExpression>,
+        operands: Vec<Arc<AilExpression>>,
     },
     MultiStatementExpression {
         stmts: Vec<AilStatement>,
@@ -1937,7 +1937,7 @@ impl Expression {
             total_bits = total_bits.saturating_add(ail.bits);
         }
         let bits = bits.unwrap_or(total_bits);
-        let regs = registers;
+        let regs = registers.into_iter().map(Arc::new).collect();
         Ok(Self::wrap(AilExpression::new(
             idx,
             0,
@@ -2313,8 +2313,9 @@ impl Expression {
         };
         let depth = target_depth + 1;
         let bits = bits.unwrap_or(0);
-        let args_vec = args;
-        let arg_vvars_vec = arg_vvars;
+        let arcs = |v: Vec<AilExpression>| v.into_iter().map(Arc::new).collect();
+        let args_vec = args.map(arcs);
+        let arg_vvars_vec = arg_vvars.map(arcs);
         Ok(Self::wrap(AilExpression::new(
             idx,
             depth,
@@ -2351,7 +2352,7 @@ impl Expression {
             tags,
             ExprInner::DirtyExpression(Box::new(DirtyExpr {
                 callee,
-                operands: ops,
+                operands: ops.into_iter().map(Arc::new).collect(),
                 guard: guard.map(Arc::new),
                 mfx,
                 maddr: maddr.map(Arc::new),
@@ -2379,7 +2380,7 @@ impl Expression {
             tags,
             ExprInner::VEXCCallExpression {
                 callee,
-                operands: ops,
+                operands: ops.into_iter().map(Arc::new).collect(),
             },
         )))
     }
@@ -2812,9 +2813,11 @@ impl Expression {
 
     /// ComboRegister.registers -- list of Register Expression instances.
     #[getter]
-    fn registers(&self) -> PyResult<&[AilExpression]> {
+    fn registers(&self) -> PyResult<Vec<&AilExpression>> {
         match &self.expr.inner {
-            ExprInner::ComboRegister { registers, .. } => Ok(registers),
+            ExprInner::ComboRegister { registers, .. } => {
+                Ok(registers.iter().map(|r| &**r).collect())
+            }
             _ => Err(PyAttributeError::new_err(
                 "no 'registers' on this Expression",
             )),
@@ -3032,10 +3035,10 @@ impl Expression {
         match &self.expr.inner {
             ExprInner::DirtyExpression(boxed_) => {
                 let DirtyExpr { operands, .. } = &**boxed_;
-                Ok(PyList::new(py, operands)?.into_any())
+                Ok(PyList::new(py, operands.iter().map(|o| &**o))?.into_any())
             }
             ExprInner::VEXCCallExpression { operands, .. } => {
-                Ok(PyTuple::new(py, operands)?.into_any())
+                Ok(PyTuple::new(py, operands.iter().map(|o| &**o))?.into_any())
             }
             ExprInner::BinaryOp { operands, .. } => {
                 Ok(PyTuple::new(py, [&*operands[0], &*operands[1]])?.into_any())
@@ -3239,7 +3242,7 @@ impl Expression {
         match &self.expr.inner {
             ExprInner::Call { args, .. } => match args {
                 None => Ok(None),
-                Some(v) => Ok(Some(PyTuple::new(py, v)?.into_any())),
+                Some(v) => Ok(Some(PyTuple::new(py, v.iter().map(|a| &**a))?.into_any())),
             },
             ExprInner::FunctionLikeMacro { args, .. } => match args {
                 None => Ok(None),
@@ -3278,7 +3281,7 @@ impl Expression {
         match &self.expr.inner {
             ExprInner::Call { arg_vvars, .. } => match arg_vvars {
                 None => Ok(None),
-                Some(v) => Ok(Some(PyTuple::new(py, v)?)),
+                Some(v) => Ok(Some(PyTuple::new(py, v.iter().map(|a| &**a))?)),
             },
             ExprInner::Macro { .. } | ExprInner::FunctionLikeMacro { .. } => Ok(None),
             _ => Err(PyAttributeError::new_err(
@@ -3672,7 +3675,7 @@ impl Expression {
             ExprInner::ComboRegister { registers, .. } => {
                 let parts = registers
                     .iter()
-                    .map(|r| Expression::wrap(r.clone()).__str__(py))
+                    .map(|r| Expression::wrap((**r).clone()).__str__(py))
                     .collect::<PyResult<Vec<String>>>()?;
                 Ok(format!("ComboRegister({})", parts.join(", ")))
             }
@@ -3792,7 +3795,7 @@ impl Expression {
                     Some(v) => {
                         let parts = v
                             .iter()
-                            .map(|x| Expression::wrap(x.clone()).__str__(py))
+                            .map(|x| Expression::wrap((**x).clone()).__str__(py))
                             .collect::<PyResult<Vec<String>>>()?;
                         format!("({})", parts.join(", "))
                     }
@@ -3841,14 +3844,14 @@ impl Expression {
                 } = &**boxed_;
                 let parts = operands
                     .iter()
-                    .map(|o| Expression::wrap(o.clone()).__str__(py))
+                    .map(|o| Expression::wrap((**o).clone()).__str__(py))
                     .collect::<PyResult<Vec<String>>>()?;
                 Ok(format!("[D] {}({})", callee, parts.join(", ")))
             }
             ExprInner::VEXCCallExpression { callee, operands } => {
                 let parts = operands
                     .iter()
-                    .map(|o| Expression::wrap(o.clone()).__str__(py))
+                    .map(|o| Expression::wrap((**o).clone()).__str__(py))
                     .collect::<PyResult<Vec<String>>>()?;
                 Ok(format!("{}({})", callee, parts.join(", ")))
             }
