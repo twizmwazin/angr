@@ -192,6 +192,54 @@ macro_rules! ast_op_arity {
                 }
             }
 
+            /// Moves every child out of this operation and hands it to `f`,
+            /// leaving a childless leaf behind. Used by [`AstNode`]'s
+            /// iterative `Drop`, which is the only place an op may be left
+            /// without its children.
+            #[inline]
+            pub(crate) fn take_children(&mut self, mut f: impl FnMut(AstRef<'c>)) {
+                match self {
+                    $(AstOp::$leaf(..))|* => {}
+                    $(AstOp::$nary(v))|* => {
+                        let children = std::mem::take(v);
+                        // SAFETY: the variant now holds an empty, unallocated
+                        // `Vec`, so overwriting it without dropping leaks
+                        // nothing.
+                        unsafe { std::ptr::write(self, AstOp::BoolV(false)) };
+                        children.into_iter().for_each(f);
+                    }
+                    $(AstOp::$un(a, ..))|* => {
+                        // SAFETY: each child is read out exactly once and the
+                        // variant is then overwritten without being dropped,
+                        // so no child is dropped twice. The remaining fields
+                        // are `Copy` (`with_children` copies them out from
+                        // behind a reference) and need no drop. Everything is
+                        // moved out before `f` runs, so a panic in `f` cannot
+                        // observe a half-emptied op.
+                        let a = unsafe { std::ptr::read(a) };
+                        unsafe { std::ptr::write(self, AstOp::BoolV(false)) };
+                        f(a);
+                    }
+                    $(AstOp::$bin(a, b, ..))|* => {
+                        // SAFETY: as for the unary case.
+                        let (a, b) = unsafe { (std::ptr::read(a), std::ptr::read(b)) };
+                        unsafe { std::ptr::write(self, AstOp::BoolV(false)) };
+                        f(a);
+                        f(b);
+                    }
+                    $(AstOp::$ter(a, b, c, ..))|* => {
+                        // SAFETY: as for the unary case.
+                        let (a, b, c) = unsafe {
+                            (std::ptr::read(a), std::ptr::read(b), std::ptr::read(c))
+                        };
+                        unsafe { std::ptr::write(self, AstOp::BoolV(false)) };
+                        f(a);
+                        f(b);
+                        f(c);
+                    }
+                }
+            }
+
             /// Returns this operation with `children` substituted for its own
             pub fn with_children(&self, children: &[AstRef<'c>]) -> AstOp<'c> {
                 let c = |i: usize| children[i].clone();

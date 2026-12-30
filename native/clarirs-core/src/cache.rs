@@ -112,12 +112,15 @@ impl<'c> AstCache<'c> {
                 _ => return,
             }
         }
-        let mut inner = shard.write().unwrap();
-        if let Some(weak) = inner.get(&key)
-            && weak.strong_count() == 0
-        {
-            inner.remove(&key);
-        }
+        // The removed entry can be the last thing keeping the node's
+        // allocation alive, so let it go only once the lock is released.
+        let _removed = {
+            let mut inner = shard.write().unwrap();
+            match inner.get(&key) {
+                Some(weak) if weak.strong_count() == 0 => inner.remove(&key),
+                _ => None,
+            }
+        };
     }
 
     /// Number of entries currently in the cache (live or expired). For tests

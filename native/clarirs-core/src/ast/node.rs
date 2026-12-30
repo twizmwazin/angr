@@ -244,15 +244,91 @@ impl<'c> AstNode<'c> {
     }
 }
 
+/// Children still to be released by an in-progress [`AstNode`] drop.
+///
+/// The first few live inline, so tearing down a chain or a small expression
+/// never allocates; only bushier ASTs spill to the heap.
+struct PendingDrops<'c> {
+    inline: [Option<AstRef<'c>>; PENDING_INLINE],
+    inline_len: usize,
+    spilled: Vec<AstRef<'c>>,
+}
+
+/// How many pending children a [`PendingDrops`] holds before spilling.
+const PENDING_INLINE: usize = 4;
+
+impl<'c> PendingDrops<'c> {
+    fn new() -> Self {
+        Self {
+            inline: [const { None }; PENDING_INLINE],
+            inline_len: 0,
+            spilled: Vec::new(),
+        }
+    }
+
+    #[inline]
+    fn push(&mut self, ast: AstRef<'c>) {
+        if let Some(slot) = self.inline.get_mut(self.inline_len) {
+            *slot = Some(ast);
+            self.inline_len += 1;
+        } else {
+            self.spilled.push(ast);
+        }
+    }
+
+    #[inline]
+    fn pop(&mut self) -> Option<AstRef<'c>> {
+        self.spilled.pop().or_else(|| {
+            self.inline_len = self.inline_len.checked_sub(1)?;
+            self.inline[self.inline_len].take()
+        })
+    }
+
+    /// Frees `node` and everything that dies with it, without recursing.
+    ///
+    /// Kept out of line so that the common case of [`AstNode::drop`], where
+    /// every child is still referenced elsewhere, stays a few instructions.
+    #[inline(never)]
+    fn drop_subtree(mut node: AstNode<'c>) {
+        let mut pending = Self::new();
+        node.op.take_children(|child| pending.push(child));
+        // `node`'s op is a leaf by now, so the nested `AstNode::drop` this
+        // runs returns without descending any further. The same goes for
+        // every node freed in the loop below.
+        drop(node);
+        while let Some(child) = pending.pop() {
+            // `into_inner` yields the node to exactly one of the threads
+            // racing to release it, so it cannot be missed (and left to
+            // recursive drop glue) the way a `strong_count` check could.
+            if let Some(mut node) = Arc::into_inner(child) {
+                node.op.take_children(|child| pending.push(child));
+            }
+        }
+    }
+}
+
 impl Drop for AstNode<'_> {
+    /// Releases the node without recursing into its children.
+    ///
+    /// The derived drop glue would release each child `Arc` in turn, and a
+    /// child whose last reference that was would run this same glue one stack
+    /// frame deeper, so a long enough chain of otherwise-unreferenced nodes
+    /// overflowed the stack. Instead, the children are moved out of `op`, and
+    /// a child that dies with this node is torn down by a loop that queues
+    /// its descendants. That keeps the stack a fixed number of frames deeper
+    /// than this call, whatever the shape of the AST.
     fn drop(&mut self) {
         // Evict this node's (now expired) interning entry so the cache doesn't
         // accumulate dead hashes and pinned allocations. `remove_if_expired`
         // verifies liveness, so a throwaway duplicate built by a racing
-        // thread leaves the live entry untouched. This body runs
-        // before `op`'s child references drop, so the cache lock is never held
-        // across the recursive child drops.
+        // thread leaves the live entry untouched.
         self.ctx.ast_cache.remove_if_expired(self.hash);
+
+        self.op.take_children(|child| {
+            if let Some(node) = Arc::into_inner(child) {
+                PendingDrops::drop_subtree(node);
+            }
+        });
     }
 }
 
@@ -280,6 +356,146 @@ impl<T: Clone> IntoOwned<T> for &T {
 #[cfg(test)]
 mod tests {
     use crate::prelude::*;
+
+    /// Deep enough that releasing a chain of this many nodes recursively
+    /// overflows [`SMALL_STACK`] many times over.
+    const DEEP: u64 = 200_000;
+    const SMALL_STACK: usize = 256 * 1024;
+
+    /// Runs `f` on a thread whose stack is too small to recurse `DEEP` times.
+    fn on_small_stack<T: Send>(f: impl FnOnce() -> T + Send) -> T {
+        std::thread::scope(|s| {
+            std::thread::Builder::new()
+                .stack_size(SMALL_STACK)
+                .spawn_scoped(s, f)
+                .unwrap()
+                .join()
+                .unwrap()
+        })
+    }
+
+    #[test]
+    fn test_drop_deep_unary_chain() {
+        let ctx = Context::new();
+        on_small_stack(|| {
+            let mut ast = ctx.bvs("x", 64).unwrap();
+            for _ in 0..DEEP / 2 {
+                ast = ctx.not(ctx.neg(ast).unwrap()).unwrap();
+            }
+            assert_eq!(u64::from(ast.depth()), DEEP + 1);
+            drop(ast);
+        });
+        assert_eq!(ctx.ast_cache.len(), 0);
+    }
+
+    #[test]
+    fn test_drop_deep_chain_of_every_arity() {
+        let ctx = Context::new();
+        on_small_stack(|| {
+            let x = ctx.bvs("x", 64).unwrap();
+            let mut ast = x.clone();
+            for i in 0..DEEP / 4 {
+                // A child that dies with its parent, next to the deep one
+                let k = ctx.bvv(BitVec::from((i, 64))).unwrap();
+                ast = ctx.sub(k, ast).unwrap();
+                ast = ctx.add_many([x.clone(), ast, x.clone()]).unwrap();
+                ast = ctx
+                    .ite(ctx.ult(&x, &ast).unwrap(), ast.clone(), x.clone())
+                    .unwrap();
+            }
+            drop(ast);
+            assert_eq!(ctx.ast_cache.len(), 1);
+        });
+        assert_eq!(ctx.ast_cache.len(), 0);
+    }
+
+    #[test]
+    fn test_drop_bushy_tree() {
+        // Wide enough that the pending queue spills out of its inline slots.
+        let ctx = Context::new();
+        let mut level: Vec<_> = (0..4096u64)
+            .map(|i| ctx.bvs(format!("v{i}"), 8).unwrap())
+            .collect();
+        while level.len() > 1 {
+            level = level
+                .chunks(4)
+                .map(|c| ctx.xor(c.iter().cloned()).unwrap())
+                .collect();
+        }
+        assert_eq!(ctx.ast_cache.len(), 4096 + 1024 + 256 + 64 + 16 + 4 + 1);
+        level.clear();
+        assert_eq!(ctx.ast_cache.len(), 0);
+    }
+
+    #[test]
+    fn test_drop_stops_at_nodes_still_referenced() {
+        let ctx = Context::new();
+        on_small_stack(|| {
+            let mut ast = ctx.bvs("x", 64).unwrap();
+            for _ in 0..DEEP / 2 {
+                ast = ctx.neg(ast).unwrap();
+            }
+            let kept = ast.clone();
+            for _ in 0..DEEP / 2 {
+                ast = ctx.neg(ast).unwrap();
+            }
+            drop(ast);
+
+            // Everything above `kept` is gone; `kept` and all below it is intact.
+            let kept_nodes = usize::try_from(DEEP / 2 + 1).unwrap();
+            assert_eq!(ctx.ast_cache.len(), kept_nodes);
+            let mut cursor = kept.clone();
+            let mut seen = 1;
+            while let Some(child) = cursor.get_child(0) {
+                assert!(matches!(cursor.op(), AstOp::Neg(..)));
+                cursor = child;
+                seen += 1;
+            }
+            assert_eq!(seen, kept_nodes);
+            assert!(matches!(cursor.op(), AstOp::BVS(..)));
+            drop(cursor);
+            drop(kept);
+        });
+        assert_eq!(ctx.ast_cache.len(), 0);
+    }
+
+    #[test]
+    fn test_drop_deep_chain_from_racing_threads() {
+        // Every thread holds the same few nodes of one deep chain and lets go
+        // of them at once, so which thread ends up freeing which stretch of
+        // the chain is up for grabs.
+        const THREADS: usize = 4;
+        let ctx = Context::new();
+        for _ in 0..8 {
+            let mut ast = ctx.bvs("x", 64).unwrap();
+            let mut held = Vec::new();
+            for i in 0..DEEP / 2 {
+                ast = ctx.neg(ast).unwrap();
+                if i % (DEEP / 16) == 0 {
+                    held.push(ast.clone());
+                }
+            }
+            held.push(ast);
+            let barrier = std::sync::Barrier::new(THREADS);
+            std::thread::scope(|s| {
+                for _ in 0..THREADS {
+                    let (held, barrier) = (held.clone(), &barrier);
+                    std::thread::Builder::new()
+                        .stack_size(SMALL_STACK)
+                        .spawn_scoped(s, move || {
+                            barrier.wait();
+                            // Deepest first, so each release can cascade.
+                            for ast in held.into_iter().rev() {
+                                drop(ast);
+                            }
+                        })
+                        .unwrap();
+                }
+                drop(held);
+            });
+            assert_eq!(ctx.ast_cache.len(), 0);
+        }
+    }
 
     #[test]
     fn test_variables_shared_with_covering_child() -> Result<(), ClarirsError> {
