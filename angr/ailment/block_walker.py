@@ -6,6 +6,8 @@ from collections import OrderedDict
 from collections.abc import Callable
 from typing import Any, ClassVar, cast
 
+from angr.rustylib.ailment import Atom as _RustAtom  # pylint:disable=import-error
+from angr.rustylib.ailment import Const as _RustConst  # pylint:disable=import-error
 from angr.rustylib.ailment import Expression as _RustExpression  # pylint:disable=import-error
 from angr.rustylib.ailment import Statement as _RustStatement  # pylint:disable=import-error
 
@@ -104,7 +106,7 @@ def _dispatch_key(obj):
     """Resolve a handler-dict key for ``obj``."""
     # Fast path: fat-enum instances are the overwhelming majority of dispatches (e.g., ~4M on ``doit``).
     t = type(obj)
-    if t is _RustExpression:
+    if t in _RUST_EXPRESSION_TYPES:
         return _EXPR_KIND_TO_MARKER.get(obj.kind, _RustExpression)
     if t is _RustStatement:
         return _STMT_KIND_TO_MARKER.get(obj.kind, _RustStatement)
@@ -160,6 +162,9 @@ _STMT_MARKERS = (
     NoOp,
     IncompleteSwitchCaseHeadStatement,
 )
+# Every concrete type a Rust-produced expression can have (``Atom``/``Const`` are data-less subclasses).
+_RUST_EXPRESSION_TYPES = (_RustExpression, _RustAtom, _RustConst)
+
 _EXPR_KIND_TO_MARKER: dict = {}
 _STMT_KIND_TO_MARKER: dict = {}
 _KIND_TO_MARKER: dict = {}
@@ -313,19 +318,19 @@ class AILBlockWalker[ExprType, StmtType, BlockType]:
             if overrides:
                 handler = overrides.get(
                     _EXPR_KIND_TO_MARKER.get(expr.kind, _RustExpression)
-                    if type(expr) is _RustExpression
+                    if type(expr) in _RUST_EXPRESSION_TYPES
                     else _dispatch_key(expr)
                 )
                 if handler is not None:
                     return handler(expr_idx, expr, stmt_idx, stmt, block)
-            if type(expr) is _RustExpression:
+            if type(expr) in _RUST_EXPRESSION_TYPES:
                 func = self._default_expr_funcs_by_kind.get(expr.kind)
             else:
                 func = self._default_expr_funcs.get(_dispatch_key(expr))
             if func is None:
                 return self._top(expr_idx, expr, stmt_idx, stmt, block)
             return func(self, expr_idx, expr, stmt_idx, stmt, block)
-        if type(expr) is _RustExpression:
+        if type(expr) in _RUST_EXPRESSION_TYPES:
             key = _EXPR_KIND_TO_MARKER.get(expr.kind, _RustExpression)
         else:
             key = _dispatch_key(expr)

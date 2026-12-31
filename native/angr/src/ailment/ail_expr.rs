@@ -2152,7 +2152,17 @@ impl AilExpression {
 // Expression pyclass -- the only Python-facing class
 // ---------------------------------------------------------------------------
 
-#[pyclass(name = "Expression", module = "angr.rustylib.ailment", frozen)]
+// ``extends = PyAny`` is a no-op for the class layout, but naming a base
+// explicitly stops the ``#[pyclass]`` macro from generating
+// ``IntoPyObject for Expression``. We provide our own below so that every
+// Rust -> Python conversion picks the per-variant subclass.
+#[pyclass(
+    name = "Expression",
+    module = "angr.rustylib.ailment",
+    frozen,
+    subclass,
+    extends = PyAny
+)]
 #[derive(Clone, Debug)]
 pub struct Expression {
     pub expr: AilExpression,
@@ -2161,6 +2171,111 @@ pub struct Expression {
 impl Expression {
     pub fn wrap(expr: AilExpression) -> Self {
         Self { expr }
+    }
+
+    /// Materialize as a Python object whose *type* reflects the variant:
+    /// ``Const`` for constants, ``Atom`` for the other atoms, plain
+    /// ``Expression`` for everything else (prototype coverage). The
+    /// subclasses carry no data, so this is the only place that decides.
+    pub fn into_bound(self, py: Python<'_>) -> PyResult<Bound<'_, Expression>> {
+        let class = KindClass::of(&self.expr);
+        let base = PyClassInitializer::from(self);
+        match class {
+            KindClass::Const => Ok(Bound::new(py, base.add_subclass(Atom).add_subclass(Const))?
+                .into_super()
+                .into_super()),
+            KindClass::Atom => Ok(Bound::new(py, base.add_subclass(Atom))?.into_super()),
+            KindClass::Other => Bound::new(py, base),
+        }
+    }
+}
+
+enum KindClass {
+    Const,
+    Atom,
+    Other,
+}
+
+impl KindClass {
+    fn of(expr: &AilExpression) -> Self {
+        match expr.inner {
+            ExprInner::Const { .. } => KindClass::Const,
+            ExprInner::Tmp { .. }
+            | ExprInner::Register { .. }
+            | ExprInner::ComboRegister { .. }
+            | ExprInner::IRegister { .. }
+            | ExprInner::VirtualVariable { .. }
+            | ExprInner::Phi { .. } => KindClass::Atom,
+            _ => KindClass::Other,
+        }
+    }
+}
+
+impl<'py> IntoPyObject<'py> for Expression {
+    type Target = Expression;
+    type Output = Bound<'py, Expression>;
+    type Error = PyErr;
+
+    fn into_pyobject(self, py: Python<'py>) -> Result<Self::Output, Self::Error> {
+        self.into_bound(py)
+    }
+}
+
+/// ``isinstance(x, Atom)``: a real (data-less) subclass of ``Expression``.
+/// Not constructible from Python; instances come from the concrete atoms.
+#[pyclass(
+    name = "Atom",
+    module = "angr.rustylib.ailment",
+    extends = Expression,
+    subclass,
+    frozen
+)]
+pub struct Atom;
+
+/// ``isinstance(x, Const)``: a real (data-less) subclass of ``Atom``.
+#[pyclass(
+    name = "Const",
+    module = "angr.rustylib.ailment",
+    extends = Atom,
+    frozen
+)]
+pub struct Const;
+
+#[pymethods]
+impl Const {
+    /// Variant tag; ``block_walker`` builds its kind -> class dispatch
+    /// tables from this attribute.
+    #[classattr]
+    fn _kind() -> ExpressionKind {
+        ExpressionKind::Const
+    }
+
+    /// The set of variant tags this class matches. Read by
+    /// ``spropagator::kind_mask`` to turn tuples of expression classes
+    /// into kind bitmasks.
+    #[classattr]
+    fn _match_kinds(py: Python<'_>) -> PyResult<Bound<'_, pyo3::types::PyFrozenSet>> {
+        pyo3::types::PyFrozenSet::new(py, [ExpressionKind::Const])
+    }
+
+    #[new]
+    #[pyo3(signature = (idx, value, bits, **kwargs))]
+    fn new(
+        idx: Option<i64>,
+        value: ConstValue,
+        bits: u32,
+        kwargs: Option<Tags>,
+    ) -> PyClassInitializer<Self> {
+        let expr = AilExpression::new(
+            idx.unwrap_or(0),
+            0,
+            bits,
+            kwargs.unwrap_or_default(),
+            ExprInner::Const { value },
+        );
+        PyClassInitializer::from(Expression::wrap(expr))
+            .add_subclass(Atom)
+            .add_subclass(Const)
     }
 }
 
@@ -2966,11 +3081,11 @@ impl Expression {
     fn value<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         match &self.expr.inner {
             ExprInner::Const { value, .. } => value.into_pyobject(py),
-            ExprInner::Insert { value, .. } => {
-                Ok(Py::new(py, Expression::wrap((**value).clone()))?
-                    .into_bound(py)
-                    .into_any())
-            }
+            ExprInner::Insert { value, .. } => Ok(Expression::wrap((**value).clone())
+                .into_bound(py)?
+                .unbind()
+                .into_bound(py)
+                .into_any()),
             _ => Err(PyAttributeError::new_err("no 'value' on this Expression")),
         }
     }
@@ -3836,7 +3951,10 @@ impl Expression {
     fn base(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         match &self.expr.inner {
             ExprInner::Extract { base, .. } | ExprInner::Insert { base, .. } => {
-                Ok(Py::new(py, Expression::wrap((**base).clone()))?.into_any())
+                Ok(Expression::wrap((**base).clone())
+                    .into_bound(py)?
+                    .unbind()
+                    .into_any())
             }
             ExprInner::BasePointerOffset { base, .. } => {
                 Ok(pyo3::types::PyString::new(py, base).into_any().unbind())
@@ -3855,7 +3973,10 @@ impl Expression {
     fn offset(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         match &self.expr.inner {
             ExprInner::Extract { offset, .. } | ExprInner::Insert { offset, .. } => {
-                Ok(Py::new(py, Expression::wrap((**offset).clone()))?.into_any())
+                Ok(Expression::wrap((**offset).clone())
+                    .into_bound(py)?
+                    .unbind()
+                    .into_any())
             }
             ExprInner::BasePointerOffset { offset, .. } => {
                 let i = (*offset).into_bound_py_any(py)?;
@@ -3939,7 +4060,13 @@ impl Expression {
             .expr
             .replace_ail(&old_expr.get().expr, &new_expr.get().expr)
         {
-            Some(rebuilt) => Ok((true, Py::new(py, Expression::wrap(rebuilt))?.into_any())),
+            Some(rebuilt) => Ok((
+                true,
+                Expression::wrap(rebuilt)
+                    .into_bound(py)?
+                    .unbind()
+                    .into_any(),
+            )),
             None => Ok((false, slf.clone().into_any().unbind())),
         }
     }
@@ -4011,7 +4138,9 @@ impl Expression {
                         let parts = v
                             .iter()
                             .map(|a| {
-                                Py::new(py, Expression::wrap((**a).clone()))
+                                Expression::wrap((**a).clone())
+                                    .into_bound(py)
+                                    .map(Bound::unbind)
                                     .and_then(|p| Ok(p.bind(py).repr()?.to_string()))
                             })
                             .collect::<PyResult<Vec<String>>>()?;
@@ -4478,7 +4607,7 @@ impl<'py> IntoPyObject<'py> for AilExpression {
     type Error = PyErr;
 
     fn into_pyobject(self, py: Python<'py>) -> Result<Self::Output, Self::Error> {
-        Bound::new(py, Expression::wrap(self))
+        Expression::wrap(self).into_bound(py)
     }
 }
 
@@ -4488,7 +4617,7 @@ impl<'py> IntoPyObject<'py> for &AilExpression {
     type Error = PyErr;
 
     fn into_pyobject(self, py: Python<'py>) -> Result<Self::Output, Self::Error> {
-        Bound::new(py, Expression::wrap(self.clone()))
+        Expression::wrap(self.clone()).into_bound(py)
     }
 }
 

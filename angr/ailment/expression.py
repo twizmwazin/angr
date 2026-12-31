@@ -65,7 +65,13 @@ if TYPE_CHECKING:
         VirtualVariable,
     )
 else:
+    # ``Atom`` and ``Const`` are real (data-less) Rust subclasses of ``Expression``: ``isinstance`` on them is a
+    # native type check and needs no metaclass. The remaining markers below still dispatch on ``kind``.
+    from angr.rustylib.ailment import Atom, Const  # pylint:disable=import-error
     from angr.rustylib.ailment import Expression as _Expression  # pylint:disable=import-error
+
+    # Every concrete type a Rust-produced expression can have.
+    _EXPRESSION_TYPES = (_Expression, Atom, Const)
     from angr.rustylib.ailment import ExpressionKind as EK  # pylint:disable=import-error
 
     class _AilMarkerMeta(type):
@@ -105,7 +111,7 @@ else:
             # (the rustlib ``Expression`` is a final pyclass) is a C-level
             # identity check, cheaper than the inner ``isinstance`` frame;
             # single-kind markers then compare ``kind`` directly. Hot: ~1M+ marker ``isinstance()`` calls / decompile.
-            if type(instance) is not _Expression:
+            if type(instance) not in _EXPRESSION_TYPES:
                 return False
             kind = instance.kind
             k = cls._match_kind_single
@@ -126,18 +132,6 @@ else:
             if args and args[0] is None:
                 args = (0, *args[1:])
             return type.__call__(cls, *args, **kwargs)
-
-    class Const(metaclass=_AilMarkerMeta):
-        """Marker for ``Expression`` instances whose variant is ``Const``.
-
-        ``Const(idx, value, bits, **tags)`` returns an ``Expression`` --
-        the marker class is not in the instance's MRO.
-        """
-
-        _kind = EK.Const
-
-        def __new__(cls, idx, value, bits, **tags) -> _Expression:  # type: ignore[misc]
-            return _Expression._new_const(idx, value, bits, **tags)
 
     class Tmp(metaclass=_AilMarkerMeta):
         """Marker for ``Expression`` instances whose variant is ``Tmp``."""
@@ -674,20 +668,6 @@ if not TYPE_CHECKING:
             )
 
             return _RustExpression.from_bytes(data)
-
-    class _AtomMeta(type):
-        """Metaclass that makes ``isinstance(x, Atom)`` match any atom marker."""
-
-        _MEMBERS = (Const, Tmp, Register, ComboRegister, IRegister, VirtualVariable, Phi)
-
-        def __instancecheck__(cls, instance):
-            return isinstance(instance, cls._MEMBERS)
-
-        def __subclasscheck__(cls, subclass):
-            return issubclass(subclass, cls._MEMBERS) or subclass is cls
-
-    class Atom(metaclass=_AtomMeta):  # pylint:disable=function-redefined
-        """Marker class for ``isinstance(x, Atom)`` checks."""
 
     class _OpMeta(type):
         """``isinstance(x, Op)`` matches any op-shaped expression (UnaryOp,

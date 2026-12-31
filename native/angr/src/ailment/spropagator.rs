@@ -509,7 +509,7 @@ impl<'a> Def<'a> {
 }
 
 fn wrap<'py>(py: Python<'py>, e: &AilExpression) -> PyResult<Bound<'py, PyAny>> {
-    Ok(Bound::new(py, Expression::wrap(e.clone()))?.into_any())
+    Ok(Expression::wrap(e.clone()).into_bound(py)?.into_any())
 }
 
 impl<'a, 'py> Run<'a, 'py> {

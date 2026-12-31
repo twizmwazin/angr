@@ -80,6 +80,8 @@ pub fn ailment(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // marker classes live on the Python side; see
     // ``angr/ailment/expression.py`` and ``angr/ailment/statement.py``.
     m.add_class::<ail_expr::Expression>()?;
+    m.add_class::<ail_expr::Atom>()?;
+    m.add_class::<ail_expr::Const>()?;
     m.add_class::<ail_stmt::Statement>()?;
 
     // Block.
