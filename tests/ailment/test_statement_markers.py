@@ -7,11 +7,13 @@ all 10 Statement variants in ``angr.ailment.statement``.
 
 from __future__ import annotations
 
+import copy
+import pickle
 import unittest
 
 import angr.ailment.expression as eu  # expression markers
 import angr.ailment.statement as su  # statement markers
-from angr.rustylib.ailment import Statement, StatementKind  # pylint:disable=import-error,no-name-in-module
+from angr.rustylib.ailment import Block, Statement, StatementKind  # pylint:disable=import-error,no-name-in-module
 
 
 class TestStatementMarkers(unittest.TestCase):
@@ -105,6 +107,39 @@ class TestStatementMarkers(unittest.TestCase):
             su.DirtyStatement,
         ]:
             assert not isinstance(lbl, marker), f"Label matched {marker.__name__}"
+
+    def test_variant_classes(self):
+        """A statement is always an instance of the class for its variant, however it reached Python."""
+        dst, src, addr = self._atoms()
+        stmts = [
+            su.Assignment(0, dst, src),
+            su.WeakAssignment(0, dst, src),
+            su.Label(0, "L"),
+            su.Store(0, addr, src, 8, "Iend_LE"),
+            su.Jump(0, addr),
+            su.ConditionalJump(0, src, addr, None),
+            su.SideEffectStatement(0, eu.Call(0, addr)),
+            su.Return(0, [src]),
+            su.CAS(0, addr, src, None, src, None, dst, None, "Iend_LE"),
+            su.DirtyStatement(0, eu.DirtyExpression(0, "h", [dst], bits=32)),
+            su.NoOp(None),
+            su.IncompleteSwitchCaseHeadStatement(0, src, []),
+        ]
+        assert {type(s) for s in stmts} == set(Statement.__subclasses__())
+        for s in stmts:
+            assert type(s).__bases__ == (Statement,)
+            assert type(s).__name__ == s.kind_name
+            assert type(s)._kind == s.kind
+            for other in (self._roundtrip(s), pickle.loads(pickle.dumps(s)), copy.copy(s)):
+                assert type(other) is type(s), f"{type(other).__name__} is not {type(s).__name__}"
+                assert other.to_bytes() == s.to_bytes()
+        assert su.Statement is Statement
+        block = Block(0x1000, 0, statements=stmts)
+        assert [type(s) for s in block.statements] == [type(s) for s in stmts]
+        with self.assertRaises(TypeError):
+            Statement()
+        with self.assertRaises(TypeError):
+            type("MyLabel", (su.Label,), {})
 
     def test_hash_and_eq(self):
         dst, src, _ = self._atoms()

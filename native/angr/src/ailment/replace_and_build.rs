@@ -300,7 +300,7 @@ fn run<'py>(
                 continue;
             }
 
-            // the `Call` marker class also matches macros
+            // `Call` is a base class of the macro classes
             let new_is_call = matches!(
                 new.inner,
                 ExprInner::Call { .. }
@@ -412,7 +412,7 @@ fn run<'py>(
     for s in stmts {
         match s {
             Current::Original(obj) => new_statements.append(obj)?,
-            Current::Rebuilt(s) => new_statements.append(Bound::new(py, s)?)?,
+            Current::Rebuilt(s) => new_statements.append(s.into_bound(py)?)?,
         }
     }
     let new_block = block.call_method0(intern!(py, "copy"))?;

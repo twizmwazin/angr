@@ -8,14 +8,14 @@
 //!   subtrees stored as ``Arc<AilExpression>`` -- no ``Py<T>`` for
 //!   operand fields.
 //!
-//! * [`Expression`] is the single ``#[pyclass]`` exposed to Python. It
-//!   wraps an [`AilExpression`] and provides getters that dispatch on
+//! * [`Expression`] is the single ``#[pyclass]`` holding expression data.
+//!   It wraps an [`AilExpression`] and provides getters that dispatch on
 //!   the variant. It is immutable from Python: ``with_tags`` makes a
-//!   copy with different tags. Python-side marker classes
-//!   (``Const``, ``BinaryOp``, ``Load``, ...) override ``__new__`` to
-//!   call one of the per-variant ``_new_*`` factories below, and use a
-//!   metaclass to make ``isinstance(load, Load)`` work. The markers
-//!   live in ``angr/ailment/expression.py``.
+//!   copy with different tags. The per-variant classes (``Const``,
+//!   ``BinaryOp``, ``Load``, ...) are data-less subclasses of it, defined
+//!   in [`super::expr_classes`]: their ``#[new]`` calls one of the
+//!   per-variant ``_new_*`` constructors below, and every Rust -> Python
+//!   conversion picks the subclass matching the variant.
 
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, OnceLock};
@@ -258,8 +258,7 @@ pub enum ExprInner {
 }
 
 impl ExprInner {
-    /// Variant tag used for ``isinstance`` dispatch on the Python side.
-    /// Keep in sync with the marker classes' ``_kind`` attribute.
+    /// Variant tag, exposed to Python as ``Expression.kind``.
     pub fn kind(&self) -> ExpressionKind {
         match self {
             ExprInner::Const { .. } => ExpressionKind::Const,
@@ -2155,7 +2154,8 @@ impl AilExpression {
 // ``extends = PyAny`` is a no-op for the class layout, but naming a base
 // explicitly stops the ``#[pyclass]`` macro from generating
 // ``IntoPyObject for Expression``. We provide our own below so that every
-// Rust -> Python conversion picks the per-variant subclass.
+// Rust -> Python conversion picks the per-variant subclass (see
+// ``expr_classes``).
 #[pyclass(
     name = "Expression",
     module = "angr.rustylib.ailment",
@@ -2173,41 +2173,11 @@ impl Expression {
         Self { expr }
     }
 
-    /// Materialize as a Python object whose *type* reflects the variant:
-    /// ``Const`` for constants, ``Atom`` for the other atoms, plain
-    /// ``Expression`` for everything else (prototype coverage). The
-    /// subclasses carry no data, so this is the only place that decides.
+    /// Materialize as a Python object whose *type* is the per-variant
+    /// subclass (``Const``, ``BinaryOp``, ...). The subclasses carry no
+    /// data; this is the only place that picks one.
     pub fn into_bound(self, py: Python<'_>) -> PyResult<Bound<'_, Expression>> {
-        let class = KindClass::of(&self.expr);
-        let base = PyClassInitializer::from(self);
-        match class {
-            KindClass::Const => Ok(Bound::new(py, base.add_subclass(Atom).add_subclass(Const))?
-                .into_super()
-                .into_super()),
-            KindClass::Atom => Ok(Bound::new(py, base.add_subclass(Atom))?.into_super()),
-            KindClass::Other => Bound::new(py, base),
-        }
-    }
-}
-
-enum KindClass {
-    Const,
-    Atom,
-    Other,
-}
-
-impl KindClass {
-    fn of(expr: &AilExpression) -> Self {
-        match expr.inner {
-            ExprInner::Const { .. } => KindClass::Const,
-            ExprInner::Tmp { .. }
-            | ExprInner::Register { .. }
-            | ExprInner::ComboRegister { .. }
-            | ExprInner::IRegister { .. }
-            | ExprInner::VirtualVariable { .. }
-            | ExprInner::Phi { .. } => KindClass::Atom,
-            _ => KindClass::Other,
-        }
+        crate::ailment::expr_classes::into_bound(py, self)
     }
 }
 
@@ -2221,75 +2191,18 @@ impl<'py> IntoPyObject<'py> for Expression {
     }
 }
 
-/// ``isinstance(x, Atom)``: a real (data-less) subclass of ``Expression``.
-/// Not constructible from Python; instances come from the concrete atoms.
-#[pyclass(
-    name = "Atom",
-    module = "angr.rustylib.ailment",
-    extends = Expression,
-    subclass,
-    frozen
-)]
-pub struct Atom;
+impl Expression {
+    // --- Per-variant constructors ---------------------------------------
+    //
+    // The ``#[new]`` of each per-variant class calls one of these; they
+    // hold the field defaults and derived values (depth, bits).
 
-/// ``isinstance(x, Const)``: a real (data-less) subclass of ``Atom``.
-#[pyclass(
-    name = "Const",
-    module = "angr.rustylib.ailment",
-    extends = Atom,
-    frozen
-)]
-pub struct Const;
-
-#[pymethods]
-impl Const {
-    /// Variant tag; ``block_walker`` builds its kind -> class dispatch
-    /// tables from this attribute.
-    #[classattr]
-    fn _kind() -> ExpressionKind {
-        ExpressionKind::Const
-    }
-
-    /// The set of variant tags this class matches. Read by
-    /// ``spropagator::kind_mask`` to turn tuples of expression classes
-    /// into kind bitmasks.
-    #[classattr]
-    fn _match_kinds(py: Python<'_>) -> PyResult<Bound<'_, pyo3::types::PyFrozenSet>> {
-        pyo3::types::PyFrozenSet::new(py, [ExpressionKind::Const])
-    }
-
-    #[new]
-    #[pyo3(signature = (idx, value, bits, **kwargs))]
-    fn new(
-        idx: Option<i64>,
+    pub(crate) fn _new_const(
+        idx: i64,
         value: ConstValue,
         bits: u32,
         kwargs: Option<Tags>,
-    ) -> PyClassInitializer<Self> {
-        let expr = AilExpression::new(
-            idx.unwrap_or(0),
-            0,
-            bits,
-            kwargs.unwrap_or_default(),
-            ExprInner::Const { value },
-        );
-        PyClassInitializer::from(Expression::wrap(expr))
-            .add_subclass(Atom)
-            .add_subclass(Const)
-    }
-}
-
-#[pymethods]
-impl Expression {
-    // --- Per-variant constructor factories ----------------------------
-    //
-    // Each marker class's ``__new__`` calls one of these. Keeping them
-    // as staticmethods makes the field/type contract explicit per
-    // variant rather than going through a tagged ``__new__`` shape.
-
-    #[staticmethod]
-    #[pyo3(signature = (idx, value, bits, **kwargs))]
-    fn _new_const(idx: i64, value: ConstValue, bits: u32, kwargs: Option<Tags>) -> PyResult<Self> {
+    ) -> PyResult<Self> {
         let tags = kwargs.unwrap_or_default();
         Ok(Self::wrap(AilExpression::new(
             idx,
@@ -2300,9 +2213,12 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, tmp_idx, bits, **kwargs))]
-    fn _new_tmp(idx: i64, tmp_idx: i64, bits: u32, kwargs: Option<Tags>) -> PyResult<Self> {
+    pub(crate) fn _new_tmp(
+        idx: i64,
+        tmp_idx: i64,
+        bits: u32,
+        kwargs: Option<Tags>,
+    ) -> PyResult<Self> {
         let tags = kwargs.unwrap_or_default();
         Ok(Self::wrap(AilExpression::new(
             idx,
@@ -2313,9 +2229,7 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, varid, bits, category, oident=None, reg_vvars=None, **kwargs))]
-    fn _new_virtual_variable(
+    pub(crate) fn _new_virtual_variable(
         idx: i64,
         varid: i64,
         bits: u32,
@@ -2365,9 +2279,7 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, bits, src_and_vvars, **kwargs))]
-    fn _new_phi(
+    pub(crate) fn _new_phi(
         py: Python<'_>,
         idx: i64,
         bits: u32,
@@ -2387,9 +2299,7 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, registers, *, bits=None, **kwargs))]
-    fn _new_combo_register(
+    pub(crate) fn _new_combo_register(
         idx: i64,
         registers: Vec<AilExpression>,
         bits: Option<u32>,
@@ -2417,9 +2327,12 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, reg_offset, bits, **kwargs))]
-    fn _new_register(idx: i64, reg_offset: i64, bits: u32, kwargs: Option<Tags>) -> PyResult<Self> {
+    pub(crate) fn _new_register(
+        idx: i64,
+        reg_offset: i64,
+        bits: u32,
+        kwargs: Option<Tags>,
+    ) -> PyResult<Self> {
         let tags = kwargs.unwrap_or_default();
         Ok(Self::wrap(AilExpression::new(
             idx,
@@ -2430,10 +2343,8 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, reg_offset, bits, *, array_base=0, array_bias=0, array_nElems=1, array_shift=0, **kwargs))]
     #[expect(non_snake_case, clippy::too_many_arguments)]
-    fn _new_iregister(
+    pub(crate) fn _new_iregister(
         idx: i64,
         reg_offset: AilExpression,
         bits: u32,
@@ -2465,9 +2376,7 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, op, operand, *, bits=None, **kwargs))]
-    fn _new_unary_op(
+    pub(crate) fn _new_unary_op(
         idx: i64,
         op: AilUnaryOp,
         operand: AilExpression,
@@ -2489,14 +2398,8 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (
-        idx, from_bits, to_bits, is_signed, operand,
-        from_type=None, to_type=None, rounding_mode=None, vector_count=None,
-        **kwargs
-    ))]
     #[expect(clippy::too_many_arguments)]
-    fn _new_convert(
+    pub(crate) fn _new_convert(
         idx: i64,
         from_bits: u32,
         to_bits: u32,
@@ -2528,9 +2431,7 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, from_bits, from_type, to_bits, to_type, operand, **kwargs))]
-    fn _new_reinterpret(
+    pub(crate) fn _new_reinterpret(
         idx: i64,
         from_bits: u32,
         from_type: String,
@@ -2556,14 +2457,8 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (
-        idx, op, operands, signed=false, *,
-        bits=None, rounding_mode=None,
-        vector_count=None, vector_size=None, **kwargs
-    ))]
     #[expect(clippy::too_many_arguments)]
-    fn _new_binary_op(
+    pub(crate) fn _new_binary_op(
         idx: i64,
         op: AilBinaryOp,
         operands: [AilExpression; 2],
@@ -2597,9 +2492,7 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, cond, iftrue, iffalse, **kwargs))]
-    fn _new_ite(
+    pub(crate) fn _new_ite(
         idx: i64,
         cond: AilExpression,
         iftrue: AilExpression,
@@ -2622,9 +2515,7 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, bits, base, offset, endness, **kwargs))]
-    fn _new_extract(
+    pub(crate) fn _new_extract(
         idx: i64,
         bits: u32,
         base: AilExpression,
@@ -2647,9 +2538,7 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, base, offset, value, endness, **kwargs))]
-    fn _new_insert(
+    pub(crate) fn _new_insert(
         idx: i64,
         base: AilExpression,
         offset: AilExpression,
@@ -2674,9 +2563,7 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, name, **kwargs))]
-    fn _new_symbol(idx: i64, name: String, kwargs: Option<Tags>) -> PyResult<Self> {
+    pub(crate) fn _new_symbol(idx: i64, name: String, kwargs: Option<Tags>) -> PyResult<Self> {
         let tags = kwargs.unwrap_or_default();
         Ok(Self::wrap(AilExpression::new(
             idx,
@@ -2687,9 +2574,7 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, data, bits, **kwargs))]
-    fn _new_string_literal(
+    pub(crate) fn _new_string_literal(
         idx: i64,
         data: String,
         bits: u32,
@@ -2705,9 +2590,7 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, bits, base, offset, **kwargs))]
-    fn _new_base_pointer_offset(
+    pub(crate) fn _new_base_pointer_offset(
         idx: i64,
         bits: u8,
         base: String,
@@ -2728,9 +2611,7 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, bits, offset, **kwargs))]
-    fn _new_stack_base_offset(
+    pub(crate) fn _new_stack_base_offset(
         idx: i64,
         bits: u8,
         offset: i128,
@@ -2747,9 +2628,7 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, addr, size, endness, *, guard=None, alt=None, **kwargs))]
-    fn _new_load(
+    pub(crate) fn _new_load(
         idx: i64,
         addr: AilExpression,
         size: i32,
@@ -2777,9 +2656,7 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, target, args=None, bits=None, arg_vvars=None, **kwargs))]
-    fn _new_call(
+    pub(crate) fn _new_call(
         idx: i64,
         target: AilExpression,
         args: Option<Vec<AilExpression>>,
@@ -2806,10 +2683,8 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, callee, operands, *, guard=None, mfx=None, maddr=None, msize=None, bits, **kwargs))]
     #[expect(clippy::too_many_arguments)]
-    fn _new_dirty_expression(
+    pub(crate) fn _new_dirty_expression(
         idx: i64,
         callee: String,
         operands: Vec<AilExpression>,
@@ -2838,9 +2713,7 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, callee, operands, bits, **kwargs))]
-    fn _new_vex_ccall_expression(
+    pub(crate) fn _new_vex_ccall_expression(
         idx: i64,
         callee: String,
         operands: Vec<AilExpression>,
@@ -2862,9 +2735,7 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, stmts, expr, **kwargs))]
-    fn _new_multi_statement_expression(
+    pub(crate) fn _new_multi_statement_expression(
         idx: i64,
         stmts: Vec<AilStatement>,
         expr: AilExpression,
@@ -2886,9 +2757,7 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, name, fields, field_offsets, bits, **kwargs))]
-    fn _new_struct(
+    pub(crate) fn _new_struct(
         idx: i64,
         name: String,
         fields: IndexMap<i64, AilExpression>,
@@ -2918,9 +2787,7 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, name, fields, bits, **kwargs))]
-    fn _new_rust_enum(
+    pub(crate) fn _new_rust_enum(
         idx: i64,
         name: String,
         fields: Vec<AilExpression>,
@@ -2942,9 +2809,7 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, elements, bits, **kwargs))]
-    fn _new_array(
+    pub(crate) fn _new_array(
         idx: i64,
         elements: Vec<AilExpression>,
         bits: u32,
@@ -2962,9 +2827,7 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, defs, src, **kwargs))]
-    fn _new_let(
+    pub(crate) fn _new_let(
         idx: i64,
         defs: Vec<AilStatement>,
         src: AilExpression,
@@ -2986,9 +2849,7 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, name, delimiter=String::from("()"), **kwargs))]
-    fn _new_macro(
+    pub(crate) fn _new_macro(
         idx: i64,
         name: String,
         delimiter: String,
@@ -3004,9 +2865,7 @@ impl Expression {
         )))
     }
 
-    #[staticmethod]
-    #[pyo3(signature = (idx, name, args, bits=None, delimiter=String::from("()"), **kwargs))]
-    fn _new_function_like_macro(
+    pub(crate) fn _new_function_like_macro(
         idx: i64,
         name: String,
         args: Option<Vec<AilExpression>>,
@@ -3033,7 +2892,10 @@ impl Expression {
             },
         )))
     }
+}
 
+#[pymethods]
+impl Expression {
     // --- Universal field accessors -----------------------------------
 
     #[getter]
@@ -3072,9 +2934,9 @@ impl Expression {
     // --- Per-variant accessors ----------------------------------------
     //
     // Each returns ``AttributeError`` when called on the wrong variant.
-    // The Python markers don't enforce this (they trust the caller to
-    // only read fields appropriate to the marker), but a stray read on
-    // an unrelated Expression instance gets a clear error.
+    // The getters live on the base class, so every variant's Python
+    // class has all of them; a stray read on the wrong variant gets a
+    // clear error.
 
     /// Const.value (literal) / Insert.value (Expression operand).
     #[getter]
@@ -3739,8 +3601,8 @@ impl Expression {
         }
     }
 
-    /// Call.target / Macro.target. The ``Call`` marker class also matches
-    /// macros, whose target is a ``Symbol`` of the macro's name.
+    /// Call.target / Macro.target. ``Call`` is a base class of the
+    /// macro classes, whose target is a ``Symbol`` of the macro's name.
     #[getter]
     fn target(&self) -> PyResult<AilExpression> {
         match &self.expr.inner {

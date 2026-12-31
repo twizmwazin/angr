@@ -71,7 +71,7 @@ fn kind_bit(kind: ExpressionKind) -> u32 {
 fn kind_mask(module: &Bound<'_, PyAny>, name: &str) -> PyResult<u32> {
     let mut mask = 0;
     for cls in module.getattr(name)?.try_iter()? {
-        // a marker class matches every kind in `_match_kinds`
+        // a class matches every kind in its `_match_kinds`
         for kind in cls?.getattr("_match_kinds")?.try_iter()? {
             mask |= kind_bit(kind?.extract::<ExpressionKind>()?);
         }

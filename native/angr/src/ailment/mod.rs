@@ -2,12 +2,12 @@
 //!
 //! Exposed Python-side as `angr.rustylib.ailment`.
 //!
-//! There are two Python-facing pyclasses,
-//! ``Expression`` and ``Statement``, each wrapping an inline fat-enum
-//! (``ExprInner`` / ``StmtInner``) carrying per-variant data. Per-class
-//! marker types (``Const``, ``BinaryOp``, ``Assignment``, ...) live on
-//! the Python side and dispatch via metaclass ``__instancecheck__`` on
-//! the variant tag.
+//! All AIL node data lives in two pyclasses, ``Expression`` and
+//! ``Statement``, each wrapping an inline fat-enum (``ExprInner`` /
+//! ``StmtInner``) carrying per-variant data. The per-variant classes
+//! (``Const``, ``BinaryOp``, ``Assignment``, ...) are data-less
+//! subclasses of those two (``expr_classes`` / ``stmt_classes``), so
+//! ``isinstance`` on the Python side is an ordinary type check.
 
 pub mod ail_expr;
 pub mod ail_stmt;
@@ -15,11 +15,13 @@ pub mod block;
 pub mod const_value;
 pub mod convert_vex;
 pub mod enums;
+pub mod expr_classes;
 pub mod manager;
 pub mod ops;
 pub mod replace_and_build;
 pub mod spropagator;
 pub mod ssa;
+pub mod stmt_classes;
 pub mod stmt_list;
 pub mod tags;
 pub mod vex_ffi;
@@ -76,13 +78,12 @@ pub fn ailment(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<ops::AilBinaryOp>()?;
 
     // Fat-enum pyclasses. ``Expression`` wraps the ``AilExpression``
-    // sum, ``Statement`` wraps the ``AilStatement`` sum. Per-variant
-    // marker classes live on the Python side; see
-    // ``angr/ailment/expression.py`` and ``angr/ailment/statement.py``.
+    // sum, ``Statement`` wraps the ``AilStatement`` sum. The per-variant
+    // classes are data-less subclasses of these two.
     m.add_class::<ail_expr::Expression>()?;
-    m.add_class::<ail_expr::Atom>()?;
-    m.add_class::<ail_expr::Const>()?;
+    expr_classes::register(m)?;
     m.add_class::<ail_stmt::Statement>()?;
+    stmt_classes::register(m)?;
 
     // Block.
     m.add_class::<block::Block>()?;
