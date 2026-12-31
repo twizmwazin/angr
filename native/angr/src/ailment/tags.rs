@@ -210,7 +210,27 @@ impl<'py> IntoPyObject<'py> for &TagExtra {
 
 /// Tags storage: the four hot keys as struct fields, everything else in
 /// `extras`. See the module docs.
-#[derive(Default, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+impl Clone for Tags {
+    fn clone(&self) -> Self {
+        let extras = match &self.extras {
+            None => None,
+            Some(e) => Some(clarirs_core::util::stats::timed(
+                clarirs_core::util::stats::TAGS_EXTRAS_CLONE,
+                || e.clone(),
+                |m| m.len(),
+            )),
+        };
+        Self {
+            ins_addr: self.ins_addr,
+            vex_block_addr: self.vex_block_addr,
+            vex_stmt_idx: self.vex_stmt_idx,
+            block_idx: self.block_idx,
+            extras,
+        }
+    }
+}
+
+#[derive(Default, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Tags {
     pub ins_addr: Option<i64>,
     pub vex_block_addr: Option<i64>,

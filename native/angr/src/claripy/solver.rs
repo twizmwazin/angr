@@ -203,7 +203,11 @@ impl PySolver {
     fn branch<'py>(slf: &Bound<'py, Self>) -> Result<Bound<'py, PySolver>, ClaripyError> {
         let this = slf.borrow();
         let solver = PySolver {
-            inner: this.inner.clone(),
+            inner: clarirs_core::util::stats::timed(
+                clarirs_core::util::stats::SOLVER_CLONE,
+                || this.inner.clone(),
+                |s| s.constraints().map_or(0, |c| c.len()),
+            ),
             timeout: this.timeout,
             unsat_core: this.unsat_core,
         };
@@ -221,7 +225,11 @@ impl PySolver {
         // Group constraints by shared variables (transitively).
         let mut groups: Vec<(BTreeSet<InternedString>, Vec<AstRef<'static>>)> = Vec::new();
         for constraint in constraints {
-            let vars = constraint.variables().clone();
+            let vars = clarirs_core::util::stats::timed(
+                clarirs_core::util::stats::VARS_DEEP_CLONE,
+                || constraint.variables().clone(),
+                |v| v.len(),
+            );
             let (mut merged_vars, mut merged_constraints) = (vars, vec![constraint]);
             let mut remaining = Vec::with_capacity(groups.len());
             for (group_vars, group_constraints) in groups {

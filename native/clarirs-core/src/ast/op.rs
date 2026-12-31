@@ -270,18 +270,34 @@ impl<'c> AstOp<'c> {
                     }
                 }
                 let widest = widest?;
-                let mut union: Option<BTreeSet<InternedString>> = None;
+                let mut needs = false;
                 for child in self.child_iter() {
                     if let Some(vars) = &child.variables
                         && !Arc::ptr_eq(vars, &widest)
                         && !vars.is_subset(&widest)
                     {
-                        union
-                            .get_or_insert_with(|| (*widest).clone())
-                            .extend(vars.iter().cloned());
+                        needs = true;
+                        break;
                     }
                 }
-                Some(union.map_or(widest, Arc::new))
+                if !needs {
+                    return Some(widest);
+                }
+                Some(crate::util::stats::timed(
+                    crate::util::stats::VARS_UNION,
+                    || {
+                        let mut union: BTreeSet<InternedString> = (*widest).clone();
+                        for child in self.child_iter() {
+                            if let Some(vars) = &child.variables
+                                && !Arc::ptr_eq(vars, &widest)
+                            {
+                                union.extend(vars.iter().cloned());
+                            }
+                        }
+                        Arc::new(union)
+                    },
+                    |u| u.len(),
+                ))
             }
         }
     }

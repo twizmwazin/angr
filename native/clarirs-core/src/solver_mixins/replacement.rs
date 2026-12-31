@@ -128,7 +128,11 @@ impl<'c, S: Solver<'c>> Solver<'c> for ReplacementSolver<'c, S> {
     }
 
     fn constraints(&self) -> Result<Vec<AstRef<'c>>, ClarirsError> {
-        Ok(self.original_constraints.clone())
+        Ok(crate::util::stats::timed(
+            crate::util::stats::CONSTRAINTS_COPY,
+            || self.original_constraints.clone(),
+            |v| v.len(),
+        ))
     }
 
     fn simplify(&mut self) -> Result<(), ClarirsError> {

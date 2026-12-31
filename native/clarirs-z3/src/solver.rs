@@ -375,7 +375,11 @@ impl<'c> Solver<'c> for Z3Solver<'c> {
     }
 
     fn constraints(&self) -> Result<Vec<AstRef<'c>>, ClarirsError> {
-        Ok(self.assertions.clone())
+        Ok(clarirs_core::util::stats::timed(
+            clarirs_core::util::stats::CONSTRAINTS_COPY,
+            || self.assertions.clone(),
+            |v| v.len(),
+        ))
     }
 
     fn simplify(&mut self) -> Result<(), ClarirsError> {

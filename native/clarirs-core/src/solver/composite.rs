@@ -130,7 +130,11 @@ impl<'c, S: Solver<'c>> CompositeSolver<'c, S> {
 
 impl<'c, S: Solver<'c>> Solver<'c> for CompositeSolver<'c, S> {
     fn add(&mut self, constraint: &AstRef<'c>) -> Result<(), ClarirsError> {
-        let vars: BTreeSet<InternedString> = constraint.variables().clone();
+        let vars: BTreeSet<InternedString> = crate::util::stats::timed(
+            crate::util::stats::VARS_DEEP_CLONE,
+            || constraint.variables().clone(),
+            |v| v.len(),
+        );
 
         if vars.is_empty() {
             // Concrete constraint — record unsat if false. claripy does not
