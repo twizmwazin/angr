@@ -30,6 +30,7 @@ use crate::ailment::const_value::ConstValue;
 use crate::ailment::enums::{ConvertType, ExpressionKind, VirtualVariableCategory};
 use crate::ailment::ops::{AilBinaryOp, AilUnaryOp};
 use crate::ailment::tags::{Tags, TagsView};
+use crate::ailment::walk::{AilNode, walk};
 use crate::ailment::{CmpMode, hash_of};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -1206,110 +1207,30 @@ impl AilExpression {
         Some(self.rebuilt(inner))
     }
 
-    /// Recursive ``has_atom`` -- walk operand subtrees looking for a
-    /// node that ``__eq__``-matches ``atom`` (when ``identity`` is True)
-    /// or ``likes``-matches it (when False).
+    /// ``has_atom`` -- whether this expression or anything below
+    /// it ``__eq__``-matches ``atom`` (when ``identity`` is True) or
+    /// ``likes``-matches it (when False). Every sub-expression is searched,
+    /// including those of nested statements.
     pub fn has_atom_ail(&self, atom: &AilExpression, identity: bool) -> bool {
-        let matches_atom = |x: &AilExpression| -> bool {
-            if identity {
-                x.kind() == atom.kind() && x.idx == atom.idx && x.likes(atom)
-            } else {
-                x.likes(atom)
-            }
+        let matches = if identity {
+            AilExpression::eq_ail
+        } else {
+            AilExpression::likes
         };
-        if matches_atom(self) {
-            return true;
-        }
-        let any =
-            |children: &[&AilExpression]| children.iter().any(|c| c.has_atom_ail(atom, identity));
-        let any_vec = |v: &[Arc<AilExpression>]| v.iter().any(|c| c.has_atom_ail(atom, identity));
-        match &self.inner {
-            ExprInner::UnaryOp { operand, .. }
-            | ExprInner::Convert { operand, .. }
-            | ExprInner::Reinterpret { operand, .. } => any(&[operand]),
-            ExprInner::BinaryOp { operands, .. } => {
-                operands[0].has_atom_ail(atom, identity) || operands[1].has_atom_ail(atom, identity)
-            }
-            ExprInner::Load {
-                addr, guard, alt, ..
-            } => {
-                if addr.has_atom_ail(atom, identity) {
-                    return true;
-                }
-                if let Some(g) = guard
-                    && g.has_atom_ail(atom, identity)
+        // The first match ends the walk through its error channel.
+        walk(
+            AilNode::Expr(self),
+            |node| {
+                if let AilNode::Expr(x) = node
+                    && matches(x, atom)
                 {
-                    return true;
+                    return Err(());
                 }
-                if let Some(a) = alt
-                    && a.has_atom_ail(atom, identity)
-                {
-                    return true;
-                }
-                false
-            }
-            ExprInner::ITE {
-                cond,
-                iffalse,
-                iftrue,
-                ..
-            } => any(&[cond, iffalse, iftrue]),
-            ExprInner::Extract { base, offset, .. } => any(&[base, offset]),
-            ExprInner::Insert {
-                base,
-                offset,
-                value,
-                ..
-            } => any(&[base, offset, value]),
-            ExprInner::Call {
-                args, arg_vvars, ..
-            } => {
-                if let Some(v) = args
-                    && any_vec(v)
-                {
-                    return true;
-                }
-                if let Some(v) = arg_vvars
-                    && any_vec(v)
-                {
-                    return true;
-                }
-                false
-            }
-            ExprInner::DirtyExpression(boxed_) => {
-                let DirtyExpr {
-                    operands,
-                    guard,
-                    maddr,
-                    ..
-                } = &**boxed_;
-                if any_vec(operands) {
-                    return true;
-                }
-                if let Some(g) = guard
-                    && g.has_atom_ail(atom, identity)
-                {
-                    return true;
-                }
-                if let Some(m) = maddr
-                    && m.has_atom_ail(atom, identity)
-                {
-                    return true;
-                }
-                false
-            }
-            ExprInner::VEXCCallExpression { operands, .. } => any_vec(operands),
-            ExprInner::ComboRegister { registers, .. } => any_vec(registers),
-            ExprInner::Array { elements, .. } => {
-                elements.iter().any(|e| e.has_atom_ail(atom, identity))
-            }
-            ExprInner::RustEnum { fields, .. } => {
-                fields.iter().any(|f| f.has_atom_ail(atom, identity))
-            }
-            ExprInner::IRegister { reg_offset, .. } => any(&[reg_offset]),
-            ExprInner::BasePointerOffset { .. } | ExprInner::StackBaseOffset { .. } => false,
-            _ => false,
-        }
+                Ok(None)
+            },
+            |_, _| Ok(()),
+        )
+        .is_err()
     }
 
     /// Recursive ``deep_copy`` -- replace ``idx`` with

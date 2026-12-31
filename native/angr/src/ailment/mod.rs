@@ -26,6 +26,7 @@ pub mod vex_ffi;
 pub mod vex_lift;
 pub mod vexop;
 pub mod vexop_names;
+pub mod walk;
 
 use std::hash::{Hash, Hasher};
 

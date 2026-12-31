@@ -499,5 +499,41 @@ class TestBinaryOpFloatingPoint(unittest.TestCase):
         assert isinstance(neg, ailment.expression.UnaryOp) and neg.op == UnaryOpKind.Not and neg.operand == disj
 
 
+class TestHasAtom(unittest.TestCase):
+    def test_has_atom_searches_every_sub_expression(self):
+        E = ailment.expression
+        atom = Const(1, 7, 32)
+        other = Const(2, 8, 32)
+        vvar = VirtualVariable(3, 0, 32, VirtualVariableCategory.REGISTER, oident=16)
+        stmt = Assignment(4, vvar, other)
+        operands = [Register(5, 0, 64), Register(6, 8, 64)]
+
+        holders = [
+            E.Call(10, atom, args=[other], bits=32),
+            E.Call(11, E.Symbol(None, "f"), args=[atom], bits=32),
+            Struct(12, "s", OrderedDict([(0, atom)]), OrderedDict([("a", 0)]), 32),
+            FunctionLikeMacro(13, "m", [atom], bits=32),
+            E.MultiStatementExpression(14, [stmt], atom),
+            Let(15, [stmt], atom),
+            RustEnum(16, "Ok", [atom], 32),
+            Array(17, [atom], 32),
+            # inside a nested statement
+            E.MultiStatementExpression(18, [Assignment(19, vvar, atom)], other),
+            Let(20, [Assignment(21, vvar, atom)], other),
+            # as a rounding mode
+            E.BinaryOp(22, BinaryOpKind.AddF, operands, False, bits=64, rounding_mode=atom),
+            E.Convert(23, 64, 32, False, operands[0], rounding_mode=atom),
+        ]
+        for holder in holders:
+            assert holder.has_atom(atom), holder
+            assert not holder.has_atom(Const(99, 7, 32)), holder
+            assert holder.has_atom(Const(99, 7, 32), identity=False), holder
+            assert not holder.has_atom(Const(99, 9, 32), identity=False), holder
+
+        phi = E.Phi(24, 32, [((0, 0), vvar), ((1, 0), None)])
+        assert phi.has_atom(vvar)
+        assert not phi.has_atom(VirtualVariable(3, 1, 32, VirtualVariableCategory.REGISTER, oident=16))
+
+
 if __name__ == "__main__":
     unittest.main()
