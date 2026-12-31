@@ -1422,8 +1422,13 @@ impl AilExpression {
                 ..
             } => any(&[base, offset, value]),
             ExprInner::Call {
-                args, arg_vvars, ..
+                target,
+                args,
+                arg_vvars,
             } => {
+                if target.has_atom_ail(atom, identity) {
+                    return true;
+                }
                 if let Some(v) = args
                     && any_vec(v)
                 {
@@ -1466,6 +1471,18 @@ impl AilExpression {
             ExprInner::RustEnum { fields, .. } => {
                 fields.iter().any(|f| f.has_atom_ail(atom, identity))
             }
+            ExprInner::Struct(s) => s.fields.values().any(|f| f.has_atom_ail(atom, identity)),
+            ExprInner::FunctionLikeMacro { args, .. } => args
+                .iter()
+                .flatten()
+                .any(|a| a.has_atom_ail(atom, identity)),
+            ExprInner::Phi { src_and_vvars } => src_and_vvars
+                .iter()
+                .filter_map(|entry| entry.vvar.as_ref())
+                .any(|v| v.has_atom_ail(atom, identity)),
+            // Only the expression is searched, not the statements.
+            ExprInner::MultiStatementExpression { expr, .. } => any(&[expr]),
+            ExprInner::Let { src, .. } => any(&[src]),
             ExprInner::IRegister { reg_offset, .. } => any(&[reg_offset]),
             ExprInner::BasePointerOffset { .. } | ExprInner::StackBaseOffset { .. } => false,
             _ => false,
