@@ -2,7 +2,8 @@
 //! registers and bytes of memory hold symbolic values by propagating taint through the VEX statements of each block,
 //! and collects the statements that angr has to execute again symbolically.
 //!
-//! This is a port of `native/unicornlib/sim_unicorn.cpp`, and keeps its structure and its names.
+//! This is a port of the C++ implementation that angr used to have (`sim_unicorn.cpp`), and keeps its structure and
+//! its names.
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
@@ -1976,7 +1977,7 @@ impl State {
         self.mem_read(block_address, &mut instructions);
         // Test 1: Look for bytes corresponding to the cpuid instruction(0fa2) in the block. Naive linear search for two
         // byte pattern
-        // NOTE: the search does not look at the byte behind a 0f again, as in the C++ implementation, so that it
+        // NOTE: the search does not look at the byte behind a 0f again, as in the original C++ implementation, so that it
         // misses a cpuid behind another 0f.
         let mut found_cpuid_bytes = false;
         let mut i = 0;
@@ -2188,7 +2189,7 @@ impl State {
         {
             return true;
         }
-        // NOTE: only the first byte of the register is looked at here, as in the C++ implementation, which checks it
+        // NOTE: only the first byte of the register is looked at here, as in the original C++ implementation, which checks it
         // once for each byte of the register.
         if reg_size <= 0 || self.block_concrete_registers.contains(&reg_offset) {
             // All bytes of register are concrete and so the register is concrete
@@ -2511,7 +2512,7 @@ impl State {
         if !self.stopped {
             // Continue with the statement behind this one. There is none if the block ends in a read from memory,
             // which leaves the target of the block to check.
-            // NOTE: the C++ implementation reads the index of that statement from behind the end of its map of
+            // NOTE: the original C++ implementation reads the index of that statement from behind the end of its map of
             // statements in that case, which has it propagate taint again from whichever statement that happens to
             // name.
             self.taint_engine_next_stmt_idx = stmts
@@ -2919,7 +2920,7 @@ impl State {
         let mut rand_bytes = Vec::with_capacity(actual_count as usize);
         for (value, size) in self.random_bytes.drain(..number_of_items_to_process) {
             // NOTE: a value is stored as 4 bytes, with its size behind it. One of more than 4 bytes is filled up with
-            // the bytes of its size, as it is in the C++ implementation.
+            // the bytes of its size, as it is in the original C++ implementation.
             let mut stored = [0u8; 8];
             stored[..4].copy_from_slice(&value.to_ne_bytes());
             stored[4..].copy_from_slice(&size.to_ne_bytes());

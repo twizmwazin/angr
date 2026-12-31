@@ -11,8 +11,9 @@ from angr import claripy
 from angr import sim_options as o
 from angr.errors import SimIRSBError, SimIRSBNoDecodeError, SimValueError
 from angr.misc.ux import once
+from angr.rustylib import unicorn as unicornlib
+from angr.rustylib.unicorn import StopReason
 from angr.state_plugins.inspect import BP_AFTER, BP_BEFORE
-from angr.unicorn_native import StopReason, unicornlib
 from angr.utils.constants import DEFAULT_STATEMENT
 
 from .successors import SuccessorsEngine

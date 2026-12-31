@@ -18,8 +18,9 @@ from angr.engines.vex.claripy import ccall
 from angr.engines.vex.claripy.irop import operations as irop_ops
 from angr.errors import SimMemoryError, SimSegfaultError, SimUnicornError, SimUnicornUnsupport, SimValueError
 from angr.misc.testing import is_testing
+from angr.rustylib import unicorn as unicornlib
+from angr.rustylib.unicorn import SimOSEnum, StopReason
 from angr.sim_state import SimState
-from angr.unicorn_native import SimOSEnum, StopReason, unicornlib
 
 from .plugin import SimStatePlugin, SupportsMerge
 

@@ -1,6 +1,6 @@
 //! Native support for executing angr states in unicorn (`angr.rustylib.unicorn`).
 //!
-//! This is a port of the C++ extension module `angr.unicornlib`, and has the same Python API.
+//! This is a port of the C++ extension module `angr.unicornlib` that angr used to have, and has the same Python API.
 
 pub mod procedures;
 pub mod state;

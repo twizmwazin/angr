@@ -134,8 +134,8 @@ fn sym<T: Copy>(handle: *mut c_void, name: &str) -> Option<T> {
 }
 
 fn resolve(path: &str) -> Option<Unicorn> {
-    // Not into the global namespace: the functions of unicorn would take the place of the pointers to them that
-    // angr.unicornlib defines under the same names.
+    // Not into the global namespace, where the functions of unicorn would take the place of same-named symbols of
+    // libraries that are loaded later.
     let handle = dl::lib_open_local(path);
     if handle.is_null() {
         return None;

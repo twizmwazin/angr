@@ -67,7 +67,7 @@ pub fn ucproc_memset(state: &mut State) {
     let mut i = 0;
     while i < size {
         let chunksize = (size - i).min(0x1000);
-        // NOTE: every chunk is written to dst, as in the C++ implementation, so that only the first page of a
+        // NOTE: every chunk is written to dst, as in the original C++ implementation, so that only the first page of a
         // longer memset is set.
         state.mem_write(dst, &bigbuf[..chunksize as usize]);
         i += 0x1000;
