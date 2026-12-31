@@ -20,7 +20,7 @@ use pyo3::types::PyList;
 use crate::ailment::ail_expr::{AilExpression, DirtyExpr, ExprInner};
 use crate::ailment::ail_stmt::{AilStatement, StmtInner};
 use crate::ailment::block::Block;
-use crate::ailment::const_value::ConstValue;
+use crate::ailment::const_value;
 use crate::ailment::enums::{ConvertType, RoundingMode};
 use crate::ailment::manager::Manager;
 use crate::ailment::ops::{AilBinaryOp, AilUnaryOp};
@@ -28,6 +28,7 @@ use crate::ailment::tags::{TagExtra, TagKey, Tags};
 use crate::ailment::vex_ffi::{self, IRExpr, IRSB, JumpKind, LoadGCvt};
 use crate::ailment::vex_lift::{LiftOptions, LiftTarget};
 use crate::ailment::vexop::{self, SimOpInfo};
+use clarirs_num::BitVec;
 
 const DEFAULT_STATEMENT: i64 = -2;
 const IRTEMP_INVALID: u32 = 0xFFFF_FFFF;
@@ -52,7 +53,8 @@ impl From<PyErr> for ConvErr {
 
 /// A converted constant value + its width.
 struct ConstVal {
-    value: ConstValue,
+    value: BitVec,
+    is_float: bool,
     bits: u32,
 }
 
@@ -133,7 +135,8 @@ enum ExprKind<E> {
         args: Vec<E>,
     },
     Const {
-        value: ConstValue,
+        value: BitVec,
+        is_float: bool,
         bits: u32,
     },
     Ite {
@@ -452,7 +455,11 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                     },
                 ))
             }
-            ExprKind::Const { value, bits } => self.make_const(value, bits),
+            ExprKind::Const {
+                value,
+                is_float,
+                bits,
+            } => self.make_const(value, is_float, bits),
             ExprKind::Ite {
                 cond,
                 iftrue,
@@ -642,14 +649,22 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
         ))
     }
 
-    fn make_const(&mut self, value: ConstValue, bits: u32) -> PyResult<AilExpression> {
+    fn make_int(&mut self, value: u64, bits: u32) -> PyResult<AilExpression> {
+        self.make_const(BitVec::from((value, bits)), false, bits)
+    }
+
+    fn make_float(&mut self, value: f64, bits: u32) -> PyResult<AilExpression> {
+        self.make_const(const_value::float_bv(value, bits), true, bits)
+    }
+
+    fn make_const(&mut self, value: BitVec, is_float: bool, bits: u32) -> PyResult<AilExpression> {
         let idx = self.next_atom();
         Ok(AilExpression::new(
             idx,
             0,
             bits,
             self.tags(),
-            ExprInner::Const { value },
+            ExprInner::Const { value, is_float },
         ))
     }
 
@@ -850,7 +865,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
     ) -> Result<AilExpression, ConvErr> {
         let idx = self.next_atom();
         let shift_bits = if shift < 256 { 8 } else { 16 };
-        let shift_const = self.make_const(ConstValue::Int(shift as i128), shift_bits)?;
+        let shift_const = self.make_int(shift as u64, shift_bits)?;
         let shifted = new_binop(
             idx,
             AilBinaryOp::Shr,
@@ -954,9 +969,10 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
         // Add + negative Const -> Sub
         if op_name.as_deref() == Some("Add") {
             let negated = match &operands[1].inner {
-                ExprInner::Const { value } if value.sign_bit(operands[1].bits) => {
-                    Some(value.negated(operands[1].bits))
-                }
+                ExprInner::Const {
+                    value,
+                    is_float: false,
+                } if value.sign() => Some(-value.clone()),
                 _ => None,
             };
             if let Some(new_val) = negated {
@@ -968,7 +984,10 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                     0,
                     operands[1].bits,
                     Tags::default(),
-                    ExprInner::Const { value: new_val },
+                    ExprInner::Const {
+                        value: new_val,
+                        is_float: false,
+                    },
                 );
             }
         }
@@ -1258,7 +1277,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
         {
             return Ok((**inner).clone());
         }
-        let zero = self.make_const(ConstValue::Int(0), 64)?;
+        let zero = self.make_int(0, 64)?;
         let idx = self.next_atom();
         let depth = operand.depth.max(zero.depth) + 1;
         Ok(AilExpression::new(
@@ -1409,7 +1428,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
             // f2xm1: 2^x - 1
             let x = self.convert_expr(a2)?;
             let exp2 = self.fp_unop(AilUnaryOp::Exp2, x, bits);
-            let one = self.make_const(ConstValue::Float(1.0), bits)?;
+            let one = self.make_float(1.0, bits)?;
             return Ok(Some(self.fp_binop(AilBinaryOp::SubF, exp2, one, bits)));
         }
         if let Some((count, size)) = cmpun_vector_shape(label) {
@@ -1477,7 +1496,7 @@ impl<'py, 'r, R: IrReader> Conv<'py, 'r, R> {
                 let y = self.convert_expr(a)?;
                 let mut x = self.convert_expr(b)?;
                 if label == "Iop_Yl2xp1F64" {
-                    let one = self.make_const(ConstValue::Float(1.0), bits)?;
+                    let one = self.make_float(1.0, bits)?;
                     x = self.fp_binop(AilBinaryOp::AddF, x, one, bits);
                 }
                 let log2 = self.fp_unop(AilUnaryOp::Log2, x, bits);
@@ -2543,24 +2562,27 @@ fn op_label(op: u32) -> String {
 /// sometimes carries the rounding mode in a tmp that only becomes a constant
 /// later in the decompilation pipeline) is passed through as-is.
 fn vex_rm_value(rm: &AilExpression) -> Arc<AilExpression> {
-    if let ExprInner::Const { value } = &rm.inner {
-        let mode = match value {
-            ConstValue::Int(4) => Some(4),
-            ConstValue::Int(v) => Some(v & 3),
-            ConstValue::BigInt(b) => i128::try_from(b & num_bigint::BigInt::from(3)).ok(),
-            ConstValue::Float(_) => None,
+    if let ExprInner::Const {
+        value,
+        is_float: false,
+    } = &rm.inner
+    {
+        let low = value.to_biguint().iter_u64_digits().next().unwrap_or(0);
+        let mode = match const_value::to_i128(value) {
+            Some(4) => 4,
+            _ => low & 3,
         };
-        if let Some(m) = mode {
-            return Arc::new(AilExpression::new(
-                rm.idx,
-                rm.depth,
-                rm.bits,
-                rm.tags.clone(),
-                ExprInner::Const {
-                    value: ConstValue::Int(m),
-                },
-            ));
-        }
+        let mode = BitVec::from((mode, rm.bits));
+        return Arc::new(AilExpression::new(
+            rm.idx,
+            rm.depth,
+            rm.bits,
+            rm.tags.clone(),
+            ExprInner::Const {
+                value: mode,
+                is_float: false,
+            },
+        ));
     }
     Arc::new(rm.clone())
 }
@@ -2601,27 +2623,37 @@ impl CReader {
     }
 }
 
-unsafe fn const_value(c: *const vex_ffi::IRConst) -> ConstVal {
+unsafe fn irconst_value(c: *const vex_ffi::IRConst) -> ConstVal {
     use vex_ffi::*;
     let tag = unsafe { (*c).tag };
     let ico = unsafe { &(*c).ico };
-    let (value, bits): (ConstValue, u32) = unsafe {
+    let int = |value: u64, bits: u32| (BitVec::from((value, bits)), false, bits);
+    let float = |value: f64, bits: u32| (const_value::float_bv(value, bits), true, bits);
+    let vector = |mask: u64, nbytes: usize| {
+        let value = const_value::vex_vector_mask(mask, nbytes);
+        (value, false, nbytes as u32 * 8)
+    };
+    let (value, is_float, bits) = unsafe {
         match tag {
-            ICO_U1 => (ConstValue::Int(ico.u1 as i128), 1),
-            ICO_U8 => (ConstValue::Int(ico.u8_ as i128), 8),
-            ICO_U16 => (ConstValue::Int(ico.u16_ as i128), 16),
-            ICO_U32 => (ConstValue::Int(ico.u32_ as i128), 32),
-            ICO_U64 => (ConstValue::Int(ico.u64_ as i128), 64),
-            ICO_U128 => (ConstValue::from_vex_vector_mask(ico.u128 as u64, 16), 128),
-            ICO_F32 | ICO_F32I => (ConstValue::Float(ico.f32_ as f64), 32),
-            ICO_F64 | ICO_F64I => (ConstValue::Float(ico.f64_), 64),
-            ICO_V128 => (ConstValue::from_vex_vector_mask(ico.v128 as u64, 16), 128),
-            ICO_V256 => (ConstValue::from_vex_vector_mask(ico.v256 as u64, 32), 256),
-            ICO_V512 => (ConstValue::from_vex_vector_mask(ico.v512, 64), 512),
-            _ => (ConstValue::Int(0), 0),
+            ICO_U1 => int(ico.u1 as u64, 1),
+            ICO_U8 => int(ico.u8_ as u64, 8),
+            ICO_U16 => int(ico.u16_ as u64, 16),
+            ICO_U32 => int(ico.u32_ as u64, 32),
+            ICO_U64 => int(ico.u64_, 64),
+            ICO_U128 => vector(ico.u128 as u64, 16),
+            ICO_F32 | ICO_F32I => float(ico.f32_ as f64, 32),
+            ICO_F64 | ICO_F64I => float(ico.f64_, 64),
+            ICO_V128 => vector(ico.v128 as u64, 16),
+            ICO_V256 => vector(ico.v256 as u64, 32),
+            ICO_V512 => vector(ico.v512, 64),
+            _ => int(0, 0),
         }
     };
-    ConstVal { value, bits }
+    ConstVal {
+        value,
+        is_float,
+        bits,
+    }
 }
 
 fn effect_name(fx: u32) -> String {
@@ -2872,9 +2904,10 @@ impl IrReader for CReader {
                     }
                 }
                 IEX_CONST => {
-                    let cv = const_value(iex.con.con);
+                    let cv = irconst_value(iex.con.con);
                     ExprKind::Const {
                         value: cv.value,
+                        is_float: cv.is_float,
                         bits: cv.bits,
                     }
                 }
@@ -3347,9 +3380,13 @@ impl<'py> IrReader for PyReader<'py> {
         // pyvex.const.IRConst (e.g. Exit.dst) -> const_n in the original.
         let irconst_ty = py.import("pyvex")?.getattr("const")?.getattr("IRConst")?;
         if expr.is_instance(&irconst_ty)? {
+            let bits = expr.getattr("size")?.extract()?;
+            let value = expr.getattr("value")?;
+            let (value, is_float) = const_value::extract(value.as_borrowed(), bits)?;
             return Ok(ExprKind::Const {
-                value: expr.getattr("value")?.extract()?,
-                bits: expr.getattr("size")?.extract()?,
+                value,
+                is_float,
+                bits,
             });
         }
         let tn = Self::type_name(expr);
@@ -3426,9 +3463,13 @@ impl<'py> IrReader for PyReader<'py> {
             }
             "Const" => {
                 let con = expr.getattr("con")?;
+                let bits = self.result_size(expr);
+                let value = con.getattr("value")?;
+                let (value, is_float) = const_value::extract(value.as_borrowed(), bits)?;
                 ExprKind::Const {
-                    value: con.getattr("value")?.extract()?,
-                    bits: self.result_size(expr),
+                    value,
+                    is_float,
+                    bits,
                 }
             }
             "ITE" => ExprKind::Ite {

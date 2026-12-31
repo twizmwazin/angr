@@ -19,7 +19,7 @@ use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple};
 use crate::ailment::ail_expr::{AilExpression, ExprInner, Expression, OIdent};
 use crate::ailment::ail_stmt::{AilStatement, Statement, StmtInner};
 use crate::ailment::block::Block;
-use crate::ailment::const_value::ConstValue;
+use crate::ailment::const_value;
 use crate::ailment::enums::{ConvertType, ExpressionKind, VirtualVariableCategory};
 use crate::ailment::manager::Manager;
 use crate::ailment::ops::{AilBinaryOp, AilUnaryOp};
@@ -27,6 +27,7 @@ use crate::ailment::ssa::{
     BlockDefUse, TmpSite, VVarSite, ail_code_location, block_defuse, tag_truthy, tmp_use_set,
 };
 use crate::ailment::tags::{TagKey, Tags};
+use clarirs_num::BitVec;
 
 /// Why a run ends early.
 pub(crate) enum Stop {
@@ -382,9 +383,12 @@ fn is_cmpf_status_word(mut e: &AilExpression) -> bool {
 }
 
 /// The value of a constant jump target as an integer.
-fn const_target(t: &Option<Arc<AilExpression>>) -> Option<&ConstValue> {
+fn const_target(t: &Option<Arc<AilExpression>>) -> Option<&BitVec> {
     match &t.as_ref()?.inner {
-        ExprInner::Const { value } => Some(value),
+        ExprInner::Const {
+            value,
+            is_float: false,
+        } => Some(value),
         _ => None,
     }
 }
@@ -759,15 +763,19 @@ impl<'a, 'py> Run<'a, 'py> {
                 let StmtInner::Store { addr, size, .. } = &block.stmt(*idx)?.inner else {
                     unreachable!("a store statement");
                 };
-                let ExprInner::Const { value } = &addr.inner else {
+                let ExprInner::Const {
+                    value,
+                    is_float: false,
+                } = &addr.inner
+                else {
                     continue;
                 };
-                let ConstValue::Int(store_addr) = value else {
+                let Some(store_addr) = const_value::to_i128(value) else {
                     return Err(Stop::Unsupported("a store address is not a small integer"));
                 };
                 let store_size = *size as i128;
-                if (gv_addr <= *store_addr && *store_addr < gv_addr + gv_size)
-                    || (*store_addr <= gv_addr && gv_addr < *store_addr + store_size)
+                if (gv_addr <= store_addr && store_addr < gv_addr + gv_size)
+                    || (store_addr <= gv_addr && gv_addr < store_addr + store_size)
                 {
                     return Ok(true);
                 }
@@ -826,9 +834,11 @@ impl<'a, 'py> Run<'a, 'py> {
             return Ok(false);
         };
         let du = &self.blocks[b1 as usize].du;
-        let addr = ConstValue::Int(du.addr as i128);
-        Ok((*t == addr && *true_target_idx == du.idx)
-            || (*f == addr && *false_target_idx == du.idx))
+        let addr = Some(du.addr as i128);
+        Ok(
+            (const_value::to_i128(t) == addr && *true_target_idx == du.idx)
+                || (const_value::to_i128(f) == addr && *false_target_idx == du.idx),
+        )
     }
 
     fn is_fp_valued(&self, e: &AilExpression) -> bool {
@@ -1036,7 +1046,16 @@ impl<'a, 'py> Run<'a, 'py> {
         let first = &self.const_vvars[&leaves[0]].expr.inner;
         for v in &leaves[1..] {
             let same = match (first, &self.const_vvars[v].expr.inner) {
-                (ExprInner::Const { value: a }, ExprInner::Const { value: b }) => a == b,
+                (
+                    ExprInner::Const {
+                        value: a,
+                        is_float: a_float,
+                    },
+                    ExprInner::Const {
+                        value: b,
+                        is_float: b_float,
+                    },
+                ) => a == b && a_float == b_float,
                 (
                     ExprInner::StackBaseOffset { offset: a },
                     ExprInner::StackBaseOffset { offset: b },
@@ -1319,14 +1338,13 @@ impl<'a, 'py> Run<'a, 'py> {
                     inner = operand;
                 }
                 if let ExprInner::Load { addr, .. } = &inner.inner
-                    && let ExprInner::Const { value } = &addr.inner
+                    && let ExprInner::Const { value, is_float } = &addr.inner
                 {
-                    let gv_addr = match value {
-                        ConstValue::Int(v) => *v,
-                        ConstValue::BigInt(_) => {
-                            return Err(Stop::Unsupported("a global address is a big integer"));
-                        }
-                        ConstValue::Float(_) => continue,
+                    if *is_float {
+                        continue;
+                    }
+                    let Some(gv_addr) = const_value::to_i128(value) else {
+                        return Err(Stop::Unsupported("a global address is a big integer"));
                     };
                     let gv_size = (inner.bits / 8) as i128;
                     let mut updated = false;
@@ -1926,7 +1944,8 @@ mod tests {
             32,
             0,
             ExprInner::Const {
-                value: ConstValue::Int(v),
+                value: const_value::int_bv(v, 32),
+                is_float: false,
             },
         )
     }

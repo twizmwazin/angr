@@ -1,14 +1,14 @@
 //! The stores, the loads and the assignments of the native engine.
 
 use num_bigint::{BigInt, BigUint};
-use num_traits::{ToPrimitive, Zero};
+use num_traits::ToPrimitive;
 use pyo3::exceptions::{PyKeyError, PyNotImplementedError};
 use pyo3::intern;
 use pyo3::types::PyTuple;
 
 use super::engine::{Access, Atom, Engine, R, VVar, Val, VarId, VarKind, VarList, atom_key, ce};
 use super::types::{Constraint, Label, Ty, TyKey, TypeVars};
-use crate::ailment::const_value::ConstValue;
+use crate::ailment::const_value;
 use crate::claripy::prelude::*;
 
 /// Where the variables of an address live.
@@ -1206,19 +1206,20 @@ impl<'py> Engine<'py> {
     /// The value of a constant.
     pub fn get_const(
         &mut self,
-        value: &ConstValue,
+        value: &BitVec,
+        is_float: bool,
         bits: u32,
         expr: Atom<'_>,
         non_pointer: bool,
     ) -> PyResult<R> {
-        let (v, ty) = match value {
-            ConstValue::Float(f) => {
+        let (v, ty) = match is_float {
+            true => {
                 let sort = if bits == 64 {
                     FSort::f64()
                 } else {
                     FSort::f32()
                 };
-                let float = Float::from(*f)
+                let float = Float::from(const_value::float_of(value))
                     .to_fsort(sort, FPRM::default())
                     .map_err(|e| PyErr::from(ClaripyError::from(e)))?;
                 let fp = ce(ce(GLOBAL_CONTEXT.fpv(float))?.simplify())?;
@@ -1227,12 +1228,8 @@ impl<'py> Engine<'py> {
                     .then(|| Ty::constant(super::types::ConstKey::Float(bits)));
                 (v, ty)
             }
-            ConstValue::Int(_) | ConstValue::BigInt(_) => {
-                let big = match value {
-                    ConstValue::Int(i) => BigInt::from(*i),
-                    ConstValue::BigInt(b) => b.clone(),
-                    ConstValue::Float(_) => BigInt::zero(),
-                };
+            false => {
+                let big = BigInt::from(value.to_biguint());
                 let ty = match big.to_u64() {
                     Some(addr) if !non_pointer && self.segment_containing(addr)? => {
                         self.load_from_global(addr, 1, Some(expr), None, None, true)?

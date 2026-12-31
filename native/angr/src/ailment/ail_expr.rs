@@ -26,11 +26,12 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList, PyNone, PyTuple};
 
 use crate::ailment::ail_stmt::{AilStatement, Statement};
-use crate::ailment::const_value::ConstValue;
+use crate::ailment::const_value;
 use crate::ailment::enums::{ConvertType, ExpressionKind, VirtualVariableCategory};
 use crate::ailment::ops::{AilBinaryOp, AilUnaryOp};
 use crate::ailment::tags::{Tags, TagsView};
 use crate::ailment::{CmpMode, hash_of};
+use clarirs_num::BitVec;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
@@ -69,7 +70,10 @@ pub struct DirtyExpr {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum ExprInner {
     Const {
-        value: ConstValue,
+        /// The bit pattern of the constant; see [`const_value`].
+        value: BitVec,
+        /// Whether the pattern is that of a float.
+        is_float: bool,
     },
     Tmp {
         tmp_idx: i64,
@@ -530,8 +534,9 @@ impl Hash for AilExpression {
         self.idx.hash(h);
         let bits = self.bits;
         match &self.inner {
-            ExprInner::Const { value, .. } => {
+            ExprInner::Const { value, is_float } => {
                 value.hash(h);
+                is_float.hash(h);
                 bits.hash(h);
             }
             ExprInner::Tmp { tmp_idx, .. } => {
@@ -1339,8 +1344,9 @@ impl AilExpression {
             }
         };
         let inner = match &self.inner {
-            ExprInner::Const { value } => ExprInner::Const {
+            ExprInner::Const { value, is_float } => ExprInner::Const {
                 value: value.clone(),
+                is_float: *is_float,
             },
             ExprInner::Tmp { tmp_idx } => ExprInner::Tmp { tmp_idx: *tmp_idx },
             ExprInner::Register { reg_offset } => ExprInner::Register {
@@ -1610,24 +1616,20 @@ impl AilExpression {
         if mode == CmpMode::Eq && self.idx != other.idx {
             return false;
         }
-        // Treat ``NaN`` as equal to ``NaN`` to mirror the legacy Python
-        // ``Const.likes`` (which short-circuits via ``self.value is
-        // other.value``). With the default IEEE 754 ``PartialEq`` on
-        // ``f64``, ``NaN != NaN`` causes structurally identical Const
-        // wrappers around NaN to never converge in fixed-point loops
-        // (e.g. ``BlockSimplifier`` / ``DivSimplifier``).
-        fn const_values_eq(a: &ConstValue, b: &ConstValue) -> bool {
-            match (a, b) {
-                (ConstValue::Float(x), ConstValue::Float(y)) => {
-                    x == y || (x.is_nan() && y.is_nan())
-                }
-                _ => a == b,
-            }
-        }
+        // Constants compare by bit pattern, so a float ``NaN`` equals a
+        // ``NaN`` of the same pattern and fixed-point loops over them
+        // converge (e.g. ``BlockSimplifier`` / ``DivSimplifier``).
         match (&self.inner, &other.inner) {
-            (ExprInner::Const { value: a, .. }, ExprInner::Const { value: b, .. }) => {
-                const_values_eq(a, b) && self.bits == other.bits
-            }
+            (
+                ExprInner::Const {
+                    value: a,
+                    is_float: a_float,
+                },
+                ExprInner::Const {
+                    value: b,
+                    is_float: b_float,
+                },
+            ) => a == b && a_float == b_float && self.bits == other.bits,
             (ExprInner::Tmp { tmp_idx: a, .. }, ExprInner::Tmp { tmp_idx: b, .. }) => {
                 a == b && self.bits == other.bits
             }
@@ -2174,14 +2176,20 @@ impl Expression {
 
     #[staticmethod]
     #[pyo3(signature = (idx, value, bits, **kwargs))]
-    fn _new_const(idx: i64, value: ConstValue, bits: u32, kwargs: Option<Tags>) -> PyResult<Self> {
+    fn _new_const(
+        idx: i64,
+        value: &Bound<'_, PyAny>,
+        bits: u32,
+        kwargs: Option<Tags>,
+    ) -> PyResult<Self> {
         let tags = kwargs.unwrap_or_default();
+        let (value, is_float) = const_value::extract(value.as_borrowed(), bits)?;
         Ok(Self::wrap(AilExpression::new(
             idx,
             0,
             bits,
             tags,
-            ExprInner::Const { value },
+            ExprInner::Const { value, is_float },
         )))
     }
 
@@ -2965,7 +2973,7 @@ impl Expression {
     #[getter]
     fn value<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         match &self.expr.inner {
-            ExprInner::Const { value, .. } => value.into_pyobject(py),
+            ExprInner::Const { value, is_float } => const_value::to_py(py, value, *is_float),
             ExprInner::Insert { value, .. } => {
                 Ok(Py::new(py, Expression::wrap((**value).clone()))?
                     .into_bound(py)
@@ -2979,7 +2987,7 @@ impl Expression {
     #[getter]
     fn is_int(&self) -> PyResult<bool> {
         match &self.expr.inner {
-            ExprInner::Const { value, .. } => Ok(value.is_int()),
+            ExprInner::Const { is_float, .. } => Ok(!is_float),
             _ => Err(PyAttributeError::new_err("no 'is_int' on this Expression")),
         }
     }
@@ -2988,14 +2996,14 @@ impl Expression {
     #[getter]
     fn value_int<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         match &self.expr.inner {
-            ExprInner::Const { value, .. } => {
-                if !value.is_int() {
+            ExprInner::Const { value, is_float } => {
+                if *is_float {
                     return Err(PyTypeError::new_err(format!(
-                        "Incorrect value type; expect int, got {:?}",
-                        value
+                        "Incorrect value type; expect int, got {}",
+                        const_value::float_of(value)
                     )));
                 }
-                value.into_bound_py_any(py)
+                const_value::int_to_py(py, value)
             }
             _ => Err(PyAttributeError::new_err(
                 "no 'value_int' on this Expression",
@@ -3007,13 +3015,15 @@ impl Expression {
     #[getter]
     fn value_float(&self) -> PyResult<f64> {
         match &self.expr.inner {
-            ExprInner::Const { value, .. } => match value {
-                ConstValue::Float(v) => Ok(*v),
-                _ => Err(PyTypeError::new_err(format!(
-                    "Incorrect value type; expect float, got {:?}",
-                    value
-                ))),
-            },
+            ExprInner::Const { value, is_float } => {
+                if !is_float {
+                    return Err(PyTypeError::new_err(format!(
+                        "Incorrect value type; expect float, got {:?}",
+                        value
+                    )));
+                }
+                Ok(const_value::float_of(value))
+            }
             _ => Err(PyAttributeError::new_err(
                 "no 'value_float' on this Expression",
             )),
@@ -3021,36 +3031,17 @@ impl Expression {
     }
 
     /// ``Const.sign_bit`` -- the top bit of the int value at the
-    /// Const's declared width. Computed as a bit-extract (not an
-    /// arithmetic shift) so values stored as their u64 two's-complement
-    /// form -- e.g. ``-8`` carried as ``2^64 - 8`` from the lifter --
-    /// correctly report ``1``.
+    /// Const's declared width.
     #[getter]
     fn sign_bit(&self) -> PyResult<i128> {
         match &self.expr.inner {
-            ExprInner::Const { value, .. } => {
-                if !value.is_int() {
+            ExprInner::Const { value, is_float } => {
+                if *is_float {
                     return Err(PyTypeError::new_err(
                         "Sign bit is only available for int constants.",
                     ));
                 }
-                let bits = self.expr.bits;
-                if bits == 0 {
-                    return Ok(0);
-                }
-                // The sign bit is bit ``bits - 1`` of the value's raw pattern.
-                let top = (bits - 1) as u64;
-                let sign = match value {
-                    // Fast path when the whole width fits in i128.
-                    ConstValue::Int(v) if bits <= 128 => (*v >> top) & 1 != 0,
-                    // Wide (bits > 128) but still i128-range value, or a value
-                    // outside i128 stored as a BigInt: extract the bit via
-                    // num-bigint so no shift overflows.
-                    ConstValue::Int(v) => num_bigint::BigInt::from(*v).bit(top),
-                    ConstValue::BigInt(b) => b.bit(top),
-                    ConstValue::Float(_) => unreachable!(),
-                };
-                Ok(if sign { 1 } else { 0 })
+                Ok(value.sign().into())
             }
             _ => Err(PyAttributeError::new_err(
                 "no 'sign_bit' on this Expression",
@@ -3153,8 +3144,12 @@ impl Expression {
             } => {
                 let ix = match &reg_offset.inner {
                     ExprInner::Const {
-                        value: ConstValue::Int(v),
-                    } => *v as i64,
+                        value,
+                        is_float: false,
+                    } => match value.to_u64() {
+                        Some(v) => v as i64,
+                        None => return Ok(None),
+                    },
                     _ => return Ok(None),
                 };
                 // indices wrap as signed 32-bit values (e.g. ftop = -1)
@@ -4028,8 +4023,8 @@ impl Expression {
 
     pub fn __str__(&self, py: Python<'_>) -> PyResult<String> {
         match &self.expr.inner {
-            ExprInner::Const { value, .. } => {
-                let v = value.clone().into_pyobject(py)?;
+            ExprInner::Const { value, is_float } => {
+                let v = const_value::to_py(py, value, *is_float)?;
                 Ok(format!("{}<{}>", v.str()?, self.expr.bits))
             }
             ExprInner::Tmp { tmp_idx, .. } => Ok(format!("t{}", tmp_idx)),

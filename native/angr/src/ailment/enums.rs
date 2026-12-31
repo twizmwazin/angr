@@ -4,7 +4,7 @@ use pyo3::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::ailment::ail_expr::{AilExpression, ExprInner, Expression};
-use crate::ailment::const_value::ConstValue;
+use crate::ailment::const_value;
 use crate::ailment::tags::Tags;
 
 /// Mirrors `angr.ailment.expression.VirtualVariableCategory` (IntEnum).
@@ -489,8 +489,11 @@ impl RoundingMode {
 
     /// The ``Const`` holding the rounding mode `value`.
     pub fn to_const(value: i128, idx: i64, tags: Tags) -> AilExpression {
-        let value = ConstValue::Int(value);
-        AilExpression::new(idx, 0, 32, tags, ExprInner::Const { value })
+        let inner = ExprInner::Const {
+            value: const_value::int_bv(value, 32),
+            is_float: false,
+        };
+        AilExpression::new(idx, 0, 32, tags, inner)
     }
 
     fn builtin(value: i128) -> Expression {

@@ -136,17 +136,18 @@ class TestHashEqContract(unittest.TestCase):
         _assert_contract("Assignment/nested", a, b)
 
     def test_const_nan(self):
-        """``likes`` calls any NaN equal to any NaN, so they must hash alike."""
+        """A NaN equals a NaN of the same bit pattern (fixed-point loops rely on it), and no other."""
         n1 = struct.unpack("<d", struct.pack("<Q", 0x7FF8000000000001))[0]
         n2 = struct.unpack("<d", struct.pack("<Q", 0x7FF8000000000002))[0]
-        a, b = eu.Const(ROOT, n1, 64), eu.Const(ROOT, n2, 64)
+        a, b = eu.Const(ROOT, n1, 64), eu.Const(ROOT, n1, 64)
         assert a == b, "NaN Consts must stay equal (fixed-point loops rely on it)"
         _assert_contract("Const/NaN", a, b)
+        assert a != eu.Const(ROOT, n2, 64), "the payload is part of the constant"
 
     def test_const_signed_zero(self):
-        """IEEE says ``-0.0 == +0.0`` while the bit patterns differ."""
+        """IEEE says ``-0.0 == +0.0``, but they are different constants: the bit patterns differ."""
         a, b = eu.Const(ROOT, 0.0, 64), eu.Const(ROOT, -0.0, 64)
-        assert a == b
+        assert a != b
         _assert_contract("Const/signed-zero", a, b)
 
     def test_convert_rounding_mode(self):

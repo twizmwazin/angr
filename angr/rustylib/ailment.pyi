@@ -780,7 +780,7 @@ class Op(Expression):
 class Const(Atom):
     @property
     def value(self) -> Any:
-        """Const.value (literal)"""
+        """Const.value (literal): the unsigned ``bits``-wide pattern of an int constant, or the float of a float one."""
     @property
     def value_int(self) -> int:
         """``Const.value_int`` -- the int value (errors on float constants)."""
@@ -792,7 +792,7 @@ class Const(Atom):
         """``Const.is_int`` (only int constants -- not floats)."""
     @property
     def sign_bit(self) -> int:
-        """``Const.sign_bit`` -- the top bit of the int value at the Const's declared width. Computed as a bit-extract (not an arithmetic shift) so values stored as their u64 two's-complement form -- e.g. ``-8`` carried as ``2^64 - 8`` from the lifter -- correctly report ``1``."""
+        """``Const.sign_bit`` -- the top bit of the int value at the Const's declared width."""
     def __init__(self, idx: int | None, value: float, bits: int, **tags: Any) -> None: ...
 
 class Tmp(Atom):

@@ -84,7 +84,8 @@ class TestSerialize(unittest.TestCase):
     def test_const_negative_int(self):
         neg = Const(14, -42, 32)
         neg2 = roundtrip(neg)
-        assert neg2.value == -42
+        # an int constant holds its two's-complement pattern
+        assert neg.value == neg2.value == 2**32 - 42
 
     def test_tmp(self):
         t = Tmp(2, 5, 64)

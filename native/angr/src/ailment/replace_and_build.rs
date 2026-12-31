@@ -15,7 +15,7 @@ use pyo3::types::{PyBool, PyDict, PyList, PyTuple};
 use crate::ailment::ail_expr::{AilExpression, ExprInner, Expression, PhiEntry};
 use crate::ailment::ail_stmt::{AilStatement, Statement, StmtInner};
 use crate::ailment::block::Block;
-use crate::ailment::const_value::ConstValue;
+use crate::ailment::const_value;
 use crate::ailment::ops::AilUnaryOp;
 use crate::ailment::spropagator::{ResultAndReason, Stop, Walk, walk_stmt};
 
@@ -75,7 +75,7 @@ fn phi_collapses_to_const(
     repls: &Bound<'_, PyDict>,
     constant: &AilExpression,
 ) -> ResultAndReason<bool> {
-    let ExprInner::Const { value } = &constant.inner else {
+    let ExprInner::Const { value, is_float } = &constant.inner else {
         return Ok(false);
     };
     let mut const_by_varid: HashMap<i64, Bound<'_, Expression>> = HashMap::new();
@@ -98,10 +98,14 @@ fn phi_collapses_to_const(
             return Ok(false);
         };
         let c = &c.get().expr;
-        let ExprInner::Const { value: c_value } = &c.inner else {
+        let ExprInner::Const {
+            value: c_value,
+            is_float: c_float,
+        } = &c.inner
+        else {
             return Ok(false);
         };
-        if !c.likes(constant) || c_value != value {
+        if !c.likes(constant) || c_value != value || c_float != is_float {
             return Ok(false);
         }
     }
@@ -288,7 +292,13 @@ fn run<'py>(
                 _ => None,
             };
             let new_is_gp = match (&new.inner, gp) {
-                (ExprInner::Const { value }, Some(gp)) => *value == ConstValue::Int(gp),
+                (
+                    ExprInner::Const {
+                        value,
+                        is_float: false,
+                    },
+                    Some(gp),
+                ) => const_value::to_i128(value) == Some(gp),
                 _ => false,
             };
             if !replace_loads
