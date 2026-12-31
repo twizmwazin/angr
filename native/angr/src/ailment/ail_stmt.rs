@@ -17,7 +17,7 @@ use std::sync::{Arc, OnceLock};
 
 use pyo3::exceptions::{PyAttributeError, PyTypeError};
 use pyo3::prelude::*;
-use pyo3::types::PyBytes;
+use pyo3::types::{PyBytes, PyTuple};
 
 use crate::ailment::ail_expr::{AilExpression, Expression};
 use crate::ailment::block::Block;
@@ -299,6 +299,152 @@ impl AilStatement {
         h
     }
 
+    /// The direct sub-expressions of this statement, in source order. Complete by construction: optional operands
+    /// (``Store.guard``, jump targets, the high halves of a ``CAS``, ...) are included when present.
+    pub fn children(&self) -> Vec<&Arc<AilExpression>> {
+        match &self.inner {
+            StmtInner::Assignment { dst, src } | StmtInner::WeakAssignment { dst, src } => {
+                vec![dst, src]
+            }
+            StmtInner::Store {
+                addr, data, guard, ..
+            } => [addr, data].into_iter().chain(guard).collect(),
+            StmtInner::Jump { target, .. } => vec![target],
+            StmtInner::ConditionalJump {
+                condition,
+                true_target,
+                false_target,
+                ..
+            } => [condition]
+                .into_iter()
+                .chain(true_target)
+                .chain(false_target)
+                .collect(),
+            StmtInner::SideEffectStatement {
+                expr,
+                ret_expr,
+                fp_ret_expr,
+            } => [expr]
+                .into_iter()
+                .chain(ret_expr)
+                .chain(fp_ret_expr)
+                .collect(),
+            StmtInner::Return { ret_exprs } => ret_exprs.iter().collect(),
+            StmtInner::CAS {
+                addr,
+                data_lo,
+                data_hi,
+                expd_lo,
+                expd_hi,
+                old_lo,
+                old_hi,
+                ..
+            } => [addr, data_lo]
+                .into_iter()
+                .chain(data_hi)
+                .chain([expd_lo])
+                .chain(expd_hi)
+                .chain([old_lo])
+                .chain(old_hi)
+                .collect(),
+            StmtInner::DirtyStatement { dirty } => vec![dirty],
+            StmtInner::IncompleteSwitchCaseHeadStatement {
+                switch_variable, ..
+            } => vec![switch_variable],
+            StmtInner::Label { .. } | StmtInner::NoOp => Vec::new(),
+        }
+    }
+
+    /// Rebuild this statement around new children, given in [`Self::children`] order and number (an optional
+    /// operand keeps its presence). ``idx`` and ``tags`` carry over; the cached hash starts empty.
+    pub fn with_children(
+        &self,
+        children: impl IntoIterator<Item = Arc<AilExpression>>,
+    ) -> AilStatement {
+        let mut children = children.into_iter();
+        let mut next = || children.next().expect("with_children: too few children");
+        let inner = match &self.inner {
+            StmtInner::Assignment { .. } => StmtInner::Assignment {
+                dst: next(),
+                src: next(),
+            },
+            StmtInner::WeakAssignment { .. } => StmtInner::WeakAssignment {
+                dst: next(),
+                src: next(),
+            },
+            StmtInner::Store {
+                size,
+                endness,
+                guard,
+                ..
+            } => StmtInner::Store {
+                addr: next(),
+                data: next(),
+                size: *size,
+                endness: endness.clone(),
+                guard: guard.as_ref().map(|_| next()),
+            },
+            StmtInner::Jump { target_idx, .. } => StmtInner::Jump {
+                target: next(),
+                target_idx: *target_idx,
+            },
+            StmtInner::ConditionalJump {
+                true_target,
+                false_target,
+                true_target_idx,
+                false_target_idx,
+                ..
+            } => StmtInner::ConditionalJump {
+                condition: next(),
+                true_target: true_target.as_ref().map(|_| next()),
+                false_target: false_target.as_ref().map(|_| next()),
+                true_target_idx: *true_target_idx,
+                false_target_idx: *false_target_idx,
+            },
+            StmtInner::SideEffectStatement {
+                ret_expr,
+                fp_ret_expr,
+                ..
+            } => StmtInner::SideEffectStatement {
+                expr: next(),
+                ret_expr: ret_expr.as_ref().map(|_| next()),
+                fp_ret_expr: fp_ret_expr.as_ref().map(|_| next()),
+            },
+            StmtInner::Return { ret_exprs } => StmtInner::Return {
+                ret_exprs: ret_exprs.iter().map(|_| next()).collect(),
+            },
+            StmtInner::CAS {
+                data_hi,
+                expd_hi,
+                old_hi,
+                endness,
+                ..
+            } => StmtInner::CAS {
+                addr: next(),
+                data_lo: next(),
+                data_hi: data_hi.as_ref().map(|_| next()),
+                expd_lo: next(),
+                expd_hi: expd_hi.as_ref().map(|_| next()),
+                old_lo: next(),
+                old_hi: old_hi.as_ref().map(|_| next()),
+                endness: endness.clone(),
+            },
+            StmtInner::DirtyStatement { .. } => StmtInner::DirtyStatement { dirty: next() },
+            StmtInner::IncompleteSwitchCaseHeadStatement { cases, .. } => {
+                StmtInner::IncompleteSwitchCaseHeadStatement {
+                    switch_variable: next(),
+                    cases: cases.clone(),
+                }
+            }
+            StmtInner::Label { .. } | StmtInner::NoOp => self.inner.clone(),
+        };
+        debug_assert!(
+            children.next().is_none(),
+            "with_children: too many children"
+        );
+        AilStatement::new(self.idx, self.tags.clone(), inner)
+    }
+
     /// Recursive deep-copy with fresh idx from
     /// ``manager.next_atom()``. Mirrors the expression-side helper;
     /// MultiStatementExpression's stmts are walked through this when
@@ -309,108 +455,14 @@ impl AilStatement {
         if !vmap.is_none() {
             vmap.call_method1("transfer", (self.idx, new_idx))?;
         }
-        let recurse = |child: &AilExpression| -> PyResult<Arc<AilExpression>> {
-            Ok(Arc::new(child.deep_copy_ail(manager)?))
-        };
-        let recurse_opt = |o: &Option<Arc<AilExpression>>| -> PyResult<Option<Arc<AilExpression>>> {
-            match o {
-                None => Ok(None),
-                Some(c) => Ok(Some(Arc::new(c.deep_copy_ail(manager)?))),
-            }
-        };
-        let recurse_vec = |v: &Vec<Arc<AilExpression>>| -> PyResult<Vec<Arc<AilExpression>>> {
-            v.iter().map(|x| recurse(x)).collect()
-        };
-        let inner = match &self.inner {
-            StmtInner::Assignment { dst, src } => StmtInner::Assignment {
-                dst: recurse(dst)?,
-                src: recurse(src)?,
-            },
-            StmtInner::WeakAssignment { dst, src } => StmtInner::WeakAssignment {
-                dst: recurse(dst)?,
-                src: recurse(src)?,
-            },
-            StmtInner::Label { name } => StmtInner::Label { name: name.clone() },
-            StmtInner::Store {
-                addr,
-                data,
-                size,
-                endness,
-                guard,
-            } => StmtInner::Store {
-                addr: recurse(addr)?,
-                data: recurse(data)?,
-                size: *size,
-                endness: endness.clone(),
-                guard: recurse_opt(guard)?,
-            },
-            StmtInner::Jump { target, target_idx } => StmtInner::Jump {
-                target: recurse(target)?,
-                target_idx: *target_idx,
-            },
-            StmtInner::ConditionalJump {
-                condition,
-                true_target,
-                false_target,
-                true_target_idx,
-                false_target_idx,
-            } => StmtInner::ConditionalJump {
-                condition: recurse(condition)?,
-                true_target: match true_target {
-                    Some(t) => Some(recurse(t)?),
-                    None => None,
-                },
-                false_target: match false_target {
-                    Some(t) => Some(recurse(t)?),
-                    None => None,
-                },
-                true_target_idx: *true_target_idx,
-                false_target_idx: *false_target_idx,
-            },
-            StmtInner::SideEffectStatement {
-                expr,
-                ret_expr,
-                fp_ret_expr,
-            } => StmtInner::SideEffectStatement {
-                expr: recurse(expr)?,
-                ret_expr: recurse_opt(ret_expr)?,
-                fp_ret_expr: recurse_opt(fp_ret_expr)?,
-            },
-            StmtInner::Return { ret_exprs } => StmtInner::Return {
-                ret_exprs: recurse_vec(ret_exprs)?,
-            },
-            StmtInner::CAS {
-                addr,
-                data_lo,
-                data_hi,
-                expd_lo,
-                expd_hi,
-                old_lo,
-                old_hi,
-                endness,
-            } => StmtInner::CAS {
-                addr: recurse(addr)?,
-                data_lo: recurse(data_lo)?,
-                data_hi: recurse_opt(data_hi)?,
-                expd_lo: recurse(expd_lo)?,
-                expd_hi: recurse_opt(expd_hi)?,
-                old_lo: recurse(old_lo)?,
-                old_hi: recurse_opt(old_hi)?,
-                endness: endness.clone(),
-            },
-            StmtInner::DirtyStatement { dirty } => StmtInner::DirtyStatement {
-                dirty: recurse(dirty)?,
-            },
-            StmtInner::NoOp => StmtInner::NoOp,
-            StmtInner::IncompleteSwitchCaseHeadStatement {
-                switch_variable,
-                cases,
-            } => StmtInner::IncompleteSwitchCaseHeadStatement {
-                switch_variable: recurse(switch_variable)?,
-                cases: cases.clone(),
-            },
-        };
-        Ok(AilStatement::new(new_idx, self.tags.clone(), inner))
+        let children = self
+            .children()
+            .into_iter()
+            .map(|child| child.deep_copy_ail(manager).map(Arc::new))
+            .collect::<PyResult<Vec<_>>>()?;
+        let mut copy = self.with_children(children);
+        copy.idx = new_idx;
+        Ok(copy)
     }
 
     /// Recursive ``replace`` -- mirrors expression-side semantics.
@@ -422,166 +474,31 @@ impl AilStatement {
         old_expr: &AilExpression,
         new_expr: &AilExpression,
     ) -> Option<AilStatement> {
-        // Each walker yields the rebuilt child, or ``None`` when the child
-        // is unchanged; an unchanged child is then shared with the original
-        // rather than copied.
-        let walk = |child: &Arc<AilExpression>| child.replace_ail(old_expr, new_expr).map(Arc::new);
-        let walk_opt = |o: &Option<Arc<AilExpression>>| o.as_ref().and_then(walk);
-        let inner = match &self.inner {
-            StmtInner::Assignment { dst, src } => {
-                let rd = walk(dst);
-                let rs = walk(src);
-                if rd.is_none() && rs.is_none() {
-                    return None;
-                }
-                StmtInner::Assignment {
-                    dst: rd.unwrap_or_else(|| dst.clone()),
-                    src: rs.unwrap_or_else(|| src.clone()),
-                }
-            }
-            StmtInner::WeakAssignment { dst, src } => {
-                let rd = walk(dst);
-                let rs = walk(src);
-                if rd.is_none() && rs.is_none() {
-                    return None;
-                }
-                StmtInner::WeakAssignment {
-                    dst: rd.unwrap_or_else(|| dst.clone()),
-                    src: rs.unwrap_or_else(|| src.clone()),
-                }
-            }
-            StmtInner::Store {
-                addr,
-                data,
-                size,
-                endness,
-                guard,
-            } => {
-                let ra = walk(addr);
-                let rd = walk(data);
-                let rg = walk_opt(guard);
-                if ra.is_none() && rd.is_none() && rg.is_none() {
-                    return None;
-                }
-                StmtInner::Store {
-                    addr: ra.unwrap_or_else(|| addr.clone()),
-                    data: rd.unwrap_or_else(|| data.clone()),
-                    size: *size,
-                    endness: endness.clone(),
-                    guard: rg.or_else(|| guard.clone()),
-                }
-            }
-            StmtInner::ConditionalJump {
-                condition,
-                true_target,
-                false_target,
-                true_target_idx,
-                false_target_idx,
-            } => {
-                let rc = walk(condition);
-                let rt = walk_opt(true_target);
-                let rf = walk_opt(false_target);
-                if rc.is_none() && rt.is_none() && rf.is_none() {
-                    return None;
-                }
-                StmtInner::ConditionalJump {
-                    condition: rc.unwrap_or_else(|| condition.clone()),
-                    true_target: rt.or_else(|| true_target.clone()),
-                    false_target: rf.or_else(|| false_target.clone()),
-                    true_target_idx: *true_target_idx,
-                    false_target_idx: *false_target_idx,
-                }
-            }
-            StmtInner::SideEffectStatement {
-                expr,
-                ret_expr,
-                fp_ret_expr,
-            } => {
-                let re = walk(expr);
-                let rr = walk_opt(ret_expr);
-                let rf = walk_opt(fp_ret_expr);
-                if re.is_none() && rr.is_none() && rf.is_none() {
-                    return None;
-                }
-                StmtInner::SideEffectStatement {
-                    expr: re.unwrap_or_else(|| expr.clone()),
-                    ret_expr: rr.or_else(|| ret_expr.clone()),
-                    fp_ret_expr: rf.or_else(|| fp_ret_expr.clone()),
-                }
-            }
-            StmtInner::Return { ret_exprs } => {
-                let replaced: Vec<_> = ret_exprs.iter().map(walk).collect();
-                if replaced.iter().all(Option::is_none) {
-                    return None;
-                }
-                StmtInner::Return {
-                    ret_exprs: replaced
-                        .into_iter()
-                        .zip(ret_exprs)
-                        .map(|(r, x)| r.unwrap_or_else(|| x.clone()))
-                        .collect(),
-                }
-            }
-            StmtInner::CAS {
-                addr,
-                data_lo,
-                data_hi,
-                expd_lo,
-                expd_hi,
-                old_lo,
-                old_hi,
-                endness,
-            } => {
-                let ra = walk(addr);
-                let rdl = walk(data_lo);
-                let rdh = walk_opt(data_hi);
-                let rel = walk(expd_lo);
-                let reh = walk_opt(expd_hi);
-                let rol = walk(old_lo);
-                let roh = walk_opt(old_hi);
-                if ra.is_none()
-                    && rdl.is_none()
-                    && rdh.is_none()
-                    && rel.is_none()
-                    && reh.is_none()
-                    && rol.is_none()
-                    && roh.is_none()
-                {
-                    return None;
-                }
-                StmtInner::CAS {
-                    addr: ra.unwrap_or_else(|| addr.clone()),
-                    data_lo: rdl.unwrap_or_else(|| data_lo.clone()),
-                    data_hi: rdh.or_else(|| data_hi.clone()),
-                    expd_lo: rel.unwrap_or_else(|| expd_lo.clone()),
-                    expd_hi: reh.or_else(|| expd_hi.clone()),
-                    old_lo: rol.unwrap_or_else(|| old_lo.clone()),
-                    old_hi: roh.or_else(|| old_hi.clone()),
-                    endness: endness.clone(),
-                }
-            }
-            StmtInner::DirtyStatement { dirty } => StmtInner::DirtyStatement {
-                dirty: walk(dirty)?,
-            },
-            // A propagator that folds a vvar into the target -- e.g.
-            // lowering ``Goto vvar_X`` into ``Goto(Conv(Load(...)))`` so
-            // the structurer can recognize a jumptable -- has to be able
-            // to walk into it.
-            StmtInner::Jump { target, target_idx } => StmtInner::Jump {
-                target: walk(target)?,
-                target_idx: *target_idx,
-            },
-            StmtInner::IncompleteSwitchCaseHeadStatement {
-                switch_variable,
-                cases,
-            } => StmtInner::IncompleteSwitchCaseHeadStatement {
-                switch_variable: walk(switch_variable)?,
-                cases: cases.clone(),
-            },
-            // Label and NoOp have no expression subtrees to walk.
-            _ => return None,
-        };
-        Some(AilStatement::new(self.idx, self.tags.clone(), inner))
+        // Each child maps to its rebuilt version, or ``None`` when it is unchanged; an unchanged child is then
+        // shared with the original rather than copied.
+        let children = self.children();
+        let replaced: Vec<_> = children
+            .iter()
+            .map(|child| child.replace_ail(old_expr, new_expr).map(Arc::new))
+            .collect();
+        if replaced.iter().all(Option::is_none) {
+            return None;
+        }
+        Some(
+            self.with_children(
+                replaced
+                    .into_iter()
+                    .zip(children)
+                    .map(|(new, old)| new.unwrap_or_else(|| old.clone())),
+            ),
+        )
+    }
+
+    /// Whether any expression under this statement matches ``atom`` -- see [`AilExpression::has_atom_ail`].
+    pub fn has_atom_ail(&self, atom: &AilExpression, identity: bool) -> bool {
+        self.children()
+            .into_iter()
+            .any(|child| child.has_atom_ail(atom, identity))
     }
 
     /// The single comparison walk backing ``__eq__`` / ``likes`` /
@@ -1486,6 +1403,19 @@ impl Statement {
             Some(rebuilt) => Ok((true, Py::new(py, Statement::wrap(rebuilt))?.into_any())),
             None => Ok((false, slf.clone().into_any().unbind())),
         }
+    }
+
+    /// ``has_atom(atom, identity=True)`` -- recursive subtree search.
+    #[pyo3(signature = (atom, identity=true))]
+    fn has_atom(&self, atom: &Bound<'_, Expression>, identity: bool) -> bool {
+        self.stmt.has_atom_ail(&atom.get().expr, identity)
+    }
+
+    /// The direct sub-expressions of this statement, in source order; optional operands are included when
+    /// present. Empty for ``Label`` and ``NoOp``.
+    #[getter]
+    fn children<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+        PyTuple::new(py, self.stmt.children().into_iter().map(|c| &**c))
     }
 
     /// ``with_tags(tags)`` -- a copy that carries ``tags`` in place of its own. Statements are immutable, tags

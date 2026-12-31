@@ -493,6 +493,31 @@ pub struct PhiEntry {
 }
 
 // ---------------------------------------------------------------------------
+// AilNode -- a borrowed child of an expression
+// ---------------------------------------------------------------------------
+
+/// One entry of [`AilExpression::children`]. Almost always an expression; only
+/// ``MultiStatementExpression`` and ``Let`` nest statements.
+#[derive(Clone, Copy, Debug)]
+pub enum AilNode<'a> {
+    Expr(&'a Arc<AilExpression>),
+    Stmt(&'a AilStatement),
+}
+
+impl<'py> IntoPyObject<'py> for AilNode<'_> {
+    type Target = PyAny;
+    type Output = Bound<'py, PyAny>;
+    type Error = PyErr;
+
+    fn into_pyobject(self, py: Python<'py>) -> Result<Self::Output, Self::Error> {
+        match self {
+            AilNode::Expr(e) => Ok((&**e).into_pyobject(py)?.into_any()),
+            AilNode::Stmt(s) => Ok(s.into_pyobject(py)?.into_any()),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // AilExpression -- pure Rust, not exposed
 // ---------------------------------------------------------------------------
 
@@ -870,6 +895,95 @@ impl AilExpression {
         }
     }
 
+    /// The direct children of this node, in source order: every sub-expression, and for
+    /// ``MultiStatementExpression`` / ``Let`` the nested statements as well. Complete by construction -- optional
+    /// operands (``Load.guard``, rounding modes, ...) and vvar side lists (``Call.arg_vvars``, ``Phi`` sources,
+    /// ``VirtualVariable.reg_vvars``) are included -- so a traversal built on it cannot forget a field.
+    pub fn children(&self) -> Vec<AilNode<'_>> {
+        let mut out = Vec::new();
+        fn exprs<'a>(
+            out: &mut Vec<AilNode<'a>>,
+            children: impl IntoIterator<Item = &'a Arc<AilExpression>>,
+        ) {
+            out.extend(children.into_iter().map(AilNode::Expr));
+        }
+        match &self.inner {
+            ExprInner::Const { .. }
+            | ExprInner::Tmp { .. }
+            | ExprInner::Register { .. }
+            | ExprInner::StringLiteral { .. }
+            | ExprInner::Symbol { .. }
+            | ExprInner::BasePointerOffset { .. }
+            | ExprInner::StackBaseOffset { .. }
+            | ExprInner::Macro { .. } => {}
+            ExprInner::ComboRegister { registers } => exprs(&mut out, registers.iter()),
+            ExprInner::Phi { src_and_vvars } => exprs(
+                &mut out,
+                src_and_vvars.iter().filter_map(|e| e.vvar.as_ref()),
+            ),
+            ExprInner::VirtualVariable { reg_vvars, .. } => {
+                exprs(&mut out, reg_vvars.iter().flatten())
+            }
+            ExprInner::UnaryOp { operand, .. } | ExprInner::Reinterpret { operand, .. } => {
+                exprs(&mut out, [operand])
+            }
+            ExprInner::Convert {
+                operand,
+                rounding_mode,
+                ..
+            } => exprs(&mut out, [operand].into_iter().chain(rounding_mode)),
+            ExprInner::BinaryOp {
+                operands,
+                rounding_mode,
+                ..
+            } => exprs(&mut out, operands.iter().chain(rounding_mode)),
+            ExprInner::Load {
+                addr, guard, alt, ..
+            } => exprs(&mut out, [addr].into_iter().chain(guard).chain(alt)),
+            ExprInner::Call {
+                target,
+                args,
+                arg_vvars,
+            } => exprs(
+                &mut out,
+                [target]
+                    .into_iter()
+                    .chain(args.iter().flatten())
+                    .chain(arg_vvars.iter().flatten()),
+            ),
+            ExprInner::DirtyExpression(d) => {
+                exprs(&mut out, d.operands.iter().chain(&d.guard).chain(&d.maddr))
+            }
+            ExprInner::VEXCCallExpression { operands, .. } => exprs(&mut out, operands.iter()),
+            ExprInner::MultiStatementExpression { stmts, expr } => {
+                out.extend(stmts.iter().map(AilNode::Stmt));
+                out.push(AilNode::Expr(expr));
+            }
+            ExprInner::Struct(s) => exprs(&mut out, s.fields.values()),
+            ExprInner::RustEnum { fields, .. } => exprs(&mut out, fields.iter()),
+            ExprInner::Array { elements } => exprs(&mut out, elements.iter()),
+            ExprInner::Let { defs, src } => {
+                out.extend(defs.iter().map(|s| AilNode::Stmt(s)));
+                out.push(AilNode::Expr(src));
+            }
+            ExprInner::FunctionLikeMacro { args, .. } => exprs(&mut out, args.iter().flatten()),
+            ExprInner::ITE {
+                cond,
+                iffalse,
+                iftrue,
+            } => exprs(&mut out, [cond, iftrue, iffalse]),
+            ExprInner::Extract { base, offset, .. } => exprs(&mut out, [base, offset]),
+            ExprInner::Insert {
+                base,
+                offset,
+                value,
+                ..
+            } => exprs(&mut out, [base, offset, value]),
+            ExprInner::IRegister { reg_offset, .. } => exprs(&mut out, [reg_offset]),
+        }
+        out
+    }
+
     /// Build the replacement for this node after some of its children
     /// changed: keep ``idx`` / ``bits`` / ``tags``, but recompute
     /// ``depth`` from the new children and reset the cached hash --
@@ -1206,110 +1320,19 @@ impl AilExpression {
         Some(self.rebuilt(inner))
     }
 
-    /// Recursive ``has_atom`` -- walk operand subtrees looking for a
-    /// node that ``__eq__``-matches ``atom`` (when ``identity`` is True)
-    /// or ``likes``-matches it (when False).
+    /// Recursive ``has_atom`` -- search this node and everything below it (see [`Self::children`]) for a node
+    /// that ``__eq__``-matches ``atom`` (when ``identity`` is True) or ``likes``-matches it (when False).
     pub fn has_atom_ail(&self, atom: &AilExpression, identity: bool) -> bool {
-        let matches_atom = |x: &AilExpression| -> bool {
-            if identity {
-                x.kind() == atom.kind() && x.idx == atom.idx && x.likes(atom)
-            } else {
-                x.likes(atom)
-            }
+        let matches_atom = if identity {
+            self.kind() == atom.kind() && self.idx == atom.idx && self.likes(atom)
+        } else {
+            self.likes(atom)
         };
-        if matches_atom(self) {
-            return true;
-        }
-        let any =
-            |children: &[&AilExpression]| children.iter().any(|c| c.has_atom_ail(atom, identity));
-        let any_vec = |v: &[Arc<AilExpression>]| v.iter().any(|c| c.has_atom_ail(atom, identity));
-        match &self.inner {
-            ExprInner::UnaryOp { operand, .. }
-            | ExprInner::Convert { operand, .. }
-            | ExprInner::Reinterpret { operand, .. } => any(&[operand]),
-            ExprInner::BinaryOp { operands, .. } => {
-                operands[0].has_atom_ail(atom, identity) || operands[1].has_atom_ail(atom, identity)
-            }
-            ExprInner::Load {
-                addr, guard, alt, ..
-            } => {
-                if addr.has_atom_ail(atom, identity) {
-                    return true;
-                }
-                if let Some(g) = guard
-                    && g.has_atom_ail(atom, identity)
-                {
-                    return true;
-                }
-                if let Some(a) = alt
-                    && a.has_atom_ail(atom, identity)
-                {
-                    return true;
-                }
-                false
-            }
-            ExprInner::ITE {
-                cond,
-                iffalse,
-                iftrue,
-                ..
-            } => any(&[cond, iffalse, iftrue]),
-            ExprInner::Extract { base, offset, .. } => any(&[base, offset]),
-            ExprInner::Insert {
-                base,
-                offset,
-                value,
-                ..
-            } => any(&[base, offset, value]),
-            ExprInner::Call {
-                args, arg_vvars, ..
-            } => {
-                if let Some(v) = args
-                    && any_vec(v)
-                {
-                    return true;
-                }
-                if let Some(v) = arg_vvars
-                    && any_vec(v)
-                {
-                    return true;
-                }
-                false
-            }
-            ExprInner::DirtyExpression(boxed_) => {
-                let DirtyExpr {
-                    operands,
-                    guard,
-                    maddr,
-                    ..
-                } = &**boxed_;
-                if any_vec(operands) {
-                    return true;
-                }
-                if let Some(g) = guard
-                    && g.has_atom_ail(atom, identity)
-                {
-                    return true;
-                }
-                if let Some(m) = maddr
-                    && m.has_atom_ail(atom, identity)
-                {
-                    return true;
-                }
-                false
-            }
-            ExprInner::VEXCCallExpression { operands, .. } => any_vec(operands),
-            ExprInner::ComboRegister { registers, .. } => any_vec(registers),
-            ExprInner::Array { elements, .. } => {
-                elements.iter().any(|e| e.has_atom_ail(atom, identity))
-            }
-            ExprInner::RustEnum { fields, .. } => {
-                fields.iter().any(|f| f.has_atom_ail(atom, identity))
-            }
-            ExprInner::IRegister { reg_offset, .. } => any(&[reg_offset]),
-            ExprInner::BasePointerOffset { .. } | ExprInner::StackBaseOffset { .. } => false,
-            _ => false,
-        }
+        matches_atom
+            || self.children().into_iter().any(|child| match child {
+                AilNode::Expr(e) => e.has_atom_ail(atom, identity),
+                AilNode::Stmt(s) => s.has_atom_ail(atom, identity),
+            })
     }
 
     /// Recursive ``deep_copy`` -- replace ``idx`` with
@@ -3942,6 +3965,13 @@ impl Expression {
             Some(rebuilt) => Ok((true, Py::new(py, Expression::wrap(rebuilt))?.into_any())),
             None => Ok((false, slf.clone().into_any().unbind())),
         }
+    }
+
+    /// The direct children of this node, in source order: every sub-expression (optional operands and vvar side
+    /// lists included), and for ``MultiStatementExpression`` / ``Let`` the nested statements too. Empty for leaves.
+    #[getter]
+    fn children<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+        PyTuple::new(py, self.expr.children())
     }
 
     /// ``has_atom(atom, identity=True)`` -- recursive subtree search.

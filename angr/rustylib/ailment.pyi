@@ -338,6 +338,9 @@ class Expression:
     @property
     def depth(self) -> int: ...
     @property
+    def children(self) -> tuple[Expression | Statement, ...]:
+        """The direct children of this node, in source order: every sub-expression (optional operands and vvar side lists included), and for ``MultiStatementExpression`` / ``Let`` the nested statements too. Empty for leaves."""
+    @property
     def variable_offset(self) -> int: ...
     @property
     def size(self) -> int: ...
@@ -561,6 +564,9 @@ class Statement:
     @property
     def depth(self) -> int:
         """Assignment/WeakAssignment/Store/CJump/SES/Return/CAS/Dirty depth"""
+    @property
+    def children(self) -> tuple[Expression, ...]:
+        """The direct sub-expressions of this statement, in source order; optional operands are included when present. Empty for ``Label`` and ``NoOp``."""
     peephole_optimized: bool
     """True once a peephole-optimization pass has run this statement to fixpoint, letting later passes skip it.
     Runtime-only: never serialized, ignored by ``__eq__``/``__hash__``/``likes()``, and reset on clone."""
