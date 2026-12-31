@@ -2,42 +2,53 @@
 //! clarirs' ``child_iter`` and ``algorithms::walk``.
 //!
 //! * ``children()`` lists the nodes directly below an expression or statement.
+//! * ``with_children()`` rebuilds one around replacement children.
 //! * [`walk`] is a depth-first pre/post-order traversal built on ``children()``.
 //!
-//! A child is an [`AilNode`]: an expression or a statement. Every
+//! A child is a node: an expression or a statement. Every
 //! sub-expression is a child, ``VirtualVariable.reg_vvars`` and rounding modes
 //! included, and so are the statements nested in a
 //! ``MultiStatementExpression`` or a ``Let``.
 
 use std::sync::Arc;
 
+use pyo3::prelude::*;
+
 use crate::ailment::ail_expr::{AilExpression, ExprInner, PhiEntry};
 use crate::ailment::ail_stmt::{AilStatement, StmtInner};
 
-/// A node of an AIL tree.
+/// A borrowed node of an AIL tree.
 #[derive(Clone, Copy)]
-pub enum AilNode<'a> {
+pub enum AilNodeRef<'a> {
     Expr(&'a AilExpression),
     Stmt(&'a AilStatement),
 }
 
-impl<'a> AilNode<'a> {
-    /// The nodes directly below this one, in a fixed order.
-    pub fn children(self) -> Vec<AilNode<'a>> {
-        match self {
-            AilNode::Expr(e) => e.children(),
-            AilNode::Stmt(s) => s.children(),
-        }
-    }
+/// An owned node of an AIL tree.
+pub enum AilNode {
+    Expr(AilExpression),
+    Stmt(AilStatement),
 }
 
-impl AilExpression {
-    /// The nodes directly below this expression, in a fixed order: nested
-    /// statements first, then the sub-expressions.
-    pub fn children(&self) -> Vec<AilNode<'_>> {
-        let mut nodes = Vec::new();
-        let mut v: Vec<&Arc<AilExpression>> = Vec::new();
-        match &self.inner {
+/// The place a child is stored in its parent.
+enum Slot<'a> {
+    Expr(&'a mut Arc<AilExpression>),
+    Stmt(&'a mut AilStatement),
+}
+
+fn expr_ref(e: &Arc<AilExpression>) -> AilNodeRef<'_> {
+    AilNodeRef::Expr(e)
+}
+
+/// Appends every child of an ``ExprInner`` to the ``Vec`` ``$v`` in a fixed
+/// order: nested statements first, then the sub-expressions. ``$inner`` is
+/// ``&ExprInner`` or, with a trailing ``mut``, ``&mut ExprInner``; ``$e`` and
+/// ``$s`` wrap an expression and a statement child. Sharing the match keeps
+/// ``children()`` and ``with_children()`` in agreement about which child is
+/// which.
+macro_rules! visit_expr_children {
+    ($inner:expr, $v:ident, $e:path, $s:path $(, $m:tt)?) => {
+        match $inner {
             ExprInner::Const { .. }
             | ExprInner::Tmp { .. }
             | ExprInner::Register { .. }
@@ -46,121 +57,107 @@ impl AilExpression {
             | ExprInner::StackBaseOffset { .. }
             | ExprInner::Macro { .. }
             | ExprInner::Symbol { .. } => {}
-            ExprInner::ComboRegister { registers } => v.extend(registers),
+            ExprInner::ComboRegister { registers } => $v.extend(registers.into_iter().map($e)),
             ExprInner::Phi { src_and_vvars } => {
                 for PhiEntry { vvar, .. } in src_and_vvars {
-                    v.extend(vvar);
+                    $v.extend(vvar.into_iter().map($e));
                 }
             }
-            ExprInner::VirtualVariable { reg_vvars, .. } => v.extend(reg_vvars.iter().flatten()),
+            ExprInner::VirtualVariable { reg_vvars, .. } => {
+                $v.extend(reg_vvars.into_iter().flatten().map($e))
+            }
             ExprInner::UnaryOp { operand, .. } | ExprInner::Reinterpret { operand, .. } => {
-                v.push(operand)
+                $v.push($e(operand))
             }
-            ExprInner::Convert {
-                operand,
-                rounding_mode,
-                ..
-            } => {
-                v.push(operand);
-                v.extend(rounding_mode);
+            ExprInner::Convert { operand, rounding_mode, .. } => {
+                $v.push($e(operand));
+                $v.extend(rounding_mode.into_iter().map($e));
             }
-            ExprInner::BinaryOp {
-                operands,
-                rounding_mode,
-                ..
-            } => {
-                v.extend(operands);
-                v.extend(rounding_mode);
+            ExprInner::BinaryOp { operands, rounding_mode, .. } => {
+                $v.extend(operands.into_iter().map($e));
+                $v.extend(rounding_mode.into_iter().map($e));
             }
-            ExprInner::Load {
-                addr, guard, alt, ..
-            } => {
-                v.push(addr);
-                v.extend(guard);
-                v.extend(alt);
+            ExprInner::Load { addr, guard, alt, .. } => {
+                $v.push($e(addr));
+                $v.extend(guard.into_iter().map($e));
+                $v.extend(alt.into_iter().map($e));
             }
-            ExprInner::Call {
-                target,
-                args,
-                arg_vvars,
-            } => {
-                v.push(target);
-                v.extend(args.iter().flatten());
-                v.extend(arg_vvars.iter().flatten());
+            ExprInner::Call { target, args, arg_vvars } => {
+                $v.push($e(target));
+                $v.extend(args.into_iter().flatten().map($e));
+                $v.extend(arg_vvars.into_iter().flatten().map($e));
             }
             ExprInner::DirtyExpression(d) => {
-                v.extend(&d.operands);
-                v.extend(&d.guard);
-                v.extend(&d.maddr);
+                $v.extend((&$($m)? d.operands).into_iter().map($e));
+                $v.extend((&$($m)? d.guard).into_iter().map($e));
+                $v.extend((&$($m)? d.maddr).into_iter().map($e));
             }
-            ExprInner::VEXCCallExpression { operands, .. } => v.extend(operands),
+            ExprInner::VEXCCallExpression { operands, .. } => {
+                $v.extend(operands.into_iter().map($e))
+            }
             ExprInner::MultiStatementExpression { stmts, expr } => {
-                nodes.extend(stmts.iter().map(AilNode::Stmt));
-                v.push(expr);
+                $v.extend(stmts.into_iter().map($s));
+                $v.push($e(expr));
             }
-            ExprInner::Struct(s) => v.extend(s.fields.values()),
-            ExprInner::RustEnum { fields, .. } => v.extend(fields),
-            ExprInner::Array { elements } => v.extend(elements),
+            ExprInner::Struct(s) => {
+                $v.extend((&$($m)? s.fields).into_iter().map(|(_, f)| $e(f)))
+            }
+            ExprInner::RustEnum { fields, .. } => $v.extend(fields.into_iter().map($e)),
+            ExprInner::Array { elements } => $v.extend(elements.into_iter().map($e)),
             ExprInner::Let { defs, src } => {
-                nodes.extend(defs.iter().map(|s| AilNode::Stmt(s)));
-                v.push(src);
+                $v.extend(defs.into_iter().map(|d| $s(&$($m)? **d)));
+                $v.push($e(src));
             }
-            ExprInner::FunctionLikeMacro { args, .. } => v.extend(args.iter().flatten()),
-            ExprInner::ITE {
-                cond,
-                iffalse,
-                iftrue,
-            } => v.extend([cond, iffalse, iftrue]),
-            ExprInner::Extract { base, offset, .. } => v.extend([base, offset]),
-            ExprInner::Insert {
-                base,
-                offset,
-                value,
-                ..
-            } => v.extend([base, offset, value]),
-            ExprInner::IRegister { reg_offset, .. } => v.push(reg_offset),
+            ExprInner::FunctionLikeMacro { args, .. } => {
+                $v.extend(args.into_iter().flatten().map($e))
+            }
+            ExprInner::ITE { cond, iffalse, iftrue } => {
+                $v.extend([cond, iffalse, iftrue].map($e))
+            }
+            ExprInner::Extract { base, offset, .. } => $v.extend([base, offset].map($e)),
+            ExprInner::Insert { base, offset, value, .. } => {
+                $v.extend([base, offset, value].map($e))
+            }
+            ExprInner::IRegister { reg_offset, .. } => $v.push($e(reg_offset)),
         }
-        nodes.extend(v.into_iter().map(|e| AilNode::Expr(e)));
-        nodes
-    }
+    };
 }
 
-impl AilStatement {
-    /// The expressions directly below this statement, in a fixed order.
-    pub fn children(&self) -> Vec<AilNode<'_>> {
-        let mut v: Vec<&Arc<AilExpression>> = Vec::new();
-        match &self.inner {
+/// The statement counterpart of ``visit_expr_children``.
+macro_rules! visit_stmt_children {
+    ($inner:expr, $v:ident, $e:path) => {
+        match $inner {
             StmtInner::Label { .. } | StmtInner::NoOp => {}
             StmtInner::Assignment { dst, src } | StmtInner::WeakAssignment { dst, src } => {
-                v.extend([dst, src])
+                $v.extend([dst, src].map($e))
             }
             StmtInner::Store {
                 addr, data, guard, ..
             } => {
-                v.extend([addr, data]);
-                v.extend(guard);
+                $v.extend([addr, data].map($e));
+                $v.extend(guard.into_iter().map($e));
             }
-            StmtInner::Jump { target, .. } => v.push(target),
+            StmtInner::Jump { target, .. } => $v.push($e(target)),
             StmtInner::ConditionalJump {
                 condition,
                 true_target,
                 false_target,
                 ..
             } => {
-                v.push(condition);
-                v.extend(true_target);
-                v.extend(false_target);
+                $v.push($e(condition));
+                $v.extend(true_target.into_iter().map($e));
+                $v.extend(false_target.into_iter().map($e));
             }
             StmtInner::SideEffectStatement {
                 expr,
                 ret_expr,
                 fp_ret_expr,
             } => {
-                v.push(expr);
-                v.extend(ret_expr);
-                v.extend(fp_ret_expr);
+                $v.push($e(expr));
+                $v.extend(ret_expr.into_iter().map($e));
+                $v.extend(fp_ret_expr.into_iter().map($e));
             }
-            StmtInner::Return { ret_exprs } => v.extend(ret_exprs),
+            StmtInner::Return { ret_exprs } => $v.extend(ret_exprs.into_iter().map($e)),
             StmtInner::CAS {
                 addr,
                 data_lo,
@@ -171,19 +168,95 @@ impl AilStatement {
                 old_hi,
                 ..
             } => {
-                v.extend([addr, data_lo]);
-                v.extend(data_hi);
-                v.push(expd_lo);
-                v.extend(expd_hi);
-                v.push(old_lo);
-                v.extend(old_hi);
+                $v.extend([addr, data_lo].map($e));
+                $v.extend(data_hi.into_iter().map($e));
+                $v.push($e(expd_lo));
+                $v.extend(expd_hi.into_iter().map($e));
+                $v.push($e(old_lo));
+                $v.extend(old_hi.into_iter().map($e));
             }
-            StmtInner::DirtyStatement { dirty } => v.push(dirty),
+            StmtInner::DirtyStatement { dirty } => $v.push($e(dirty)),
             StmtInner::IncompleteSwitchCaseHeadStatement {
                 switch_variable, ..
-            } => v.push(switch_variable),
+            } => $v.push($e(switch_variable)),
         }
-        v.into_iter().map(|e| AilNode::Expr(e)).collect()
+    };
+}
+
+/// Stores each ``Some`` child in the slot at its position.
+fn fill(slots: Vec<Slot>, children: Vec<Option<AilNode>>) {
+    for (slot, child) in slots.into_iter().zip(children) {
+        match (slot, child) {
+            (_, None) => {}
+            (Slot::Expr(slot), Some(AilNode::Expr(e))) => *slot = Arc::new(e),
+            (Slot::Stmt(slot), Some(AilNode::Stmt(s))) => *slot = s,
+            _ => panic!("an expression and a statement cannot replace each other"),
+        }
+    }
+}
+
+impl<'a> AilNodeRef<'a> {
+    /// The nodes directly below this one, in a fixed order.
+    pub fn children(self) -> Vec<AilNodeRef<'a>> {
+        match self {
+            AilNodeRef::Expr(e) => e.children(),
+            AilNodeRef::Stmt(s) => s.children(),
+        }
+    }
+
+    /// A copy of this node in which every node has a fresh ``idx``.
+    pub fn deep_copy(self, manager: &Bound<'_, PyAny>) -> PyResult<AilNode> {
+        Ok(match self {
+            AilNodeRef::Expr(e) => AilNode::Expr(e.deep_copy_ail(manager)?),
+            AilNodeRef::Stmt(s) => AilNode::Stmt(s.deep_copy_ail_stmt(manager)?),
+        })
+    }
+}
+
+impl AilExpression {
+    /// The nodes directly below this expression, in a fixed order: nested
+    /// statements first, then the sub-expressions.
+    pub fn children(&self) -> Vec<AilNodeRef<'_>> {
+        let mut children = Vec::new();
+        visit_expr_children!(&self.inner, children, expr_ref, AilNodeRef::Stmt);
+        children
+    }
+
+    /// This expression with each child replaced by the ``Some`` at its
+    /// position in ``children`` (in ``children()`` order); a ``None`` keeps
+    /// the child. Returns ``None`` when no child is replaced. The rebuilt
+    /// expression keeps ``idx`` / ``bits`` / ``tags`` and gets a fresh depth
+    /// and hash.
+    pub fn with_children(&self, children: Vec<Option<AilNode>>) -> Option<AilExpression> {
+        if children.iter().all(Option::is_none) {
+            return None;
+        }
+        let mut inner = self.inner.clone();
+        let mut slots = Vec::new();
+        visit_expr_children!(&mut inner, slots, Slot::Expr, Slot::Stmt, mut);
+        fill(slots, children);
+        Some(self.rebuilt(inner))
+    }
+}
+
+impl AilStatement {
+    /// The expressions directly below this statement, in a fixed order.
+    pub fn children(&self) -> Vec<AilNodeRef<'_>> {
+        let mut children = Vec::new();
+        visit_stmt_children!(&self.inner, children, expr_ref);
+        children
+    }
+
+    /// The statement counterpart of [`AilExpression::with_children`].
+    pub fn with_children(&self, children: Vec<Option<AilNode>>) -> Option<AilStatement> {
+        if children.iter().all(Option::is_none) {
+            return None;
+        }
+        let mut inner = self.inner.clone();
+        let mut slots = Vec::new();
+        visit_stmt_children!(&mut inner, slots, Slot::Expr);
+        fill(slots, children);
+        Some(AilStatement::new(self.idx, self.tags.clone(), inner))
     }
 }
 
@@ -198,13 +271,13 @@ impl AilStatement {
 ///
 /// An ``Err`` from either callback ends the walk at once.
 pub fn walk<'a, T, E>(
-    node: AilNode<'a>,
-    mut pre_visit: impl FnMut(AilNode<'a>) -> Result<Option<T>, E>,
-    mut post_visit: impl FnMut(AilNode<'a>, Vec<T>) -> Result<T, E>,
+    node: AilNodeRef<'a>,
+    mut pre_visit: impl FnMut(AilNodeRef<'a>) -> Result<Option<T>, E>,
+    mut post_visit: impl FnMut(AilNodeRef<'a>, Vec<T>) -> Result<T, E>,
 ) -> Result<T, E> {
     struct Frame<'a, T> {
-        node: AilNode<'a>,
-        pending: std::vec::IntoIter<AilNode<'a>>,
+        node: AilNodeRef<'a>,
+        pending: std::vec::IntoIter<AilNodeRef<'a>>,
         results: Vec<T>,
     }
 
@@ -281,10 +354,10 @@ mod tests {
         expr(12, inner)
     }
 
-    fn idx(node: AilNode) -> i64 {
+    fn idx(node: AilNodeRef) -> i64 {
         match node {
-            AilNode::Expr(e) => e.idx,
-            AilNode::Stmt(s) => s.idx,
+            AilNodeRef::Expr(e) => e.idx,
+            AilNodeRef::Stmt(s) => s.idx,
         }
     }
 
@@ -293,7 +366,7 @@ mod tests {
         let e = sample();
         let (mut pre, mut post) = (Vec::new(), Vec::new());
         let size = walk::<usize, Infallible>(
-            AilNode::Expr(&e),
+            AilNodeRef::Expr(&e),
             |n| {
                 pre.push(idx(n));
                 Ok(None)
@@ -315,8 +388,8 @@ mod tests {
     fn walk_short_circuits_and_stops_on_error() {
         let e = sample();
         let mut post = Vec::new();
-        let skip_inner_add = |n: AilNode| Ok::<_, Infallible>((idx(n) == 11).then_some(()));
-        walk(AilNode::Expr(&e), skip_inner_add, |n, _| {
+        let skip_inner_add = |n: AilNodeRef| Ok::<_, Infallible>((idx(n) == 11).then_some(()));
+        walk(AilNodeRef::Expr(&e), skip_inner_add, |n, _| {
             post.push(idx(n));
             Ok(())
         })
@@ -324,12 +397,12 @@ mod tests {
         assert_eq!(post, [1, 10, 4, 12]);
 
         let mut seen = 0;
-        let stop_at_t2 = |n: AilNode| {
+        let stop_at_t2 = |n: AilNodeRef| {
             seen += 1;
             if idx(n) == 2 { Err("t2") } else { Ok(None) }
         };
         assert_eq!(
-            walk(AilNode::Expr(&e), stop_at_t2, |_, _| Ok(())),
+            walk(AilNodeRef::Expr(&e), stop_at_t2, |_, _| Ok(())),
             Err("t2")
         );
         assert_eq!(seen, 5);
@@ -360,5 +433,25 @@ mod tests {
             assert!(e.has_atom_ail(&tmp(i), true));
         }
         assert!(!e.has_atom_ail(&tmp(8), true));
+    }
+
+    #[test]
+    fn with_children_replaces_by_position() {
+        let e = sample();
+        assert!(e.with_children(vec![None, None]).is_none());
+
+        let idxs = |e: &AilExpression| e.children().into_iter().map(idx).collect::<Vec<_>>();
+        let rebuilt = e
+            .with_children(vec![None, Some(AilNode::Expr(tmp(9)))])
+            .unwrap();
+        assert_eq!(idxs(&rebuilt), [10, 9]);
+        assert_eq!(rebuilt.idx, e.idx);
+
+        // Replacing the deep operand makes the node shallower.
+        let rebuilt = e
+            .with_children(vec![Some(AilNode::Expr(tmp(9))), None])
+            .unwrap();
+        assert_eq!(idxs(&rebuilt), [9, 4]);
+        assert_eq!(rebuilt.depth, 1);
     }
 }

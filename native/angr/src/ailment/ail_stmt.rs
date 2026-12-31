@@ -309,106 +309,14 @@ impl AilStatement {
         if !vmap.is_none() {
             vmap.call_method1("transfer", (self.idx, new_idx))?;
         }
-        let recurse = |child: &AilExpression| -> PyResult<Arc<AilExpression>> {
-            Ok(Arc::new(child.deep_copy_ail(manager)?))
-        };
-        let recurse_opt = |o: &Option<Arc<AilExpression>>| -> PyResult<Option<Arc<AilExpression>>> {
-            match o {
-                None => Ok(None),
-                Some(c) => Ok(Some(Arc::new(c.deep_copy_ail(manager)?))),
-            }
-        };
-        let recurse_vec = |v: &Vec<Arc<AilExpression>>| -> PyResult<Vec<Arc<AilExpression>>> {
-            v.iter().map(|x| recurse(x)).collect()
-        };
-        let inner = match &self.inner {
-            StmtInner::Assignment { dst, src } => StmtInner::Assignment {
-                dst: recurse(dst)?,
-                src: recurse(src)?,
-            },
-            StmtInner::WeakAssignment { dst, src } => StmtInner::WeakAssignment {
-                dst: recurse(dst)?,
-                src: recurse(src)?,
-            },
-            StmtInner::Label { name } => StmtInner::Label { name: name.clone() },
-            StmtInner::Store {
-                addr,
-                data,
-                size,
-                endness,
-                guard,
-            } => StmtInner::Store {
-                addr: recurse(addr)?,
-                data: recurse(data)?,
-                size: *size,
-                endness: endness.clone(),
-                guard: recurse_opt(guard)?,
-            },
-            StmtInner::Jump { target, target_idx } => StmtInner::Jump {
-                target: recurse(target)?,
-                target_idx: *target_idx,
-            },
-            StmtInner::ConditionalJump {
-                condition,
-                true_target,
-                false_target,
-                true_target_idx,
-                false_target_idx,
-            } => StmtInner::ConditionalJump {
-                condition: recurse(condition)?,
-                true_target: match true_target {
-                    Some(t) => Some(recurse(t)?),
-                    None => None,
-                },
-                false_target: match false_target {
-                    Some(t) => Some(recurse(t)?),
-                    None => None,
-                },
-                true_target_idx: *true_target_idx,
-                false_target_idx: *false_target_idx,
-            },
-            StmtInner::SideEffectStatement {
-                expr,
-                ret_expr,
-                fp_ret_expr,
-            } => StmtInner::SideEffectStatement {
-                expr: recurse(expr)?,
-                ret_expr: recurse_opt(ret_expr)?,
-                fp_ret_expr: recurse_opt(fp_ret_expr)?,
-            },
-            StmtInner::Return { ret_exprs } => StmtInner::Return {
-                ret_exprs: recurse_vec(ret_exprs)?,
-            },
-            StmtInner::CAS {
-                addr,
-                data_lo,
-                data_hi,
-                expd_lo,
-                expd_hi,
-                old_lo,
-                old_hi,
-                endness,
-            } => StmtInner::CAS {
-                addr: recurse(addr)?,
-                data_lo: recurse(data_lo)?,
-                data_hi: recurse_opt(data_hi)?,
-                expd_lo: recurse(expd_lo)?,
-                expd_hi: recurse_opt(expd_hi)?,
-                old_lo: recurse(old_lo)?,
-                old_hi: recurse_opt(old_hi)?,
-                endness: endness.clone(),
-            },
-            StmtInner::DirtyStatement { dirty } => StmtInner::DirtyStatement {
-                dirty: recurse(dirty)?,
-            },
-            StmtInner::NoOp => StmtInner::NoOp,
-            StmtInner::IncompleteSwitchCaseHeadStatement {
-                switch_variable,
-                cases,
-            } => StmtInner::IncompleteSwitchCaseHeadStatement {
-                switch_variable: recurse(switch_variable)?,
-                cases: cases.clone(),
-            },
+        let children = self
+            .children()
+            .into_iter()
+            .map(|c| c.deep_copy(manager).map(Some))
+            .collect::<PyResult<_>>()?;
+        let inner = match self.with_children(children) {
+            Some(copy) => copy.inner,
+            None => self.inner.clone(),
         };
         Ok(AilStatement::new(new_idx, self.tags.clone(), inner))
     }

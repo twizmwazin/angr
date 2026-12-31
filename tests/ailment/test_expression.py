@@ -535,5 +535,46 @@ class TestHasAtom(unittest.TestCase):
         assert not phi.has_atom(VirtualVariable(3, 1, 32, VirtualVariableCategory.REGISTER, oident=16))
 
 
+class TestDeepCopy(unittest.TestCase):
+    def test_deep_copy_renumbers_every_node(self):
+        E = ailment.expression
+        mgr = ailment.Manager()
+        for _ in range(100):
+            mgr.next_atom()
+
+        vvar = VirtualVariable(1, 0, 32, VirtualVariableCategory.REGISTER, oident=16)
+        rm = Const(2, 0, 32)
+        add = E.BinaryOp(3, BinaryOpKind.AddF, [Register(4, 0, 64), Register(5, 8, 64)], False, bits=64, rounding_mode=rm)
+        conv = E.Convert(6, 64, 32, False, add, rounding_mode=rm)
+        phi = E.Phi(7, 32, [((0, 0), vvar), ((1, 0), None)])
+        mse = E.MultiStatementExpression(8, [Assignment(9, vvar, Const(10, 1, 32))], conv)
+        let = Let(11, [Assignment(12, vvar, phi)], mse)
+
+        copy = let.deep_copy(mgr)
+        assert copy.likes(let)
+        mse_copy = copy.src
+        conv_copy = mse_copy.expr
+        phi_copy = copy.defs[0].src
+        copied = [
+            copy,
+            copy.defs[0],
+            copy.defs[0].dst,
+            phi_copy,
+            phi_copy.src_and_vvars[0][1],
+            mse_copy,
+            mse_copy.stmts[0],
+            mse_copy.stmts[0].dst,
+            mse_copy.stmts[0].src,
+            conv_copy,
+            conv_copy.rounding_mode,
+            conv_copy.operand,
+            conv_copy.operand.rounding_mode,
+            *conv_copy.operand.operands,
+        ]
+        idxs = [node.idx for node in copied]
+        assert min(idxs) >= 100, idxs
+        assert len(set(idxs)) == len(idxs), idxs
+
+
 if __name__ == "__main__":
     unittest.main()

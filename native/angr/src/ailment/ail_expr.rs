@@ -30,7 +30,7 @@ use crate::ailment::const_value::ConstValue;
 use crate::ailment::enums::{ConvertType, ExpressionKind, VirtualVariableCategory};
 use crate::ailment::ops::{AilBinaryOp, AilUnaryOp};
 use crate::ailment::tags::{Tags, TagsView};
-use crate::ailment::walk::{AilNode, walk};
+use crate::ailment::walk::{AilNodeRef, walk};
 use crate::ailment::{CmpMode, hash_of};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -876,7 +876,7 @@ impl AilExpression {
     /// ``depth`` from the new children and reset the cached hash --
     /// reusing the old ones would carry a depth and hash describing
     /// the *pre-substitution* subtree.
-    fn rebuilt(&self, inner: ExprInner) -> AilExpression {
+    pub(crate) fn rebuilt(&self, inner: ExprInner) -> AilExpression {
         let mut e = AilExpression::new(self.idx, 0, self.bits, self.tags.clone(), inner);
         e.depth = e.compute_depth();
         e
@@ -1219,9 +1219,9 @@ impl AilExpression {
         };
         // The first match ends the walk through its error channel.
         walk(
-            AilNode::Expr(self),
+            AilNodeRef::Expr(self),
             |node| {
-                if let AilNode::Expr(x) = node
+                if let AilNodeRef::Expr(x) = node
                     && matches(x, atom)
                 {
                     return Err(());
@@ -1247,239 +1247,14 @@ impl AilExpression {
         if !vmap.is_none() {
             vmap.call_method1("transfer", (self.idx, new_idx))?;
         }
-        let recurse = |child: &AilExpression| -> PyResult<Arc<AilExpression>> {
-            Ok(Arc::new(child.deep_copy_ail(manager)?))
-        };
-        let recurse_vec = |v: &Vec<Arc<AilExpression>>| -> PyResult<Vec<Arc<AilExpression>>> {
-            v.iter().map(|x| recurse(x)).collect()
-        };
-        let recurse_opt = |o: &Option<Arc<AilExpression>>| -> PyResult<Option<Arc<AilExpression>>> {
-            match o {
-                None => Ok(None),
-                Some(c) => Ok(Some(Arc::new(c.deep_copy_ail(manager)?))),
-            }
-        };
-        let inner = match &self.inner {
-            ExprInner::Const { value } => ExprInner::Const {
-                value: value.clone(),
-            },
-            ExprInner::Tmp { tmp_idx } => ExprInner::Tmp { tmp_idx: *tmp_idx },
-            ExprInner::Register { reg_offset } => ExprInner::Register {
-                reg_offset: *reg_offset,
-            },
-            ExprInner::ComboRegister { registers } => ExprInner::ComboRegister {
-                registers: recurse_vec(registers)?,
-            },
-            ExprInner::Phi { src_and_vvars } => ExprInner::Phi {
-                src_and_vvars: src_and_vvars.clone(),
-            },
-            ExprInner::VirtualVariable {
-                varid,
-                category,
-                oident,
-                reg_vvars,
-            } => ExprInner::VirtualVariable {
-                varid: *varid,
-                category: *category,
-                oident: oident.clone(),
-                reg_vvars: reg_vvars
-                    .as_ref()
-                    .map(|vec| vec.iter().map(|b| recurse(b)).collect::<PyResult<Vec<_>>>())
-                    .transpose()?,
-            },
-            ExprInner::UnaryOp { op, operand } => ExprInner::UnaryOp {
-                op: *op,
-                operand: recurse(operand)?,
-            },
-            ExprInner::Convert {
-                operand,
-                from_bits,
-                to_bits,
-                is_signed,
-                from_type,
-                to_type,
-                rounding_mode,
-                vector_count,
-            } => ExprInner::Convert {
-                operand: recurse(operand)?,
-                from_bits: *from_bits,
-                to_bits: *to_bits,
-                is_signed: *is_signed,
-                from_type: *from_type,
-                to_type: *to_type,
-                rounding_mode: rounding_mode.clone(),
-                vector_count: *vector_count,
-            },
-            ExprInner::Reinterpret {
-                operand,
-                from_bits,
-                from_type,
-                to_bits,
-                to_type,
-            } => ExprInner::Reinterpret {
-                operand: recurse(operand)?,
-                from_bits: *from_bits,
-                from_type: from_type.clone(),
-                to_bits: *to_bits,
-                to_type: to_type.clone(),
-            },
-            ExprInner::BinaryOp {
-                op,
-                operands,
-                signed,
-                rounding_mode,
-                vector_count,
-                vector_size,
-            } => ExprInner::BinaryOp {
-                op: *op,
-                operands: [recurse(&operands[0])?, recurse(&operands[1])?],
-                signed: *signed,
-                rounding_mode: rounding_mode.clone(),
-                vector_count: *vector_count,
-                vector_size: *vector_size,
-            },
-            ExprInner::Load {
-                addr,
-                endness,
-                guard,
-                alt,
-            } => ExprInner::Load {
-                addr: recurse(addr)?,
-                endness: endness.clone(),
-                guard: recurse_opt(guard)?,
-                alt: recurse_opt(alt)?,
-            },
-            ExprInner::Call {
-                target,
-                args,
-                arg_vvars,
-            } => ExprInner::Call {
-                target: recurse(target)?,
-                args: match args {
-                    Some(v) => Some(recurse_vec(v)?),
-                    None => None,
-                },
-                arg_vvars: match arg_vvars {
-                    Some(v) => Some(recurse_vec(v)?),
-                    None => None,
-                },
-            },
-            ExprInner::ITE {
-                cond,
-                iffalse,
-                iftrue,
-            } => ExprInner::ITE {
-                cond: recurse(cond)?,
-                iffalse: recurse(iffalse)?,
-                iftrue: recurse(iftrue)?,
-            },
-            ExprInner::Extract {
-                base,
-                offset,
-                endness,
-            } => ExprInner::Extract {
-                base: recurse(base)?,
-                offset: recurse(offset)?,
-                endness: endness.clone(),
-            },
-            ExprInner::Insert {
-                base,
-                offset,
-                value,
-                endness,
-            } => ExprInner::Insert {
-                base: recurse(base)?,
-                offset: recurse(offset)?,
-                value: recurse(value)?,
-                endness: endness.clone(),
-            },
-            ExprInner::StringLiteral { data } => ExprInner::StringLiteral { data: data.clone() },
-            ExprInner::Symbol { name } => ExprInner::Symbol { name: name.clone() },
-            ExprInner::BasePointerOffset { base, offset } => ExprInner::BasePointerOffset {
-                base: base.clone(),
-                offset: *offset,
-            },
-            ExprInner::StackBaseOffset { offset } => ExprInner::StackBaseOffset { offset: *offset },
-            ExprInner::IRegister {
-                reg_offset,
-                array_base,
-                array_bias,
-                array_n_elems,
-                array_shift,
-            } => ExprInner::IRegister {
-                reg_offset: recurse(reg_offset)?,
-                array_base: *array_base,
-                array_bias: *array_bias,
-                array_n_elems: *array_n_elems,
-                array_shift: *array_shift,
-            },
-            ExprInner::DirtyExpression(d) => ExprInner::DirtyExpression(Box::new(DirtyExpr {
-                callee: d.callee.clone(),
-                operands: recurse_vec(&d.operands)?,
-                guard: recurse_opt(&d.guard)?,
-                mfx: d.mfx.clone(),
-                maddr: recurse_opt(&d.maddr)?,
-                msize: d.msize,
-            })),
-            ExprInner::VEXCCallExpression { callee, operands } => ExprInner::VEXCCallExpression {
-                callee: callee.clone(),
-                operands: recurse_vec(operands)?,
-            },
-            ExprInner::MultiStatementExpression { stmts, expr } => {
-                ExprInner::MultiStatementExpression {
-                    stmts: stmts
-                        .iter()
-                        .map(|s| s.deep_copy_ail_stmt(manager))
-                        .collect::<PyResult<Vec<_>>>()?,
-                    expr: recurse(expr)?,
-                }
-            }
-            ExprInner::Struct(st) => ExprInner::Struct(Box::new(StructExpr {
-                name: st.name.clone(),
-                fields: st
-                    .fields
-                    .iter()
-                    .map(|(off, e)| Ok::<_, PyErr>((*off, recurse(e)?)))
-                    .collect::<PyResult<IndexMap<_, _>>>()?,
-                field_offsets: st.field_offsets.clone(),
-                field_names: st.field_names.clone(),
-            })),
-            ExprInner::RustEnum { name, fields } => ExprInner::RustEnum {
-                name: name.clone(),
-                fields: fields
-                    .iter()
-                    .map(|f| recurse(f))
-                    .collect::<PyResult<Vec<_>>>()?,
-            },
-            ExprInner::Array { elements } => ExprInner::Array {
-                elements: elements
-                    .iter()
-                    .map(|e| recurse(e))
-                    .collect::<PyResult<Vec<_>>>()?,
-            },
-            ExprInner::Let { defs, src } => ExprInner::Let {
-                defs: defs
-                    .iter()
-                    .map(|s| Ok::<_, PyErr>(Box::new(s.deep_copy_ail_stmt(manager)?)))
-                    .collect::<PyResult<Vec<_>>>()?,
-                src: recurse(src)?,
-            },
-            ExprInner::Macro { name, delimiter } => ExprInner::Macro {
-                name: name.clone(),
-                delimiter: delimiter.clone(),
-            },
-            ExprInner::FunctionLikeMacro {
-                name,
-                delimiter,
-                args,
-            } => ExprInner::FunctionLikeMacro {
-                name: name.clone(),
-                delimiter: delimiter.clone(),
-                args: args
-                    .as_ref()
-                    .map(|vec| vec.iter().map(|a| recurse(a)).collect::<PyResult<Vec<_>>>())
-                    .transpose()?,
-            },
+        let children = self
+            .children()
+            .into_iter()
+            .map(|c| c.deep_copy(manager).map(Some))
+            .collect::<PyResult<_>>()?;
+        let inner = match self.with_children(children) {
+            Some(copy) => copy.inner,
+            None => self.inner.clone(),
         };
         Ok(AilExpression::new(
             new_idx,
