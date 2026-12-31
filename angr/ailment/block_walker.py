@@ -91,12 +91,6 @@ _DEFAULT_EXPR_HANDLER_TYPES = {
 }
 
 
-def _dispatch_key(obj):
-    """Resolve a handler-dict key for ``obj``: its class. Every AIL expression and statement is an instance of the
-    class for its variant, so handler tables are keyed by those classes directly."""
-    return type(obj)
-
-
 class AILBlockWalker[ExprType, StmtType, BlockType]:
     """
     Walks all statements and expressions of an AIL node and construct arbitrary values based on them.

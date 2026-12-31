@@ -8,17 +8,19 @@
 //! Rust under the surface.
 //!
 //! The per-variant classes (``Assignment``, ``Store``, ...) are data-less
-//! subclasses of [`Statement`], declared in [`classes`].
+//! subclasses of [`Statement`].
 
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, OnceLock};
 
+use pyo3::PyClassInitializer;
 use pyo3::exceptions::{PyAttributeError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
 use crate::ailment::ail_expr::{AilExpression, Expression};
 use crate::ailment::block::Block;
+use crate::ailment::classes::{AilClass, ail_class, ail_variants};
 use crate::ailment::enums::StatementKind;
 use crate::ailment::tags::{Tags, TagsView};
 use crate::ailment::{CmpMode, hash_of};
@@ -822,15 +824,21 @@ impl Statement {
     }
 }
 
-impl Statement {
-    // --- Per-variant constructor factories ----------------------------
+// --- Per-variant constructor factories ----------------------------
 
-    fn _new_assignment(
-        idx: i64,
+ail_class!(Assignment: Statement);
+
+#[pymethods]
+impl Assignment {
+    #[new]
+    #[pyo3(signature = (idx, dst, src, **kwargs))]
+    fn new(
+        idx: Option<i64>,
         dst: AilExpression,
         src: AilExpression,
         kwargs: Option<Tags>,
-    ) -> PyResult<Self> {
+    ) -> PyResult<PyClassInitializer<Self>> {
+        let idx = idx.unwrap_or(0);
         let tags = kwargs.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(
             idx,
@@ -841,13 +849,21 @@ impl Statement {
             },
         )))
     }
+}
 
-    fn _new_weak_assignment(
-        idx: i64,
+ail_class!(WeakAssignment: Statement);
+
+#[pymethods]
+impl WeakAssignment {
+    #[new]
+    #[pyo3(signature = (idx, dst, src, **kwargs))]
+    fn new(
+        idx: Option<i64>,
         dst: AilExpression,
         src: AilExpression,
         kwargs: Option<Tags>,
-    ) -> PyResult<Self> {
+    ) -> PyResult<PyClassInitializer<Self>> {
+        let idx = idx.unwrap_or(0);
         let tags = kwargs.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(
             idx,
@@ -858,8 +874,20 @@ impl Statement {
             },
         )))
     }
+}
 
-    fn _new_label(idx: i64, name: String, kwargs: Option<Tags>) -> PyResult<Self> {
+ail_class!(Label: Statement);
+
+#[pymethods]
+impl Label {
+    #[new]
+    #[pyo3(signature = (idx, name, **kwargs))]
+    fn new(
+        idx: Option<i64>,
+        name: String,
+        kwargs: Option<Tags>,
+    ) -> PyResult<PyClassInitializer<Self>> {
+        let idx = idx.unwrap_or(0);
         let tags = kwargs.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(
             idx,
@@ -867,16 +895,24 @@ impl Statement {
             StmtInner::Label { name },
         )))
     }
+}
 
-    fn _new_store(
-        idx: i64,
+ail_class!(Store: Statement);
+
+#[pymethods]
+impl Store {
+    #[new]
+    #[pyo3(signature = (idx, addr, data, size, endness, guard=None, **kwargs))]
+    fn new(
+        idx: Option<i64>,
         addr: AilExpression,
         data: AilExpression,
         size: i32,
         endness: String,
         guard: Option<AilExpression>,
         kwargs: Option<Tags>,
-    ) -> PyResult<Self> {
+    ) -> PyResult<PyClassInitializer<Self>> {
+        let idx = idx.unwrap_or(0);
         let tags = kwargs.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(
             idx,
@@ -890,13 +926,21 @@ impl Statement {
             },
         )))
     }
+}
 
-    fn _new_jump(
-        idx: i64,
+ail_class!(Jump: Statement);
+
+#[pymethods]
+impl Jump {
+    #[new]
+    #[pyo3(signature = (idx, target, target_idx=0, **kwargs))]
+    fn new(
+        idx: Option<i64>,
         target: AilExpression,
         target_idx: i64,
         kwargs: Option<Tags>,
-    ) -> PyResult<Self> {
+    ) -> PyResult<PyClassInitializer<Self>> {
+        let idx = idx.unwrap_or(0);
         let tags = kwargs.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(
             idx,
@@ -907,16 +951,27 @@ impl Statement {
             },
         )))
     }
+}
 
-    fn _new_conditional_jump(
-        idx: i64,
+ail_class!(ConditionalJump: Statement);
+
+#[pymethods]
+impl ConditionalJump {
+    #[new]
+    #[pyo3(signature = (
+        idx, condition, true_target, false_target, *,
+        true_target_idx=0, false_target_idx=0, **kwargs
+    ))]
+    fn new(
+        idx: Option<i64>,
         condition: AilExpression,
         true_target: Option<AilExpression>,
         false_target: Option<AilExpression>,
         true_target_idx: i64,
         false_target_idx: i64,
         kwargs: Option<Tags>,
-    ) -> PyResult<Self> {
+    ) -> PyResult<PyClassInitializer<Self>> {
+        let idx = idx.unwrap_or(0);
         let tags = kwargs.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(
             idx,
@@ -930,14 +985,22 @@ impl Statement {
             },
         )))
     }
+}
 
-    fn _new_side_effect_statement(
-        idx: i64,
+ail_class!(SideEffectStatement: Statement);
+
+#[pymethods]
+impl SideEffectStatement {
+    #[new]
+    #[pyo3(signature = (idx, expr, ret_expr=None, fp_ret_expr=None, **kwargs))]
+    fn new(
+        idx: Option<i64>,
         expr: AilExpression,
         ret_expr: Option<AilExpression>,
         fp_ret_expr: Option<AilExpression>,
         kwargs: Option<Tags>,
-    ) -> PyResult<Self> {
+    ) -> PyResult<PyClassInitializer<Self>> {
+        let idx = idx.unwrap_or(0);
         let tags = kwargs.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(
             idx,
@@ -949,12 +1012,20 @@ impl Statement {
             },
         )))
     }
+}
 
-    fn _new_return(
-        idx: i64,
+ail_class!(Return: Statement);
+
+#[pymethods]
+impl Return {
+    #[new]
+    #[pyo3(signature = (idx, ret_exprs, **kwargs))]
+    fn new(
+        idx: Option<i64>,
         ret_exprs: Option<Vec<AilExpression>>,
         kwargs: Option<Tags>,
-    ) -> PyResult<Self> {
+    ) -> PyResult<PyClassInitializer<Self>> {
+        let idx = idx.unwrap_or(0);
         let tags = kwargs.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(
             idx,
@@ -968,10 +1039,19 @@ impl Statement {
             },
         )))
     }
+}
 
+ail_class!(CAS: Statement);
+
+#[pymethods]
+impl CAS {
+    #[new]
+    #[pyo3(signature = (
+        idx, addr, data_lo, data_hi, expd_lo, expd_hi, old_lo, old_hi, endness, **kwargs
+    ))]
     #[expect(clippy::too_many_arguments)]
-    fn _new_cas(
-        idx: i64,
+    fn new(
+        idx: Option<i64>,
         addr: AilExpression,
         data_lo: AilExpression,
         data_hi: Option<AilExpression>,
@@ -981,7 +1061,8 @@ impl Statement {
         old_hi: Option<AilExpression>,
         endness: String,
         kwargs: Option<Tags>,
-    ) -> PyResult<Self> {
+    ) -> PyResult<PyClassInitializer<Self>> {
+        let idx = idx.unwrap_or(0);
         let tags = kwargs.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(
             idx,
@@ -998,12 +1079,20 @@ impl Statement {
             },
         )))
     }
+}
 
-    fn _new_dirty_statement(
-        idx: i64,
+ail_class!(DirtyStatement: Statement);
+
+#[pymethods]
+impl DirtyStatement {
+    #[new]
+    #[pyo3(signature = (idx, dirty, **kwargs))]
+    fn new(
+        idx: Option<i64>,
         dirty: AilExpression,
         kwargs: Option<Tags>,
-    ) -> PyResult<Self> {
+    ) -> PyResult<PyClassInitializer<Self>> {
+        let idx = idx.unwrap_or(0);
         let tags = kwargs.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(
             idx,
@@ -1013,18 +1102,34 @@ impl Statement {
             },
         )))
     }
+}
 
-    fn _new_no_op(idx: i64, kwargs: Option<Tags>) -> PyResult<Self> {
+ail_class!(NoOp: Statement);
+
+#[pymethods]
+impl NoOp {
+    #[new]
+    #[pyo3(signature = (idx, **kwargs))]
+    fn new(idx: Option<i64>, kwargs: Option<Tags>) -> PyResult<PyClassInitializer<Self>> {
+        let idx = idx.unwrap_or(0);
         let tags = kwargs.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(idx, tags, StmtInner::NoOp)))
     }
+}
 
-    fn _new_incomplete_switch_case_head_statement(
-        idx: i64,
+ail_class!(IncompleteSwitchCaseHeadStatement: Statement);
+
+#[pymethods]
+impl IncompleteSwitchCaseHeadStatement {
+    #[new]
+    #[pyo3(signature = (idx, switch_variable, case_addrs, **kwargs))]
+    fn new(
+        idx: Option<i64>,
         switch_variable: AilExpression,
         case_addrs: Vec<SwitchCase>,
         kwargs: Option<Tags>,
-    ) -> PyResult<Self> {
+    ) -> PyResult<PyClassInitializer<Self>> {
+        let idx = idx.unwrap_or(0);
         Ok(Self::wrap(AilStatement::new(
             idx,
             kwargs.unwrap_or_default(),
@@ -1679,34 +1784,26 @@ impl<'py> IntoPyObject<'py> for &AilStatement {
     }
 }
 
-/// The per-variant classes.
-#[rustfmt::skip]
-pub mod classes {
-    #![expect(clippy::too_many_arguments)]
-    use super::*;
-    use crate::ailment::classes::{ail_class, ail_variants};
+ail_variants!(
+    Statement.stmt,
+    StatementKind,
+    [],
+    Assignment,
+    WeakAssignment,
+    Label,
+    Store,
+    Jump,
+    ConditionalJump,
+    SideEffectStatement,
+    Return,
+    CAS,
+    DirtyStatement,
+    NoOp,
+    IncompleteSwitchCaseHeadStatement
+);
 
-    type E = AilExpression;
-
-    ail_class!(Assignment: Statement => _new_assignment(dst: E, src: E));
-    ail_class!(WeakAssignment: Statement => _new_weak_assignment(dst: E, src: E));
-    ail_class!(Label: Statement => _new_label(name: String));
-    ail_class!(Store: Statement
-        => _new_store(addr: E, data: E, size: i32, endness: String, guard: Option<E> = None));
-    ail_class!(Jump: Statement => _new_jump(target: E, target_idx: i64 = 0));
-    ail_class!(ConditionalJump: Statement => _new_conditional_jump(condition: E,
-        true_target: Option<E>, false_target: Option<E>; true_target_idx: i64 = 0, false_target_idx: i64 = 0));
-    ail_class!(SideEffectStatement: Statement => _new_side_effect_statement(expr: E,
-        ret_expr: Option<E> = None, fp_ret_expr: Option<E> = None));
-    ail_class!(Return: Statement => _new_return(ret_exprs: Option<Vec<E>>));
-    ail_class!(CAS: Statement => _new_cas(addr: E, data_lo: E, data_hi: Option<E>, expd_lo: E,
-        expd_hi: Option<E>, old_lo: E, old_hi: Option<E>, endness: String));
-    ail_class!(DirtyStatement: Statement => _new_dirty_statement(dirty: E));
-    ail_class!(NoOp: Statement => _new_no_op());
-    ail_class!(IncompleteSwitchCaseHeadStatement: Statement
-        => _new_incomplete_switch_case_head_statement(switch_variable: E, case_addrs: Vec<SwitchCase>));
-
-    ail_variants!(Statement.stmt, StatementKind, [],
-        Assignment, WeakAssignment, Label, Store, Jump, ConditionalJump, SideEffectStatement, Return,
-        CAS, DirtyStatement, NoOp, IncompleteSwitchCaseHeadStatement);
+impl From<AilStatement> for Statement {
+    fn from(inner: AilStatement) -> Self {
+        Self::wrap(inner)
+    }
 }

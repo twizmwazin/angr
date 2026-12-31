@@ -68,15 +68,6 @@ for _cls, _ops in {
         _OP_CLASSES[_op] = _cls
 
 
-def _type_name(o) -> str:
-    """The token of a node that has no more specific one; stored patterns hold these, so AIL nodes keep theirs."""
-    if isinstance(o, ex.Expression):
-        return "Expression"
-    if isinstance(o, st.Statement):
-        return "Statement"
-    return type(o).__name__
-
-
 @dataclass(frozen=True)
 class TokenLoc:
     """Where a token came from."""
@@ -287,7 +278,7 @@ class AILCanonicalizer:
             return f"MSE({self._expr(o.expr, d)})"
         if isinstance(o, ex.StringLiteral):
             return "Str"
-        return _type_name(o)
+        return type(o).__name__
 
     def _stmt(self, s: st.Statement, cur_pos: int | None) -> str:
         d = 1
@@ -316,7 +307,7 @@ class AILCanonicalizer:
             return f"DirtyStmt({self._expr(s.dirty, d)})" if hasattr(s, "dirty") else "DirtyStmt"
         if isinstance(s, st.NoOp):
             return "NoOp"
-        return _type_name(s)
+        return type(s).__name__
 
     def _bag(self, o, depth: int, max_depth: int, out: Counter) -> None:
         if depth > max_depth:
@@ -333,7 +324,7 @@ class AILCanonicalizer:
             for x in o.operands:
                 self._bag(x, d, max_depth, out)
             return
-        out[_type_name(o)] += 1
+        out[type(o).__name__] += 1
         for attr in ("addr", "data", "src", "dst", "operand", "base", "value", "condition", "expr", "cond"):
             v = getattr(o, attr, None)
             if isinstance(v, ex.Expression):
