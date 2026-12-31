@@ -504,19 +504,6 @@ pub enum AilNode<'a> {
     Stmt(&'a AilStatement),
 }
 
-impl<'py> IntoPyObject<'py> for AilNode<'_> {
-    type Target = PyAny;
-    type Output = Bound<'py, PyAny>;
-    type Error = PyErr;
-
-    fn into_pyobject(self, py: Python<'py>) -> Result<Self::Output, Self::Error> {
-        match self {
-            AilNode::Expr(e) => Ok((&**e).into_pyobject(py)?.into_any()),
-            AilNode::Stmt(s) => Ok(s.into_pyobject(py)?.into_any()),
-        }
-    }
-}
-
 // ---------------------------------------------------------------------------
 // AilExpression -- pure Rust, not exposed
 // ---------------------------------------------------------------------------
@@ -3965,13 +3952,6 @@ impl Expression {
             Some(rebuilt) => Ok((true, Py::new(py, Expression::wrap(rebuilt))?.into_any())),
             None => Ok((false, slf.clone().into_any().unbind())),
         }
-    }
-
-    /// The direct children of this node, in source order: every sub-expression (optional operands and vvar side
-    /// lists included), and for ``MultiStatementExpression`` / ``Let`` the nested statements too. Empty for leaves.
-    #[getter]
-    fn children<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
-        PyTuple::new(py, self.expr.children())
     }
 
     /// ``has_atom(atom, identity=True)`` -- recursive subtree search.

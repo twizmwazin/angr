@@ -17,7 +17,7 @@ use std::sync::{Arc, OnceLock};
 
 use pyo3::exceptions::{PyAttributeError, PyTypeError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyTuple};
+use pyo3::types::PyBytes;
 
 use crate::ailment::ail_expr::{AilExpression, Expression};
 use crate::ailment::block::Block;
@@ -1411,13 +1411,6 @@ impl Statement {
         self.stmt.has_atom_ail(&atom.get().expr, identity)
     }
 
-    /// The direct sub-expressions of this statement, in source order; optional operands are included when
-    /// present. Empty for ``Label`` and ``NoOp``.
-    #[getter]
-    fn children<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
-        PyTuple::new(py, self.stmt.children().into_iter().map(|c| &**c))
-    }
-
     /// ``with_tags(tags)`` -- a copy that carries ``tags`` in place of its own. Statements are immutable, tags
     /// included, so this is how a statement gets different tags.
     fn with_tags(&self, tags: Tags) -> Self {
@@ -1631,5 +1624,96 @@ impl<'py> IntoPyObject<'py> for &AilStatement {
 
     fn into_pyobject(self, py: Python<'py>) -> Result<Self::Output, Self::Error> {
         Bound::new(py, Statement::wrap(self.clone()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ailment::ail_expr::{AilNode, ExprInner};
+
+    fn tmp(idx: i64) -> Arc<AilExpression> {
+        Arc::new(AilExpression::new(
+            idx,
+            0,
+            64,
+            Tags::default(),
+            ExprInner::Tmp { tmp_idx: idx },
+        ))
+    }
+
+    fn stmt(inner: StmtInner) -> AilStatement {
+        AilStatement::new(100, Tags::default(), inner)
+    }
+
+    fn idxs(children: Vec<&Arc<AilExpression>>) -> Vec<i64> {
+        children.into_iter().map(|c| c.idx).collect()
+    }
+
+    #[test]
+    fn children_include_present_optional_operands_in_source_order() {
+        let cas = |hi: bool| {
+            stmt(StmtInner::CAS {
+                addr: tmp(1),
+                data_lo: tmp(2),
+                data_hi: hi.then(|| tmp(3)),
+                expd_lo: tmp(4),
+                expd_hi: hi.then(|| tmp(5)),
+                old_lo: tmp(6),
+                old_hi: hi.then(|| tmp(7)),
+                endness: "Iend_LE".to_string(),
+            })
+        };
+        assert_eq!(idxs(cas(true).children()), [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(idxs(cas(false).children()), [1, 2, 4, 6]);
+        assert!(stmt(StmtInner::NoOp).children().is_empty());
+    }
+
+    #[test]
+    fn with_children_round_trips_and_keeps_absent_operands_absent() {
+        let cjump = stmt(StmtInner::ConditionalJump {
+            condition: tmp(1),
+            true_target: None,
+            false_target: Some(tmp(2)),
+            true_target_idx: 3,
+            false_target_idx: 4,
+        });
+        let rebuilt = cjump.with_children([tmp(8), tmp(9)]);
+        assert_eq!(idxs(rebuilt.children()), [8, 9]);
+        assert!(matches!(
+            rebuilt.inner,
+            StmtInner::ConditionalJump {
+                true_target: None,
+                false_target: Some(_),
+                true_target_idx: 3,
+                false_target_idx: 4,
+                ..
+            }
+        ));
+        let same = cjump.with_children(cjump.children().into_iter().cloned());
+        assert!(same.eq_ail(&cjump));
+    }
+
+    #[test]
+    fn expression_children_include_nested_statements() {
+        let nested = stmt(StmtInner::Assignment {
+            dst: tmp(1),
+            src: tmp(2),
+        });
+        let mse = AilExpression::new(
+            3,
+            1,
+            64,
+            Tags::default(),
+            ExprInner::MultiStatementExpression {
+                stmts: vec![nested],
+                expr: tmp(4),
+            },
+        );
+        let children = mse.children();
+        assert!(matches!(children[0], AilNode::Stmt(s) if s.idx == 100));
+        assert!(matches!(children[1], AilNode::Expr(e) if e.idx == 4));
+        assert!(mse.has_atom_ail(&tmp(2), true));
+        assert!(!mse.has_atom_ail(&tmp(5), true));
     }
 }
