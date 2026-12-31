@@ -510,7 +510,7 @@ class Expression:
     def matches(self, other: Any) -> bool:
         """Structural-only equality. See ``AilExpression::matches`` for the full contract. In one line: ``matches`` is ``likes`` with SSA identifying info (notably ``VirtualVariable.varid``) stripped, so two structurally identical expressions originating from different SSA definitions compare equal. Used by dedup/similarity passes; not used by Python ``__eq__``."""
     def replace(self, old_expr: Any, new_expr: Any) -> tuple[bool, Expression]:
-        """``replace(old, new)`` -- substitute any ``__eq__``-matching node (idx-aware; see ``eq_ail``) in the operand subtrees. Returns ``(replaced, new_expr)`` to match the legacy contract; analyses use ``replaced`` to gate further work."""
+        """``replace(old, new)`` -- substitute any ``__eq__``-matching node (idx-aware ``PartialEq``) in the operand subtrees. Returns ``(replaced, new_expr)`` to match the legacy contract; analyses use ``replaced`` to gate further work."""
     def has_atom(self, atom: Any, identity: bool = True) -> bool:
         """``has_atom(atom, identity=True)`` -- recursive subtree search."""
     def copy(self) -> Self:

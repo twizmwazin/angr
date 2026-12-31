@@ -194,6 +194,15 @@ impl Clone for AilStatement {
     }
 }
 
+/// ``__eq__``: ``likes`` plus ``idx`` equality at every node.
+impl PartialEq for AilStatement {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp_ail::<{ CmpMode::Eq.as_u8() }>(other)
+    }
+}
+
+impl Eq for AilStatement {}
+
 /// Structural hash. Cached on [`AilStatement::cached_hash`] via
 /// [`AilStatement::cached_hash_or_compute`], which is what callers
 /// should normally use.
@@ -781,14 +790,6 @@ impl AilStatement {
     /// merge candidates.
     pub fn matches(&self, other: &AilStatement) -> bool {
         self.cmp_ail::<{ CmpMode::Matches.as_u8() }>(other)
-    }
-
-    /// ``__eq__`` semantics: ``likes`` plus ``idx`` equality at every
-    /// node of the statement and of its operand subtrees. Backs Python
-    /// ``Statement.__eq__``. See [`AilExpression::eq_ail`] for why the
-    /// idx-awareness has to be recursive rather than root-only.
-    pub fn eq_ail(&self, other: &AilStatement) -> bool {
-        self.cmp_ail::<{ CmpMode::Eq.as_u8() }>(other)
     }
 }
 
@@ -1529,7 +1530,7 @@ impl Statement {
         let Ok(o) = other.cast::<Statement>() else {
             return Ok(false);
         };
-        Ok(slf.get().stmt.eq_ail(&o.get().stmt))
+        Ok(slf.get().stmt == o.get().stmt)
     }
 
     // --- Repr ---------------------------------------------------------

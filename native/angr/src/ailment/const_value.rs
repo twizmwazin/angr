@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 /// self-describing, so adjacently-tagged variants (``#[serde(tag, content)]``)
 /// can't round-trip through it. ``i128`` and ``num_bigint::BigInt``
 /// (sign + ``u32`` digit sequence) both serialize natively.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum ConstValue {
     Int(i128),
     Float(f64),
@@ -153,44 +153,38 @@ impl ConstValue {
     }
 }
 
-/// Not derived only because of the ``f64`` payload, which needs its bit
-/// pattern canonicalized before hashing.
-///
-/// The relevant equality is **not** the derived ``PartialEq`` on this
-/// enum but ``AilExpression::cmp_ail``'s ``const_values_eq``, which is
-/// what backs ``Const.__eq__``. Two float values compare equal there
-/// while having different bits:
-///
-/// * any two ``NaN``s -- ``const_values_eq`` deliberately treats
-///   ``NaN == NaN`` (IEEE says otherwise), because fixed-point loops in
-///   ``BlockSimplifier`` / ``DivSimplifier`` never converge without it;
-/// * ``-0.0`` and ``+0.0`` -- IEEE itself calls these equal.
-///
-/// Hashing raw ``to_bits()`` therefore broke ``a == b => hash(a) ==
-/// hash(b)`` for both, so each is folded to a single representative.
+/// Bit pattern that ``PartialEq`` and ``Hash`` both key floats on: every
+/// ``NaN`` collapses to one value, and so do ``-0.0`` / ``+0.0``.
+fn float_key(v: f64) -> u64 {
+    if v.is_nan() {
+        f64::NAN.to_bits()
+    } else if v == 0.0 {
+        0
+    } else {
+        v.to_bits()
+    }
+}
+
+impl PartialEq for ConstValue {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Int(a), Self::Int(b)) => a == b,
+            (Self::Float(a), Self::Float(b)) => float_key(*a) == float_key(*b),
+            (Self::BigInt(a), Self::BigInt(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for ConstValue {}
+
 impl Hash for ConstValue {
     fn hash<H: Hasher>(&self, h: &mut H) {
+        std::mem::discriminant(self).hash(h);
         match self {
-            Self::Int(v) => {
-                0u8.hash(h);
-                v.hash(h);
-            }
-            Self::Float(v) => {
-                1u8.hash(h);
-                let bits = if v.is_nan() {
-                    f64::NAN.to_bits()
-                } else if *v == 0.0 {
-                    // Catches -0.0; +0.0 already hashes to this.
-                    0f64.to_bits()
-                } else {
-                    v.to_bits()
-                };
-                bits.hash(h);
-            }
-            Self::BigInt(b) => {
-                2u8.hash(h);
-                b.hash(h);
-            }
+            Self::Int(v) => v.hash(h),
+            Self::Float(v) => float_key(*v).hash(h),
+            Self::BigInt(b) => b.hash(h),
         }
     }
 }

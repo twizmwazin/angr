@@ -582,7 +582,7 @@ impl<'a, 'py> Run<'a, 'py> {
             let key = ((at.0, site.stmt_idx), site.expr.cached_hash_or_compute());
             if !reps
                 .iter()
-                .any(|(s, h, e)| (*s, *h) == key && e.eq_ail(&site.expr))
+                .any(|(s, h, e)| (*s, *h) == key && **e == site.expr)
             {
                 reps.push((key.0, key.1, &site.expr));
             }
@@ -1615,7 +1615,7 @@ impl<'a, 'py> Run<'a, 'py> {
                     if !reps.iter().any(|(s, r)| {
                         *s == site.stmt_idx
                             && r.cached_hash_or_compute() == e.cached_hash_or_compute()
-                            && r.eq_ail(&e)
+                            && *r == e
                     }) {
                         reps.push((site.stmt_idx, e));
                     }
@@ -1869,7 +1869,7 @@ fn run<'py>(
             };
             let varid = vvar.varid;
             if let Some(prev) = this.arg_defs.get(&varid)
-                && !prev.eq_ail(&expr)
+                && *prev != expr
             {
                 return Err(Stop::Unsupported(
                     "two function arguments have the same varid",

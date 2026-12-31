@@ -309,7 +309,7 @@ fn run<'py>(
             );
             let new_stmt: Option<Statement>;
             if let Some((expr, ret_expr, fp_ret_expr)) = side_effect
-                && expr.eq_ail(old)
+                && **expr == *old
             {
                 if !new_is_call {
                     return Err(Stop::Unsupported("the replacement of a call is not a call"));
@@ -332,7 +332,7 @@ fn run<'py>(
                 new_stmt = None;
             } else if let Some((_, Some(ret_expr), _)) = side_effect
                 && new_is_call
-                && old.eq_ail(ret_expr)
+                && *old == **ret_expr
             {
                 // do not replace the ret_expr of a call statement to another call statement
                 new_stmt = None;
@@ -340,7 +340,7 @@ fn run<'py>(
                 && !replace_assignment_dsts
             {
                 // do not replace the dst
-                if src.eq_ail(old) {
+                if **src == *old {
                     new_stmt = Some(assignment(stmt, dst, new.clone()));
                 } else if let ExprInner::Phi { src_and_vvars } = &src.inner
                     && matches!(new.inner, ExprInner::Const { .. })

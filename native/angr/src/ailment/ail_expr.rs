@@ -507,6 +507,15 @@ pub struct AilExpression {
     pub inner: ExprInner,
 }
 
+/// ``__eq__``: ``likes`` plus ``idx`` equality at every node, matching ``Hash``.
+impl PartialEq for AilExpression {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp_ail::<{ CmpMode::Eq.as_u8() }>(other)
+    }
+}
+
+impl Eq for AilExpression {}
+
 /// Structural hash. Cached on [`AilExpression::cached_hash`] via
 /// [`AilExpression::cached_hash_or_compute`], which is what callers
 /// should normally use.
@@ -522,8 +531,8 @@ impl Hash for AilExpression {
     fn hash<H: Hasher>(&self, h: &mut H) {
         // Kind first so no two variants can alias, then idx -- folded in
         // uniformly here, once, rather than per-arm so a new variant
-        // cannot forget it (see eq_ail idx-awareness). Operand subtrees
-        // contribute their memoized hash via ``cached_hash_or_compute``
+        // cannot forget it (see the idx-aware ``PartialEq``). Operand
+        // subtrees contribute their memoized hash via ``cached_hash_or_compute``
         // (the memoization that keeps hashing amortized O(1) per node);
         // children are never re-walked.
         self.kind().hash(h);
@@ -881,24 +890,6 @@ impl AilExpression {
         e
     }
 
-    /// ``__eq__`` semantics: same kind and structurally ``likes``, with
-    /// ``idx`` equality required at **every** node -- not just the root.
-    /// This is what the Python ``Expression.__eq__`` computes.
-    /// ``replace`` matches on this, NOT on bare ``likes``: two distinct
-    /// SSA occurrences of the same value share a shape (``likes``) but
-    /// have different ``idx``, and a replace targeting one must not
-    /// rewrite the other.
-    ///
-    /// The idx-awareness has to reach the whole subtree because the
-    /// ``Hash`` impl folds every descendant's ``idx`` in (operands
-    /// contribute via ``cached_hash_or_compute``). Checking ``idx`` only
-    /// at the root -- as this did before -- left ``a == b`` true while
-    /// ``hash(a) != hash(b)`` for any node with children, so ``==``
-    /// duplicates could coexist in a set and dict lookups missed.
-    pub fn eq_ail(&self, other: &AilExpression) -> bool {
-        self.cmp_ail::<{ CmpMode::Eq.as_u8() }>(other)
-    }
-
     /// Recursive ``replace`` -- walk the operand subtrees, substituting
     /// any node that ``__eq__``-matches ``old`` (same kind + same idx +
     /// structural ``likes``). Returns the rebuilt expression, or ``None``
@@ -912,7 +903,7 @@ impl AilExpression {
         // here (idx-agnostic) over-matches -- it rewrites every same-shape
         // sibling, e.g. collapsing two distinct phi source operands that
         // read the same register on different incoming edges.
-        if self.eq_ail(old) {
+        if self == old {
             return Some(new.clone());
         }
         // Each walker yields the rebuilt child, or ``None`` when the child
@@ -1170,7 +1161,7 @@ impl AilExpression {
                         // replace targeting one edge's source must not
                         // rewrite the others -- otherwise de-SSA copy
                         // insertion collapses per-edge copies into one.
-                        Some(v) if v.eq_ail(old) => {
+                        Some(v) if **v == *old => {
                             changed = true;
                             PhiEntry {
                                 src: e.src,
@@ -1610,23 +1601,9 @@ impl AilExpression {
         if mode == CmpMode::Eq && self.idx != other.idx {
             return false;
         }
-        // Treat ``NaN`` as equal to ``NaN`` to mirror the legacy Python
-        // ``Const.likes`` (which short-circuits via ``self.value is
-        // other.value``). With the default IEEE 754 ``PartialEq`` on
-        // ``f64``, ``NaN != NaN`` causes structurally identical Const
-        // wrappers around NaN to never converge in fixed-point loops
-        // (e.g. ``BlockSimplifier`` / ``DivSimplifier``).
-        fn const_values_eq(a: &ConstValue, b: &ConstValue) -> bool {
-            match (a, b) {
-                (ConstValue::Float(x), ConstValue::Float(y)) => {
-                    x == y || (x.is_nan() && y.is_nan())
-                }
-                _ => a == b,
-            }
-        }
         match (&self.inner, &other.inner) {
             (ExprInner::Const { value: a, .. }, ExprInner::Const { value: b, .. }) => {
-                const_values_eq(a, b) && self.bits == other.bits
+                a == b && self.bits == other.bits
             }
             (ExprInner::Tmp { tmp_idx: a, .. }, ExprInner::Tmp { tmp_idx: b, .. }) => {
                 a == b && self.bits == other.bits
@@ -3918,7 +3895,7 @@ impl Expression {
     }
 
     /// ``replace(old, new)`` -- substitute any ``__eq__``-matching node
-    /// (idx-aware; see ``eq_ail``) in the operand subtrees. Returns
+    /// (idx-aware ``PartialEq``) in the operand subtrees. Returns
     /// ``(replaced, new_expr)`` to match the legacy contract; analyses
     /// use ``replaced`` to gate further work.
     fn replace<'py>(
@@ -3931,7 +3908,7 @@ impl Expression {
         // object verbatim so callers that check ``replacement is new``
         // keep working. Match by ``__eq__`` (idx-aware), mirroring the
         // legacy Python ``replace``.
-        if slf.get().expr.eq_ail(&old_expr.get().expr) {
+        if slf.get().expr == old_expr.get().expr {
             return Ok((true, new_expr.clone().into_any().unbind()));
         }
         match slf
@@ -3996,7 +3973,7 @@ impl Expression {
         let Ok(o) = other.cast::<Expression>() else {
             return Ok(false);
         };
-        Ok(slf.get().expr.eq_ail(&o.get().expr))
+        Ok(slf.get().expr == o.get().expr)
     }
 
     // --- Repr ---------------------------------------------------------
