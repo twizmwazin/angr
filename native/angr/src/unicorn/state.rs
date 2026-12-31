@@ -21,10 +21,10 @@ use crate::ailment::vex_ffi::{
     self, ICO_F32, ICO_F32I, ICO_F64, ICO_F64I, ICO_U1, ICO_U8, ICO_U16, ICO_U32, ICO_U64,
     ICO_U128, ICO_V128, ICO_V256, ICO_V512, IEX_BINDER, IEX_BINOP, IEX_CCALL, IEX_CONST, IEX_GET,
     IEX_GETI, IEX_GSPTR, IEX_ITE, IEX_LOAD, IEX_QOP, IEX_RDTMP, IEX_TRIOP, IEX_UNOP, IEX_VECRET,
-    IRExpr, IRSB, IRTypeEnv, IST_ABIHINT, IST_CAS, IST_DIRTY, IST_EXIT, IST_IMARK, IST_LLSC,
-    IST_LOADG, IST_MBE, IST_NOOP, IST_PUT, IST_PUTI, IST_STORE, IST_STOREG, IST_WRTMP, ITY_F32,
-    ITY_F64, ITY_I1, ITY_I8, ITY_I16, ITY_I32, ITY_I64, ITY_I128, ITY_INVALID, ITY_V128, ITY_V256,
-    ITY_V512, JumpKind, VEXLiftResultHead, VexArchInfo,
+    IRExpr, IRSB, IRStmt, IRTypeEnv, IST_ABIHINT, IST_CAS, IST_DIRTY, IST_EXIT, IST_IMARK,
+    IST_LLSC, IST_LOADG, IST_MBE, IST_NOOP, IST_PUT, IST_PUTI, IST_STORE, IST_STOREG, IST_WRTMP,
+    ITY_F32, ITY_F64, ITY_I1, ITY_I8, ITY_I16, ITY_I32, ITY_I64, ITY_I128, ITY_INVALID, ITY_V128,
+    ITY_V256, ITY_V512, JumpKind, VEXLiftResultHead, VexArchInfo,
 };
 
 /// What a state shares with the Python object that owns it. This lives outside of the state so that it can be used
@@ -608,7 +608,7 @@ impl State {
                 block_size: block.block_size,
                 block_trace_ind: block.block_trace_ind,
                 has_symbolic_exit: block.has_symbolic_exit,
-                symbolic_stmts: sym_stmts
+                symbolic_vex_stmts: sym_stmts
                     .0
                     .into_values()
                     .map(|stmt| SymVexStmtDetails {
@@ -1328,271 +1328,164 @@ impl State {
     unsafe fn process_vex_block(&mut self, vex_block: *const IRSB, address: Address) {
         // SAFETY: the block is a live IRSB
         let vex_block = unsafe { &*vex_block };
-        let tyenv = vex_block.tyenv;
-        let mut block_taint_entry = BlockTaintEntry::new();
-        let mut stmt_taint_entry = VexStmtTaintEntry::new();
-        let mut curr_instr_addr: Address = 0;
-        let mut last_entity_setter: FxHashMap<TaintEntity, i64> = FxHashMap::default();
+        let mut block_taint_entry = BlockTaintEntry::default();
+        let mut stmt_taint_entry = VexStmtTaintEntry::default();
+        let mut cx = ExprCx {
+            tyenv: vex_block.tyenv,
+            instr_addr: 0,
+            stmt_idx: 0,
+            entity_setter: FxHashMap::default(),
+        };
 
         // NOTE: when a statement or one of its expressions is not supported, what has been recorded of the statement
         // so far stays in stmt_taint_entry and becomes part of the next statement that is recorded. This is what the
         // C++ implementation does. It makes no difference to taint propagation: a block with such a statement is
         // never executed with symbolic data around.
         for stmt_idx in 0..vex_block.stmts_used as i64 {
-            // SAFETY: the block has stmts_used statements
-            let stmt = unsafe { &**vex_block.stmts.add(stmt_idx as usize) };
-            // SAFETY: in each arm, the tag of the statement says which member of the union is in use
-            match stmt.tag {
-                IST_PUT => {
-                    let put = unsafe { stmt.ist.put };
-                    stmt_taint_entry.sink.entity_type = TaintEntityType::Reg;
-                    stmt_taint_entry.sink.instr_addr = curr_instr_addr;
-                    stmt_taint_entry.sink.stmt_idx = stmt_idx;
-                    stmt_taint_entry.sink.reg_offset = put.offset as i64;
-                    last_entity_setter.insert(stmt_taint_entry.sink.clone(), stmt_idx);
-                    let result = unsafe {
-                        self.process_vex_expr(
-                            put.data,
-                            tyenv,
-                            curr_instr_addr,
-                            stmt_idx,
-                            &last_entity_setter,
-                            false,
-                        )
-                    };
-                    if let Some(stop_reason) = result.unsupported_expr_stop_reason {
-                        block_taint_entry.has_unsupported_stmt_or_expr_type = true;
-                        block_taint_entry.unsupported_stmt_stop_reason = stop_reason;
-                        continue;
-                    }
-                    stmt_taint_entry.sink.value_size = result.value_size;
-                    stmt_taint_entry.floating_point_op_skip = result.has_floating_point_op_to_skip;
-                    if !stmt_taint_entry.floating_point_op_skip {
-                        // Flatten list of taint sources and also save them as dependencies of instruction
-                        // TODO: Should we not save dependencies if sink is an artificial register?
-                        add_sources_of_expr(&mut stmt_taint_entry, result);
-                    }
-                    if self
-                        .vex_cc_regs
-                        .contains_key(&stmt_taint_entry.sink.reg_offset)
-                    {
-                        block_taint_entry.vex_cc_setter_stmts.insert(stmt_idx);
-                    }
-                    record_stmt(&mut block_taint_entry, stmt_idx, &mut stmt_taint_entry);
-                }
-                IST_WRTMP => {
-                    let wrtmp = unsafe { stmt.ist.wrtmp };
-                    stmt_taint_entry.sink.entity_type = TaintEntityType::Tmp;
-                    stmt_taint_entry.sink.instr_addr = curr_instr_addr;
-                    stmt_taint_entry.sink.stmt_idx = stmt_idx;
-                    stmt_taint_entry.sink.tmp_id = wrtmp.tmp as i64;
-                    last_entity_setter.insert(stmt_taint_entry.sink.clone(), stmt_idx);
-                    let sink_type = unsafe { (*tyenv).lookup(wrtmp.tmp) };
-                    stmt_taint_entry.sink.value_size = if sink_type == ITY_I1 {
-                        0
-                    } else {
-                        sizeof_ir_type(sink_type) as i64
-                    };
-                    let result = unsafe {
-                        self.process_vex_expr(
-                            wrtmp.data,
-                            tyenv,
-                            curr_instr_addr,
-                            stmt_idx,
-                            &last_entity_setter,
-                            false,
-                        )
-                    };
-                    if let Some(stop_reason) = result.unsupported_expr_stop_reason {
-                        // Only WrTmp statements will have GetI expressions on RHS. If we're concretizing all FP ops,
-                        // mark temp as concrete
-                        if stop_reason == StopReason::STOP_UNSUPPORTED_EXPR_GETI
-                            && !self.fp_ops_to_avoid.is_empty()
-                        {
-                            stmt_taint_entry.floating_point_op_skip = true;
-                            stmt_taint_entry.sources.extend(result.taint_sources);
-                            record_stmt(&mut block_taint_entry, stmt_idx, &mut stmt_taint_entry);
-                            continue;
-                        }
-                        block_taint_entry.has_unsupported_stmt_or_expr_type = true;
-                        block_taint_entry.unsupported_stmt_stop_reason = stop_reason;
-                        continue;
-                    }
-                    stmt_taint_entry.floating_point_op_skip = result.has_floating_point_op_to_skip;
-                    if !stmt_taint_entry.floating_point_op_skip {
-                        add_sources_of_expr(&mut stmt_taint_entry, result);
-                    }
-                    record_stmt(&mut block_taint_entry, stmt_idx, &mut stmt_taint_entry);
-                }
-                IST_STORE => {
-                    let store = unsafe { stmt.ist.store };
-                    stmt_taint_entry.sink.entity_type = TaintEntityType::Mem;
-                    stmt_taint_entry.sink.instr_addr = curr_instr_addr;
-                    stmt_taint_entry.sink.stmt_idx = stmt_idx;
-                    last_entity_setter.insert(stmt_taint_entry.sink.clone(), stmt_idx);
-                    let result = unsafe {
-                        self.process_vex_expr(
-                            store.addr,
-                            tyenv,
-                            curr_instr_addr,
-                            stmt_idx,
-                            &last_entity_setter,
-                            false,
-                        )
-                    };
-                    if let Some(stop_reason) = result.unsupported_expr_stop_reason {
-                        block_taint_entry.has_unsupported_stmt_or_expr_type = true;
-                        block_taint_entry.unsupported_stmt_stop_reason = stop_reason;
-                        continue;
-                    }
-                    // TODO: What if memory addresses have ITE expressions in them?
-                    stmt_taint_entry
-                        .sink
-                        .mem_ref_entity_list
-                        .extend(result.taint_sources);
-                    stmt_taint_entry.mem_read_size += result.mem_read_size;
-                    stmt_taint_entry.has_memory_read |= result.mem_read_size != 0;
-
-                    let result = unsafe {
-                        self.process_vex_expr(
-                            store.data,
-                            tyenv,
-                            curr_instr_addr,
-                            stmt_idx,
-                            &last_entity_setter,
-                            false,
-                        )
-                    };
-                    if let Some(stop_reason) = result.unsupported_expr_stop_reason {
-                        block_taint_entry.has_unsupported_stmt_or_expr_type = true;
-                        block_taint_entry.unsupported_stmt_stop_reason = stop_reason;
-                        continue;
-                    }
-                    stmt_taint_entry.sink.value_size = result.value_size;
-                    stmt_taint_entry.mem_write_size = stmt_taint_entry
-                        .mem_write_size
-                        .wrapping_add(result.value_size as u32);
-                    stmt_taint_entry.floating_point_op_skip = result.has_floating_point_op_to_skip;
-                    if !stmt_taint_entry.floating_point_op_skip {
-                        add_sources_of_expr(&mut stmt_taint_entry, result);
-                    }
-                    record_stmt(&mut block_taint_entry, stmt_idx, &mut stmt_taint_entry);
-                }
-                IST_EXIT => {
-                    let exit = unsafe { stmt.ist.exit };
-                    stmt_taint_entry.sink.entity_type = TaintEntityType::None;
-                    stmt_taint_entry.is_exit = true;
-                    stmt_taint_entry.sink.instr_addr = curr_instr_addr;
-                    stmt_taint_entry.sink.stmt_idx = stmt_idx;
-                    let result = unsafe {
-                        self.process_vex_expr(
-                            exit.guard,
-                            tyenv,
-                            curr_instr_addr,
-                            stmt_idx,
-                            &last_entity_setter,
-                            true,
-                        )
-                    };
-                    if let Some(stop_reason) = result.unsupported_expr_stop_reason {
-                        block_taint_entry.has_unsupported_stmt_or_expr_type = true;
-                        block_taint_entry.unsupported_stmt_stop_reason = stop_reason;
-                        continue;
-                    }
-                    stmt_taint_entry.floating_point_op_skip = result.has_floating_point_op_to_skip;
-                    if !stmt_taint_entry.floating_point_op_skip {
-                        add_sources_of_expr(&mut stmt_taint_entry, result);
-                    }
-                    block_taint_entry.has_exit_stmt = true;
-                    record_stmt(&mut block_taint_entry, stmt_idx, &mut stmt_taint_entry);
-                }
-                IST_IMARK => {
-                    curr_instr_addr = unsafe { stmt.ist.imark }.addr;
-                }
-                IST_PUTI => {
-                    if !self.fp_ops_to_avoid.is_empty() {
-                        // All FP ops are being concretized. Mark destination as concrete instead of stopping.
-                        stmt_taint_entry.sink.entity_type = TaintEntityType::Reg;
-                        stmt_taint_entry.sink.instr_addr = curr_instr_addr;
-                        stmt_taint_entry.sink.stmt_idx = stmt_idx;
-                        stmt_taint_entry.sink.reg_offset = self.fp_reg_vex_data.0 as i64;
-                        stmt_taint_entry.sink.value_size = self.fp_reg_vex_data.1 as i64;
-                        continue;
-                    }
-                    // PutI statements cannot be handled in VEX since exact register's offset is computed at runtime.
-                    block_taint_entry.has_unsupported_stmt_or_expr_type = true;
-                    block_taint_entry.unsupported_stmt_stop_reason =
-                        StopReason::STOP_UNSUPPORTED_STMT_PUTI;
-                }
-                IST_STOREG => {
-                    // TODO
-                    block_taint_entry.has_unsupported_stmt_or_expr_type = true;
-                    block_taint_entry.unsupported_stmt_stop_reason =
-                        StopReason::STOP_UNSUPPORTED_STMT_STOREG;
-                }
-                IST_LOADG => {
-                    // TODO
-                    block_taint_entry.has_unsupported_stmt_or_expr_type = true;
-                    block_taint_entry.unsupported_stmt_stop_reason =
-                        StopReason::STOP_UNSUPPORTED_STMT_LOADG;
-                }
-                IST_CAS => {
-                    // TODO
-                    block_taint_entry.has_unsupported_stmt_or_expr_type = true;
-                    block_taint_entry.unsupported_stmt_stop_reason =
-                        StopReason::STOP_UNSUPPORTED_STMT_CAS;
-                }
-                IST_LLSC => {
-                    // TODO
-                    block_taint_entry.has_unsupported_stmt_or_expr_type = true;
-                    block_taint_entry.unsupported_stmt_stop_reason =
-                        StopReason::STOP_UNSUPPORTED_STMT_LLSC;
-                }
-                IST_DIRTY => {
-                    // TODO
-                    block_taint_entry.has_unsupported_stmt_or_expr_type = true;
-                    block_taint_entry.unsupported_stmt_stop_reason =
-                        StopReason::STOP_UNSUPPORTED_STMT_DIRTY;
-                    let name = unsafe { CStr::from_ptr((*(*stmt.ist.dirty.details).cee).name) };
-                    if name.to_bytes().windows(5).any(|window| window == b"CPUID") {
-                        block_taint_entry.has_cpuid_instr = true;
-                    }
-                }
-                IST_MBE | IST_NOOP | IST_ABIHINT => {}
-                tag => {
+            cx.stmt_idx = stmt_idx;
+            // SAFETY: the block has stmts_used statements, which are as live as it is
+            let processed = unsafe {
+                let stmt = &**vex_block.stmts.add(stmt_idx as usize);
+                self.process_vex_stmt(stmt, &mut cx, &mut block_taint_entry, &mut stmt_taint_entry)
+            };
+            if let Err(stop_reason) = processed {
+                if stop_reason == StopReason::STOP_UNSUPPORTED_STMT_UNKNOWN {
                     eprintln!(
                         "[sim_unicorn] Unsupported statement type encountered: \
-                         Block: {address:#x}, statement index: {stmt_idx}, statement type: {tag}"
+                         Block: {address:#x}, statement index: {stmt_idx}"
                     );
-                    block_taint_entry.has_unsupported_stmt_or_expr_type = true;
-                    block_taint_entry.unsupported_stmt_stop_reason =
-                        StopReason::STOP_UNSUPPORTED_STMT_UNKNOWN;
                 }
+                block_taint_entry.has_unsupported_stmt_or_expr_type = true;
+                block_taint_entry.unsupported_stmt_stop_reason = stop_reason;
             }
         }
         // Process block default exit target
+        cx.stmt_idx = -1;
         // SAFETY: next is an expression of the block
-        let block_next_taint_sources = unsafe {
-            self.process_vex_expr(
-                vex_block.next,
-                tyenv,
-                curr_instr_addr,
-                -1,
-                &last_entity_setter,
-                false,
-            )
-        };
-        if let Some(stop_reason) = block_next_taint_sources.unsupported_expr_stop_reason {
-            block_taint_entry.has_unsupported_stmt_or_expr_type = true;
-            block_taint_entry.unsupported_stmt_stop_reason = stop_reason;
-        } else {
-            block_taint_entry
+        match unsafe { self.process_supported_vex_expr(vex_block.next, &cx, false) } {
+            Ok(next) => block_taint_entry
                 .block_next_entities
-                .extend(block_next_taint_sources.taint_sources);
+                .extend(next.taint_sources),
+            Err(stop_reason) => {
+                block_taint_entry.has_unsupported_stmt_or_expr_type = true;
+                block_taint_entry.unsupported_stmt_stop_reason = stop_reason;
+            }
         }
         self.block_taint_cache
             .entry(address)
             .or_insert_with(|| Arc::new(block_taint_entry));
+    }
+
+    /// Work out how taint flows through one statement, and record that in `block`. The error is why taint cannot be
+    /// propagated through the statement.
+    ///
+    /// # Safety
+    ///
+    /// `stmt` has to be a statement of the block that `cx` is for, which libVEX has not lifted another one since.
+    unsafe fn process_vex_stmt(
+        &self,
+        stmt: &IRStmt,
+        cx: &mut ExprCx,
+        block: &mut BlockTaintEntry,
+        entry: &mut VexStmtTaintEntry,
+    ) -> Result<(), StopReason> {
+        let stmt_idx = cx.stmt_idx;
+        // SAFETY: in each arm, the tag of the statement says which member of the union is in use, and the
+        // expressions of the statement are as live as it is
+        match stmt.tag {
+            IST_PUT => {
+                let put = unsafe { stmt.ist.put };
+                set_sink(entry, TaintEntityType::Reg, cx);
+                entry.sink.reg_offset = put.offset as i64;
+                cx.entity_setter.insert(entry.sink.clone(), stmt_idx);
+                let data = unsafe { self.process_supported_vex_expr(put.data, cx, false) }?;
+                entry.sink.value_size = data.value_size;
+                // TODO: Should we not save dependencies if sink is an artificial register?
+                add_sources_of_expr(entry, data);
+                if self.vex_cc_regs.contains_key(&entry.sink.reg_offset) {
+                    block.vex_cc_setter_stmts.insert(stmt_idx);
+                }
+            }
+            IST_WRTMP => {
+                let wrtmp = unsafe { stmt.ist.wrtmp };
+                set_sink(entry, TaintEntityType::Tmp, cx);
+                entry.sink.tmp_id = wrtmp.tmp as i64;
+                cx.entity_setter.insert(entry.sink.clone(), stmt_idx);
+                entry.sink.value_size =
+                    sizeof_ir_type(unsafe { (*cx.tyenv).lookup(wrtmp.tmp) }) as i64;
+                let data = unsafe { self.process_vex_expr(wrtmp.data, cx, false) };
+                match data.unsupported_expr_stop_reason {
+                    // Only WrTmp statements will have GetI expressions on RHS. If we're concretizing all FP ops,
+                    // mark temp as concrete
+                    Some(StopReason::STOP_UNSUPPORTED_EXPR_GETI)
+                        if !self.fp_ops_to_avoid.is_empty() =>
+                    {
+                        entry.floating_point_op_skip = true;
+                        entry.sources.extend(data.taint_sources);
+                    }
+                    Some(stop_reason) => return Err(stop_reason),
+                    None => add_sources_of_expr(entry, data),
+                }
+            }
+            IST_STORE => {
+                let store = unsafe { stmt.ist.store };
+                set_sink(entry, TaintEntityType::Mem, cx);
+                cx.entity_setter.insert(entry.sink.clone(), stmt_idx);
+                let addr = unsafe { self.process_supported_vex_expr(store.addr, cx, false) }?;
+                // TODO: What if memory addresses have ITE expressions in them?
+                entry.sink.mem_ref_entity_list.extend(addr.taint_sources);
+                entry.mem_read_size += addr.mem_read_size;
+                entry.has_memory_read |= addr.mem_read_size != 0;
+
+                let data = unsafe { self.process_supported_vex_expr(store.data, cx, false) }?;
+                entry.sink.value_size = data.value_size;
+                entry.mem_write_size = entry.mem_write_size.wrapping_add(data.value_size as u32);
+                add_sources_of_expr(entry, data);
+            }
+            IST_EXIT => {
+                set_sink(entry, TaintEntityType::None, cx);
+                entry.is_exit = true;
+                let guard = unsafe { stmt.ist.exit }.guard;
+                let guard = unsafe { self.process_supported_vex_expr(guard, cx, true) }?;
+                add_sources_of_expr(entry, guard);
+                block.has_exit_stmt = true;
+            }
+            IST_IMARK => {
+                cx.instr_addr = unsafe { stmt.ist.imark }.addr;
+                return Ok(());
+            }
+            IST_PUTI => {
+                if self.fp_ops_to_avoid.is_empty() {
+                    // PutI statements cannot be handled in VEX since exact register's offset is computed at runtime.
+                    return Err(StopReason::STOP_UNSUPPORTED_STMT_PUTI);
+                }
+                // All FP ops are being concretized. Mark destination as concrete instead of stopping.
+                set_sink(entry, TaintEntityType::Reg, cx);
+                entry.sink.reg_offset = self.fp_reg_vex_data.0 as i64;
+                entry.sink.value_size = self.fp_reg_vex_data.1 as i64;
+                return Ok(());
+            }
+            // TODO
+            IST_STOREG => return Err(StopReason::STOP_UNSUPPORTED_STMT_STOREG),
+            IST_LOADG => return Err(StopReason::STOP_UNSUPPORTED_STMT_LOADG),
+            IST_CAS => return Err(StopReason::STOP_UNSUPPORTED_STMT_CAS),
+            IST_LLSC => return Err(StopReason::STOP_UNSUPPORTED_STMT_LLSC),
+            IST_DIRTY => {
+                let name = unsafe { CStr::from_ptr((*(*stmt.ist.dirty.details).cee).name) };
+                if name.to_bytes().windows(5).any(|window| window == b"CPUID") {
+                    block.has_cpuid_instr = true;
+                }
+                return Err(StopReason::STOP_UNSUPPORTED_STMT_DIRTY);
+            }
+            IST_MBE | IST_NOOP | IST_ABIHINT => return Ok(()),
+            _ => return Err(StopReason::STOP_UNSUPPORTED_STMT_UNKNOWN),
+        }
+        block
+            .block_stmts_taint_data
+            .entry(stmt_idx)
+            .or_insert_with(|| entry.clone());
+        entry.reset();
+        Ok(())
     }
 
     fn get_list_of_dep_stmts(stmt: &VexStmtDetails) -> StmtSet {
@@ -1658,6 +1551,25 @@ impl State {
         out_reg_value
     }
 
+    /// `process_vex_expr`, with the reason that taint cannot be propagated through the expression as an error.
+    ///
+    /// # Safety
+    ///
+    /// As `process_vex_expr`.
+    unsafe fn process_supported_vex_expr(
+        &self,
+        expr: *const IRExpr,
+        cx: &ExprCx,
+        is_exit_stmt: bool,
+    ) -> Result<ProcessedVexExpr, StopReason> {
+        // SAFETY: as the caller guarantees
+        let result = unsafe { self.process_vex_expr(expr, cx, is_exit_stmt) };
+        match result.unsupported_expr_stop_reason {
+            Some(stop_reason) => Err(stop_reason),
+            None => Ok(result),
+        }
+    }
+
     /// Process a subexpression, and add what it contributes to `result`. Returns whether it is supported.
     ///
     /// # Safety
@@ -1667,73 +1579,56 @@ impl State {
         &self,
         result: &mut ProcessedVexExpr,
         expr: *const IRExpr,
-        vex_block_tyenv: *const IRTypeEnv,
-        instr_addr: Address,
-        curr_stmt_idx: i64,
-        entity_setter: &FxHashMap<TaintEntity, i64>,
+        cx: &ExprCx,
     ) -> bool {
         // SAFETY: as the caller guarantees
-        let temp = unsafe {
-            self.process_vex_expr(
-                expr,
-                vex_block_tyenv,
-                instr_addr,
-                curr_stmt_idx,
-                entity_setter,
-                false,
-            )
-        };
-        if temp.unsupported_expr_stop_reason.is_some() {
-            result.unsupported_expr_stop_reason = temp.unsupported_expr_stop_reason;
-            return false;
+        match unsafe { self.process_supported_vex_expr(expr, cx, false) } {
+            Ok(temp) => {
+                result.taint_sources.extend(temp.taint_sources);
+                result.ite_cond_entities.extend(temp.ite_cond_entities);
+                result.mem_read_size += temp.mem_read_size;
+                true
+            }
+            Err(stop_reason) => {
+                result.unsupported_expr_stop_reason = Some(stop_reason);
+                false
+            }
         }
-        result.taint_sources.extend(temp.taint_sources);
-        result.ite_cond_entities.extend(temp.ite_cond_entities);
-        result.mem_read_size += temp.mem_read_size;
-        true
     }
 
     /// Find the taint sources of an expression, and the taint entities in the conditions of its ITE expressions.
     ///
     /// # Safety
     ///
-    /// `expr` and `vex_block_tyenv` have to be an expression and the type environment of a block that libVEX lifted
-    /// and has not lifted another one since.
+    /// `expr` has to be an expression of the block that `cx` is for, which libVEX lifted and has not lifted another
+    /// one since.
     unsafe fn process_vex_expr(
         &self,
         expr: *const IRExpr,
-        vex_block_tyenv: *const IRTypeEnv,
-        instr_addr: Address,
-        curr_stmt_idx: i64,
-        entity_setter: &FxHashMap<TaintEntity, i64>,
+        cx: &ExprCx,
         is_exit_stmt: bool,
     ) -> ProcessedVexExpr {
-        let mut result = ProcessedVexExpr::new();
+        let mut result = ProcessedVexExpr::default();
         // SAFETY: the expression is live
         let expr_ref = unsafe { &*expr };
-        // The size of the result of this expression
+        // The size of the result of this expression in bytes, with 0 for a single bit
         // SAFETY: the expression and the type environment are live
-        let result_size = || unsafe { get_vex_expr_result_size(expr, vex_block_tyenv) } as i64;
+        let result_size = || sizeof_ir_type(unsafe { type_of_ir_expr(cx.tyenv, expr) }) as i64;
         // SAFETY: in each arm, the tag of the expression says which member of the union is in use, and the
         // subexpressions are as live as the expression is
         match expr_ref.tag {
-            IEX_RDTMP => {
-                let mut taint_entity = TaintEntity::new(TaintEntityType::Tmp);
-                taint_entity.tmp_id = unsafe { expr_ref.iex.rdtmp }.tmp as i64;
-                taint_entity.instr_addr = instr_addr;
-                taint_entity.value_size = result_size();
-                if let Some(stmt_idx) = entity_setter.get(&taint_entity) {
-                    taint_entity.stmt_idx = *stmt_idx;
+            IEX_RDTMP | IEX_GET => {
+                let mut taint_entity;
+                if expr_ref.tag == IEX_RDTMP {
+                    taint_entity = TaintEntity::new(TaintEntityType::Tmp);
+                    taint_entity.tmp_id = unsafe { expr_ref.iex.rdtmp }.tmp as i64;
+                } else {
+                    taint_entity = TaintEntity::new(TaintEntityType::Reg);
+                    taint_entity.reg_offset = unsafe { expr_ref.iex.get }.offset as i64;
                 }
-                result.value_size = taint_entity.value_size;
-                result.taint_sources.insert(taint_entity);
-            }
-            IEX_GET => {
-                let mut taint_entity = TaintEntity::new(TaintEntityType::Reg);
-                taint_entity.reg_offset = unsafe { expr_ref.iex.get }.offset as i64;
-                taint_entity.instr_addr = instr_addr;
+                taint_entity.instr_addr = cx.instr_addr;
                 taint_entity.value_size = result_size();
-                if let Some(stmt_idx) = entity_setter.get(&taint_entity) {
+                if let Some(stmt_idx) = cx.entity_setter.get(&taint_entity) {
                     taint_entity.stmt_idx = *stmt_idx;
                 }
                 result.value_size = taint_entity.value_size;
@@ -1766,16 +1661,7 @@ impl State {
                     return result;
                 }
                 for arg in args {
-                    if !unsafe {
-                        self.process_vex_subexpr(
-                            &mut result,
-                            arg,
-                            vex_block_tyenv,
-                            instr_addr,
-                            curr_stmt_idx,
-                            entity_setter,
-                        )
-                    } {
+                    if !unsafe { self.process_vex_subexpr(&mut result, arg, cx) } {
                         return result;
                     }
                 }
@@ -1787,113 +1673,68 @@ impl State {
                 // if condition is symbolic and stop concrete execution if it is. However for VEX
                 // exit statement, we don't need to store it separately since we process only the
                 // guard condition for Exit statements
-                let temp = unsafe {
-                    self.process_vex_expr(
-                        ite.cond,
-                        vex_block_tyenv,
-                        instr_addr,
-                        curr_stmt_idx,
-                        entity_setter,
-                        false,
-                    )
+                let cond = match unsafe { self.process_supported_vex_expr(ite.cond, cx, false) } {
+                    Ok(cond) => cond,
+                    Err(stop_reason) => {
+                        result.unsupported_expr_stop_reason = Some(stop_reason);
+                        return result;
+                    }
                 };
-                if temp.unsupported_expr_stop_reason.is_some() {
-                    result.unsupported_expr_stop_reason = temp.unsupported_expr_stop_reason;
-                    return result;
-                }
                 let cond_entities = if is_exit_stmt {
                     &mut result.taint_sources
                 } else {
                     &mut result.ite_cond_entities
                 };
-                cond_entities.extend(temp.taint_sources);
-                cond_entities.extend(temp.ite_cond_entities);
-                result.mem_read_size += temp.mem_read_size;
+                cond_entities.extend(cond.taint_sources);
+                cond_entities.extend(cond.ite_cond_entities);
+                result.mem_read_size += cond.mem_read_size;
 
                 for value in [ite.iffalse, ite.iftrue] {
-                    if !unsafe {
-                        self.process_vex_subexpr(
-                            &mut result,
-                            value,
-                            vex_block_tyenv,
-                            instr_addr,
-                            curr_stmt_idx,
-                            entity_setter,
-                        )
-                    } {
+                    if !unsafe { self.process_vex_subexpr(&mut result, value, cx) } {
                         return result;
                     }
                 }
                 result.value_size = result_size();
             }
             IEX_CCALL => {
-                let ccall_args = unsafe { expr_ref.iex.ccall }.args;
-                let mut i = 0;
-                loop {
-                    let ccall_arg = unsafe { *ccall_args.add(i) };
-                    if ccall_arg.is_null()
-                        || !unsafe {
-                            self.process_vex_subexpr(
-                                &mut result,
-                                ccall_arg,
-                                vex_block_tyenv,
-                                instr_addr,
-                                curr_stmt_idx,
-                                entity_setter,
-                            )
-                        }
-                    {
-                        break;
-                    }
-                    i += 1;
+                let mut ccall_arg = unsafe { expr_ref.iex.ccall }.args;
+                // The arguments end with a null pointer
+                while unsafe { !(*ccall_arg).is_null() }
+                    && unsafe { self.process_vex_subexpr(&mut result, *ccall_arg, cx) }
+                {
+                    ccall_arg = unsafe { ccall_arg.add(1) };
                 }
                 result.value_size = result_size();
             }
             IEX_LOAD => {
                 let load = unsafe { expr_ref.iex.load };
-                let temp = unsafe {
-                    self.process_vex_expr(
-                        load.addr,
-                        vex_block_tyenv,
-                        instr_addr,
-                        curr_stmt_idx,
-                        entity_setter,
-                        false,
-                    )
+                let addr = match unsafe { self.process_supported_vex_expr(load.addr, cx, false) } {
+                    Ok(addr) => addr,
+                    Err(stop_reason) => {
+                        result.unsupported_expr_stop_reason = Some(stop_reason);
+                        return result;
+                    }
                 };
-                if temp.unsupported_expr_stop_reason.is_some() {
-                    result.unsupported_expr_stop_reason = temp.unsupported_expr_stop_reason;
-                    return result;
-                }
                 // TODO: What if memory addresses have ITE expressions in them?
                 let mut source = TaintEntity::new(TaintEntityType::Mem);
-                source.mem_ref_entity_list.extend(temp.taint_sources);
-                source.instr_addr = instr_addr;
-                source.sink_stmt_idx = curr_stmt_idx;
+                source.mem_ref_entity_list.extend(addr.taint_sources);
+                source.instr_addr = cx.instr_addr;
+                source.sink_stmt_idx = cx.stmt_idx;
                 result.taint_sources.insert(source);
                 // Calculate number of bytes read. unicorn sometimes triggers read hook multiple times for the same
                 // read
-                result.mem_read_size += temp.mem_read_size;
                 // TODO: Will there be a 1 bit read from memory?
-                result.mem_read_size += sizeof_ir_type(load.ty) as u32;
+                result.mem_read_size += addr.mem_read_size + sizeof_ir_type(load.ty) as u32;
                 result.value_size = result_size();
             }
             IEX_GETI => {
                 // GetI statement cannot be handled in VEX since exact register's offset is computed at runtime.
                 result.unsupported_expr_stop_reason = Some(StopReason::STOP_UNSUPPORTED_EXPR_GETI);
                 if !self.fp_ops_to_avoid.is_empty() {
-                    let temp = unsafe {
-                        self.process_vex_expr(
-                            expr_ref.iex.geti.ix,
-                            vex_block_tyenv,
-                            instr_addr,
-                            curr_stmt_idx,
-                            entity_setter,
-                            is_exit_stmt,
-                        )
-                    };
                     // ix will be an RdTmp expression.
-                    result.taint_sources.extend(temp.taint_sources);
+                    let ix =
+                        unsafe { self.process_vex_expr(expr_ref.iex.geti.ix, cx, is_exit_stmt) };
+                    result.taint_sources.extend(ix.taint_sources);
                 }
             }
             IEX_CONST => {
@@ -2888,18 +2729,27 @@ impl State {
 
     // CGC syscall handlers
 
+    /// Write the number of bytes that a syscall processed to where the program asked for it, if it did. Returns
+    /// false if that stopped emulation.
+    fn write_syscall_count(&mut self, address: u32, count: u32) -> bool {
+        if address != 0 {
+            self.handle_write(address as u64, 4, true, false);
+            if self.stopped {
+                return false;
+            }
+            self.mem_write(address as u64, &count.to_ne_bytes());
+        }
+        true
+    }
+
     fn perform_cgc_random(&mut self) {
         let buf = self.reg_read_u32(UC_X86_REG_EBX);
         let count = self.reg_read_u32(UC_X86_REG_ECX);
         let rnd_bytes = self.reg_read_u32(UC_X86_REG_EDX);
 
         if count == 0 {
-            if rnd_bytes != 0 {
-                self.handle_write(rnd_bytes as u64, 4, true, false);
-                if self.stopped {
-                    return;
-                }
-                self.mem_write(rnd_bytes as u64, &count.to_ne_bytes());
+            if !self.write_syscall_count(rnd_bytes, count) {
+                return;
             }
             self.reg_write(UC_X86_REG_EAX, count as u64);
             self.interrupt_handled = true;
@@ -2931,12 +2781,8 @@ impl State {
             return;
         }
         self.mem_write(buf as u64, &rand_bytes);
-        if rnd_bytes != 0 {
-            self.handle_write(rnd_bytes as u64, 4, true, false);
-            if self.stopped {
-                return;
-            }
-            self.mem_write(rnd_bytes as u64, &actual_count.to_ne_bytes()[..4]);
+        if !self.write_syscall_count(rnd_bytes, actual_count as u32) {
+            return;
         }
         self.reg_write(UC_X86_REG_EAX, 0);
         self.step(self.cgc_random_bbl, 0, false);
@@ -2972,12 +2818,8 @@ impl State {
         let rx_bytes = self.reg_read_u32(UC_X86_REG_ESI);
         if count == 0 {
             // Requested to read 0 bytes. Set *rx_bytes and syscall return value to 0
-            if rx_bytes != 0 {
-                self.handle_write(rx_bytes as u64, 4, true, false);
-                if self.stopped {
-                    return;
-                }
-                self.mem_write(rx_bytes as u64, &count.to_ne_bytes());
+            if !self.write_syscall_count(rx_bytes, count) {
+                return;
             }
             self.reg_write(UC_X86_REG_EAX, count as u64);
             self.interrupt_handled = true;
@@ -3045,12 +2887,8 @@ impl State {
             }
             self.mem_write(buf as u64, &tmp_buf);
         }
-        if rx_bytes != 0 {
-            self.handle_write(rx_bytes as u64, 4, true, false);
-            if self.stopped {
-                return;
-            }
-            self.mem_write(rx_bytes as u64, &actual_count.to_ne_bytes()[..4]);
+        if !self.write_syscall_count(rx_bytes, actual_count as u32) {
+            return;
         }
         self.reg_write(UC_X86_REG_EAX, 0);
         self.step(self.cgc_receive_bbl, 0, false);
@@ -3098,12 +2936,8 @@ impl State {
                 return;
             }
 
-            if tx_bytes != 0 {
-                self.handle_write(tx_bytes as u64, 4, true, false);
-                if self.stopped {
-                    return;
-                }
-                self.mem_write(tx_bytes as u64, &count.to_ne_bytes());
+            if !self.write_syscall_count(tx_bytes, count) {
+                return;
             }
 
             self.transmit_records
@@ -3200,20 +3034,31 @@ impl Drop for State {
 /// `taint_engine_next_stmt_idx` when taint has been propagated through all the statements of the block
 const NO_STMT_LEFT: i64 = i64::MAX;
 
-/// Record what a statement has turned out to do, and start over for the next one.
-fn record_stmt(
-    block_taint_entry: &mut BlockTaintEntry,
+/// What `process_vex_expr` needs to know about where an expression is.
+struct ExprCx {
+    tyenv: *const IRTypeEnv,
+    /// The address of the instruction that the statement of the expression is part of
+    instr_addr: Address,
+    /// The index of the statement of the expression, or -1 for the target of the block
     stmt_idx: i64,
-    stmt_taint_entry: &mut VexStmtTaintEntry,
-) {
-    block_taint_entry
-        .block_stmts_taint_data
-        .entry(stmt_idx)
-        .or_insert_with(|| stmt_taint_entry.clone());
-    stmt_taint_entry.reset();
+    /// The statement that last set each register and temporary in front of this one
+    entity_setter: FxHashMap<TaintEntity, i64>,
 }
 
+/// Start on the sink of the statement that `cx` is at.
+fn set_sink(entry: &mut VexStmtTaintEntry, entity_type: TaintEntityType, cx: &ExprCx) {
+    entry.sink.entity_type = entity_type;
+    entry.sink.instr_addr = cx.instr_addr;
+    entry.sink.stmt_idx = cx.stmt_idx;
+}
+
+/// Flatten the taint sources of an expression into those of its statement, and also save them as dependencies of the
+/// instruction, unless the expression has a floating point operation to skip.
 fn add_sources_of_expr(stmt_taint_entry: &mut VexStmtTaintEntry, result: ProcessedVexExpr) {
+    stmt_taint_entry.floating_point_op_skip = result.has_floating_point_op_to_skip;
+    if stmt_taint_entry.floating_point_op_skip {
+        return;
+    }
     stmt_taint_entry.sources.extend(result.taint_sources);
     stmt_taint_entry
         .ite_cond_entity_list
@@ -3274,16 +3119,6 @@ unsafe fn type_of_ir_expr(tyenv: *const IRTypeEnv, expr: *const IRExpr) -> u32 {
             _ => ITY_INVALID,
         }
     }
-}
-
-/// The size of the result of an expression in bytes, with 0 for a single bit.
-///
-/// # Safety
-///
-/// As `type_of_ir_expr`.
-unsafe fn get_vex_expr_result_size(expr: *const IRExpr, tyenv: *const IRTypeEnv) -> i32 {
-    // SAFETY: as the caller guarantees
-    sizeof_ir_type(unsafe { type_of_ir_expr(tyenv, expr) })
 }
 
 // Hooks. These prototypes may be found in <unicorn/unicorn.h> by searching for "Callback".

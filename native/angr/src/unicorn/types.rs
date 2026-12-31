@@ -4,6 +4,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::hash::{Hash, Hasher};
 
 use indexmap::IndexSet;
+use pyo3::prelude::*;
+use pyo3::types::PyBytes;
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
 /// Maximum size of a qemu/unicorn basic block. See `State::step` for why this is necessary.
@@ -154,6 +156,7 @@ impl Hash for TaintEntity {
 }
 
 /// A byte of memory that a VEX statement read.
+#[pyclass(module = "angr.rustylib.unicorn", frozen, get_all)]
 #[derive(Clone, Copy, Default, Debug)]
 pub struct MemoryValue {
     pub address: u64,
@@ -171,11 +174,23 @@ pub struct MemReadResult {
 }
 
 /// The concrete value of a register at the start of a block.
+#[pyclass(module = "angr.rustylib.unicorn", frozen)]
 #[derive(Clone, Copy, Debug)]
 pub struct RegisterValue {
+    #[pyo3(get)]
     pub offset: u64,
     pub value: [u8; MAX_REGISTER_BYTE_SIZE],
+    #[pyo3(get)]
     pub size: i64,
+}
+
+#[pymethods]
+impl RegisterValue {
+    /// The MAX_REGISTER_BYTE_SIZE bytes of the register's storage, of which the first ``size`` are in use.
+    #[getter]
+    fn value<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(py, &self.value)
+    }
 }
 
 impl Default for RegisterValue {
@@ -301,6 +316,14 @@ impl Default for BlockDetails {
 }
 
 // SymVexStmtDetails and SymBlockDetails store the data that is returned to the state plugin
+
+/// A VEX statement to execute symbolically.
+#[pyclass(
+    name = "VEXStmtDetails",
+    module = "angr.rustylib.unicorn",
+    frozen,
+    get_all
+)]
 #[derive(Clone, Debug)]
 pub struct SymVexStmtDetails {
     pub stmt_idx: i64,
@@ -308,13 +331,20 @@ pub struct SymVexStmtDetails {
     pub memory_values: Vec<MemoryValue>,
 }
 
+/// A block that has VEX statements to execute symbolically.
+#[pyclass(
+    name = "BlockDetails",
+    module = "angr.rustylib.unicorn",
+    frozen,
+    get_all
+)]
 #[derive(Clone, Debug)]
 pub struct SymBlockDetails {
     pub block_addr: Address,
     pub block_size: u64,
     pub block_trace_ind: i64,
     pub has_symbolic_exit: bool,
-    pub symbolic_stmts: Vec<SymVexStmtDetails>,
+    pub symbolic_vex_stmts: Vec<SymVexStmtDetails>,
     pub register_values: Vec<RegisterValue>,
 }
 
@@ -435,12 +465,6 @@ pub struct VexStmtTaintEntry {
 
 impl Default for VexStmtTaintEntry {
     fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl VexStmtTaintEntry {
-    pub fn new() -> Self {
         VexStmtTaintEntry {
             sink: TaintEntity::new(TaintEntityType::None),
             sources: OrderedSet::default(),
@@ -452,11 +476,13 @@ impl VexStmtTaintEntry {
             is_exit: false,
         }
     }
+}
 
+impl VexStmtTaintEntry {
     /// Forget everything but the type of the sink.
     pub fn reset(&mut self) {
         let sink_type = self.sink.entity_type;
-        *self = VexStmtTaintEntry::new();
+        *self = VexStmtTaintEntry::default();
         self.sink.entity_type = sink_type;
     }
 }
@@ -475,12 +501,6 @@ pub struct BlockTaintEntry {
 
 impl Default for BlockTaintEntry {
     fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl BlockTaintEntry {
-    pub fn new() -> Self {
         BlockTaintEntry {
             block_stmts_taint_data: BTreeMap::new(),
             has_cpuid_instr: false,
@@ -514,12 +534,6 @@ pub struct ProcessedVexExpr {
 
 impl Default for ProcessedVexExpr {
     fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl ProcessedVexExpr {
-    pub fn new() -> Self {
         ProcessedVexExpr {
             taint_sources: OrderedSet::default(),
             ite_cond_entities: OrderedSet::default(),

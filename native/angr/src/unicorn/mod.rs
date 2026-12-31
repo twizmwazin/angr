@@ -17,9 +17,13 @@ use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBytes, PyDict, PyFrozenSet, PyType};
 
-use crate::ailment::vex_ffi::{self, VexArchInfo};
+use crate::ailment::vex_ffi;
+use crate::vexlift::ArchInfo;
 use state::{Shared, State};
-use types::{ANGR_PAGE_BITMAP_SIZE, ANGR_PAGE_SIZE, MAX_REGISTER_BYTE_SIZE, SimOS, StopReason};
+use types::{
+    ANGR_PAGE_BITMAP_SIZE, ANGR_PAGE_SIZE, MAX_REGISTER_BYTE_SIZE, MemoryValue, RegisterValue,
+    SimOS, StopReason, SymBlockDetails, SymVexStmtDetails,
+};
 
 const MODULE: &str = "angr.rustylib.unicorn";
 
@@ -90,72 +94,6 @@ impl PyStopDetails {
     }
 }
 
-/// A byte of memory that a symbolic VEX statement depends on.
-#[pyclass(
-    name = "MemoryValue",
-    module = "angr.rustylib.unicorn",
-    frozen,
-    get_all
-)]
-struct PyMemoryValue {
-    address: u64,
-    value: u8,
-    is_value_set: bool,
-    is_value_symbolic: bool,
-}
-
-/// The concrete value of a register at the start of a block.
-#[pyclass(name = "RegisterValue", module = "angr.rustylib.unicorn", frozen)]
-struct PyRegisterValue(types::RegisterValue);
-
-#[pymethods]
-impl PyRegisterValue {
-    #[getter]
-    fn offset(&self) -> u64 {
-        self.0.offset
-    }
-
-    /// The MAX_REGISTER_BYTE_SIZE bytes of the register's storage, of which the first ``size`` are in use.
-    #[getter]
-    fn value<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
-        PyBytes::new(py, &self.0.value)
-    }
-
-    #[getter]
-    fn size(&self) -> i64 {
-        self.0.size
-    }
-}
-
-/// A VEX statement to execute symbolically.
-#[pyclass(
-    name = "VEXStmtDetails",
-    module = "angr.rustylib.unicorn",
-    frozen,
-    get_all
-)]
-struct PyVEXStmtDetails {
-    stmt_idx: i64,
-    has_memory_dep: bool,
-    memory_values: Vec<Py<PyMemoryValue>>,
-}
-
-/// A block that has VEX statements to execute symbolically.
-#[pyclass(
-    name = "BlockDetails",
-    module = "angr.rustylib.unicorn",
-    frozen,
-    get_all
-)]
-struct PyBlockDetails {
-    block_addr: u64,
-    block_size: u64,
-    block_trace_ind: i64,
-    has_symbolic_exit: bool,
-    symbolic_vex_stmts: Vec<Py<PyVEXStmtDetails>>,
-    register_values: Vec<Py<PyRegisterValue>>,
-}
-
 /// A contiguous run of bytes that some Python object owns, and that is kept alive along with this.
 fn bytes_of(obj: &Bound<'_, PyAny>, min_size: usize, what: &str) -> PyResult<PyBuffer<u8>> {
     let buffer = PyBuffer::<u8>::get(obj)?;
@@ -190,61 +128,6 @@ fn check_same_size(a: usize, b: usize) -> PyResult<()> {
     } else {
         Err(PyValueError::new_err("the lists differ in length"))
     }
-}
-
-/// Build a VexArchInfo out of archinfo's description of it, a dict keyed by field name. Fields that the dict lacks
-/// are zero; a key that is not a field of VexArchInfo is an error rather than silently dropped.
-fn vex_archinfo_from_dict(description: &Bound<'_, PyDict>) -> PyResult<VexArchInfo> {
-    // SAFETY: VexArchInfo is plain data, for which all zeroes is a value
-    let mut info: VexArchInfo = unsafe { std::mem::zeroed() };
-    for (key, value) in description.iter() {
-        let key = key.extract::<String>()?;
-        if key == "hwcache_info" {
-            for (cache_key, cache_value) in value.cast::<PyDict>()?.iter() {
-                let cache_key = cache_key.extract::<String>()?;
-                match cache_key.as_str() {
-                    "num_levels" => {
-                        info.hwcache_info.num_levels = cache_value.extract::<i64>()? as u32
-                    }
-                    "num_caches" => {
-                        info.hwcache_info.num_caches = cache_value.extract::<i64>()? as u32
-                    }
-                    "icaches_maintain_coherence" => {
-                        info.hwcache_info.icaches_maintain_coherence =
-                            cache_value.extract::<i64>()? as u8
-                    }
-                    // a pointer to the descriptions of num_caches caches, which nothing here reads
-                    "caches" => {}
-                    _ => {
-                        return Err(PyTypeError::new_err(format!(
-                            "VexCacheInfo has no field {cache_key}"
-                        )));
-                    }
-                }
-            }
-            continue;
-        }
-        let value = value.extract::<i64>()?;
-        match key.as_str() {
-            "hwcaps" => info.hwcaps = value as u32,
-            "endness" => info.endness = value as i32,
-            "ppc_icache_line_szB" => info.ppc_icache_line_sz_b = value as i32,
-            "ppc_dcbz_szB" => info.ppc_dcbz_sz_b = value as u32,
-            "ppc_scv_supported" => info.ppc_scv_supported = value as u8,
-            "ppc_dcbzl_szB" => info.ppc_dcbzl_sz_b = value as u32,
-            "arm64_dMinLine_lg2_szB" => info.arm64_d_min_line_lg2_sz_b = value as u32,
-            "arm64_iMinLine_lg2_szB" => info.arm64_i_min_line_lg2_sz_b = value as u32,
-            "arm64_cache_block_size" => info.arm64_cache_block_size = value as u8,
-            "arm64_requires_fallback_LLSC" => info.arm64_requires_fallback_llsc = value as u8,
-            "x86_cr0" => info.x86_cr0 = value as u32,
-            _ => {
-                return Err(PyTypeError::new_err(format!(
-                    "VexArchInfo has no field {key}"
-                )));
-            }
-        }
-    }
-    Ok(info)
 }
 
 /// A pointer to the state, for taking it into a section that runs without the GIL.
@@ -560,7 +443,7 @@ impl PyState {
         guest: u32,
         archinfo: &Bound<'_, PyDict>,
     ) -> PyResult<()> {
-        let archinfo = vex_archinfo_from_dict(archinfo)?;
+        let archinfo = ArchInfo::from_py_dict(archinfo)?.to_ffi();
         vex_ffi::init_symbols(py);
         let lock = py
             .import("pyvex.lifting.libvex")?
@@ -655,61 +538,8 @@ impl PyState {
 
     // VEX re-execution data
 
-    fn get_details_of_blocks_with_symbolic_vex_stmts(
-        &self,
-        py: Python<'_>,
-    ) -> PyResult<Vec<PyBlockDetails>> {
-        let blocks = self.with(|state| state.block_details_to_return.clone())?;
-        blocks
-            .into_iter()
-            .map(|block| {
-                let symbolic_vex_stmts = block
-                    .symbolic_stmts
-                    .into_iter()
-                    .map(|stmt| {
-                        let memory_values = if stmt.has_memory_dep {
-                            stmt.memory_values
-                                .into_iter()
-                                .map(|value| {
-                                    Py::new(
-                                        py,
-                                        PyMemoryValue {
-                                            address: value.address,
-                                            value: value.value,
-                                            is_value_set: value.is_value_set,
-                                            is_value_symbolic: value.is_value_symbolic,
-                                        },
-                                    )
-                                })
-                                .collect::<PyResult<_>>()?
-                        } else {
-                            Vec::new()
-                        };
-                        Py::new(
-                            py,
-                            PyVEXStmtDetails {
-                                stmt_idx: stmt.stmt_idx,
-                                has_memory_dep: stmt.has_memory_dep,
-                                memory_values,
-                            },
-                        )
-                    })
-                    .collect::<PyResult<_>>()?;
-                let register_values = block
-                    .register_values
-                    .into_iter()
-                    .map(|value| Py::new(py, PyRegisterValue(value)))
-                    .collect::<PyResult<_>>()?;
-                Ok(PyBlockDetails {
-                    block_addr: block.block_addr,
-                    block_size: block.block_size,
-                    block_trace_ind: block.block_trace_ind,
-                    has_symbolic_exit: block.has_symbolic_exit,
-                    symbolic_vex_stmts,
-                    register_values,
-                })
-            })
-            .collect()
+    fn get_details_of_blocks_with_symbolic_vex_stmts(&self) -> PyResult<Vec<SymBlockDetails>> {
+        self.with(|state| state.block_details_to_return.clone())
     }
 
     // Syscalls and procedures
@@ -874,10 +704,10 @@ pub fn unicorn(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("available", uc::init(py)?.is_some())?;
 
     m.add_class::<PyStopDetails>()?;
-    m.add_class::<PyMemoryValue>()?;
-    m.add_class::<PyRegisterValue>()?;
-    m.add_class::<PyVEXStmtDetails>()?;
-    m.add_class::<PyBlockDetails>()?;
+    m.add_class::<MemoryValue>()?;
+    m.add_class::<RegisterValue>()?;
+    m.add_class::<SymVexStmtDetails>()?;
+    m.add_class::<SymBlockDetails>()?;
     m.add_class::<PyState>()?;
     Ok(())
 }

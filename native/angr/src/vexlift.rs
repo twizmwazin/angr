@@ -642,7 +642,7 @@ impl ArchInfo {
         })
     }
 
-    fn to_ffi(self) -> VexArchInfo {
+    pub(crate) fn to_ffi(self) -> VexArchInfo {
         VexArchInfo {
             hwcaps: self.hwcaps,
             endness: self.endness,
