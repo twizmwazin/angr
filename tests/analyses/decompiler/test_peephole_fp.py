@@ -19,6 +19,7 @@ from angr.ailment.expression import (
     ITE,
     BinaryOp,
     BinaryOpKind,
+    Builtin,
     Call,
     Const,
     Convert,
@@ -26,10 +27,11 @@ from angr.ailment.expression import (
     Extract,
     FunctionLikeMacro,
     Insert,
+    Intrinsic,
+    IntrinsicId,
     Load,
     Macro,
     Reinterpret,
-    Symbol,
     Tmp,
     UnaryOp,
     UnaryOpKind,
@@ -731,7 +733,9 @@ class TestRecombineSplitHalves(unittest.TestCase):
 
     def test_call_is_not_folded(self):
         # each half re-issues the call
-        assert self._opt(self._recombine(Call(None, Symbol(None, "f"), args=[], bits=64))) is None
+        assert (
+            self._opt(self._recombine(Call(None, Intrinsic(None, IntrinsicId.Function("f")), args=[], bits=64))) is None
+        )
 
 
 if __name__ == "__main__":
@@ -1147,7 +1151,7 @@ class TestFPLogicFold(unittest.TestCase):
 
 
 def _fxam(x):
-    return Call(None, Symbol(None, "__fxam"), args=[x], bits=32)
+    return Call(None, Intrinsic(None, Builtin.Fxam), args=[x], bits=32)
 
 
 def _fxam_ah(x, ftop):
@@ -1414,21 +1418,21 @@ class TestControlWordReadCCall(unittest.TestCase):
 
     def test_x86_mxcsr(self):
         result, call = self._rewrite("x86", "x86g_create_mxcsr")
-        assert call is result and call.target.name == "_mm_getcsr"
+        assert call is result and call.target.intrinsic == Builtin.MmGetcsr
 
     def test_x86_fpucw(self):
         result, call = self._rewrite("x86", "x86g_create_fpucw")
-        assert isinstance(result, Convert) and result.from_bits == 16 and call.target.name == "__fnstcw"
+        assert isinstance(result, Convert) and result.from_bits == 16 and call.target.intrinsic == Builtin.Fnstcw
 
     def test_x86_renamed_ccall(self):
         _, call = self._rewrite("x86", "x86g_create_fpucw", rename=True)
-        assert call.target.name == "__fnstcw"
+        assert call.target.intrinsic == Builtin.Fnstcw
 
     def test_amd64(self):
         result, call = self._rewrite("amd64", "amd64g_create_mxcsr")
-        assert isinstance(result, Convert) and result.from_bits == 32 and call.target.name == "_mm_getcsr"
+        assert isinstance(result, Convert) and result.from_bits == 32 and call.target.intrinsic == Builtin.MmGetcsr
         _, call = self._rewrite("amd64", "amd64g_create_fpucw")
-        assert call.target.name == "__fnstcw"
+        assert call.target.intrinsic == Builtin.Fnstcw
 
 
 class TestX86FPConditionCCall(unittest.TestCase):

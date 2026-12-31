@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from angr.ailment import Expr
-from angr.ailment.expression import Call, Convert, Symbol, VirtualVariable
+from angr.ailment.expression import Builtin, Call, Convert, Intrinsic, VirtualVariable
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.analyses.decompiler.x87_fsw import evaluate_over_fsw, fsw_predicate
 from angr.engines.vex.claripy.ccall import data
@@ -49,8 +49,8 @@ X86_ADC_SBB_OPS: dict[int | None, tuple[bool, int]] = {
 }
 
 X86_Win32_TIB_Funcs = {
-    0x18: "NtGetCurrentTeb",
-    0x30: "NtGetCurrentPeb",
+    0x18: Builtin.NtGetCurrentTeb,
+    0x30: Builtin.NtGetCurrentPeb,
 }
 
 
@@ -423,12 +423,12 @@ class X86CCallRewriter(CCallRewriterBase):
                 and isinstance(virtual_addr, Expr.Const)
             ):
                 offset = virtual_addr.value_int
-                accessor_name = X86_Win32_TIB_Funcs.get(offset, "NtGetCurrentTeb")
-                prototype, returnty_bits = self._win32_tib_prototype(accessor_name)
+                accessor = X86_Win32_TIB_Funcs.get(offset, Builtin.NtGetCurrentTeb)
+                prototype, returnty_bits = self._win32_tib_prototype(accessor.name)
                 outer_idx = ccall.idx if returnty_bits == ccall.bits else self.ail_manager.next_atom()
                 call_idx = outer_idx if offset == 0 else self.ail_manager.next_atom()
                 call_tags = {**ccall.tags, "is_prototype_guessed": False}
-                call_expr = Call(call_idx, Symbol(None, accessor_name), args=[], bits=returnty_bits, **call_tags)
+                call_expr = Call(call_idx, Intrinsic(None, accessor), args=[], bits=returnty_bits, **call_tags)
                 variable_map_of(self.ail_manager).set_prototype(call_expr, prototype)
                 if offset in X86_Win32_TIB_Funcs:
                     # fs:[0x18] and fs:[0x30] hold the TEB and PEB self-pointers: the address is &accessor()

@@ -135,7 +135,7 @@ pub(crate) enum Walk {
 }
 
 /// Port of the traversal of `AILBlockViewer` over an expression.
-/// The visitor gets None for a jump target that is a symbol.
+/// The visitor gets None for a jump target that is an intrinsic.
 /// Returns true if the visitor stopped the walk. False otherwise.
 /// Remember to update this function and `walk_stmt` when you change a handler of `AILBlockViewer`.
 fn walk_expr(e: &AilExpression, f: &mut impl FnMut(Option<&AilExpression>) -> Walk) -> bool {
@@ -148,7 +148,7 @@ fn walk_expr(e: &AilExpression, f: &mut impl FnMut(Option<&AilExpression>) -> Wa
         | ExprInner::Register { .. }
         | ExprInner::VirtualVariable { .. }
         | ExprInner::StringLiteral { .. }
-        | ExprInner::Symbol { .. }
+        | ExprInner::Intrinsic { .. }
         | ExprInner::BasePointerOffset { .. }
         | ExprInner::StackBaseOffset { .. }
         | ExprInner::Macro { .. }
@@ -166,7 +166,7 @@ fn walk_expr(e: &AilExpression, f: &mut impl FnMut(Option<&AilExpression>) -> Wa
         }
         ExprInner::Load { addr, .. } => walk_expr(addr, f),
         ExprInner::Call { target, args, .. } => {
-            if !matches!(target.inner, ExprInner::Symbol { .. }) && walk_expr(target, f) {
+            if !matches!(target.inner, ExprInner::Intrinsic { .. }) && walk_expr(target, f) {
                 return true;
             }
             args.iter().flatten().any(|a| walk_expr(a, f))
@@ -201,7 +201,7 @@ fn walk_expr(e: &AilExpression, f: &mut impl FnMut(Option<&AilExpression>) -> Wa
 
 fn walk_target(t: &AilExpression, f: &mut impl FnMut(Option<&AilExpression>) -> Walk) -> bool {
     match t.inner {
-        ExprInner::Symbol { .. } => f(None) == Walk::Stop,
+        ExprInner::Intrinsic { .. } => f(None) == Walk::Stop,
         _ => walk_expr(t, f),
     }
 }
@@ -1916,6 +1916,7 @@ fn run<'py>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ailment::intrinsic::IntrinsicId;
 
     fn expr(bits: u32, depth: u32, inner: ExprInner) -> AilExpression {
         AilExpression::new(0, depth, bits, Tags::default(), inner)
@@ -1993,7 +1994,7 @@ mod tests {
     }
 
     #[test]
-    fn whitelist_rejects_a_symbol_target() {
+    fn whitelist_rejects_an_intrinsic_target() {
         let jump = AilStatement::new(
             0,
             Tags::default(),
@@ -2001,8 +2002,10 @@ mod tests {
                 target: Arc::new(expr(
                     0,
                     0,
-                    ExprInner::Symbol {
-                        name: "exit".to_string(),
+                    ExprInner::Intrinsic {
+                        id: IntrinsicId::Function {
+                            name: "exit".to_string(),
+                        },
                     },
                 )),
                 target_idx: 0,

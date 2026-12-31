@@ -4,7 +4,17 @@ from typing import NamedTuple
 
 from angr import sim_type
 from angr.ailment import AILBlockViewer, BinaryOpKind, Block, UnaryOpKind
-from angr.ailment.expression import BinaryOp, Call, Const, DirtyExpression, Expression, Symbol, UnaryOp, VirtualVariable
+from angr.ailment.expression import (
+    BinaryOp,
+    Builtin,
+    Call,
+    Const,
+    DirtyExpression,
+    Expression,
+    Intrinsic,
+    UnaryOp,
+    VirtualVariable,
+)
 from angr.ailment.statement import Assignment, ConditionalJump, Jump, Label, SideEffectStatement, Statement
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.utils.ssa import get_vvar_uselocs
@@ -13,11 +23,11 @@ from .optimization_pass import OptimizationPass, OptimizationPassStage
 
 # The operation that computes the stored value from the loaded value -> the C11 atomic function
 _FETCH_OPS = {
-    BinaryOpKind.Add: "atomic_fetch_add",
-    BinaryOpKind.Sub: "atomic_fetch_sub",
-    BinaryOpKind.Or: "atomic_fetch_or",
-    BinaryOpKind.And: "atomic_fetch_and",
-    BinaryOpKind.Xor: "atomic_fetch_xor",
+    BinaryOpKind.Add: Builtin.AtomicFetchAdd,
+    BinaryOpKind.Sub: Builtin.AtomicFetchSub,
+    BinaryOpKind.Or: Builtin.AtomicFetchOr,
+    BinaryOpKind.And: Builtin.AtomicFetchAnd,
+    BinaryOpKind.Xor: Builtin.AtomicFetchXor,
 }
 _COMMUTATIVE = {BinaryOpKind.Add, BinaryOpKind.Or, BinaryOpKind.And, BinaryOpKind.Xor}
 
@@ -28,7 +38,7 @@ STORE_EXCLUSIVE = "__store_exclusive"
 class _ExclusiveLoop(NamedTuple):
     block: Block
     loaded: VirtualVariable
-    call_name: str
+    intrinsic: Builtin
     args: tuple[Expression, Expression]
     exit_target: Const
     exit_idx: int | None
@@ -138,7 +148,7 @@ class ExclusiveAccessLoopSimplifier(OptimizationPass):
 
         loaded = load.dst
         if not _reads(data, loaded.varid):
-            call_name, operand = "atomic_exchange", data
+            intrinsic, operand = Builtin.AtomicExchange, data
         elif isinstance(data, BinaryOp) and data.op in _FETCH_OPS:
             op0, op1 = data.operands
             if isinstance(op0, VirtualVariable) and op0.varid == loaded.varid and not _reads(op1, loaded.varid):
@@ -152,16 +162,16 @@ class ExclusiveAccessLoopSimplifier(OptimizationPass):
                 operand = op0
             else:
                 return None
-            call_name = _FETCH_OPS[data.op]
+            intrinsic = _FETCH_OPS[data.op]
         else:
             return None
 
         if fail_on_true:
             return _ExclusiveLoop(
-                block, loaded, call_name, (addr, operand), cond_jump.false_target, cond_jump.false_target_idx
+                block, loaded, intrinsic, (addr, operand), cond_jump.false_target, cond_jump.false_target_idx
             )
         return _ExclusiveLoop(
-            block, loaded, call_name, (addr, operand), cond_jump.true_target, cond_jump.true_target_idx
+            block, loaded, intrinsic, (addr, operand), cond_jump.true_target, cond_jump.true_target_idx
         )
 
     def _collapse(self, loop: _ExclusiveLoop) -> None:
@@ -172,7 +182,7 @@ class ExclusiveAccessLoopSimplifier(OptimizationPass):
         bits = loop.loaded.bits
         tags = dict(load_stmt.tags)
         tags["is_prototype_guessed"] = False
-        call = Call(self.manager.next_atom(), Symbol(None, loop.call_name), args=list(loop.args), bits=bits, **tags)
+        call = Call(self.manager.next_atom(), Intrinsic(None, loop.intrinsic), args=list(loop.args), bits=bits, **tags)
         value_ty = sim_type.SimTypeNum(bits, signed=False)
         prototype = sim_type.SimTypeFunction(
             [sim_type.SimTypePointer(value_ty), sim_type.SimTypeNum(loop.args[1].bits, signed=False)], value_ty

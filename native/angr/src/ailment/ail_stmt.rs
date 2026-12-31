@@ -102,7 +102,7 @@ pub enum StmtInner {
         guard: Option<Arc<AilExpression>>,
     },
     Jump {
-        /// Typically a ``Const`` (resolved target); a ``Symbol`` when the
+        /// Typically a ``Const`` (resolved target); an ``Intrinsic`` when the
         /// target has a name but no address.
         target: Arc<AilExpression>,
         target_idx: i64,

@@ -137,7 +137,7 @@ class FindCallsTo(AILBlockViewer):
         if (
             (
                 isinstance(self.target, str)
-                and isinstance(stmt.expr.target, ailment.expression.Symbol)
+                and isinstance(stmt.expr.target, ailment.expression.Intrinsic)
                 and stmt.expr.target.name == self.target
             )
             or (
@@ -167,7 +167,7 @@ class FindCallsTo(AILBlockViewer):
     ):
         if (
             isinstance(self.target, str)
-            and isinstance(expr.target, ailment.expression.Symbol)
+            and isinstance(expr.target, ailment.expression.Intrinsic)
             and expr.target.name == self.target
         ) or (
             isinstance(self.target, int)

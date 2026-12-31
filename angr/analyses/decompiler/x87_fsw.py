@@ -27,6 +27,7 @@ from angr.ailment.expression import (
     ITE,
     BinaryOp,
     BinaryOpKind,
+    Builtin,
     Call,
     Const,
     Convert,
@@ -34,11 +35,11 @@ from angr.ailment.expression import (
     Expression,
     Extract,
     Insert,
+    Intrinsic,
     Load,
     Register,
     Reinterpret,
     StackBaseOffset,
-    Symbol,
     Tmp,
     UnaryOp,
     UnaryOpKind,
@@ -327,8 +328,8 @@ class _KnownBitsEvaluator:
 
         if (
             isinstance(expr, Call)
-            and isinstance(expr.target, Symbol)
-            and expr.target.name == SOURCE_FXAM
+            and isinstance(expr.target, Intrinsic)
+            and expr.target.intrinsic == Builtin.Fxam
             and expr.args is not None
             and len(expr.args) == 1
         ):

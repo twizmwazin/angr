@@ -20,7 +20,7 @@ from archinfo.arch_arm import is_arm_arch
 from angr import sim_type
 from angr.ailment import AILBlockRewriter
 from angr.ailment.block import Block
-from angr.ailment.expression import Call, DirtyExpression, Expression, Register, Symbol, Tmp
+from angr.ailment.expression import Builtin, Call, DirtyExpression, Expression, Intrinsic, IntrinsicId, Register, Tmp
 from angr.ailment.statement import (
     Assignment,
     ConditionalJump,
@@ -50,17 +50,17 @@ SYSTEM_REGISTERS = {
 }
 
 # mnemonic -> the CMSIS intrinsic of a barrier
-_BARRIER_INTRINSICS = {"dmb": "__DMB", "dsb": "__DSB", "isb": "__ISB"}
+_BARRIER_INTRINSICS = {"dmb": Builtin.Dmb, "dsb": Builtin.Dsb, "isb": Builtin.Isb}
 
 # the label of the DirtyStatement that a VEX memory fence becomes
 _MEMORY_FENCE = "MBusEvent-Imbe_Fence"
 
 # (mnemonic, operand) -> the CMSIS intrinsic
 _CPS_INTRINSICS = {
-    ("cpsid", "i"): "__disable_irq",
-    ("cpsie", "i"): "__enable_irq",
-    ("cpsid", "f"): "__disable_fault_irq",
-    ("cpsie", "f"): "__enable_fault_irq",
+    ("cpsid", "i"): Builtin.DisableIrq,
+    ("cpsie", "i"): Builtin.EnableIrq,
+    ("cpsid", "f"): Builtin.DisableFaultIrq,
+    ("cpsie", "f"): Builtin.EnableFaultIrq,
 }
 
 
@@ -83,15 +83,20 @@ class _SystemRegisterRewriter(AILBlockRewriter):
         if name is None:
             return expr
         self.changed = True
-        return make_intrinsic_call(self._project, self._manager, f"__get_{name}", (), expr.bits, expr.tags)
+        return make_intrinsic_call(self._project, self._manager, IntrinsicId.SysRegRead(name), (), expr.bits, expr.tags)
 
 
 def make_intrinsic_call(
-    project: Project, manager: Manager, name: str, args: tuple[Expression, ...], bits: int | None, tags: dict
+    project: Project,
+    manager: Manager,
+    intrinsic: Builtin | IntrinsicId,
+    args: tuple[Expression, ...],
+    bits: int | None,
+    tags: dict,
 ) -> Call:
     tags = dict(tags)
     tags["is_prototype_guessed"] = False
-    call = Call(manager.next_atom(), Symbol(None, name), args=args, bits=bits, **tags)
+    call = Call(manager.next_atom(), Intrinsic(None, intrinsic), args=args, bits=bits, **tags)
     returnty = sim_type.SimTypeNum(bits, signed=False) if bits else sim_type.SimTypeBottom(label="void")
     prototype = sim_type.SimTypeFunction([sim_type.SimTypeNum(arg.bits, signed=False) for arg in args], returnty)
     variable_map_of(manager).set_prototype(call, prototype.with_arch(project.arch))
@@ -141,7 +146,7 @@ def rewrite_system_register_accesses(
                 src = rewriter.walk_expression(stmt.src, stmt_idx=stmt_idx, stmt=stmt, block=block)
                 assert src is not None
                 name = reg_names[stmt.dst.reg_offset]
-                call = make_intrinsic_call(project, manager, f"__set_{name}", (src,), None, stmt.tags)
+                call = make_intrinsic_call(project, manager, IntrinsicId.SysRegWrite(name), (src,), None, stmt.tags)
                 statements.append(SideEffectStatement(stmt.idx, call, **stmt.tags))
                 changed = True
                 continue
@@ -175,8 +180,8 @@ def _fold_getter_tmps(statements: list[Statement]) -> None:
             isinstance(stmt, Assignment)
             and isinstance(stmt.dst, Tmp)
             and isinstance(stmt.src, Call)
-            and isinstance(stmt.src.target, Symbol)
-            and stmt.src.target.name.startswith("__get_")
+            and isinstance(stmt.src.target, Intrinsic)
+            and isinstance(stmt.src.target.intrinsic, IntrinsicId.SysRegRead)
             and isinstance(nxt, Assignment)
             and isinstance(nxt.src, Tmp)
             and nxt.src.tmp_idx == stmt.dst.tmp_idx
@@ -189,7 +194,7 @@ def _fold_getter_tmps(statements: list[Statement]) -> None:
         i += 1
 
 
-def _special_instructions(func: Function, cortex_m: bool) -> tuple[dict[int, str], dict[int, str]]:
+def _special_instructions(func: Function, cortex_m: bool) -> tuple[dict[int, Builtin], dict[int, Builtin]]:
     """
     For `cps` and barrier instructions in the function, returns two dicts of instruction addresses -> CMSIS
     intrinsics. We only collect `cps` instructions on Cortex-M.
@@ -208,7 +213,7 @@ def _special_instructions(func: Function, cortex_m: bool) -> tuple[dict[int, str
 
 
 def _cps_calls(
-    project: Project, manager: Manager, block: Block, cps_insns: dict[int, str]
+    project: Project, manager: Manager, block: Block, cps_insns: dict[int, Builtin]
 ) -> list[tuple[int, Statement]]:
     if not block.original_size:
         return []

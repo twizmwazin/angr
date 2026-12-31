@@ -25,6 +25,7 @@ use crate::ailment::ail_stmt::{AilStatement, Statement, StmtInner};
 use crate::ailment::block::Block;
 use crate::ailment::const_value::ConstValue;
 use crate::ailment::enums::VirtualVariableCategory;
+use crate::ailment::intrinsic::{Builtin, IntrinsicId};
 use crate::ailment::ops::{AilBinaryOp, AilUnaryOp};
 use crate::ailment::stmt_list::StatementList;
 use crate::ailment::tags::{TagExtra, TagKey, Tags};
@@ -150,7 +151,11 @@ struct Raw {
 }
 
 /// ``angr.analyses.decompiler.block_walkers.PURE_INTRINSIC_CALLS``
-const PURE_INTRINSIC_CALLS: [&str; 1] = ["__fxam"];
+const PURE_INTRINSIC_CALLS: [Builtin; 1] = [Builtin::Fxam];
+
+fn is_builtin(e: &AilExpression, intrinsic: Builtin) -> bool {
+    matches!(&e.inner, ExprInner::Intrinsic { id: IntrinsicId::Builtin { value } } if *value == intrinsic)
+}
 
 /// Port of ``HasCallExprWalker.walk_statement``.
 fn stmt_has_call(stmt: &AilStatement) -> bool {
@@ -213,7 +218,9 @@ fn expr_has_call(e: &AilExpression) -> bool {
     match &e.inner {
         ExprInner::Call { target, args, .. } => {
             match &target.inner {
-                ExprInner::Symbol { name } if PURE_INTRINSIC_CALLS.contains(&name.as_str()) => {}
+                ExprInner::Intrinsic {
+                    id: IntrinsicId::Builtin { value },
+                } if PURE_INTRINSIC_CALLS.contains(value) => {}
                 _ => return true,
             }
             args.as_ref()
@@ -225,7 +232,7 @@ fn expr_has_call(e: &AilExpression) -> bool {
         | ExprInner::Register { .. }
         | ExprInner::VirtualVariable { .. }
         | ExprInner::StringLiteral { .. }
-        | ExprInner::Symbol { .. }
+        | ExprInner::Intrinsic { .. }
         | ExprInner::BasePointerOffset { .. }
         | ExprInner::StackBaseOffset { .. }
         | ExprInner::Macro { .. }
@@ -272,8 +279,7 @@ fn expr_has_call(e: &AilExpression) -> bool {
 fn is_flags_read(e: &AilExpression) -> bool {
     match &e.inner {
         ExprInner::Call { target, args, .. } => {
-            matches!(&target.inner, ExprInner::Symbol { name } if name == "__readeflags")
-                && args.as_ref().is_none_or(|a| a.is_empty())
+            is_builtin(target, Builtin::Readeflags) && args.as_ref().is_none_or(|a| a.is_empty())
         }
         ExprInner::Convert { operand, .. } | ExprInner::UnaryOp { operand, .. } => {
             is_flags_read(operand)
@@ -403,7 +409,7 @@ impl Uses<'_> {
             ExprInner::Const { .. }
             | ExprInner::Register { .. }
             | ExprInner::StringLiteral { .. }
-            | ExprInner::Symbol { .. }
+            | ExprInner::Intrinsic { .. }
             | ExprInner::BasePointerOffset { .. }
             | ExprInner::StackBaseOffset { .. }
             | ExprInner::Macro { .. }
@@ -617,7 +623,7 @@ impl ExtraDefs<'_> {
             | ExprInner::Const { .. }
             | ExprInner::Register { .. }
             | ExprInner::StringLiteral { .. }
-            | ExprInner::Symbol { .. }
+            | ExprInner::Intrinsic { .. }
             | ExprInner::BasePointerOffset { .. }
             | ExprInner::StackBaseOffset { .. }
             | ExprInner::Macro { .. }
@@ -837,9 +843,7 @@ fn fp_flags(e: &AilExpression) -> u8 {
         ExprInner::DirtyExpression(d) if FPREM_CALLEES.contains(&d.callee.as_str()) => {
             FP_STATUS_SOURCE
         }
-        ExprInner::Call { target, .. } if matches!(&target.inner, ExprInner::Symbol { name } if name == "__fxam") => {
-            FP_STATUS_SOURCE
-        }
+        ExprInner::Call { target, .. } if is_builtin(target, Builtin::Fxam) => FP_STATUS_SOURCE,
         // a ccall that no rewriter handled is renamed to ``_ccall`` and keeps its callee in a tag
         ExprInner::VEXCCallExpression { callee, .. }
             if callee == "_ccall" || callee.ends_with("_calculate_FXAM") =>
@@ -944,7 +948,7 @@ impl VexHelperFinder {
             | ExprInner::Tmp { .. }
             | ExprInner::Register { .. }
             | ExprInner::StringLiteral { .. }
-            | ExprInner::Symbol { .. }
+            | ExprInner::Intrinsic { .. }
             | ExprInner::BasePointerOffset { .. }
             | ExprInner::StackBaseOffset { .. }
             | ExprInner::Macro { .. } => {}

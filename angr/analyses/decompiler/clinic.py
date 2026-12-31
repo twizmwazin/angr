@@ -2430,7 +2430,7 @@ class Clinic(Analysis, Serializable):
                         self.project.hooked_by(successors[0].addr), UnresolvableCallTarget
                     ):
                         # found a single successor - replace the last statement.
-                        assert not isinstance(last_stmt.expr.target, ailment.Expr.Symbol)
+                        assert not isinstance(last_stmt.expr.target, ailment.Expr.Intrinsic)
                         assert isinstance(successors[0].addr, int)
                         old_call = last_stmt.expr
                         old_cc = self.variable_map.calling_convention(old_call)
@@ -6854,7 +6854,12 @@ class Clinic(Analysis, Serializable):
             statements: list[ailment.Statement] = [
                 ailment.Stmt.SideEffectStatement(
                     stmt0.idx,
-                    ailment.Expr.Call(stmt0.idx, ailment.Expr.Symbol(None, "alloca"), args=[sp_equal_to], **stmt0.tags),
+                    ailment.Expr.Call(
+                        stmt0.idx,
+                        ailment.Expr.Intrinsic(None, ailment.Expr.Builtin.Alloca),
+                        args=[sp_equal_to],
+                        **stmt0.tags,
+                    ),
                     **stmt0.tags,
                 )
             ]

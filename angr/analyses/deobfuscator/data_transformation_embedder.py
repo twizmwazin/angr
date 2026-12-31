@@ -9,7 +9,7 @@ import networkx
 from angr import claripy, sim_options
 from angr.ail_callable import AILCallable
 from angr.ailment import Block, UnaryOpKind
-from angr.ailment.expression import Call, Const, Symbol, UnaryOp, VirtualVariable, VirtualVariableCategory
+from angr.ailment.expression import Builtin, Call, Const, Intrinsic, UnaryOp, VirtualVariable, VirtualVariableCategory
 from angr.ailment.statement import Assignment, SideEffectStatement
 from angr.analyses.analysis import Analysis
 from angr.analyses.decompiler.clinic import ClinicStage
@@ -280,7 +280,7 @@ class DataTransformationEmbedder(Analysis):
                 # TODO: Ensure the source of the return value is from malloc
                 alloc_expr = Call(
                     None,
-                    Symbol(None, "malloc"),
+                    Intrinsic(None, Builtin.Malloc),
                     args=[Const(None, buf_size, self.project.arch.bits)],
                     bits=self.project.arch.bits,
                     ins_addr=callsite_insaddr,
@@ -299,7 +299,7 @@ class DataTransformationEmbedder(Analysis):
                     None,
                     Call(
                         None,
-                        Symbol(None, "memcpy"),
+                        Intrinsic(None, Builtin.Memcpy),
                         args=[dst, src_expr, Const(None, len(data), self.project.arch.bits)],
                         ins_addr=callsite_insaddr,
                     ),
@@ -611,7 +611,7 @@ class DataTransformationEmbedder(Analysis):
                 size_expr = Const(None, len(known_buffers[buffer_addr]), v.size(), ins_addr=addr)
                 memcpy_stmt = SideEffectStatement(
                     None,
-                    Call(None, Symbol(None, "memcpy"), args=[old_vvar, src_expr, size_expr], ins_addr=addr),
+                    Call(None, Intrinsic(None, Builtin.Memcpy), args=[old_vvar, src_expr, size_expr], ins_addr=addr),
                     ins_addr=addr,
                 )
                 stmts.append(memcpy_stmt)

@@ -1,7 +1,18 @@
 from __future__ import annotations
 
 from angr import sim_type
-from angr.ailment.expression import Call, Const, Convert, DirtyExpression, Expression, Load, Reinterpret, Symbol
+from angr.ailment.expression import (
+    Builtin,
+    Call,
+    Const,
+    Convert,
+    DirtyExpression,
+    Expression,
+    Intrinsic,
+    IntrinsicId,
+    Load,
+    Reinterpret,
+)
 from angr.ailment.statement import DirtyStatement, SideEffectStatement, Statement, Store
 from angr.analyses.decompiler.variable_map import variable_map_of
 
@@ -10,31 +21,31 @@ from .rewriter_base import DirtyRewriterBase
 # helper name (without the "<arch>g_dirtyhelper_" prefix) -> intrinsic name, parameter kinds, return kind.
 # Parameter kinds: "ptr" is void *, "int" takes the operand's width. Return kinds: "void", "u64".
 # Intrinsic names follow MSVC where an equivalent exists.
-_INTRINSICS: dict[str, tuple[str, tuple[str, ...], str]] = {
-    "FSTENV": ("__fnstenv", ("ptr",), "void"),
-    "FLDENV": ("__fldenv", ("ptr",), "void"),
-    "FSAVE": ("__fnsave", ("ptr",), "void"),
-    "FNSAVE": ("__fnsave", ("ptr",), "void"),
-    "FNSAVES": ("__fnsave", ("ptr",), "void"),
-    "FRSTOR": ("__frstor", ("ptr",), "void"),
-    "FRSTORS": ("__frstor", ("ptr",), "void"),
-    "FXSAVE": ("__fxsave", ("ptr",), "void"),
-    "FXRSTOR": ("__fxrstor", ("ptr",), "void"),
+_INTRINSICS: dict[str, tuple[Builtin, tuple[str, ...], str]] = {
+    "FSTENV": (Builtin.Fnstenv, ("ptr",), "void"),
+    "FLDENV": (Builtin.Fldenv, ("ptr",), "void"),
+    "FSAVE": (Builtin.Fnsave, ("ptr",), "void"),
+    "FNSAVE": (Builtin.Fnsave, ("ptr",), "void"),
+    "FNSAVES": (Builtin.Fnsave, ("ptr",), "void"),
+    "FRSTOR": (Builtin.Frstor, ("ptr",), "void"),
+    "FRSTORS": (Builtin.Frstor, ("ptr",), "void"),
+    "FXSAVE": (Builtin.Fxsave, ("ptr",), "void"),
+    "FXRSTOR": (Builtin.Fxrstor, ("ptr",), "void"),
     # amd64 fxsave/xsave are lifted as one helper per state component (xmm registers are explicit stores)
-    "XSAVE_COMPONENT_0": ("__xsave_x87", ("ptr",), "void"),
-    "XSAVE_COMPONENT_1_EXCLUDING_XMMREGS": ("__xsave_mxcsr", ("ptr",), "void"),
-    "XRSTOR_COMPONENT_0": ("__xrstor_x87", ("ptr",), "void"),
-    "XRSTOR_COMPONENT_1_EXCLUDING_XMMREGS": ("__xrstor_mxcsr", ("ptr",), "void"),
-    "FINIT": ("__fninit", (), "void"),
-    "RDTSC": ("__rdtsc", (), "u64"),
-    "write_cr0": ("__writecr0", ("int",), "void"),
+    "XSAVE_COMPONENT_0": (Builtin.XsaveX87, ("ptr",), "void"),
+    "XSAVE_COMPONENT_1_EXCLUDING_XMMREGS": (Builtin.XsaveMxcsr, ("ptr",), "void"),
+    "XRSTOR_COMPONENT_0": (Builtin.XrstorX87, ("ptr",), "void"),
+    "XRSTOR_COMPONENT_1_EXCLUDING_XMMREGS": (Builtin.XrstorMxcsr, ("ptr",), "void"),
+    "FINIT": (Builtin.Fninit, (), "void"),
+    "RDTSC": (Builtin.Rdtsc, (), "u64"),
+    "write_cr0": (Builtin.Writecr0, ("int",), "void"),
 }
 
 # IRStmt_MBE: the memory fence that mfence/lfence/sfence, cpuid and locked instructions lift to
 _MEMORY_FENCE = "MBusEvent-Imbe_Fence"
 
 # SxDT / LGDT_LIDT take (addr, op) where op is the ModRM reg field
-_DESCRIPTOR_TABLE_INTRINSICS = {0: "__sgdt", 1: "__sidt", 2: "__lgdt", 3: "__lidt"}
+_DESCRIPTOR_TABLE_INTRINSICS = {0: Builtin.Sgdt, 1: Builtin.Sidt, 2: Builtin.Lgdt, 3: Builtin.Lidt}
 
 
 class X86DirtyRewriter(DirtyRewriterBase):
@@ -54,7 +65,7 @@ class X86DirtyRewriter(DirtyRewriterBase):
             return self._rewrite_storeF80le(dirty)
 
         if dirty_expr.callee == _MEMORY_FENCE:
-            call_expr = self._make_call(dirty_expr, "_mm_mfence", (), (), "void")
+            call_expr = self._make_call(dirty_expr, Builtin.MmMfence, (), (), "void")
         else:
             call_expr = self._rewrite_expr_to_call(dirty_expr)
             if isinstance(call_expr, Convert):
@@ -92,7 +103,12 @@ class X86DirtyRewriter(DirtyRewriterBase):
                     return None
                 # the helper returns the port value zero-extended to its own width
                 call = self._make_call(
-                    dirty, f"__in{self._inout_intrinsic_suffix(bits)}", (portno,), ("u16",), "auto", bits=bits
+                    dirty,
+                    IntrinsicId.Function(f"__in{self._inout_intrinsic_suffix(bits)}"),
+                    (portno,),
+                    ("u16",),
+                    "auto",
+                    bits=bits,
                 )
                 if bits == dirty.bits:
                     return call
@@ -108,7 +124,11 @@ class X86DirtyRewriter(DirtyRewriterBase):
                     # the helper takes the value zero-extended to its own width
                     data = Convert(self.manager.next_atom(), data.bits, bits, False, data, **data.tags)
                 return self._make_call(
-                    dirty, f"__out{self._inout_intrinsic_suffix(bits)}", (portno, data), ("u16", "int"), "void"
+                    dirty,
+                    IntrinsicId.Function(f"__out{self._inout_intrinsic_suffix(bits)}"),
+                    (portno, data),
+                    ("u16", "int"),
+                    "void",
                 )
             case "SxDT" | "LGDT_LIDT":
                 if len(operands) != 2:
@@ -118,7 +138,7 @@ class X86DirtyRewriter(DirtyRewriterBase):
                     return None
                 return self._make_call(dirty, _DESCRIPTOR_TABLE_INTRINSICS[op.value_int], (addr,), ("ptr",), "void")
             case _ if name.startswith("CPUID_"):
-                return self._make_call(dirty, "__cpuid", (), (), "void")
+                return self._make_call(dirty, Builtin.Cpuid, (), (), "void")
 
         spec = _INTRINSICS.get(name)
         if spec is not None:
@@ -128,12 +148,14 @@ class X86DirtyRewriter(DirtyRewriterBase):
             return self._make_call(dirty, target, operands, param_kinds, ret_kind)
 
         # any other helper: an intrinsic named after it, with integer operands
-        return self._make_call(dirty, f"__{name.lower()}", operands, tuple("int" for _ in operands), "auto")
+        return self._make_call(
+            dirty, IntrinsicId.Function(f"__{name.lower()}"), operands, tuple("int" for _ in operands), "auto"
+        )
 
     def _make_call(
         self,
         dirty: DirtyExpression,
-        target: str,
+        target: Builtin | IntrinsicId,
         args: tuple[Expression, ...],
         param_kinds: tuple[str, ...],
         ret_kind: str,
@@ -146,7 +168,7 @@ class X86DirtyRewriter(DirtyRewriterBase):
         tags["is_prototype_guessed"] = False
         call = Call(
             self.manager.next_atom(),
-            Symbol(None, target),
+            Intrinsic(None, target),
             args=args,
             bits=bits or None,
             **tags,

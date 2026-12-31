@@ -19,9 +19,10 @@ from angr.ailment.expression import (
     BinaryOpKind,
     Call,
     Const,
+    Intrinsic,
+    IntrinsicId,
     Load,
     Register,
-    Symbol,
     VirtualVariable,
     VirtualVariableCategory,
 )
@@ -171,7 +172,7 @@ class TestFlipBooleanCmp(unittest.TestCase):
             0x400037,
             1,
             statements=[
-                Call(4, Symbol(None, "always_called"), [r(0)]),  # Must not be moved
+                Call(4, Intrinsic(None, IntrinsicId.Function("always_called")), [r(0)]),  # Must not be moved
                 Return(5, []),
             ],
         )

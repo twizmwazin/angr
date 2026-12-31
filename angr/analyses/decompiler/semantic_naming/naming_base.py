@@ -13,7 +13,7 @@ import logging
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
-from angr.ailment.expression import Call, Const, Symbol
+from angr.ailment.expression import Call, Const, Intrinsic
 from angr.sim_variable import SimVariable
 
 if TYPE_CHECKING:
@@ -128,7 +128,7 @@ class SemanticNamingBase(ABC):
         if isinstance(target, Const) and self._functions.contains_addr(target.value_int):
             func = self._functions.get_by_addr(target.value_int)
             return func.name
-        if isinstance(target, Symbol):
+        if isinstance(target, Intrinsic):
             return target.name
         return None
 

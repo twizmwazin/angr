@@ -12,8 +12,9 @@ from angr.ailment.expression import (
     BinaryOpKind,
     Call,
     Const,
+    Intrinsic,
+    IntrinsicId,
     MultiStatementExpression,
-    Symbol,
     VirtualVariable,
     VirtualVariableCategory,
 )
@@ -26,7 +27,7 @@ class TestExpressionFoldingMultiStatement(unittest.TestCase):
     def test_folded_definition_leaves_the_multi_statement_expression(self):
         # `(v = f(), v != 0)` becomes `f() != 0`, and the call appears once
         m = Manager()
-        call = Call(m.next_atom(), Symbol(None, "f"), args=[], bits=32)
+        call = Call(m.next_atom(), Intrinsic(None, IntrinsicId.Function("f")), args=[], bits=32)
         definition = Assignment(
             m.next_atom(), VirtualVariable(m.next_atom(), 7, 32, VirtualVariableCategory.REGISTER, oident=16), call
         )

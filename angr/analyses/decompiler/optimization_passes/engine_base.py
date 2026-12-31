@@ -128,7 +128,7 @@ class SimplifierAILEngine(
 
     def _handle_stmt_SideEffectStatement(self, stmt):
         target = stmt.expr.target
-        if not isinstance(target, ailment.Expr.Symbol):
+        if not isinstance(target, ailment.Expr.Intrinsic):
             target = self._expr(target)
 
         new_args = None

@@ -3,7 +3,15 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from angr.ailment.expression import Call, Const, Expression, Symbol, VirtualVariable, VirtualVariableCategory
+from angr.ailment.expression import (
+    Call,
+    Const,
+    Expression,
+    Intrinsic,
+    IntrinsicId,
+    VirtualVariable,
+    VirtualVariableCategory,
+)
 from angr.ailment.statement import Assignment, Return
 from angr.analyses.decompiler.known_patterns.generator import stmt_ins_addrs
 from angr.analyses.decompiler.known_patterns.pattern import resolve_typeref
@@ -326,7 +334,9 @@ class PatternOutliner(OptimizationPass):
                 )
                 for a in (call.args or ())
             ]
-            new_call = Call(call.idx, Symbol(None, name), args=args, bits=call.bits, **call.tags)
+            new_call = Call(
+                call.idx, Intrinsic(None, IntrinsicId.Pattern(name)), args=args, bits=call.bits, **call.tags
+            )
             if isinstance(stmt, Assignment):
                 block.statements[i] = Assignment(stmt.idx, stmt.dst, new_call, **stmt.tags)
             else:

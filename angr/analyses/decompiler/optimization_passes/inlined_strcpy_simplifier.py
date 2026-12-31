@@ -8,12 +8,13 @@ from archinfo import Endness
 from angr.ailment.expression import (
     BinaryOp,
     BinaryOpKind,
+    Builtin,
     Call,
     Const,
     Insert,
+    Intrinsic,
     Register,
     StackBaseOffset,
-    Symbol,
     UnaryOp,
     UnaryOpKind,
     VirtualVariable,
@@ -288,13 +289,16 @@ class InlinedStrcpySimplifier(InlinedStringCopySimplifierBase):
         variable_map_of(self.manager).set_custom_string(str_const)
         if len(data) == len(text) + 1:
             # exactly one terminator
-            name, args = "strcpy", [dst, str_const]
+            func, args = Builtin.Strcpy, [dst, str_const]
         else:
             # strncpy pads the rest of the destination with zeros
-            name, args = "strncpy", [dst, str_const, Const(self.manager.next_atom(), len(data), self.project.arch.bits)]
-        call = Call(self.manager.next_atom(), Symbol(None, name), args=args, bits=None, **tags)
+            func, args = (
+                Builtin.Strncpy,
+                [dst, str_const, Const(self.manager.next_atom(), len(data), self.project.arch.bits)],
+            )
+        call = Call(self.manager.next_atom(), Intrinsic(None, func), args=args, bits=None, **tags)
         variable_map_of(self.manager).set_prototype(
-            call, SIM_LIBRARIES["libc.so"][0].get_prototype(name, arch=self.project.arch)
+            call, SIM_LIBRARIES["libc.so"][0].get_prototype(func.name, arch=self.project.arch)
         )
         return call
 
@@ -384,11 +388,11 @@ class InlinedStrcpySimplifier(InlinedStringCopySimplifierBase):
     def is_inlined_strcpy(self, stmt):
         return (
             isinstance(stmt, SideEffectStatement)
-            and isinstance(stmt.expr.target, Symbol)
+            and isinstance(stmt.expr.target, Intrinsic)
             and stmt.expr.args is not None
             and (
-                (stmt.expr.target.name == "strncpy" and len(stmt.expr.args) == 3)
-                or (stmt.expr.target.name == "strcpy" and len(stmt.expr.args) == 2)
+                (stmt.expr.target.intrinsic == Builtin.Strncpy and len(stmt.expr.args) == 3)
+                or (stmt.expr.target.intrinsic == Builtin.Strcpy and len(stmt.expr.args) == 2)
             )
             and isinstance(stmt.expr.args[1], Const)
             and variable_map_of(self.manager).custom_string(stmt.expr.args[1])

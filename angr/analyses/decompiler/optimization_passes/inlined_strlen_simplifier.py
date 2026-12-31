@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from angr.ailment import BinaryOpKind, Block
-from angr.ailment.expression import BinaryOp, Call, Const, Expression, Load, Phi, Symbol, VirtualVariable
+from angr.ailment.expression import BinaryOp, Builtin, Call, Const, Expression, Intrinsic, Load, Phi, VirtualVariable
 from angr.ailment.statement import Assignment, ConditionalJump, Label
 from angr.analyses.decompiler.optimization_passes.optimization_pass import OptimizationPass, OptimizationPassStage
 from angr.utils.ail import is_phi_assignment
@@ -51,14 +51,14 @@ class InlinedStrlenSimplifier(OptimizationPass):
 
         match load_size:
             case 1:
-                func_name = "strlen"
+                func = Builtin.Strlen
             case 2:
-                func_name = "wcslen"
+                func = Builtin.Wcslen
             case _:
                 raise RuntimeError(f"Unsupported load size {load_size} for strlen simplification.")
         strlen_call = Call(
             self.manager.next_atom(),
-            Symbol(None, func_name),
+            Intrinsic(None, func),
             args=[str_expr],
             bits=result_var.bits,
             ins_addr=block.addr,

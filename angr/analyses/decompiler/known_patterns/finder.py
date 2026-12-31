@@ -24,11 +24,12 @@ from angr.ailment.expression import (
     Expression,
     Extract,
     Insert,
+    Intrinsic,
+    IntrinsicId,
     Load,
     Phi,
     Reinterpret,
     StackBaseOffset,
-    Symbol,
     UnaryOp,
     UnaryOpKind,
     VirtualVariable,
@@ -180,7 +181,7 @@ def _iter_expr_children(expr: Expression) -> Iterator[tuple[tuple[str, int | Non
         yield ("iftrue", None), expr.iftrue
         yield ("iffalse", None), expr.iffalse
     elif isinstance(expr, Call):
-        if not isinstance(expr.target, Symbol):
+        if not isinstance(expr.target, Intrinsic):
             yield ("target", None), expr.target
         if expr.args:
             for i, arg in enumerate(expr.args):
@@ -538,7 +539,7 @@ class KnownPatternFinder(Analysis):
                 for _, expr in _iter_stmt_subexprs(stmt):
                     if (
                         isinstance(expr, Call)
-                        and isinstance(expr.target, Symbol)
+                        and isinstance(expr.target, Intrinsic)
                         and expr.target.name in TEMPLATE_BY_CALL_NAME
                     ):
                         out.add(expr.target.name)
@@ -671,7 +672,7 @@ class KnownPatternFinder(Analysis):
         for block in self._graph.nodes:
             for stmt in block.statements:
                 for _, expr in _iter_stmt_subexprs(stmt):
-                    if not isinstance(expr, Call) or not isinstance(expr.target, Symbol) or not expr.args:
+                    if not isinstance(expr, Call) or not isinstance(expr.target, Intrinsic) or not expr.args:
                         continue
                     pattern = by_call.get(expr.target.name)
                     if pattern is None:
@@ -1235,7 +1236,7 @@ class KnownPatternFinder(Analysis):
         naming either matches. An indirect call resolves to nothing.
         """
         target = call.target
-        if isinstance(target, Symbol):
+        if isinstance(target, Intrinsic):
             return frozenset((target.name,))
         if not isinstance(target, Const) or not isinstance(target.value, int):
             return frozenset()
@@ -2228,7 +2229,7 @@ class KnownPatternFinder(Analysis):
         narrowing = self._result_narrowing(match, anchor)
         call = Call(
             self._next_idx(),
-            Symbol(self._next_idx(), match.pattern.call_name),
+            Intrinsic(self._next_idx(), IntrinsicId.Pattern(match.pattern.call_name)),
             args=args,
             bits=narrowing[0] if narrowing is not None else match.matched_expr.bits,
             ins_addr=anchor.tags.get("ins_addr"),
@@ -2410,7 +2411,7 @@ class KnownPatternFinder(Analysis):
         ins_addr = entry_block.statements[min(entry_consumed)].tags.get("ins_addr")
         call = Call(
             self._next_idx(),
-            Symbol(self._next_idx(), match.pattern.call_name),
+            Intrinsic(self._next_idx(), IntrinsicId.Pattern(match.pattern.call_name)),
             args=args,
             bits=self.project.arch.bits,
             ins_addr=ins_addr,
@@ -2559,7 +2560,7 @@ class KnownPatternFinder(Analysis):
         base_stmts: list[Statement] = []
         call = Call(
             self._next_idx(),
-            Symbol(self._next_idx(), match.pattern.call_name),
+            Intrinsic(self._next_idx(), IntrinsicId.Pattern(match.pattern.call_name)),
             args=args,
             bits=self.project.arch.bits,
             ins_addr=ins_addr,
@@ -2875,7 +2876,7 @@ class KnownPatternFinder(Analysis):
 
         new_call = Call(
             self._next_idx(),
-            Symbol(self._next_idx(), pattern.call_name),
+            Intrinsic(self._next_idx(), IntrinsicId.Pattern(pattern.call_name)),
             args=args,
             bits=call_bits,
             ins_addr=ins_addr if ins_addr is not None else old_call.tags.get("ins_addr"),

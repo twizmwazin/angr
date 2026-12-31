@@ -17,12 +17,14 @@ from angr.ailment.expression import (
     Convert,
     Expression,
     Extract,
+    GoBuiltin,
+    Intrinsic,
+    IntrinsicId,
     Load,
     Phi,
     Reinterpret,
     StringLiteral,
     Struct,
-    Symbol,
     UnaryOp,
     UnaryOpKind,
     VirtualVariable,
@@ -295,7 +297,7 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
         val = VirtualVariable(self.manager.next_atom(), self._new_varid(), size * 8, VVC.REGISTER, oident=oident)
         assertion = Call(
             self.manager.next_atom(),
-            Symbol(None, "typeassert"),
+            Intrinsic(None, GoBuiltin.TypeAssert),
             [holder],
             bits=size * 8,
             go_render="assert",
@@ -439,7 +441,7 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
                 self._dead.add(varid)
         literal = Call(
             self.manager.next_atom(),
-            Symbol(None, "[]any"),
+            Intrinsic(None, IntrinsicId.GoType("[]any")),
             elems,
             bits=expr.bits,
             go_render="slice_literal",
@@ -531,7 +533,7 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
                 self._dead.add(varid)
         literal = Call(
             self.manager.next_atom(),
-            Symbol(None, expr.name),
+            Intrinsic(None, IntrinsicId.GoType(expr.name)),
             elems,
             bits=expr.bits,
             go_render="slice_literal",
@@ -583,7 +585,11 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
             if ctor is not None:
                 # the empty contexts are zero-sized: only the type word matters
                 call = Call(
-                    self.manager.next_atom(), Symbol(None, ctor), [], bits=2 * self.project.arch.bits, **self._stmt_tags
+                    self.manager.next_atom(),
+                    Intrinsic(None, IntrinsicId.Function(ctor)),
+                    [],
+                    bits=2 * self.project.arch.bits,
+                    **self._stmt_tags,
                 )
                 self._set_result_type(call, "context.Context")
                 if iface_name == "context.Context":
@@ -603,7 +609,7 @@ class GoBoxingRewriter(OptimizationPass, CFGTransformationMixin):
             return None
         box = Call(
             self.manager.next_atom(),
-            Symbol(None, iface_name),
+            Intrinsic(None, IntrinsicId.GoType(iface_name)),
             [value],
             bits=2 * self._ws * self.project.arch.byte_width,
             go_render="box",

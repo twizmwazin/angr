@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from angr.ailment import BinaryOpKind, Block
-from angr.ailment.expression import BinaryOp, Call, Const, Expression, Load, Phi, Symbol, VirtualVariable
+from angr.ailment.expression import BinaryOp, Builtin, Call, Const, Expression, Intrinsic, Load, Phi, VirtualVariable
 from angr.ailment.statement import Assignment, ConditionalJump, Jump, Label, SideEffectStatement, Statement, Store
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.procedures import SIM_LIBRARIES
@@ -20,7 +20,7 @@ class RepStringLoop:
     """
 
     block: Block
-    func_name: str
+    func: Builtin
     # the virtual variables that hold the count, the destination pointer and the source pointer inside the loop
     count_var: VirtualVariable
     dst_var: VirtualVariable
@@ -69,9 +69,9 @@ class RepStringSimplifier(OptimizationPass):
         bits = self.project.arch.bits
         tags = {"ins_addr": block.addr}
         nbytes = Const(self.manager.next_atom(), loop.size, bits, **tags)
-        call = Call(self.manager.next_atom(), Symbol(None, loop.func_name), args=[loop.dst, loop.src, nbytes], **tags)
+        call = Call(self.manager.next_atom(), Intrinsic(None, loop.func), args=[loop.dst, loop.src, nbytes], **tags)
         variable_map_of(self.manager).set_prototype(
-            call, SIM_LIBRARIES["libc.so"][0].get_prototype(loop.func_name, arch=self.project.arch)
+            call, SIM_LIBRARIES["libc.so"][0].get_prototype(loop.func.name, arch=self.project.arch)
         )
 
         stmts: list[Statement] = [stmt for stmt in block.statements if isinstance(stmt, Label)]
@@ -202,10 +202,10 @@ class RepStringSimplifier(OptimizationPass):
         dst_var, dst, _ = phis[dst_varid]
         src_var = None
         if src_varid is not None:
-            func_name = "memcpy"
+            func = Builtin.Memcpy
             src_var, src, _ = phis[src_varid]
         else:
-            func_name = "memset"
+            func = Builtin.Memset
             value = store.data
             if isinstance(value, VirtualVariable):
                 value = self._outer_definition(block, value)
@@ -219,7 +219,7 @@ class RepStringSimplifier(OptimizationPass):
 
         return RepStringLoop(
             block,
-            func_name,
+            func,
             phis[count_varid][0],
             dst_var,
             src_var,

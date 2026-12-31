@@ -20,7 +20,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from angr.rustylib.ailment import BinaryOpKind, ConvertType, UnaryOpKind, VirtualVariableCategory
+from angr.rustylib.ailment import (
+    BinaryOpKind,
+    Builtin,
+    ConvertType,
+    GoBuiltin,
+    IntrinsicId,
+    UnaryOpKind,
+    VirtualVariableCategory,
+)
 
 if TYPE_CHECKING:
     # Static typing story: at runtime every marker below produces (and
@@ -45,6 +53,7 @@ if TYPE_CHECKING:
         Extract,
         FunctionLikeMacro,
         Insert,
+        Intrinsic,
         IRegister,
         Let,
         Load,
@@ -58,7 +67,6 @@ if TYPE_CHECKING:
         StackBaseOffset,
         StringLiteral,
         Struct,
-        Symbol,
         Tmp,
         UnaryOp,
         VEXCCallExpression,
@@ -413,15 +421,16 @@ else:
         def __new__(cls, idx, data, bits, **tags) -> _Expression:  # type: ignore[misc]
             return _Expression._new_string_literal(idx, data, bits, **tags)
 
-    class Symbol(metaclass=_AilMarkerMeta):
-        """Marker for ``Expression`` instances whose variant is ``Symbol``: a named entity with no address, such as an
-        intrinsic or a SimProcedure. It is the target of a call that does not go through an address:
-        ``Call(idx, Symbol(None, "memcpy"), args)``."""
+    class Intrinsic(metaclass=_AilMarkerMeta):
+        """Marker for ``Expression`` instances whose variant is ``Intrinsic``: a named entity with no address, such as a
+        compiler builtin or a function known only by name. It is the target of a call that does not go through an
+        address: ``Call(idx, Intrinsic(None, Builtin.Memcpy), args)``. Which one it is, ``intrinsic``, is a ``Builtin``,
+        a ``GoBuiltin`` or an ``IntrinsicId``; ``name`` is how that is rendered."""
 
-        _kind = EK.Symbol
+        _kind = EK.Intrinsic
 
-        def __new__(cls, idx, name, **tags) -> _Expression:  # type: ignore[misc]
-            return _Expression._new_symbol(idx, name, **tags)
+        def __new__(cls, idx, intrinsic, **tags) -> _Expression:  # type: ignore[misc]
+            return _Expression._new_intrinsic(idx, intrinsic, **tags)
 
     class BasePointerOffset(metaclass=_AilMarkerMeta):
         """Marker for ``Expression`` instances whose variant is ``BasePointerOffset``.
@@ -632,7 +641,7 @@ if not TYPE_CHECKING:
             BasePointerOffset,
             StackBaseOffset,
             StringLiteral,
-            Symbol,
+            Intrinsic,
             Struct,
             RustEnum,
             Array,
@@ -898,6 +907,7 @@ __all__ = [
     "BasePointerOffset",
     "BinaryOp",
     "BinaryOpKind",
+    "Builtin",
     "Call",
     "ComboRegister",
     "Const",
@@ -907,8 +917,11 @@ __all__ = [
     "Expression",
     "Extract",
     "FunctionLikeMacro",
+    "GoBuiltin",
     "IRegister",
     "Insert",
+    "Intrinsic",
+    "IntrinsicId",
     "Let",
     "Load",
     "Macro",
@@ -921,7 +934,6 @@ __all__ = [
     "StackBaseOffset",
     "StringLiteral",
     "Struct",
-    "Symbol",
     "Tmp",
     "UnaryOp",
     "UnaryOpKind",

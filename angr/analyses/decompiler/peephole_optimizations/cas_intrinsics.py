@@ -2,37 +2,37 @@
 from __future__ import annotations
 
 from angr.ailment import BinaryOpKind, Const
-from angr.ailment.expression import ITE, BinaryOp, Call, Expression, Load, Symbol, Tmp
+from angr.ailment.expression import ITE, BinaryOp, Builtin, Call, Expression, Intrinsic, IntrinsicId, Load, Tmp
 from angr.ailment.statement import CAS, Assignment, ConditionalJump, Statement
 
 from .base import PeepholeOptimizationMultiStmtBase
 
 _INTRINSICS_NAMES = {
-    "xchg8": {"Win32": "InterlockedExchange8", "Linux": "atomic_exchange"},
-    "xchg16": {"Win32": "InterlockedExchange16", "Linux": "atomic_exchange"},
-    "xchg32": {"Win32": "InterlockedExchange", "Linux": "atomic_exchange"},
-    "xchg64": {"Win32": "InterlockedExchange64", "Linux": "atomic_exchange"},
-    "cmpxchg16": {"Win32": "InterlockedCompareExchange16", "Linux": "atomic_compare_exchange"},
-    "cmpxchg32": {"Win32": "InterlockedCompareExchange", "Linux": "atomic_compare_exchange"},
-    "cmpxchg64": {"Win32": "InterlockedCompareExchange64", "Linux": "atomic_compare_exchange"},
-    "cmpxchg128": {"Win32": "InterlockedCompareExchange128", "Linux": "atomic_compare_exchange"},
-    "lock_inc16": {"Win32": "InterlockedIncrement16", "Linux": "atomic_fetch_add"},
-    "lock_inc32": {"Win32": "InterlockedIncrement", "Linux": "atomic_fetch_add"},
-    "lock_inc64": {"Win32": "InterlockedIncrement64", "Linux": "atomic_fetch_add"},
-    "lock_dec16": {"Win32": "InterlockedDecrement16", "Linux": "atomic_fetch_dec"},
-    "lock_dec32": {"Win32": "InterlockedDecrement", "Linux": "atomic_fetch_dec"},
-    "lock_dec64": {"Win32": "InterlockedDecrement64", "Linux": "atomic_fetch_dec"},
-    "lock_xadd32": {"Win32": "InterlockedExchangeAdd", "Linux": "atomic_exchange_add"},
-    "lock_xadd64": {"Win32": "InterlockedExchangeAdd64", "Linux": "atomic_exchange_add"},
+    "xchg8": {"Win32": Builtin.InterlockedExchange8, "Linux": Builtin.AtomicExchange},
+    "xchg16": {"Win32": Builtin.InterlockedExchange16, "Linux": Builtin.AtomicExchange},
+    "xchg32": {"Win32": Builtin.InterlockedExchange, "Linux": Builtin.AtomicExchange},
+    "xchg64": {"Win32": Builtin.InterlockedExchange64, "Linux": Builtin.AtomicExchange},
+    "cmpxchg16": {"Win32": Builtin.InterlockedCompareExchange16, "Linux": Builtin.AtomicCompareExchange},
+    "cmpxchg32": {"Win32": Builtin.InterlockedCompareExchange, "Linux": Builtin.AtomicCompareExchange},
+    "cmpxchg64": {"Win32": Builtin.InterlockedCompareExchange64, "Linux": Builtin.AtomicCompareExchange},
+    "cmpxchg128": {"Win32": Builtin.InterlockedCompareExchange128, "Linux": Builtin.AtomicCompareExchange},
+    "lock_inc16": {"Win32": Builtin.InterlockedIncrement16, "Linux": Builtin.AtomicFetchAdd},
+    "lock_inc32": {"Win32": Builtin.InterlockedIncrement, "Linux": Builtin.AtomicFetchAdd},
+    "lock_inc64": {"Win32": Builtin.InterlockedIncrement64, "Linux": Builtin.AtomicFetchAdd},
+    "lock_dec16": {"Win32": Builtin.InterlockedDecrement16, "Linux": Builtin.AtomicFetchDec},
+    "lock_dec32": {"Win32": Builtin.InterlockedDecrement, "Linux": Builtin.AtomicFetchDec},
+    "lock_dec64": {"Win32": Builtin.InterlockedDecrement64, "Linux": Builtin.AtomicFetchDec},
+    "lock_xadd32": {"Win32": Builtin.InterlockedExchangeAdd, "Linux": Builtin.AtomicExchangeAdd},
+    "lock_xadd64": {"Win32": Builtin.InterlockedExchangeAdd64, "Linux": Builtin.AtomicExchangeAdd},
 }
 
 
-def cas_intrinsic_name(mnemonic: str, os_name: str | None) -> str:
+def cas_intrinsic(mnemonic: str, os_name: str | None) -> Builtin | IntrinsicId:
     """
-    Resolve the intrinsic name for a lock-prefixed instruction on the given OS, falling back to Linux naming.
+    Resolve the intrinsic for a lock-prefixed instruction on the given OS, falling back to Linux naming.
     """
     if mnemonic not in _INTRINSICS_NAMES:
-        return mnemonic
+        return IntrinsicId.Function(mnemonic)
     names = _INTRINSICS_NAMES[mnemonic]
     return names[os_name] if os_name in names else names["Linux"]
 
@@ -103,7 +103,7 @@ class CASIntrinsics(PeepholeOptimizationMultiStmtBase):
                             # lock inc
                             call_expr = Call(
                                 cas_stmt.idx,
-                                Symbol(None, self._get_instrincs_name(f"lock_inc{cas_stmt.bits}")),
+                                Intrinsic(None, self._get_intrinsic(f"lock_inc{cas_stmt.bits}")),
                                 args=[cas_stmt.addr],
                                 bits=cas_stmt.bits,
                                 ins_addr=cas_stmt.tags["ins_addr"],
@@ -112,7 +112,7 @@ class CASIntrinsics(PeepholeOptimizationMultiStmtBase):
                             # lock xadd
                             call_expr = Call(
                                 cas_stmt.idx,
-                                Symbol(None, self._get_instrincs_name(f"lock_xadd{cas_stmt.bits}")),
+                                Intrinsic(None, self._get_intrinsic(f"lock_xadd{cas_stmt.bits}")),
                                 args=[cas_stmt.addr, cas_stmt.data_lo.operands[1]],
                                 bits=cas_stmt.bits,
                                 ins_addr=cas_stmt.tags["ins_addr"],
@@ -126,7 +126,7 @@ class CASIntrinsics(PeepholeOptimizationMultiStmtBase):
                         # lock dec
                         call_expr = Call(
                             cas_stmt.idx,
-                            Symbol(None, self._get_instrincs_name(f"lock_dec{cas_stmt.bits}")),
+                            Intrinsic(None, self._get_intrinsic(f"lock_dec{cas_stmt.bits}")),
                             args=[cas_stmt.addr],
                             bits=cas_stmt.bits,
                             ins_addr=cas_stmt.tags["ins_addr"],
@@ -135,7 +135,7 @@ class CASIntrinsics(PeepholeOptimizationMultiStmtBase):
                 if call_expr is None:
                     call_expr = Call(
                         cas_stmt.idx,
-                        Symbol(None, self._get_instrincs_name(f"xchg{cas_stmt.bits}")),
+                        Intrinsic(None, self._get_intrinsic(f"xchg{cas_stmt.bits}")),
                         args=[addr, cas_stmt.data_lo],
                         bits=cas_stmt.bits,
                         ins_addr=cas_stmt.tags["ins_addr"],
@@ -156,7 +156,7 @@ class CASIntrinsics(PeepholeOptimizationMultiStmtBase):
             # Case 2
             call_expr = Call(
                 cas_stmt.idx,
-                Symbol(None, self._get_instrincs_name(f"cmpxchg{cas_stmt.bits}")),
+                Intrinsic(None, self._get_intrinsic(f"cmpxchg{cas_stmt.bits}")),
                 args=[
                     cas_stmt.addr,
                     cas_stmt.data_lo,
@@ -193,9 +193,9 @@ class CASIntrinsics(PeepholeOptimizationMultiStmtBase):
             (ite.iftrue.likes(expd) and ite.iffalse.likes(old)) or (ite.iftrue.likes(old) and ite.iffalse.likes(expd))
         )
 
-    def _get_instrincs_name(self, mnemonic: str) -> str:
+    def _get_intrinsic(self, mnemonic: str) -> Builtin | IntrinsicId:
         os_name = self.project.simos.name if self.project is not None and self.project.simos is not None else None
-        return cas_intrinsic_name(mnemonic, os_name)
+        return cas_intrinsic(mnemonic, os_name)
 
     @staticmethod
     def _resolve_tmp_expr(expr: Expression, block) -> Expression:

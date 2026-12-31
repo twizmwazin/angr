@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import cast
 
 from angr.ailment import Block, Const
-from angr.ailment.expression import Call, Symbol
+from angr.ailment.expression import Call, Intrinsic
 from angr.ailment.statement import ConditionalJump, Label, Statement
 from angr.rust.utils.demangler import normalize
 from angr.utils.ail import CallFinder
@@ -63,7 +63,7 @@ class CFAMixin:
         return cast("Call | None", finder.call)  # no macros without include_macro
 
     def get_call_target(self, call: Call) -> str | None:
-        if isinstance(call.target, Symbol):
+        if isinstance(call.target, Intrinsic):
             return call.target.name
         if isinstance(call.target, Const) and call.target.value in self._project.kb.functions:
             func = self._project.kb.functions[call.target.value]
@@ -76,7 +76,7 @@ class CFAMixin:
             expected = [expected]
         if isinstance(stmt, Call):
             name = None
-            if isinstance(stmt.target, Symbol):
+            if isinstance(stmt.target, Intrinsic):
                 name = normalize(stmt.target.name, monopolize=monopolize, use_trait_name=use_trait_name)
             elif isinstance(stmt.target, Const) and stmt.target.value in self._project.kb.functions:
                 func = self._project.kb.functions[stmt.target.value]

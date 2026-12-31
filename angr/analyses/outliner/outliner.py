@@ -11,8 +11,9 @@ from angr.ailment.expression import (
     BinaryOpKind,
     Call,
     Const,
+    Intrinsic,
+    IntrinsicId,
     Phi,
-    Symbol,
     VirtualVariable,
     VirtualVariableCategory,
 )
@@ -255,7 +256,7 @@ class Outliner(Analysis):
         callee_arg_vvars_copy = [arg_vvar.copy() for arg_vvar in callee_arg_vvars]
         call_expr = Call(
             None,
-            Symbol(None, f"outlined_func_{src_node.addr:x}"),
+            Intrinsic(None, IntrinsicId.Outlined(src_node.addr)),
             # Const(None, None, src_node.addr, 64),
             args=callee_arg_vvars_copy,
             bits=self.project.arch.bits,

@@ -242,6 +242,200 @@ class BinaryOpKind:
     def name(self) -> str: ...
     def __hash__(self) -> int: ...
 
+class Builtin:
+    """A compiler intrinsic, CPU helper or library routine that the decompiler introduces or recognizes by name."""
+
+    Memcpy: ClassVar[Builtin]
+    Memset: ClassVar[Builtin]
+    Strcpy: ClassVar[Builtin]
+    Strncpy: ClassVar[Builtin]
+    Strlen: ClassVar[Builtin]
+    Wcslen: ClassVar[Builtin]
+    Wcscpy: ClassVar[Builtin]
+    Wcsncpy: ClassVar[Builtin]
+    Malloc: ClassVar[Builtin]
+    Alloca: ClassVar[Builtin]
+    Isnan: ClassVar[Builtin]
+    Signbit: ClassVar[Builtin]
+    MmMovemaskPs: ClassVar[Builtin]
+    MmMovemaskPd: ClassVar[Builtin]
+    Mm256MovemaskPs: ClassVar[Builtin]
+    Mm256MovemaskPd: ClassVar[Builtin]
+    InitStr: ClassVar[Builtin]
+    Cfadd: ClassVar[Builtin]
+    Ofadd: ClassVar[Builtin]
+    Ofsub: ClassVar[Builtin]
+    Ofumul: ClassVar[Builtin]
+    Ofsmul: ClassVar[Builtin]
+    Readeflags: ClassVar[Builtin]
+    Fxam: ClassVar[Builtin]
+    MmGetcsr: ClassVar[Builtin]
+    Fnstcw: ClassVar[Builtin]
+    NtGetCurrentTeb: ClassVar[Builtin]
+    NtGetCurrentPeb: ClassVar[Builtin]
+    BuiltinBswap16: ClassVar[Builtin]
+    BuiltinBswap32: ClassVar[Builtin]
+    BuiltinBswap64: ClassVar[Builtin]
+    InterlockedExchange8: ClassVar[Builtin]
+    InterlockedExchange16: ClassVar[Builtin]
+    InterlockedExchange: ClassVar[Builtin]
+    InterlockedExchange64: ClassVar[Builtin]
+    InterlockedCompareExchange16: ClassVar[Builtin]
+    InterlockedCompareExchange: ClassVar[Builtin]
+    InterlockedCompareExchange64: ClassVar[Builtin]
+    InterlockedCompareExchange128: ClassVar[Builtin]
+    InterlockedIncrement16: ClassVar[Builtin]
+    InterlockedIncrement: ClassVar[Builtin]
+    InterlockedIncrement64: ClassVar[Builtin]
+    InterlockedDecrement16: ClassVar[Builtin]
+    InterlockedDecrement: ClassVar[Builtin]
+    InterlockedDecrement64: ClassVar[Builtin]
+    InterlockedExchangeAdd: ClassVar[Builtin]
+    InterlockedExchangeAdd64: ClassVar[Builtin]
+    AtomicExchange: ClassVar[Builtin]
+    AtomicCompareExchange: ClassVar[Builtin]
+    AtomicExchangeAdd: ClassVar[Builtin]
+    AtomicFetchAdd: ClassVar[Builtin]
+    AtomicFetchSub: ClassVar[Builtin]
+    AtomicFetchOr: ClassVar[Builtin]
+    AtomicFetchAnd: ClassVar[Builtin]
+    AtomicFetchXor: ClassVar[Builtin]
+    AtomicFetchDec: ClassVar[Builtin]
+    Cpuid: ClassVar[Builtin]
+    MmMfence: ClassVar[Builtin]
+    Rdtsc: ClassVar[Builtin]
+    Writecr0: ClassVar[Builtin]
+    Fldenv: ClassVar[Builtin]
+    Fninit: ClassVar[Builtin]
+    Fnsave: ClassVar[Builtin]
+    Fnstenv: ClassVar[Builtin]
+    Frstor: ClassVar[Builtin]
+    Fxrstor: ClassVar[Builtin]
+    Fxsave: ClassVar[Builtin]
+    Lgdt: ClassVar[Builtin]
+    Lidt: ClassVar[Builtin]
+    Sgdt: ClassVar[Builtin]
+    Sidt: ClassVar[Builtin]
+    XrstorMxcsr: ClassVar[Builtin]
+    XrstorX87: ClassVar[Builtin]
+    XsaveMxcsr: ClassVar[Builtin]
+    XsaveX87: ClassVar[Builtin]
+    Inbyte: ClassVar[Builtin]
+    Inword: ClassVar[Builtin]
+    Indword: ClassVar[Builtin]
+    Outbyte: ClassVar[Builtin]
+    Outword: ClassVar[Builtin]
+    Outdword: ClassVar[Builtin]
+    Dmb: ClassVar[Builtin]
+    Dsb: ClassVar[Builtin]
+    Isb: ClassVar[Builtin]
+    DisableIrq: ClassVar[Builtin]
+    EnableIrq: ClassVar[Builtin]
+    DisableFaultIrq: ClassVar[Builtin]
+    EnableFaultIrq: ClassVar[Builtin]
+    @property
+    def name(self) -> str:
+        """The name this is rendered as."""
+    @staticmethod
+    def from_name(name: str) -> Builtin | None:
+        """The member rendered as ``name``, or None."""
+    def __hash__(self) -> int: ...
+
+class GoBuiltin:
+    """A Go builtin or a piece of Go syntax that is modelled as a call."""
+
+    Slice: ClassVar[GoBuiltin]
+    Make: ClassVar[GoBuiltin]
+    New: ClassVar[GoBuiltin]
+    Len: ClassVar[GoBuiltin]
+    Append: ClassVar[GoBuiltin]
+    Copy: ClassVar[GoBuiltin]
+    Concat: ClassVar[GoBuiltin]
+    Panic: ClassVar[GoBuiltin]
+    Recover: ClassVar[GoBuiltin]
+    Clear: ClassVar[GoBuiltin]
+    Close: ClassVar[GoBuiltin]
+    Delete: ClassVar[GoBuiltin]
+    Defer: ClassVar[GoBuiltin]
+    Go: ClassVar[GoBuiltin]
+    ChanRecv: ClassVar[GoBuiltin]
+    ChanSend: ClassVar[GoBuiltin]
+    MapAssign: ClassVar[GoBuiltin]
+    MapIndex: ClassVar[GoBuiltin]
+    Closure: ClassVar[GoBuiltin]
+    TypeAssert: ClassVar[GoBuiltin]
+    @property
+    def name(self) -> str:
+        """The name this is rendered as."""
+    @staticmethod
+    def from_name(name: str) -> GoBuiltin | None:
+        """The member rendered as ``name``, or None."""
+    def __hash__(self) -> int: ...
+
+class IntrinsicId:
+    """What an ``Intrinsic`` is, when it is not a ``Builtin`` or a ``GoBuiltin``.
+
+    ``Function`` is a function known only by its name; ``GoType`` a Go type used as a conversion or a composite
+    literal; ``Pattern`` the call a known-pattern template outlines to; ``Dedup`` the callee that deduplicated code is
+    merged into; ``Outlined`` a function outlined from the code at ``addr``; ``SysRegRead`` and ``SysRegWrite`` an
+    access to a system register; ``Macro`` the target of a macro expression.
+    """
+
+    @property
+    def name(self) -> str:
+        """The name this is rendered as."""
+    def __hash__(self) -> int: ...
+
+    class Builtin(IntrinsicId):
+        value: Builtin
+        __match_args__ = ("value",)
+        def __init__(self, value: Builtin) -> None: ...
+
+    class GoBuiltin(IntrinsicId):
+        value: GoBuiltin
+        __match_args__ = ("value",)
+        def __init__(self, value: GoBuiltin) -> None: ...
+
+    class Function(IntrinsicId):
+        name: str
+        __match_args__ = ("name",)
+        def __init__(self, name: str) -> None: ...
+
+    class GoType(IntrinsicId):
+        name: str
+        __match_args__ = ("name",)
+        def __init__(self, name: str) -> None: ...
+
+    class Pattern(IntrinsicId):
+        name: str
+        __match_args__ = ("name",)
+        def __init__(self, name: str) -> None: ...
+
+    class Dedup(IntrinsicId):
+        name: str
+        __match_args__ = ("name",)
+        def __init__(self, name: str) -> None: ...
+
+    class Outlined(IntrinsicId):
+        addr: int
+        __match_args__ = ("addr",)
+        def __init__(self, addr: int) -> None: ...
+
+    class SysRegRead(IntrinsicId):
+        name: str
+        __match_args__ = ("name",)
+        def __init__(self, name: str) -> None: ...
+
+    class SysRegWrite(IntrinsicId):
+        name: str
+        __match_args__ = ("name",)
+        def __init__(self, name: str) -> None: ...
+
+    class Macro(IntrinsicId):
+        name: str
+        __match_args__ = ("name",)
+        def __init__(self, name: str) -> None: ...
+
 class ExpressionKind:
     Const: ClassVar[ExpressionKind]
     Tmp: ClassVar[ExpressionKind]
@@ -270,7 +464,7 @@ class ExpressionKind:
     FunctionLikeMacro: ClassVar[ExpressionKind]
     BasePointerOffset: ClassVar[ExpressionKind]
     StackBaseOffset: ClassVar[ExpressionKind]
-    Symbol: ClassVar[ExpressionKind]
+    Intrinsic: ClassVar[ExpressionKind]
     @property
     def value(self) -> int: ...
     @property
@@ -447,7 +641,7 @@ class Expression:
     @staticmethod
     def _new_string_literal(idx: int, data: str, bits: int, **tags: Any) -> Expression: ...
     @staticmethod
-    def _new_symbol(idx: int, name: str, **tags: Any) -> Expression: ...
+    def _new_intrinsic(idx: int, intrinsic: Builtin | GoBuiltin | IntrinsicId, **tags: Any) -> Expression: ...
     @staticmethod
     def _new_base_pointer_offset(idx: int, bits: int, base: str, offset: Any, **tags: Any) -> Expression: ...
     @staticmethod
@@ -1094,7 +1288,7 @@ class Call(Expression):
 
     @property
     def target(self) -> Expression:
-        """Call.target: a ``Symbol`` for a call to a named intrinsic, builtin or SimProcedure"""
+        """Call.target: an ``Intrinsic`` for a call that does not go through an address"""
     @property
     def args(self) -> Any: ...
     @property
@@ -1268,16 +1462,19 @@ class StringLiteral(Expression):
         """StringLiteral.data"""
     def __init__(self, idx: int | None, data: str, bits: int, **tags: Any) -> None: ...
 
-class Symbol(Expression):
-    """A named entity with no address, such as an intrinsic or a SimProcedure.
+class Intrinsic(Expression):
+    """A named entity with no address, such as an intrinsic or a function known only by name.
 
-    It is the target of a call that does not go through an address: ``Call(idx, Symbol(None, "memcpy"), args)``.
+    It is the target of a call that does not go through an address: ``Call(idx, Intrinsic(None, Builtin.Memcpy), args)``.
     """
 
     @property
+    def intrinsic(self) -> Builtin | GoBuiltin | IntrinsicId:
+        """Intrinsic.intrinsic: what the intrinsic is"""
+    @property
     def name(self) -> str:
-        """Symbol.name"""
-    def __init__(self, idx: int, name: str, **tags: Any) -> None: ...
+        """Intrinsic.name: the name the intrinsic is rendered as"""
+    def __init__(self, idx: int | None, intrinsic: Builtin | GoBuiltin | IntrinsicId, **tags: Any) -> None: ...
 
 class Struct(Expression):
     @property

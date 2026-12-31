@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 
-from angr.ailment.expression import Call, Const, Symbol
+from angr.ailment.expression import Call, Const, Intrinsic
 from angr.utils.go_runtime import GO_STACK_GROWTH_NAMES, normalize_go_func_name
 
 MORESTACK_FUNCTIONS = GO_STACK_GROWTH_NAMES
@@ -29,7 +29,7 @@ def call_target_name(project, call: Call) -> str | None:
     The name of the function a call targets, or None if the target is not a known function.
     """
     target = call.target
-    if isinstance(target, Symbol):
+    if isinstance(target, Intrinsic):
         return target.name
     if isinstance(target, Const):
         addr = target.value_int

@@ -1,7 +1,17 @@
 # pylint:disable=no-self-use
 from __future__ import annotations
 
-from angr.ailment.expression import Call, Const, Load, StackBaseOffset, Symbol, UnaryOp, UnaryOpKind, VirtualVariable
+from angr.ailment.expression import (
+    Builtin,
+    Call,
+    Const,
+    Intrinsic,
+    Load,
+    StackBaseOffset,
+    UnaryOp,
+    UnaryOpKind,
+    VirtualVariable,
+)
 from angr.ailment.statement import Assignment, SideEffectStatement, Store
 from angr.analyses.decompiler.variable_map import variable_map_of
 from angr.procedures import SIM_LIBRARIES
@@ -90,7 +100,7 @@ class InlinedMemcpySimplifier(OptimizationPass):
             assert dst_offset is not None and src_offset is not None and store_size is not None
             call = Call(
                 self.manager.next_atom(),
-                Symbol(None, "memcpy"),
+                Intrinsic(None, Builtin.Memcpy),
                 args=[
                     StackBaseOffset(self.manager.next_atom(), self.project.arch.bits, dst_offset),
                     StackBaseOffset(self.manager.next_atom(), self.project.arch.bits, src_offset),

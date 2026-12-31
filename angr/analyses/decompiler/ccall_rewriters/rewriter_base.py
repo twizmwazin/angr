@@ -92,7 +92,7 @@ class CCallRewriterBase:
             value = ailment.Expr.Reinterpret(self.ail_manager.next_atom(), 64, "I", 64, "F", value, **ccall.tags)
         return ailment.Expr.Call(
             ccall.idx,
-            ailment.Expr.Symbol(None, "__fxam"),
+            ailment.Expr.Intrinsic(None, ailment.Expr.Builtin.Fxam),
             calling_convention=None,
             prototype=SimTypeFunction([SimTypeDouble()], SimTypeInt(signed=False)).with_arch(self.project.arch),
             args=(value,),
@@ -108,16 +108,16 @@ class CCallRewriterBase:
         ``__fnstcw()``: VEX rebuilds the register from the modelled rounding mode, so read the real one instead.
         """
         if helper == "create_mxcsr":
-            name, ret_ty = "_mm_getcsr", SimTypeInt(signed=False)
+            intrinsic, ret_ty = ailment.Expr.Builtin.MmGetcsr, SimTypeInt(signed=False)
         elif helper == "create_fpucw":
-            name, ret_ty = "__fnstcw", SimTypeShort(signed=False)
+            intrinsic, ret_ty = ailment.Expr.Builtin.Fnstcw, SimTypeShort(signed=False)
         else:
             return None
         ret_bits = ret_ty.with_arch(self.project.arch).size
         assert ret_bits is not None and ret_bits <= ccall.bits
         call = ailment.Expr.Call(
             ccall.idx if ret_bits == ccall.bits else self.ail_manager.next_atom(),
-            ailment.Expr.Symbol(None, name),
+            ailment.Expr.Intrinsic(None, intrinsic),
             calling_convention=None,
             prototype=SimTypeFunction([], ret_ty).with_arch(self.project.arch),
             args=(),
@@ -457,7 +457,7 @@ class CCallRewriterBase:
         ret_ty = SimTypeLongLong(signed=False) if self.project.arch.bits == 64 else SimTypeInt(signed=False)
         return ailment.Expr.Call(
             self.ail_manager.next_atom(),
-            ailment.Expr.Symbol(None, "__readeflags"),
+            ailment.Expr.Intrinsic(None, ailment.Expr.Builtin.Readeflags),
             calling_convention=None,
             prototype=SimTypeFunction([], ret_ty).with_arch(self.project.arch),
             args=(),

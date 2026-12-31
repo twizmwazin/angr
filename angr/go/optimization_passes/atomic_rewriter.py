@@ -21,14 +21,16 @@ from angr.ailment.expression import (
     ITE,
     BinaryOp,
     BinaryOpKind,
+    Builtin,
     Call,
     Const,
     Convert,
     DirtyExpression,
     Expression,
+    Intrinsic,
+    IntrinsicId,
     Load,
     Register,
-    Symbol,
     Tmp,
     UnaryOp,
     UnaryOpKind,
@@ -71,7 +73,7 @@ _NAMES = {
     ("or", 8): "atomic.Or8",
 }
 # the compare-and-swap keeps returning the old value until GoAtomicCasFolder sees how the value is compared
-CAS_OLD = "atomic_compare_exchange"
+CAS_OLD = Builtin.AtomicCompareExchange
 
 
 def _result_type(name: str, bits: int) -> str:
@@ -362,7 +364,7 @@ class GoAtomicRewriter(OptimizationPass, CFGTransformationMixin):
             operand = self._to_bits(operand, bits)
             call = Call(
                 self.manager.next_atom(),
-                Symbol(None, name),
+                Intrinsic(None, IntrinsicId.Function(name)),
                 [cas.addr, operand],
                 bits=bits,
                 go_result_type=_result_type(name, bits),
@@ -387,10 +389,10 @@ class GoAtomicRewriter(OptimizationPass, CFGTransformationMixin):
         else:
             call = Call(
                 self.manager.next_atom(),
-                Symbol(None, CAS_OLD),
+                Intrinsic(None, CAS_OLD),
                 [cas.addr, self._to_bits(cas.expd_lo, bits), self._to_bits(cas.data_lo, bits)],
                 bits=bits,
-                go_result_type=_result_type(CAS_OLD, bits),
+                go_result_type=_result_type(CAS_OLD.name, bits),
                 go_atomic="cas",
                 is_prototype_guessed=False,
                 **tags,
@@ -713,11 +715,11 @@ class GoAtomicCasFolder(OptimizationPass):
         tags = {k: v for k, v in call.tags.items() if k not in ("go_atomic", "go_result_type")}
         return Call(
             call.idx,
-            Symbol(None, f"atomic.CompareAndSwapInt{bits}"),
+            Intrinsic(None, IntrinsicId.Function(f"atomic.CompareAndSwapInt{bits}")),
             list(call.args),
             bits=1,
             go_atomic="cas_bool",
-            go_elem_type=_result_type(CAS_OLD, bits),
+            go_elem_type=_result_type(CAS_OLD.name, bits),
             go_result_type="bool",
             **tags,
         )

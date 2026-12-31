@@ -17,6 +17,7 @@ from angr.ailment.expression import (
     ITE,
     BinaryOp,
     BinaryOpKind,
+    Builtin,
     Call,
     Const,
     Convert,
@@ -750,7 +751,7 @@ class TestPeepholeOptimizations(unittest.TestCase):
 
         out = opt.optimize(expr)
         assert isinstance(out, Call)
-        assert out.target.name == "__builtin_bswap32"
+        assert out.target.intrinsic == Builtin.BuiltinBswap32
         assert len(out.args) == 1 and out.args[0].likes(conv)
         assert out.bits == 32
 
@@ -804,7 +805,7 @@ class TestPeepholeOptimizations(unittest.TestCase):
 
         out = opt.optimize(expr)
         assert isinstance(out, Call)
-        assert out.target.name == "__builtin_bswap16"
+        assert out.target.intrinsic == Builtin.BuiltinBswap16
         assert len(out.args) == 1 and out.args[0].likes(reg)
 
     def test_bitwise_inserts(self):

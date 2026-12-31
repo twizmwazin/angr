@@ -303,7 +303,7 @@ class SimEngineVRAIL(
         ret_expr_bits = expr.bits
 
         if isinstance(target, ailment.Expr.Expression) and not isinstance(
-            target, (ailment.Expr.Const, ailment.Expr.DirtyExpression, ailment.Expr.Symbol)
+            target, (ailment.Expr.Const, ailment.Expr.DirtyExpression, ailment.Expr.Intrinsic)
         ):
             # this is a dynamically calculated call target
             target_expr = self._expr(target)
@@ -311,20 +311,20 @@ class SimEngineVRAIL(
             if isinstance(funcaddr_typevar, typevars.TypeVariable):
                 load_typevar = self._create_access_typevar(funcaddr_typevar, False, self.arch.bytes, 0)
                 self.state.add_type_constraint(typevars.Subtype(funcaddr_typevar, load_typevar))
-        elif isinstance(target, ailment.Expr.Symbol):
+        elif isinstance(target, ailment.Expr.Intrinsic):
             # special handling for some intrinsics
-            match target.name:
+            match target.intrinsic:
                 case (
-                    "InterlockedExchange8"
-                    | "InterlockedExchange16"
-                    | "InterlockedExchange"
-                    | "InterlockedExchange64"
-                    | "InterlockedCompareExchange16"
-                    | "InterlockedCompareExchange"
-                    | "InterlockedCompareExchange64"
-                    | "InterlockedCompareExchange128"
-                    | "InterlockedExchangeAdd"
-                    | "InterlockedExchangeAdd64"
+                    ailment.Expr.Builtin.InterlockedExchange8
+                    | ailment.Expr.Builtin.InterlockedExchange16
+                    | ailment.Expr.Builtin.InterlockedExchange
+                    | ailment.Expr.Builtin.InterlockedExchange64
+                    | ailment.Expr.Builtin.InterlockedCompareExchange16
+                    | ailment.Expr.Builtin.InterlockedCompareExchange
+                    | ailment.Expr.Builtin.InterlockedCompareExchange64
+                    | ailment.Expr.Builtin.InterlockedCompareExchange128
+                    | ailment.Expr.Builtin.InterlockedExchangeAdd
+                    | ailment.Expr.Builtin.InterlockedExchangeAdd64
                 ):
                     arg_tv = (
                         args[0].typevar
@@ -339,12 +339,12 @@ class SimEngineVRAIL(
                         )
                         return RichR(self.state.top(ret_expr_bits), typevar=ret_ty)
                 case (
-                    "InterlockedIncrement"
-                    | "InterlockedIncrement16"
-                    | "InterlockedIncrement64"
-                    | "InterlockedDecrement"
-                    | "InterlockedDecrement16"
-                    | "InterlockedDecrement64"
+                    ailment.Expr.Builtin.InterlockedIncrement
+                    | ailment.Expr.Builtin.InterlockedIncrement16
+                    | ailment.Expr.Builtin.InterlockedIncrement64
+                    | ailment.Expr.Builtin.InterlockedDecrement
+                    | ailment.Expr.Builtin.InterlockedDecrement16
+                    | ailment.Expr.Builtin.InterlockedDecrement64
                 ):
                     arg_tv = args[0].typevar if args[0].typevar is not None else None
                     if arg_tv is not None:
@@ -372,7 +372,7 @@ class SimEngineVRAIL(
         if prototype is not None:
             # add type constraints
             if (
-                isinstance(expr.target, (ailment.Expr.Const, ailment.Expr.Symbol))
+                isinstance(expr.target, (ailment.Expr.Const, ailment.Expr.Intrinsic))
                 or expr.tags.get("is_prototype_guessed", True) is False
             ) and expr.args is not None:
                 self._call_add_arg_based_type_constraints(
@@ -434,7 +434,7 @@ class SimEngineVRAIL(
             create_variable = False
 
         if isinstance(target, ailment.Expr.Expression) and not isinstance(
-            target, (ailment.Expr.Const, ailment.Expr.DirtyExpression, ailment.Expr.Symbol)
+            target, (ailment.Expr.Const, ailment.Expr.DirtyExpression, ailment.Expr.Intrinsic)
         ):
             # this is a dynamically calculated call target
             target_expr = self._expr(target)
@@ -461,7 +461,7 @@ class SimEngineVRAIL(
         ret_ty = None
         if prototype is not None:
             if (
-                isinstance(stmt.expr.target, (ailment.Expr.Const, ailment.Expr.Symbol))
+                isinstance(stmt.expr.target, (ailment.Expr.Const, ailment.Expr.Intrinsic))
                 or stmt.tags.get("is_prototype_guessed", True) is False
             ):
                 self._call_add_arg_based_type_constraints(

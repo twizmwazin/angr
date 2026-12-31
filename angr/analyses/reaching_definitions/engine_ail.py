@@ -250,7 +250,7 @@ class SimEngineRDAIL(SimEngineNostmtAIL[ReachingDefinitionsState, MultiValues, N
             self.state.analysis.function_calls[data.callsite_codeloc].ret_defns.update(defs)
 
     def _handle_Call_base(self, call: ailment.Expr.Call, is_expr: bool = False) -> FunctionCallData:
-        if isinstance(call.target, ailment.Expr.Symbol):
+        if isinstance(call.target, ailment.Expr.Intrinsic):
             func_name = call.target.name
             target = None
         else:

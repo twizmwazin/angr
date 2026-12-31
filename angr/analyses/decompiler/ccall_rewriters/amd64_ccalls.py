@@ -479,7 +479,7 @@ class AMD64CCallRewriter(CCallRewriterBase):
 
                         cfadd_call = Expr.Call(
                             ccall.idx,
-                            Expr.Symbol(None, "__CFADD__"),
+                            Expr.Intrinsic(None, Expr.Builtin.Cfadd),
                             args=[dep_1, dep_2],
                             bits=ccall.bits,
                             **ccall.tags,
@@ -574,7 +574,7 @@ class AMD64CCallRewriter(CCallRewriterBase):
 
                         cfadd_call = Expr.Call(
                             self.ail_manager.next_atom(),
-                            Expr.Symbol(None, "__CFADD__"),
+                            Expr.Intrinsic(None, Expr.Builtin.Cfadd),
                             args=[dep_1, dep_2],
                             bits=ccall.bits,
                             **ccall.tags,
@@ -735,7 +735,7 @@ class AMD64CCallRewriter(CCallRewriterBase):
                             AMD64_OpTypes["G_CC_OP_ADDL"],
                             ccall.tags,
                         )
-                        return self._overflow_helper(ccall, "__OFADD__", dep_1, dep_2, is_no)
+                        return self._overflow_helper(ccall, Expr.Builtin.Ofadd, dep_1, dep_2, is_no)
 
                     if op_v in {
                         AMD64_OpTypes["G_CC_OP_SUBB"],
@@ -760,7 +760,7 @@ class AMD64CCallRewriter(CCallRewriterBase):
                             AMD64_OpTypes["G_CC_OP_SUBL"],
                             ccall.tags,
                         )
-                        return self._overflow_helper(ccall, "__OFSUB__", dep_1, dep_2, is_no)
+                        return self._overflow_helper(ccall, Expr.Builtin.Ofsub, dep_1, dep_2, is_no)
 
                     if op_v in {
                         AMD64_OpTypes["G_CC_OP_UMULB"],
@@ -785,7 +785,7 @@ class AMD64CCallRewriter(CCallRewriterBase):
                             AMD64_OpTypes["G_CC_OP_UMULL"],
                             ccall.tags,
                         )
-                        return self._overflow_helper(ccall, "__OFUMUL__", dep_1, dep_2, is_no)
+                        return self._overflow_helper(ccall, Expr.Builtin.Ofumul, dep_1, dep_2, is_no)
 
                     if op_v in {
                         AMD64_OpTypes["G_CC_OP_SMULB"],
@@ -810,7 +810,7 @@ class AMD64CCallRewriter(CCallRewriterBase):
                             AMD64_OpTypes["G_CC_OP_SMULL"],
                             ccall.tags,
                         )
-                        return self._overflow_helper(ccall, "__OFSMUL__", dep_1, dep_2, is_no)
+                        return self._overflow_helper(ccall, Expr.Builtin.Ofsmul, dep_1, dep_2, is_no)
 
                     if op_v in {
                         AMD64_OpTypes["G_CC_OP_INCB"],
@@ -1010,12 +1010,12 @@ class AMD64CCallRewriter(CCallRewriterBase):
             return 32
         return 64
 
-    def _overflow_helper(self, ccall, name: str, dep_1, dep_2, is_no: bool):
+    def _overflow_helper(self, ccall, intrinsic: Expr.Builtin, dep_1, dep_2, is_no: bool):
         # Emit a named overflow-helper call (mirrors the __CFADD__ arm). The helper
         # returns a 0/1 flag; for the negated condition (CondNO) compare it to 0.
         call = Expr.Call(
             ccall.idx,
-            Expr.Symbol(None, name),
+            Expr.Intrinsic(None, intrinsic),
             args=[dep_1, dep_2],
             bits=ccall.bits,
             **ccall.tags,

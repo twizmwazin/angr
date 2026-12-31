@@ -335,7 +335,7 @@ class PurityEngineAIL(SimEngineLightAIL[StateType, DataType_co, StmtDataType, Re
         args = [self._expr(arg) for arg in expr.args or []]
         seen = None
 
-        if isinstance(expr.target, ailment.expression.Symbol):
+        if isinstance(expr.target, ailment.expression.Intrinsic):
             # pure functions
             func = expr.target.name
             seen = None

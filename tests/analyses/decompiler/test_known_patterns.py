@@ -21,10 +21,11 @@ from angr.ailment.expression import (
     Call,
     Const,
     Convert,
+    Intrinsic,
+    IntrinsicId,
     Load,
     Phi,
     StackBaseOffset,
-    Symbol,
     UnaryOp,
     UnaryOpKind,
     VirtualVariable,
@@ -371,7 +372,7 @@ class TestPCall(TestCase):
         names_by_addr = names_by_addr or {}
 
         def target_fn(call):
-            if isinstance(call.target, Symbol):
+            if isinstance(call.target, Intrinsic):
                 return frozenset((call.target.name,))
             return names_by_addr.get(call.target.value, frozenset())
 
@@ -667,8 +668,8 @@ class TestKnownPatternOutlining(TestCase):
         result = finder.outline_at(m.block_loc, m.pattern, _graph(dec))
         assert any(
             isinstance(getattr(s, "src", None), Call)
-            and isinstance(s.src.target, Symbol)
-            and s.src.target.name == "std::string::length"
+            and isinstance(s.src.target, Intrinsic)
+            and s.src.target.intrinsic == IntrinsicId.Pattern("std::string::length")
             for b in result.graph
             for s in b.statements
         )
@@ -1862,7 +1863,9 @@ class TestSwapWidthsAndInterleaving(TestCase):
             for b in _graph(dec).nodes()
             for st in b.statements
             for e in _iter_subexprs(st)
-            if isinstance(e, Call) and isinstance(e.target, Symbol) and e.target.name == "std::swap"
+            if isinstance(e, Call)
+            and isinstance(e.target, Intrinsic)
+            and e.target.intrinsic == IntrinsicId.Pattern("std::swap")
             for arg in (e.args or ())
         ]
         assert len(idxs) == 6, idxs

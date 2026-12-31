@@ -26,7 +26,7 @@ from angr.ailment.expression import (
 )
 from angr.ailment.statement import IncompleteSwitchCaseHeadStatement
 from angr.analyses.analysis import Analysis, register_analysis
-from angr.analyses.decompiler.peephole_optimizations.cas_intrinsics import cas_intrinsic_name
+from angr.analyses.decompiler.peephole_optimizations.cas_intrinsics import cas_intrinsic
 from angr.analyses.decompiler.region_identifier import MultiNode
 from angr.analyses.decompiler.structurer_nodes import (
     BreakNode,
@@ -3923,7 +3923,7 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
             # Try to handle it as a normal function call
             target = (
                 self._handle(stmt.expr.target)
-                if not isinstance(stmt.expr.target, Expr.Symbol)
+                if not isinstance(stmt.expr.target, Expr.Intrinsic)
                 else stmt.expr.target.name
             )
         except UnsupportedNodeTypeError:
@@ -4055,7 +4055,7 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
             os_name = self.project.simos.name if self.project.simos is not None else None
             call = Expr.Call(
                 stmt.idx,
-                Expr.Symbol(None, cas_intrinsic_name(f"cmpxchg{stmt.bits}", os_name)),
+                Expr.Intrinsic(None, cas_intrinsic(f"cmpxchg{stmt.bits}", os_name)),
                 args=[stmt.addr, stmt.data_lo, stmt.expd_lo],
                 bits=stmt.bits,
                 **stmt.tags,
@@ -4248,7 +4248,7 @@ class RustStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis):
 
         try:
             # Try to handle it as a normal function call
-            target = self._handle(expr.target) if not isinstance(expr.target, Expr.Symbol) else expr.target.name
+            target = self._handle(expr.target) if not isinstance(expr.target, Expr.Intrinsic) else expr.target.name
         except UnsupportedNodeTypeError:
             target = expr.target
 

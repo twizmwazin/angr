@@ -12,17 +12,20 @@ from angr.ailment.expression import (
     ITE,
     BinaryOp,
     BinaryOpKind,
+    Builtin,
     Call,
     Const,
     Convert,
     Expression,
     Extract,
+    GoBuiltin,
     Insert,
+    Intrinsic,
+    IntrinsicId,
     Load,
     Phi,
     StringLiteral,
     Struct,
-    Symbol,
     UnaryOp,
     UnaryOpKind,
     VirtualVariable,
@@ -171,7 +174,7 @@ class _Base:
                 return None
             return Call(
                 manager.next_atom(),
-                Symbol(None, self.conv),
+                Intrinsic(None, IntrinsicId.GoType(self.conv)),
                 [inner],
                 bits=3 * arch.bits,
                 go_result_type="[]uint8",
@@ -630,7 +633,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                 tags = {**stmt.tags, **{k: v for k, v in folded.tags.items() if k.startswith("go_")}}
                 stmts[i] = SideEffectStatement(stmt.idx, folded, **tags)
                 changed = True
-                if isinstance(folded.target, Symbol) and folded.target.name.startswith(
+                if isinstance(folded.target, Intrinsic) and folded.target.name.startswith(
                     ("log.Fatal", "log.(*Logger).Fatal")
                 ):
                     # Fatal* is output followed by os.Exit(1)
@@ -659,8 +662,8 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         closure = args[3]
         if not (
             isinstance(closure, Call)
-            and isinstance(closure.target, Symbol)
-            and closure.target.name == "closure"
+            and isinstance(closure.target, Intrinsic)
+            and closure.target.intrinsic == GoBuiltin.Closure
             and closure.args
             and isinstance(closure.args[0], Const)
         ):
@@ -687,7 +690,9 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         # a slice not spelled as a literal is passed on with v...
         extra = {"go_variadic": True}
         tags = {k: v for k, v in call.tags.items() if not k.startswith("go_")}
-        new_call = Call(call.idx, Symbol(None, name), new_args, bits=call.bits, **tags, **extra)
+        new_call = Call(
+            call.idx, Intrinsic(None, IntrinsicId.Function(name)), new_args, bits=call.bits, **tags, **extra
+        )
         proto = self.kb.go_signatures.prototype(name)
         if proto is None:
             with contextlib.suppress(Exception):
@@ -739,14 +744,20 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         return ty.size // self.project.arch.byte_width
 
     def builtin(
-        self, call: Call, name: str, args: list, bits: int | None = None, arg_types: list[str] | None = None, **extra
+        self,
+        call: Call,
+        intrinsic: GoBuiltin | Builtin | IntrinsicId,
+        args: list,
+        bits: int | None = None,
+        arg_types: list[str] | None = None,
+        **extra,
     ) -> Call:
         tags = {k: v for k, v in call.tags.items() if not k.startswith("go_")}
         result_type = extra.get("go_result_type")
         if result_type is not None:
             tags["is_prototype_guessed"] = False
         new_call = Call(
-            call.idx, Symbol(None, name), args, bits=bits if bits is not None else call.bits, **tags, **extra
+            call.idx, Intrinsic(None, intrinsic), args, bits=bits if bits is not None else call.bits, **tags, **extra
         )
         if result_type is not None:
             # lets type inference see the result type (and the argument types when given)
@@ -900,7 +911,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         if isinstance(e, Load):
             base, off = _addr_and_offset(e.addr)
             return self._field_type_name(base, off) if base is not None else None
-        if isinstance(e, Call) and isinstance(e.target, Symbol) and e.target.name == "make":
+        if isinstance(e, Call) and isinstance(e.target, Intrinsic) and e.target.intrinsic == GoBuiltin.Make:
             type_args = list(e.tags.get("go_type_args", ()) or ())
             return type_args[0] if type_args else None
         resolved = self.values.resolve(m)
@@ -919,7 +930,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         ty = self.type_name(args[0])
         if ty is None:
             return None
-        return self.builtin(call, name, args[1:], go_type_args=[ty])
+        return self.builtin(call, IntrinsicId.Function(name), args[1:], go_type_args=[ty])
 
     def _rewrite_guessed_strings(self, call: Call) -> Expression | None:
         """
@@ -953,7 +964,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         ty = self.type_name(args[0]) if len(args) == 1 else None
         if ty is None:
             return None
-        return self.builtin(call, "new", [], go_type_args=[ty], go_result_type=f"*{ty}")
+        return self.builtin(call, GoBuiltin.New, [], go_type_args=[ty], go_result_type=f"*{ty}")
 
     def _rw_mallocgc(self, call: Call, args: list) -> Expression | None:
         if len(args) != 3:
@@ -961,7 +972,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         ty = self.type_name(args[1])
         if ty is None or _const(args[0]) != self.type_size(args[1]):
             return None
-        return self.builtin(call, "new", [], go_type_args=[ty], go_result_type=f"*{ty}")
+        return self.builtin(call, GoBuiltin.New, [], go_type_args=[ty], go_result_type=f"*{ty}")
 
     def _rw_makeslice(self, call: Call, args: list) -> Expression | None:
         ty = self.type_name(args[0]) if len(args) == 3 else None
@@ -969,7 +980,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             return None
         length, cap = args[1], args[2]
         dims = [length] if cap.likes(length) else [length, cap]
-        return self.builtin(call, "make", dims, go_type_args=[f"[]{ty}"], go_result_type="unsafe.Pointer")
+        return self.builtin(call, GoBuiltin.Make, dims, go_type_args=[f"[]{ty}"], go_result_type="unsafe.Pointer")
 
     def _rw_growslice(self, call: Call, args: list) -> Expression | None:
         # the elements were not matched; keep the growth visible as append(s) with the missing elements in a comment
@@ -992,7 +1003,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             return None
         comment = f"{count} element(s) not recovered" if count is not None else "elements not recovered"
         extra: dict[str, Any] = {"go_result_type": f"[]{ty}"} if ty else {}
-        return self.builtin(call, "append", [value], bits=self._slice_bits, go_comment=comment, **extra)
+        return self.builtin(call, GoBuiltin.Append, [value], bits=self._slice_bits, go_comment=comment, **extra)
 
     def _rw_concatstring(self, call: Call, args: list) -> Expression | None:
         # a typed "+" call rather than an integer Add: type inference must see strings, not 128-bit integers
@@ -1004,7 +1015,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         for part in parts[1:]:
             concat = self.builtin(
                 call,
-                "+",
+                GoBuiltin.Concat,
                 [expr, part],
                 bits=self._string_bits,
                 arg_types=["string", "string"],
@@ -1065,7 +1076,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                 return self.compare(BinaryOpKind.CmpEQ, s, lit, call.bits, call.tags)
             return self.builtin(
                 call,
-                "strings.HasPrefix",
+                IntrinsicId.Function("strings.HasPrefix"),
                 [s, lit],
                 bits=call.bits,
                 arg_types=["string", "string"],
@@ -1093,7 +1104,9 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             return self.compare(
                 BinaryOpKind.CmpEQ, load, Const(self.manager.next_atom(), value, n * 8), call.bits, call.tags
             )
-        return self.builtin(call, "runtime.memequal", [lit_a or args[0], lit_b or args[1], size], bits=call.bits)
+        return self.builtin(
+            call, IntrinsicId.Function("runtime.memequal"), [lit_a or args[0], lit_b or args[1], size], bits=call.bits
+        )
 
     def _rw_memequal_n(self, call: Call, args: list, size: int) -> Expression | None:
         if len(args) != 2:
@@ -1104,7 +1117,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         return self.compare(BinaryOpKind.CmpEQ, lhs, rhs, call.bits, call.tags)
 
     def _rw_rename(self, call: Call, args: list, name: str) -> Expression | None:
-        return self.builtin(call, name, args)
+        return self.builtin(call, IntrinsicId.Function(name), args)
 
     def _callee_prototype(self, call: Call) -> SimTypeFunction | None:
         proto = variable_map_of(self.manager).prototype(call)
@@ -1123,7 +1136,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             if len(args) < nargs:
                 return None
             args = args[:nargs]
-        new_call = self.builtin(call, name, args)
+        new_call = self.builtin(call, IntrinsicId.Function(name), args)
         if proto is not None:
             if nargs is not None:
                 proto = GoSimTypeFunction(
@@ -1174,7 +1187,9 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         concat = self._rw_concatstring(call, args)
         if concat is None:
             return None
-        return self.builtin(call, "[]byte", [concat], bits=self._slice_bits, go_result_type="[]uint8")
+        return self.builtin(
+            call, IntrinsicId.GoType("[]byte"), [concat], bits=self._slice_bits, go_result_type="[]uint8"
+        )
 
     def _rw_slicebytetostring(self, call: Call, args: list) -> Expression | None:
         if len(args) != 3:
@@ -1182,7 +1197,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         b = self._slice_from_pair(args[1], args[2], "[]uint8")
         if b is None:
             return None
-        return self.builtin(call, "string", [b], bits=self._string_bits, go_result_type="string")
+        return self.builtin(call, IntrinsicId.GoType("string"), [b], bits=self._string_bits, go_result_type="string")
 
     def _slice_from_pair(self, ptr: Expression, length: Expression, name: str) -> Expression | None:
         """
@@ -1211,7 +1226,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
                     if whole is not None:
                         return Call(
                             self.manager.next_atom(),
-                            Symbol(None, "[:]"),
+                            Intrinsic(None, GoBuiltin.Slice),
                             [whole, low],
                             bits=self._slice_bits,
                             go_slice="[i:]",
@@ -1220,7 +1235,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         if isinstance(ptr, UnaryOp) and ptr.op == UnaryOpKind.Reference and _const(length) is not None:
             return Call(
                 self.manager.next_atom(),
-                Symbol(None, "[:]"),
+                Intrinsic(None, GoBuiltin.Slice),
                 [ptr.operand, length],
                 bits=self._slice_bits,
                 go_slice="[:j]",
@@ -1258,7 +1273,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             return None
         empty = Struct(self.manager.next_atom(), name, OrderedDict(), OrderedDict(), self._slice_bits, **args[3].tags)
         # the compiler keeps the pointer word; the length words are the ones it passed
-        return self.builtin(call, "append", [empty, src], go_ellipsis=True, go_result_type="unsafe.Pointer")
+        return self.builtin(call, GoBuiltin.Append, [empty, src], go_ellipsis=True, go_result_type="unsafe.Pointer")
 
     def _rw_typedslicecopy(self, call: Call, args: list) -> Expression | None:
         if len(args) != 5:
@@ -1269,7 +1284,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         src = self._slice_from_pair(args[3], args[4], name)
         if dst is None or src is None:
             return None
-        return self.builtin(call, "copy", [dst, src], bits=self.project.arch.bits, go_result_type="int")
+        return self.builtin(call, GoBuiltin.Copy, [dst, src], bits=self.project.arch.bits, go_result_type="int")
 
     def _rw_ifaceeq(self, call: Call, args: list) -> Expression | None:
         """``ifaceeq(x.tab, x.data, y.data)`` (the tabs compared equal by the caller) -> ``x == y``."""
@@ -1289,15 +1304,20 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
     def _rw_conversion(self, call: Call, args: list, name: str, bits: int, result: str) -> Expression | None:
         if len(args) != 2:
             return None
-        return self.builtin(call, name, [args[1]], bits=bits, go_result_type=result)
+        return self.builtin(call, IntrinsicId.GoType(name), [args[1]], bits=bits, go_result_type=result)
 
     def _rw_intstring(self, call: Call, args: list) -> Expression | None:
         if len(args) != 2:
             return None
         rune = Call(
-            self.manager.next_atom(), Symbol(None, "rune"), [args[1]], bits=32, go_result_type="rune", **args[1].tags
+            self.manager.next_atom(),
+            Intrinsic(None, IntrinsicId.GoType("rune")),
+            [args[1]],
+            bits=32,
+            go_result_type="rune",
+            **args[1].tags,
         )
-        return self.builtin(call, "string", [rune], bits=self._string_bits, go_result_type="string")
+        return self.builtin(call, IntrinsicId.GoType("string"), [rune], bits=self._string_bits, go_result_type="string")
 
     def _rw_slicecopy(self, call: Call, args: list) -> Expression | None:
         if len(args) != 5:
@@ -1306,7 +1326,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         src = self.values.slice(args[2], args[3])
         if dst is None or src is None:
             return None
-        return self.builtin(call, "copy", [dst, src], go_result_type="int")
+        return self.builtin(call, GoBuiltin.Copy, [dst, src], go_result_type="int")
 
     def _rw_memmove(self, call: Call, args: list) -> Expression | None:
         # copy(dst, src): memmove(dst.ptr, src.ptr, min(len(dst), len(src)) * width)
@@ -1326,7 +1346,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         src_val = src.value(self.manager, arch, None if src.combo else self._slice_bits // 8, args[1].tags)
         if dst_val is None or src_val is None:
             return None
-        return self.builtin(call, "copy", [dst_val, src_val], bits=self.project.arch.bits, go_result_type="int")
+        return self.builtin(call, GoBuiltin.Copy, [dst_val, src_val], bits=self.project.arch.bits, go_result_type="int")
 
     def _is_min_len(self, count: Expression, a: _Base, b: _Base) -> bool:
         count = self.values.resolve(count)
@@ -1351,7 +1371,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         )
 
     def _rw_gopanic(self, call: Call, args: list) -> Expression | None:
-        return self.builtin(call, "panic", args) if len(args) == 1 else None
+        return self.builtin(call, GoBuiltin.Panic, args) if len(args) == 1 else None
 
     #
     # Statement rules: typed moves and clears become stores
@@ -1407,8 +1427,8 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         if (
             _const(rhs) == 0
             and isinstance(call, Call)
-            and isinstance(call.target, Symbol)
-            and call.target.name == "strings.Index"
+            and isinstance(call.target, Intrinsic)
+            and call.target.intrinsic == IntrinsicId.Function("strings.Index")
         ):
             return self._contains(call, op, expr)
         if _const(rhs) != 0 or not isinstance(call, Call) or self.callee_name(call) != "runtime.cmpstring":
@@ -1423,7 +1443,12 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         if op not in (BinaryOpKind.CmpGE, BinaryOpKind.CmpLT) or not expr.signed or len(call.args or ()) != 2:
             return None
         contains = self.builtin(
-            call, "strings.Contains", list(call.args), bits=1, arg_types=["string", "string"], go_result_type="bool"
+            call,
+            IntrinsicId.Function("strings.Contains"),
+            list(call.args),
+            bits=1,
+            arg_types=["string", "string"],
+            go_result_type="bool",
         )
         contains = Call(self.manager.next_atom(), contains.target, contains.args, bits=1, **contains.tags)
         with contextlib.suppress(Exception):
@@ -1552,7 +1577,9 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             shape, args = "[i:]", [s, low]
         else:
             shape, args = "[i:j]", [s, low, high]
-        return Call(expr.idx, Symbol(None, "[:]"), args, bits=self._slice_bits, go_slice=shape, **expr.tags)
+        return Call(
+            expr.idx, Intrinsic(None, GoBuiltin.Slice), args, bits=self._slice_bits, go_slice=shape, **expr.tags
+        )
 
     def _is_guarded_advance(self, advance: Expression, low: Expression) -> bool:
         # i*w masked by (-(cap - i) >> (bits-1)) so an empty result does not point past the array
@@ -2268,7 +2295,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             count = Const(self.manager.next_atom(), g.count, self.project.arch.bits)
             return Call(
                 self.manager.next_atom(),
-                Symbol(None, "[:]"),
+                Intrinsic(None, GoBuiltin.Slice),
                 [data.addr, count],
                 bits=self._slice_bits,
                 go_slice="[:j]",
@@ -2482,7 +2509,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             args = [s]
             num = g.count if g.count is not None else "n"
             extra["go_comment"] = f"{num} element(s) not recovered"
-        new_call = self.builtin(call, "append", args, bits=self._slice_bits, arg_types=arg_types, **extra)
+        new_call = self.builtin(call, GoBuiltin.Append, args, bits=self._slice_bits, arg_types=arg_types, **extra)
         src = new_call
         if isinstance(g.call_stmt.src, Insert):
             ins = g.call_stmt.src
@@ -2574,7 +2601,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         high = Const(self.manager.next_atom(), n, self.project.arch.bits)
         return Call(
             self.manager.next_atom(),
-            Symbol(None, "[:]"),
+            Intrinsic(None, GoBuiltin.Slice),
             [array, high],
             bits=self._slice_bits,
             go_slice="[:j]",
@@ -2970,7 +2997,12 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             return []
         tags = {k: v for k, v in stmt.tags.items() if not k.startswith("go_")}
         assign = Call(
-            self.manager.next_atom(), Symbol(None, "mapassign"), [m, key, value], bits=None, go_render="assign", **tags
+            self.manager.next_atom(),
+            Intrinsic(None, GoBuiltin.MapAssign),
+            [m, key, value],
+            bits=None,
+            go_render="assign",
+            **tags,
         )
         new_stmt = SideEffectStatement(stmt.idx, assign, **dict(assign.tags))
         block.statements = [new_stmt if st is stmt else st for st in block.statements]
@@ -3026,7 +3058,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
         tags = {k: v for k, v in stmt.tags.items() if not k.startswith("go_") and k != "is_prototype_guessed"}
         index = Call(
             self.manager.next_atom(),
-            Symbol(None, "mapindex"),
+            Intrinsic(None, GoBuiltin.MapIndex),
             [m, key],
             bits=val.bits + (ok.bits if ok is not None else 0),
             go_render="index",
@@ -3108,7 +3140,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             ty = self.kb.go_signatures.type(name) if name is not None else None
         if not isinstance(ty, GoSimTypeMap):
             return None
-        return self.builtin(call, "make", [], go_type_args=[name], go_result_type=name)
+        return self.builtin(call, GoBuiltin.Make, [], go_type_args=[name], go_result_type=name)
 
     def _forward_copies(self, varid: int) -> set[int]:
         """``varid`` and every vvar that copies it, directly or through a phi."""
@@ -3157,7 +3189,7 @@ class GoBuiltinRewriter(OptimizationPass, CFGTransformationMixin):
             field = self._field_type_name(base, off, depth + 1) if base is not None else None
             return field[1:] if field is not None and field.startswith("*") else None
         if isinstance(e, Call):
-            if isinstance(e.target, Symbol) and e.target.name == "new":
+            if isinstance(e.target, Intrinsic) and e.target.intrinsic == GoBuiltin.New:
                 type_args = list(e.tags.get("go_type_args", ()) or ())
                 return type_args[0] if type_args else None
             name = self.callee_name(e)

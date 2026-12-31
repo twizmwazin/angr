@@ -22,7 +22,7 @@ from angr.ailment.expression import BinaryOp, StackBaseOffset, StringLiteral, St
 from angr.ailment.statement import IncompleteSwitchCaseHeadStatement
 from angr.analyses.analysis import Analysis, register_analysis
 from angr.analyses.decompiler.notes.deobfuscated_strings import DeobfuscatedStringsNote
-from angr.analyses.decompiler.peephole_optimizations.cas_intrinsics import cas_intrinsic_name
+from angr.analyses.decompiler.peephole_optimizations.cas_intrinsics import cas_intrinsic
 from angr.analyses.decompiler.region_identifier import MultiNode
 from angr.analyses.decompiler.structurer_nodes import (
     BreakNode,
@@ -5126,14 +5126,16 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
 
     def _handle_Stmt_SideEffectStatement(self, stmt: Stmt.SideEffectStatement, is_expr: bool = False, **kwargs):
         call = cast(Expr.Call, stmt.expr)  # the statements this handler sees wrap calls
-        if not is_expr and isinstance(call.target, Expr.Symbol) and call.target.name == "memset":
+        if not is_expr and isinstance(call.target, Expr.Intrinsic) and call.target.intrinsic == Expr.Builtin.Memset:
             cleared = self._whole_variable_clear(call)
             if cleared is not None:
                 return cleared
         try:
             # Try to handle it as a normal function call
             target = (
-                self._handle(call.target, lvalue=True) if not isinstance(call.target, Expr.Symbol) else call.target.name
+                self._handle(call.target, lvalue=True)
+                if not isinstance(call.target, Expr.Intrinsic)
+                else call.target.name
             )
         except UnsupportedNodeTypeError:
             target = call.target
@@ -5194,7 +5196,7 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
                 site_proto is not None
                 and site_proto.returnty is not None
                 # indirect calls: only the result tuple GoCallResultBinder bound
-                and (isinstance(call.target, Expr.Symbol) or isinstance(site_proto.returnty, GoSimTypeTuple))
+                and (isinstance(call.target, Expr.Intrinsic) or isinstance(site_proto.returnty, GoSimTypeTuple))
             ):
                 call_expr.site_returnty = site_proto.returnty.with_arch(self.project.arch)
 
@@ -5236,7 +5238,7 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
 
     def _handle_Expr_Call(self, expr: Expr.Call, **kwargs):
         """Handle a Call expression (not wrapped in SideEffectStatement)."""
-        if isinstance(expr.target, Expr.Symbol):
+        if isinstance(expr.target, Expr.Intrinsic):
             kind = expr.tags.get("go_render")
             if kind == "box" and expr.args:
                 # the boxed value is read as its dynamic type
@@ -5258,7 +5260,9 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
                 )
         try:
             target = (
-                self._handle(expr.target, lvalue=True) if not isinstance(expr.target, Expr.Symbol) else expr.target.name
+                self._handle(expr.target, lvalue=True)
+                if not isinstance(expr.target, Expr.Intrinsic)
+                else expr.target.name
             )
         except UnsupportedNodeTypeError:
             target = expr.target
@@ -5455,7 +5459,7 @@ class GoStructuredCodeGenerator(BaseStructuredCodeGenerator, Analysis, Serializa
             bits = stmt.bits  # pyright: ignore[reportAttributeAccessIssue]  # missing from the CAS stub
             call = Expr.Call(
                 stmt.idx,
-                Expr.Symbol(None, cas_intrinsic_name(f"cmpxchg{bits}", os_name)),
+                Expr.Intrinsic(None, cas_intrinsic(f"cmpxchg{bits}", os_name)),
                 args=[stmt.addr, stmt.data_lo, stmt.expd_lo],
                 bits=bits,
                 **stmt.tags,

@@ -30,10 +30,10 @@ from angr.ailment.expression import (
     Const,
     Convert,
     Expression,
+    Intrinsic,
     Load,
     Phi,
     Reinterpret,
-    Symbol,
     UnaryOp,
     VirtualVariable,
 )
@@ -379,7 +379,7 @@ class PatternGenerator:
 
     def _callee_names(self, call: Call) -> frozenset[str]:
         target = call.target
-        if isinstance(target, Symbol):
+        if isinstance(target, Intrinsic):
             return frozenset((target.name,))
         if not isinstance(target, Const) or not isinstance(target.value, int):
             return frozenset()

@@ -15,17 +15,20 @@ import networkx
 from angr.ailment import AILBlockRewriter, AILBlockViewer, BinaryOpKind, Block, UnaryOpKind
 from angr.ailment.expression import (
     BinaryOp,
+    Builtin,
     Call,
     Const,
     Convert,
     Expression,
     Extract,
+    GoBuiltin,
     Insert,
+    Intrinsic,
+    IntrinsicId,
     Load,
     Phi,
     StringLiteral,
     Struct,
-    Symbol,
     UnaryOp,
     VirtualVariable,
 )
@@ -371,10 +374,12 @@ class GoRuntimeRewriter(OptimizationPass):
         proto = GoSimTypeFunction(list(args), returnty).with_arch(self.project.arch)
         variable_map_of(self.manager).set_prototype(call, proto)
 
-    def _builtin(self, name: str, args: list, bits: int | None, tags: dict, **extra) -> Call:
+    def _builtin(
+        self, intrinsic: GoBuiltin | Builtin | IntrinsicId, args: list, bits: int | None, tags: dict, **extra
+    ) -> Call:
         tags = {k: v for k, v in tags.items() if k not in ("go_render", "go_type_args")}
         tags.update(extra)
-        return Call(self._new_idx(), Symbol(None, name), args=list(args), bits=bits, **tags)
+        return Call(self._new_idx(), Intrinsic(None, intrinsic), args=list(args), bits=bits, **tags)
 
     def _stmt(self, call: Call, idx: int | None = None, ret_expr=None) -> SideEffectStatement:
         # the code generator reads the render tags off the statement, not the call; variable recovery types the
@@ -571,7 +576,7 @@ class GoRuntimeRewriter(OptimizationPass):
             return None
         hint = [args[1]] if len(args) > 1 and not (isinstance(args[1], Const) and args[1].value_int == 0) else []
         new_call = self._builtin(
-            "make", hint, call.bits, dict(call.tags), go_type_args=[type_name], is_prototype_guessed=False
+            GoBuiltin.Make, hint, call.bits, dict(call.tags), go_type_args=[type_name], is_prototype_guessed=False
         )
         self._set_prototype(new_call, [self._go_type("int")] * len(hint), self._go_type(type_name))
         return new_call
@@ -675,10 +680,10 @@ class GoRuntimeRewriter(OptimizationPass):
         return None
 
     def index_call(self, m: Expression, k: Expression, bits: int, tags: dict) -> Call:
-        return self._builtin("mapindex", [m, k], bits, tags, go_render="index")
+        return self._builtin(GoBuiltin.MapIndex, [m, k], bits, tags, go_render="index")
 
     def assign_call(self, m: Expression, k: Expression, v: Expression, tags: dict) -> Call:
-        return self._builtin("mapassign", [m, k, v], None, tags, go_render="assign")
+        return self._builtin(GoBuiltin.MapAssign, [m, k, v], None, tags, go_render="assign")
 
     #
     # Statement-level rewrites
@@ -761,32 +766,32 @@ class GoRuntimeRewriter(OptimizationPass):
         args = list(call.args or [])
         tags = dict(call.tags)
         if kind == "mapdelete" and len(args) >= 3:
-            return self._builtin("delete", args[1:3], None, tags)
+            return self._builtin(GoBuiltin.Delete, args[1:3], None, tags)
         if kind == "mapclear" and len(args) >= 2:
-            return self._builtin("clear", args[1:2], None, tags)
+            return self._builtin(GoBuiltin.Clear, args[1:2], None, tags)
         if kind == "closechan" and len(args) >= 1:
-            return self._builtin("close", args[:1], None, tags)
+            return self._builtin(GoBuiltin.Close, args[:1], None, tags)
         if kind == "deferreturn":
             return None
         if kind in ("duffzero", "duffcopy"):
             return self._rewrite_duff(block, stmt_idx, call, kind, tags, emitted)
         if kind == "gopanic" and len(args) >= 1:
-            return self._builtin("panic", [self._panic_value(args[0])], None, tags)
+            return self._builtin(GoBuiltin.Panic, [self._panic_value(args[0])], None, tags)
         if kind == "chansend" and len(args) == 2:
             value = self._value_behind_pointer(args[1], self._chan_elem_size(args[0]), emitted)
             if value is not None:
-                return self._builtin("chansend", [args[0], value], None, tags, go_render="send")
+                return self._builtin(GoBuiltin.ChanSend, [args[0], value], None, tags, go_render="send")
             return call
         if kind in ("chanrecv1", "chanrecv2") and len(args) == 2:
             return self._rewrite_chanrecv_statement(block, stmt_idx, call, tags)
         if kind == "newproc" and len(args) >= 1:
-            return self._builtin("go", self._closure_call(args[0]), None, tags, go_render="go")
+            return self._builtin(GoBuiltin.Go, self._closure_call(args[0]), None, tags, go_render="go")
         if kind == "deferproc" and len(args) >= 1:
-            return self._builtin("defer", self._closure_call(args[0]), None, tags, go_render="defer")
+            return self._builtin(GoBuiltin.Defer, self._closure_call(args[0]), None, tags, go_render="defer")
         if kind == "deferprocstack" and len(args) >= 1:
             fn = self._defer_record_fn(args[0], emitted)
             if fn is not None:
-                return self._builtin("defer", self._closure_call(fn), None, tags, go_render="defer")
+                return self._builtin(GoBuiltin.Defer, self._closure_call(fn), None, tags, go_render="defer")
             return call
         return call
 
@@ -800,9 +805,9 @@ class GoRuntimeRewriter(OptimizationPass):
         args = list(call.args or [])
         pointers = [a for a in args if isinstance(a, UnaryOp) and a.op == UnaryOpKind.Reference]
         if kind == "duffzero" and len(pointers) >= 1:
-            new_call = self._builtin("runtime.duffzero", pointers[:1], None, tags)
+            new_call = self._builtin(IntrinsicId.Function("runtime.duffzero"), pointers[:1], None, tags)
         elif kind == "duffcopy" and len(pointers) >= 2:
-            new_call = self._builtin("runtime.duffcopy", pointers[:2], None, tags)
+            new_call = self._builtin(IntrinsicId.Function("runtime.duffcopy"), pointers[:2], None, tags)
         else:
             return call
         # drop the frame-pointer save (a stack store of the register's "address") already emitted in this block
@@ -857,7 +862,7 @@ class GoRuntimeRewriter(OptimizationPass):
                 return stmt
             hint = [args[1]] if len(args) > 1 and not (isinstance(args[1], Const) and args[1].value_int == 0) else []
             new_call = self._builtin(
-                "make", hint, call.bits, tags, go_type_args=[type_name], is_prototype_guessed=False
+                GoBuiltin.Make, hint, call.bits, tags, go_type_args=[type_name], is_prototype_guessed=False
             )
             self._set_prototype(new_call, [self._go_type("int")] * len(hint), self._go_type(type_name))
             return self._stmt(new_call, stmt.idx, ret_expr=dst)
@@ -871,12 +876,12 @@ class GoRuntimeRewriter(OptimizationPass):
                 return stmt
             size = [args[1]] if len(args) > 1 and not (isinstance(args[1], Const) and args[1].value_int == 0) else []
             new_call = self._builtin(
-                "make", size, call.bits, tags, go_type_args=[type_name], is_prototype_guessed=False
+                GoBuiltin.Make, size, call.bits, tags, go_type_args=[type_name], is_prototype_guessed=False
             )
             self._set_prototype(new_call, [self._go_type("int")] * len(size), self._go_type(type_name))
             return self._stmt(new_call, stmt.idx, ret_expr=dst)
         if kind == "gorecover":
-            new_call = self._builtin("recover", [], call.bits, tags, is_prototype_guessed=False)
+            new_call = self._builtin(GoBuiltin.Recover, [], call.bits, tags, is_prototype_guessed=False)
             self._set_prototype(new_call, [], self._go_type("any"))
             return self._stmt(new_call, stmt.idx, ret_expr=dst)
         if kind in ("chanrecv1", "chanrecv2") and len(args) == 2:
@@ -894,7 +899,9 @@ class GoRuntimeRewriter(OptimizationPass):
         if n_loads != self._index.total.get(ptr.varid, 0) or (loads and set(loads) != {ptr.size}):
             return stmt
         self._deref.add(ptr.varid)
-        new_call = self._builtin("mapindex", [m, k], dst.bits, tags, go_render="index", is_prototype_guessed=False)
+        new_call = self._builtin(
+            GoBuiltin.MapIndex, [m, k], dst.bits, tags, go_render="index", is_prototype_guessed=False
+        )
         value_ty = elem if elem is not None and self._type_size(elem, 8) == ptr.size else self._go_type("int")
         self._set_prototype(
             new_call,
@@ -989,19 +996,21 @@ class GoRuntimeRewriter(OptimizationPass):
     def _rewrite_chanrecv_statement(self, block: Block, stmt_idx: int, call: Call, tags: dict, ok_dst=None):
         chan, ptr = call.args
         if isinstance(ptr, Const) and ptr.value_int == 0:
-            recv = self._builtin("chanrecv", [chan], call.bits, tags, go_render="recv")
+            recv = self._builtin(GoBuiltin.ChanRecv, [chan], call.bits, tags, go_render="recv")
             return self._stmt(recv, ret_expr=ok_dst)
         slot = _ref_vvar(ptr)
         if slot is None or not slot.was_stack or not self._uses_dominated_by(slot.varid, block, stmt_idx):
             return call
         if ok_dst is None:
             value = VirtualVariable(self._new_idx(), self._new_varid(), slot.bits, VVC.REGISTER, oident=16)
-            recv = self._builtin("chanrecv", [chan], slot.bits, tags, go_render="recv", is_prototype_guessed=False)
+            recv = self._builtin(
+                GoBuiltin.ChanRecv, [chan], slot.bits, tags, go_render="recv", is_prototype_guessed=False
+            )
             self._set_prototype(recv, [self._chan_type_of(chan)], self._chan_elem_type(chan))
             self._replace[slot.varid] = value
             return self._stmt(recv, ret_expr=value)
         combo, value, ok = self._tuple_vvars(slot.bits)
-        recv = self._builtin("chanrecv", [chan], combo.bits, tags, go_render="recv", is_prototype_guessed=False)
+        recv = self._builtin(GoBuiltin.ChanRecv, [chan], combo.bits, tags, go_render="recv", is_prototype_guessed=False)
         self._set_prototype(
             recv,
             [self._chan_type_of(chan)],
@@ -1023,7 +1032,7 @@ class GoRuntimeRewriter(OptimizationPass):
             return None
         combo, value, ok = self._tuple_vvars(slot.bits)
         recv = self._builtin(
-            "chanrecv", [chan], combo.bits, dict(call.tags), go_render="recv", is_prototype_guessed=False
+            GoBuiltin.ChanRecv, [chan], combo.bits, dict(call.tags), go_render="recv", is_prototype_guessed=False
         )
         self._set_prototype(
             recv,
@@ -1166,7 +1175,7 @@ class GoRuntimeRewriter(OptimizationPass):
         result_type = func_ty.go_repr() if func_ty is not None else "*runtime.funcval"
         call = Call(
             self._new_idx(),
-            Symbol(None, "closure"),
+            Intrinsic(None, GoBuiltin.Closure),
             args=[self._const_bits(code), *[c.copy() for c in captures]],
             bits=self.project.arch.bits,
             go_render="closure",
@@ -1722,7 +1731,9 @@ class GoRuntimeRewriter(OptimizationPass):
             if setup is None:
                 continue
             setup_stmt, fn = setup
-            defer_call = self._builtin("defer", self._closure_call(fn), None, dict(setup_stmt.tags), go_render="defer")
+            defer_call = self._builtin(
+                GoBuiltin.Defer, self._closure_call(fn), None, dict(setup_stmt.tags), go_render="defer"
+            )
             replace[setup_stmt.idx] = self._stmt(defer_call)
             drop.update({bits_stmt.idx, call_stmt.idx})
             drop |= self._defer_scaffolding(slot_varid, bits_offset)
@@ -2010,7 +2021,7 @@ class _ExprRewriter(AILBlockRewriter):
                 return addr
             if addr.varid in self._o._map_vvars and expr.size == self._o.project.arch.bytes:
                 self.changed = True
-                return self._o._builtin("len", [addr], expr.bits, dict(expr.tags))
+                return self._o._builtin(GoBuiltin.Len, [addr], expr.bits, dict(expr.tags))
         return new_expr
 
     def _handle_Store(self, stmt_idx, stmt, block):

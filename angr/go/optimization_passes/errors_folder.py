@@ -24,6 +24,7 @@ from angr.ailment.expression import (
     Call,
     Const,
     Expression,
+    IntrinsicId,
     Phi,
     StringLiteral,
     Struct,
@@ -309,7 +310,13 @@ class ErrorsFolder:
                     2 * self.p.project.arch.bits,
                     **ptr.tags,
                 )
-            new = self.p.builtin(stmt.src, "errors.New", [s], go_result_type=f"*{ERROR_STRING}", arg_types=["string"])
+            new = self.p.builtin(
+                stmt.src,
+                IntrinsicId.Function("errors.New"),
+                [s],
+                go_result_type=f"*{ERROR_STRING}",
+                arg_types=["string"],
+            )
             block.statements[i] = Assignment(stmt.idx, stmt.dst, new, **stmt.tags)
             for blk, j in sorted(stores.values(), key=lambda x: -x[1]):
                 blk.statements = blk.statements[:j] + blk.statements[j + 1 :]

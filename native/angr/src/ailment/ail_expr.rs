@@ -28,6 +28,7 @@ use pyo3::types::{PyBytes, PyDict, PyList, PyNone, PyTuple};
 use crate::ailment::ail_stmt::{AilStatement, Statement};
 use crate::ailment::const_value::ConstValue;
 use crate::ailment::enums::{ConvertType, ExpressionKind, VirtualVariableCategory};
+use crate::ailment::intrinsic::IntrinsicId;
 use crate::ailment::ops::{AilBinaryOp, AilUnaryOp};
 use crate::ailment::tags::{Tags, TagsView};
 use crate::ailment::{CmpMode, hash_of};
@@ -145,7 +146,7 @@ pub enum ExprInner {
         alt: Option<Arc<AilExpression>>,
     },
     Call {
-        /// Typically a ``Const`` for a direct call, or a ``Symbol`` for a
+        /// Typically a ``Const`` for a direct call, or an ``Intrinsic`` for a
         /// named intrinsic / SimProcedure.
         target: Arc<AilExpression>,
         args: Option<Vec<Arc<AilExpression>>>,
@@ -250,10 +251,10 @@ pub enum ExprInner {
         array_shift: u32,
     },
     /// A named entity with no address: an intrinsic, a builtin or a
-    /// SimProcedure (``"memcpy"``, ``"__builtin_bswap32"``). It is the
-    /// target of a call that does not go through a concrete address.
-    Symbol {
-        name: String,
+    /// function known only by name. It is the target of a call that does
+    /// not go through a concrete address.
+    Intrinsic {
+        id: IntrinsicId,
     },
 }
 
@@ -290,7 +291,7 @@ impl ExprInner {
             ExprInner::BasePointerOffset { .. } => ExpressionKind::BasePointerOffset,
             ExprInner::StackBaseOffset { .. } => ExpressionKind::StackBaseOffset,
             ExprInner::IRegister { .. } => ExpressionKind::IRegister,
-            ExprInner::Symbol { .. } => ExpressionKind::Symbol,
+            ExprInner::Intrinsic { .. } => ExpressionKind::Intrinsic,
         }
     }
 }
@@ -774,8 +775,8 @@ impl Hash for AilExpression {
                 offset.hash(h);
                 bits.hash(h);
             }
-            ExprInner::Symbol { name } => {
-                name.hash(h);
+            ExprInner::Intrinsic { id } => {
+                id.hash(h);
             }
             ExprInner::IRegister {
                 reg_offset,
@@ -831,7 +832,7 @@ impl AilExpression {
             | ExprInner::Phi { .. }
             | ExprInner::VirtualVariable { .. }
             | ExprInner::StringLiteral { .. }
-            | ExprInner::Symbol { .. } => 0,
+            | ExprInner::Intrinsic { .. } => 0,
             ExprInner::BasePointerOffset { .. }
             | ExprInner::StackBaseOffset { .. }
             | ExprInner::DirtyExpression(..)
@@ -1633,7 +1634,7 @@ impl AilExpression {
                 endness: endness.clone(),
             },
             ExprInner::StringLiteral { data } => ExprInner::StringLiteral { data: data.clone() },
-            ExprInner::Symbol { name } => ExprInner::Symbol { name: name.clone() },
+            ExprInner::Intrinsic { id } => ExprInner::Intrinsic { id: id.clone() },
             ExprInner::BasePointerOffset { base, offset } => ExprInner::BasePointerOffset {
                 base: base.clone(),
                 offset: *offset,
@@ -2211,7 +2212,7 @@ impl AilExpression {
             (ExprInner::StringLiteral { data: a }, ExprInner::StringLiteral { data: b }) => {
                 a == b && self.bits == other.bits
             }
-            (ExprInner::Symbol { name: a }, ExprInner::Symbol { name: b }) => a == b,
+            (ExprInner::Intrinsic { id: a }, ExprInner::Intrinsic { id: b }) => a == b,
             (
                 ExprInner::BasePointerOffset {
                     base: a_b,
@@ -2720,15 +2721,20 @@ impl Expression {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (idx, name, **kwargs))]
-    fn _new_symbol(idx: i64, name: String, kwargs: Option<Tags>) -> PyResult<Self> {
+    #[pyo3(signature = (idx, intrinsic, **kwargs))]
+    fn _new_intrinsic(
+        idx: i64,
+        intrinsic: &Bound<'_, PyAny>,
+        kwargs: Option<Tags>,
+    ) -> PyResult<Self> {
+        let id = IntrinsicId::from_py(intrinsic)?;
         let tags = kwargs.unwrap_or_default();
         Ok(Self::wrap(AilExpression::new(
             idx,
             0,
             0,
             tags,
-            ExprInner::Symbol { name },
+            ExprInner::Intrinsic { id },
         )))
     }
 
@@ -3616,16 +3622,27 @@ impl Expression {
         }
     }
 
-    /// Struct.name / RustEnum.name / Macro.name / FunctionLikeMacro.name / Symbol.name
+    /// Struct.name / RustEnum.name / Macro.name / FunctionLikeMacro.name / Intrinsic.name
     #[getter]
     fn name(&self) -> PyResult<String> {
         match &self.expr.inner {
             ExprInner::Struct(st) => Ok(st.name.clone()),
+            ExprInner::Intrinsic { id } => Ok(id.name().into_owned()),
             ExprInner::RustEnum { name, .. }
-            | ExprInner::Symbol { name }
             | ExprInner::Macro { name, .. }
             | ExprInner::FunctionLikeMacro { name, .. } => Ok(name.clone()),
             _ => Err(PyAttributeError::new_err("no 'name' on this Expression")),
+        }
+    }
+
+    /// Intrinsic.intrinsic: a ``Builtin``, a ``GoBuiltin`` or an ``IntrinsicId``
+    #[getter]
+    fn intrinsic<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        match &self.expr.inner {
+            ExprInner::Intrinsic { id } => id.to_py(py),
+            _ => Err(PyAttributeError::new_err(
+                "no 'intrinsic' on this Expression",
+            )),
         }
     }
 
@@ -3785,14 +3802,15 @@ impl Expression {
     }
 
     /// Call.target / Macro.target. The ``Call`` marker class also matches
-    /// macros, whose target is a ``Symbol`` of the macro's name.
+    /// macros, whose target is an ``Intrinsic`` of the macro's name.
     #[getter]
     fn target(&self) -> PyResult<AilExpression> {
         match &self.expr.inner {
             ExprInner::Call { target, .. } => Ok((**target).clone()),
             ExprInner::Macro { name, .. } | ExprInner::FunctionLikeMacro { name, .. } => {
-                // idx 0 is what Python's ``Symbol(None, name)`` gets
-                let inner = ExprInner::Symbol { name: name.clone() };
+                // idx 0 is what Python's ``Intrinsic(None, ...)`` gets
+                let id = IntrinsicId::Macro { name: name.clone() };
+                let inner = ExprInner::Intrinsic { id };
                 Ok(AilExpression::new(0, 0, 0, Tags::default(), inner))
             }
             _ => Err(PyAttributeError::new_err("no 'target' on this Expression")),
@@ -4359,7 +4377,7 @@ impl Expression {
                 Ok(format!("Insert({}, {}, {})", b, o, v))
             }
             ExprInner::StringLiteral { data } => Ok(format!("StringLiteral({:?})", data)),
-            ExprInner::Symbol { name } => Ok(name.clone()),
+            ExprInner::Intrinsic { id } => Ok(id.name().into_owned()),
             ExprInner::BasePointerOffset { base, offset, .. } => {
                 Ok(format!("{}{:+}", base, offset))
             }

@@ -16,6 +16,7 @@ use crate::ailment::ail_expr::{AilExpression, ExprInner};
 use crate::ailment::ail_stmt::{AilStatement, StmtInner};
 use crate::ailment::const_value::ConstValue;
 use crate::ailment::enums::ConvertType;
+use crate::ailment::intrinsic::{Builtin, IntrinsicId};
 use crate::ailment::ops::{AilBinaryOp, AilUnaryOp};
 use crate::ailment::tags::{TagExtra, TagKey, Tags};
 use crate::claripy::prelude::*;
@@ -333,7 +334,7 @@ impl<'py> Engine<'py> {
             StmtInner::Jump { target, .. } => {
                 if !matches!(
                     target.inner,
-                    ExprInner::Const { .. } | ExprInner::Symbol { .. }
+                    ExprInner::Const { .. } | ExprInner::Intrinsic { .. }
                 ) {
                     self.expr(target)?;
                 }
@@ -479,7 +480,7 @@ impl<'py> Engine<'py> {
     fn dynamic_target(&mut self, target: &AilExpression) -> PyResult<()> {
         if !matches!(
             target.inner,
-            ExprInner::Const { .. } | ExprInner::DirtyExpression(_) | ExprInner::Symbol { .. }
+            ExprInner::Const { .. } | ExprInner::DirtyExpression(_) | ExprInner::Intrinsic { .. }
         ) {
             let target_r = self.expr(target)?;
             if let Some(tv) = target_r.tv
@@ -736,7 +737,7 @@ impl<'py> Engine<'py> {
         if let Some(prototype) = &info.prototype {
             let direct = matches!(
                 target.inner,
-                ExprInner::Const { .. } | ExprInner::Symbol { .. }
+                ExprInner::Const { .. } | ExprInner::Intrinsic { .. }
             );
             if direct || !prototype_guessed(&s.tags) {
                 let empty = Vec::new();
@@ -783,28 +784,37 @@ impl<'py> Engine<'py> {
         let ret_bits = e.bits;
 
         match &target.inner {
-            ExprInner::Symbol { name } => {
+            ExprInner::Intrinsic { id } => {
+                use Builtin as I;
+                let intrinsic = match id {
+                    IntrinsicId::Builtin { value } => Some(*value),
+                    _ => None,
+                };
                 let exchange = matches!(
-                    name.as_str(),
-                    "InterlockedExchange8"
-                        | "InterlockedExchange16"
-                        | "InterlockedExchange"
-                        | "InterlockedExchange64"
-                        | "InterlockedCompareExchange16"
-                        | "InterlockedCompareExchange"
-                        | "InterlockedCompareExchange64"
-                        | "InterlockedCompareExchange128"
-                        | "InterlockedExchangeAdd"
-                        | "InterlockedExchangeAdd64"
+                    intrinsic,
+                    Some(
+                        I::InterlockedExchange8
+                            | I::InterlockedExchange16
+                            | I::InterlockedExchange
+                            | I::InterlockedExchange64
+                            | I::InterlockedCompareExchange16
+                            | I::InterlockedCompareExchange
+                            | I::InterlockedCompareExchange64
+                            | I::InterlockedCompareExchange128
+                            | I::InterlockedExchangeAdd
+                            | I::InterlockedExchangeAdd64
+                    )
                 );
                 let increment = matches!(
-                    name.as_str(),
-                    "InterlockedIncrement"
-                        | "InterlockedIncrement16"
-                        | "InterlockedIncrement64"
-                        | "InterlockedDecrement"
-                        | "InterlockedDecrement16"
-                        | "InterlockedDecrement64"
+                    intrinsic,
+                    Some(
+                        I::InterlockedIncrement
+                            | I::InterlockedIncrement16
+                            | I::InterlockedIncrement64
+                            | I::InterlockedDecrement
+                            | I::InterlockedDecrement16
+                            | I::InterlockedDecrement64
+                    )
                 );
                 let arg_tv = if exchange {
                     match arg_rs.first().and_then(|a| a.tv) {
@@ -830,7 +840,7 @@ impl<'py> Engine<'py> {
         if let Some(prototype) = &info.prototype {
             let direct = matches!(
                 target.inner,
-                ExprInner::Const { .. } | ExprInner::Symbol { .. }
+                ExprInner::Const { .. } | ExprInner::Intrinsic { .. }
             );
             let guessed = prototype_guessed(&e.tags);
             if (direct || !guessed)
@@ -1189,7 +1199,7 @@ impl<'py> Engine<'py> {
                 self.top_r(bits)
             }
             ExprInner::StringLiteral { .. } => self.fresh(bits),
-            ExprInner::BasePointerOffset { .. } | ExprInner::Symbol { .. } => self.top_r(bits),
+            ExprInner::BasePointerOffset { .. } | ExprInner::Intrinsic { .. } => self.top_r(bits),
             ExprInner::StackBaseOffset { offset } => {
                 let refbase = match self.stack_offset_tvs.get(offset) {
                     Some(tv) => *tv,

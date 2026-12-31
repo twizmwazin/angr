@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from angr.ailment.expression import Call, Symbol
+from angr.ailment.expression import Call, Intrinsic
 from angr.analyses.decompiler.variable_map import variable_map_of
 
 from .context import PatternContext
@@ -31,7 +31,7 @@ def prototype_for_call(project: Project, call: Call):
     """The ctx-instantiated prototype for a known-pattern call, or None. The
     return-type width and argument pointer sizes follow the target's
     PatternContext."""
-    if not isinstance(call.target, Symbol):
+    if not isinstance(call.target, Intrinsic):
         return None
     template = TEMPLATE_BY_CALL_NAME.get(call.target.name)
     if template is None:
@@ -52,7 +52,7 @@ def apply_call_info_to_graph(graph: networkx.DiGraph, manager: Manager, project:
     for block in graph:
         for stmt in block.statements:
             for _, expr in _iter_stmt_subexprs(stmt):
-                if not isinstance(expr, Call) or not isinstance(expr.target, Symbol):
+                if not isinstance(expr, Call) or not isinstance(expr.target, Intrinsic):
                     continue
                 prototype = prototype_for_call(project, expr)
                 if prototype is not None:

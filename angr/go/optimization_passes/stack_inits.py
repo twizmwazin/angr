@@ -19,13 +19,15 @@ import networkx
 from angr.ailment import AILBlockRewriter, AILBlockViewer, BinaryOpKind, UnaryOpKind
 from angr.ailment.expression import (
     BinaryOp,
+    Builtin,
     Call,
     Const,
     Expression,
     Extract,
+    GoBuiltin,
     Insert,
+    Intrinsic,
     Phi,
-    Symbol,
     UnaryOp,
     VirtualVariable,
 )
@@ -135,7 +137,9 @@ class _RefReplacer(AILBlockRewriter):
 
     def _handle_VirtualVariable(self, expr_idx, expr, stmt_idx, stmt, block):
         if expr.varid in self._len_ids:
-            return Call(expr.idx, Symbol(None, "len"), [self._new], bits=expr.bits, go_result_type="int", **expr.tags)
+            return Call(
+                expr.idx, Intrinsic(None, GoBuiltin.Len), [self._new], bits=expr.bits, go_result_type="int", **expr.tags
+            )
         return expr
 
     def _handle_UnaryOp(self, expr_idx, expr, stmt_idx, stmt, block):
@@ -147,7 +151,9 @@ class _RefReplacer(AILBlockRewriter):
     def _handle_Extract(self, expr_idx, expr, stmt_idx, stmt, block):
         v = _first_word(expr)
         if v is not None and v.varid in self._len_ids:
-            return Call(expr.idx, Symbol(None, "len"), [self._new], bits=64, go_result_type="int", **expr.tags)
+            return Call(
+                expr.idx, Intrinsic(None, GoBuiltin.Len), [self._new], bits=64, go_result_type="int", **expr.tags
+            )
         return super()._handle_Extract(expr_idx, expr, stmt_idx, stmt, block)
 
 
@@ -272,8 +278,8 @@ class _StackScan:
             if (
                 isinstance(st, SideEffectStatement)
                 and isinstance(st.expr, Call)
-                and isinstance(st.expr.target, Symbol)
-                and st.expr.target.name == "memset"
+                and isinstance(st.expr.target, Intrinsic)
+                and st.expr.target.intrinsic == Builtin.Memset
             ):
                 args = list(st.expr.args or [])
                 off = ptr_off(args[0]) if len(args) == 3 else None
@@ -707,7 +713,7 @@ class SmallMapFolder(_StackScan):
         tags = {k: v for k, v in seed.src.tags.items() if not k.startswith("go_")}
         call = Call(
             seed.src.idx,
-            Symbol(None, "make"),
+            Intrinsic(None, GoBuiltin.Make),
             [],
             bits=64,
             go_type_args=[map_name],
@@ -890,7 +896,7 @@ class StackClearFolder(_StackScan):
         p = self.p
         call = Call(
             p.manager.next_atom(),
-            Symbol(None, "memset"),
+            Intrinsic(None, Builtin.Memset),
             [
                 ptr_def.src,
                 Const(p.manager.next_atom(), 0, 8),
