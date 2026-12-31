@@ -69,8 +69,7 @@ for _cls, _ops in {
 
 
 def _type_name(o) -> str:
-    """The token for a node that has no more specific one. Every AIL expression tokenizes as ``Expression`` and every
-    AIL statement as ``Statement``, whatever its variant: stored patterns are written in terms of these tokens."""
+    """The token of a node that has no more specific one; stored patterns hold these, so AIL nodes keep theirs."""
     if isinstance(o, ex.Expression):
         return "Expression"
     if isinstance(o, st.Statement):

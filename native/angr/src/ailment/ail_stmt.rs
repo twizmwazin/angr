@@ -8,7 +8,7 @@
 //! Rust under the surface.
 //!
 //! The per-variant classes (``Assignment``, ``Store``, ...) are data-less
-//! subclasses of [`Statement`], defined in [`super::stmt_classes`].
+//! subclasses of [`Statement`], declared in [`classes`].
 
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, OnceLock};
@@ -809,15 +809,8 @@ impl AilStatement {
     }
 }
 
-// See ``Expression``: ``extends = PyAny`` suppresses the generated
-// ``IntoPyObject`` so ours can pick the per-variant subclass.
-#[pyclass(
-    name = "Statement",
-    module = "angr.rustylib.ailment",
-    frozen,
-    subclass,
-    extends = PyAny
-)]
+// ``extends``: see ``Expression``.
+#[pyclass(name = "Statement", module = "angr.rustylib.ailment", frozen, subclass, extends = PyAny)]
 #[derive(Clone, Debug)]
 pub struct Statement {
     pub stmt: AilStatement,
@@ -827,31 +820,12 @@ impl Statement {
     pub fn wrap(stmt: AilStatement) -> Self {
         Self { stmt }
     }
-
-    /// Materialize as a Python object whose *type* is the per-variant
-    /// subclass (``Assignment``, ``Store``, ...).
-    pub fn into_bound(self, py: Python<'_>) -> PyResult<Bound<'_, Statement>> {
-        crate::ailment::stmt_classes::into_bound(py, self)
-    }
-}
-
-impl<'py> IntoPyObject<'py> for Statement {
-    type Target = Statement;
-    type Output = Bound<'py, Statement>;
-    type Error = PyErr;
-
-    fn into_pyobject(self, py: Python<'py>) -> Result<Self::Output, Self::Error> {
-        self.into_bound(py)
-    }
 }
 
 impl Statement {
-    // --- Per-variant constructors ---------------------------------------
-    //
-    // The ``#[new]`` of each per-variant class calls one of these; they
-    // hold the field defaults and derived values (depth, bits).
+    // --- Per-variant constructor factories ----------------------------
 
-    pub(crate) fn _new_assignment(
+    fn _new_assignment(
         idx: i64,
         dst: AilExpression,
         src: AilExpression,
@@ -868,7 +842,7 @@ impl Statement {
         )))
     }
 
-    pub(crate) fn _new_weak_assignment(
+    fn _new_weak_assignment(
         idx: i64,
         dst: AilExpression,
         src: AilExpression,
@@ -885,7 +859,7 @@ impl Statement {
         )))
     }
 
-    pub(crate) fn _new_label(idx: i64, name: String, kwargs: Option<Tags>) -> PyResult<Self> {
+    fn _new_label(idx: i64, name: String, kwargs: Option<Tags>) -> PyResult<Self> {
         let tags = kwargs.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(
             idx,
@@ -894,7 +868,7 @@ impl Statement {
         )))
     }
 
-    pub(crate) fn _new_store(
+    fn _new_store(
         idx: i64,
         addr: AilExpression,
         data: AilExpression,
@@ -917,7 +891,7 @@ impl Statement {
         )))
     }
 
-    pub(crate) fn _new_jump(
+    fn _new_jump(
         idx: i64,
         target: AilExpression,
         target_idx: i64,
@@ -934,7 +908,7 @@ impl Statement {
         )))
     }
 
-    pub(crate) fn _new_conditional_jump(
+    fn _new_conditional_jump(
         idx: i64,
         condition: AilExpression,
         true_target: Option<AilExpression>,
@@ -957,7 +931,7 @@ impl Statement {
         )))
     }
 
-    pub(crate) fn _new_side_effect_statement(
+    fn _new_side_effect_statement(
         idx: i64,
         expr: AilExpression,
         ret_expr: Option<AilExpression>,
@@ -976,7 +950,7 @@ impl Statement {
         )))
     }
 
-    pub(crate) fn _new_return(
+    fn _new_return(
         idx: i64,
         ret_exprs: Option<Vec<AilExpression>>,
         kwargs: Option<Tags>,
@@ -996,7 +970,7 @@ impl Statement {
     }
 
     #[expect(clippy::too_many_arguments)]
-    pub(crate) fn _new_cas(
+    fn _new_cas(
         idx: i64,
         addr: AilExpression,
         data_lo: AilExpression,
@@ -1025,7 +999,7 @@ impl Statement {
         )))
     }
 
-    pub(crate) fn _new_dirty_statement(
+    fn _new_dirty_statement(
         idx: i64,
         dirty: AilExpression,
         kwargs: Option<Tags>,
@@ -1040,12 +1014,12 @@ impl Statement {
         )))
     }
 
-    pub(crate) fn _new_no_op(idx: i64, kwargs: Option<Tags>) -> PyResult<Self> {
+    fn _new_no_op(idx: i64, kwargs: Option<Tags>) -> PyResult<Self> {
         let tags = kwargs.unwrap_or_default();
         Ok(Self::wrap(AilStatement::new(idx, tags, StmtInner::NoOp)))
     }
 
-    pub(crate) fn _new_incomplete_switch_case_head_statement(
+    fn _new_incomplete_switch_case_head_statement(
         idx: i64,
         switch_variable: AilExpression,
         case_addrs: Vec<SwitchCase>,
@@ -1703,4 +1677,36 @@ impl<'py> IntoPyObject<'py> for &AilStatement {
     fn into_pyobject(self, py: Python<'py>) -> Result<Self::Output, Self::Error> {
         Statement::wrap(self.clone()).into_bound(py)
     }
+}
+
+/// The per-variant classes.
+#[rustfmt::skip]
+pub mod classes {
+    #![expect(clippy::too_many_arguments)]
+    use super::*;
+    use crate::ailment::classes::{ail_class, ail_variants};
+
+    type E = AilExpression;
+
+    ail_class!(Assignment: Statement => _new_assignment(dst: E, src: E));
+    ail_class!(WeakAssignment: Statement => _new_weak_assignment(dst: E, src: E));
+    ail_class!(Label: Statement => _new_label(name: String));
+    ail_class!(Store: Statement
+        => _new_store(addr: E, data: E, size: i32, endness: String, guard: Option<E> = None));
+    ail_class!(Jump: Statement => _new_jump(target: E, target_idx: i64 = 0));
+    ail_class!(ConditionalJump: Statement => _new_conditional_jump(condition: E,
+        true_target: Option<E>, false_target: Option<E>; true_target_idx: i64 = 0, false_target_idx: i64 = 0));
+    ail_class!(SideEffectStatement: Statement => _new_side_effect_statement(expr: E,
+        ret_expr: Option<E> = None, fp_ret_expr: Option<E> = None));
+    ail_class!(Return: Statement => _new_return(ret_exprs: Option<Vec<E>>));
+    ail_class!(CAS: Statement => _new_cas(addr: E, data_lo: E, data_hi: Option<E>, expd_lo: E,
+        expd_hi: Option<E>, old_lo: E, old_hi: Option<E>, endness: String));
+    ail_class!(DirtyStatement: Statement => _new_dirty_statement(dirty: E));
+    ail_class!(NoOp: Statement => _new_no_op());
+    ail_class!(IncompleteSwitchCaseHeadStatement: Statement
+        => _new_incomplete_switch_case_head_statement(switch_variable: E, case_addrs: Vec<SwitchCase>));
+
+    ail_variants!(Statement.stmt, StatementKind, [],
+        Assignment, WeakAssignment, Label, Store, Jump, ConditionalJump, SideEffectStatement, Return,
+        CAS, DirtyStatement, NoOp, IncompleteSwitchCaseHeadStatement);
 }

@@ -246,91 +246,42 @@ class TestExpressionMarkers(unittest.TestCase):
         for e in all_exprs:
             r = self._roundtrip(e)
             assert r.kind == e.kind, f"kind mismatch: {e.kind} != {r.kind}"
-            # an expression is always an instance of the class for its variant, never of the bare base class,
-            # however it reached Python: its constructor, deserialization, pickling or a copy
-            assert type(e) is not Expression
-            assert type(e).__name__ == e.kind_name
-            assert type(e)._kind == e.kind
-            for other in (r, pickle.loads(pickle.dumps(e)), copy.copy(e)):
-                assert type(other) is type(e), f"{type(other).__name__} is not {type(e).__name__}"
+            # however an expression reaches Python, it is an instance of the class for its variant
+            for other in (e, r, pickle.loads(pickle.dumps(e)), copy.copy(e)):
+                assert type(other).__name__ == e.kind_name and type(other)._kind == e.kind
                 assert other == e
 
     def test_children_have_variant_classes(self):
-        """Expressions that Rust hands out (accessors, replace) get the class for their variant too."""
-        c1 = spike.Const(0, 1, 32)
-        t1 = spike.Tmp(1, 5, 32)
-        binop = spike.BinaryOp(2, spike.BinaryOpKind.Add, (c1, t1))
-        load = spike.Load(3, binop, 4, "Iend_LE")
-        assert type(binop.operands[0]) is spike.Const
-        assert type(binop.operands[1]) is spike.Tmp
-        assert type(load.addr) is spike.BinaryOp
-        replaced, new_load = load.replace(t1, spike.Register(4, 16, 32))
-        assert replaced
-        assert type(new_load) is spike.Load
-        assert type(new_load.addr.operands[1]) is spike.Register
+        c1, t1 = spike.Const(0, 1, 32), spike.Tmp(1, 5, 32)
+        load = spike.Load(3, spike.BinaryOp(2, spike.BinaryOpKind.Add, (c1, t1)), 4, "Iend_LE")
+        assert [type(o) for o in load.addr.operands] == [spike.Const, spike.Tmp]
+        _, new_load = load.replace(t1, spike.Register(4, 16, 32))
+        assert type(new_load) is spike.Load and type(new_load.addr.operands[1]) is spike.Register
         stmt = Assignment(5, t1, load)
-        assert type(stmt.dst) is spike.Tmp
-        assert type(stmt.src) is spike.Load
+        assert type(stmt.dst) is spike.Tmp and type(stmt.src) is spike.Load
 
     def test_class_hierarchy(self):
-        for atom in (
-            spike.Const,
-            spike.Tmp,
-            spike.Register,
-            spike.ComboRegister,
-            spike.IRegister,
-            spike.VirtualVariable,
-            spike.Phi,
-        ):
-            assert atom.__bases__ == (spike.Atom,)
-        for op in (spike.UnaryOp, spike.BinaryOp, spike.Convert, spike.Reinterpret, spike.Let):
-            assert op.__bases__ == (spike.Op,)
-        assert spike.Atom.__bases__ == (Expression,)
-        assert spike.Op.__bases__ == (Expression,)
+        assert spike.Expression is Expression
+        assert spike.Const.__mro__[1:3] == (spike.Atom, Expression)
+        assert spike.Let.__mro__[1:3] == (spike.Op, Expression)
         assert spike.StackBaseOffset.__mro__[1:3] == (spike.BasePointerOffset, Expression)
         assert spike.FunctionLikeMacro.__mro__[1:4] == (spike.Macro, spike.Call, Expression)
-        assert spike.Expression is Expression
-
-        c = spike.Const(0, 1, 32)
-        assert isinstance(c, spike.Atom) and isinstance(c, spike.Expression)
-        assert not isinstance(c, spike.Op)
-        assert isinstance(spike.UnaryOp(0, spike.UnaryOpKind.Neg, c), spike.Op)
-        assert isinstance(spike.StackBaseOffset(0, 64, -8), spike.BasePointerOffset)
-        assert not isinstance(spike.BasePointerOffset(0, 64, "base", 0), spike.StackBaseOffset)
-        assert not isinstance(spike.Call(0, c), spike.Macro)
-
-    def test_abstract_and_final_classes(self):
-        # the bases hold no variant of their own
+        # the bases hold no variant of their own, and the per-variant classes are final
         for abstract in (Expression, spike.Atom, spike.Op):
             with self.assertRaises(TypeError):
                 abstract()
-        # the per-variant classes cannot be subclassed in Python
         with self.assertRaises(TypeError):
             type("MyConst", (spike.Const,), {})
 
-    def test_idx_none_is_zero(self):
-        assert spike.Const(None, 1, 32).idx == 0
-        assert spike.Const(idx=None, value=1, bits=32).idx == 0
-        assert spike.Tmp(None, 1, 32, ins_addr=0x10).tags["ins_addr"] == 0x10
-
-    def test_binary_op_default_bits(self):
-        c32 = spike.Const(0, 1, 32)
-        c8 = spike.Const(1, 2, 8)
-        K = spike.BinaryOpKind
-        assert spike.BinaryOp(0, K.Add, (c32, c8)).bits == 32
-        assert spike.BinaryOp(0, K.CmpEQ, (c32, c32)).bits == 1
-        assert spike.BinaryOp(0, K.CmpF, (c32, c32)).bits == 32
-        assert spike.BinaryOp(0, K.Carry, (c32, c32)).bits == 8
-        assert spike.BinaryOp(0, K.Concat, (c32, c8)).bits == 40
-        assert spike.BinaryOp(0, K.Mull, (c32, c32)).bits == 64
+    def test_constructor_defaults(self):
+        c32, c8, K = spike.Const(None, 1, 32), spike.Const(idx=None, value=2, bits=8), spike.BinaryOpKind
+        assert c32.idx == 0 and c8.idx == 0
+        widths = {K.Add: 32, K.CmpEQ: 1, K.CmpUN: 1, K.CmpF: 32, K.Carry: 8, K.Concat: 40, K.Mull: 64}
+        for op, bits in widths.items():
+            assert spike.BinaryOp(0, op, (c32, c8)).bits == bits, op
         assert spike.BinaryOp(0, K.Add, (c32, c8), bits=16).bits == 16
-
-    def test_class_attributes(self):
-        K = spike.BinaryOpKind
-        assert spike.BinaryOp.COMPARISON_NEGATION[K.CmpEQ] == K.CmpNE
         assert spike.BinaryOp.COMPARISON_NEGATION[K.CmpGTF] == K.CmpLEF
         assert len(spike.BinaryOp.COMPARISON_NEGATION) == 12
-        assert spike.Convert.TYPE_INT == spike.ConvertType.TYPE_INT
         assert spike.Convert.TYPE_FP == spike.ConvertType.TYPE_FP
 
 

@@ -300,7 +300,7 @@ fn run<'py>(
                 continue;
             }
 
-            // `Call` is a base class of the macro classes
+            // the `Call` marker class also matches macros
             let new_is_call = matches!(
                 new.inner,
                 ExprInner::Call { .. }

@@ -8,14 +8,12 @@
 //!   subtrees stored as ``Arc<AilExpression>`` -- no ``Py<T>`` for
 //!   operand fields.
 //!
-//! * [`Expression`] is the single ``#[pyclass]`` holding expression data.
-//!   It wraps an [`AilExpression`] and provides getters that dispatch on
+//! * [`Expression`] is the single ``#[pyclass]`` exposed to Python. It
+//!   wraps an [`AilExpression`] and provides getters that dispatch on
 //!   the variant. It is immutable from Python: ``with_tags`` makes a
 //!   copy with different tags. The per-variant classes (``Const``,
-//!   ``BinaryOp``, ``Load``, ...) are data-less subclasses of it, defined
-//!   in [`super::expr_classes`]: their ``#[new]`` calls one of the
-//!   per-variant ``_new_*`` constructors below, and every Rust -> Python
-//!   conversion picks the subclass matching the variant.
+//!   ``BinaryOp``, ``Load``, ...) are data-less subclasses of it, declared
+//!   in [`classes`]; their constructors call the ``_new_*`` factories below.
 
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, OnceLock};
@@ -258,7 +256,7 @@ pub enum ExprInner {
 }
 
 impl ExprInner {
-    /// Variant tag, exposed to Python as ``Expression.kind``.
+    /// Variant tag; the Python class of an expression is the one named after it.
     pub fn kind(&self) -> ExpressionKind {
         match self {
             ExprInner::Const { .. } => ExpressionKind::Const,
@@ -2151,18 +2149,9 @@ impl AilExpression {
 // Expression pyclass -- the only Python-facing class
 // ---------------------------------------------------------------------------
 
-// ``extends = PyAny`` is a no-op for the class layout, but naming a base
-// explicitly stops the ``#[pyclass]`` macro from generating
-// ``IntoPyObject for Expression``. We provide our own below so that every
-// Rust -> Python conversion picks the per-variant subclass (see
-// ``expr_classes``).
-#[pyclass(
-    name = "Expression",
-    module = "angr.rustylib.ailment",
-    frozen,
-    subclass,
-    extends = PyAny
-)]
+// Naming a base stops ``#[pyclass]`` from generating an ``IntoPyObject`` that
+// would make plain ``Expression`` objects; see ``ail_variants!``.
+#[pyclass(name = "Expression", module = "angr.rustylib.ailment", frozen, subclass, extends = PyAny)]
 #[derive(Clone, Debug)]
 pub struct Expression {
     pub expr: AilExpression,
@@ -2172,37 +2161,14 @@ impl Expression {
     pub fn wrap(expr: AilExpression) -> Self {
         Self { expr }
     }
-
-    /// Materialize as a Python object whose *type* is the per-variant
-    /// subclass (``Const``, ``BinaryOp``, ...). The subclasses carry no
-    /// data; this is the only place that picks one.
-    pub fn into_bound(self, py: Python<'_>) -> PyResult<Bound<'_, Expression>> {
-        crate::ailment::expr_classes::into_bound(py, self)
-    }
-}
-
-impl<'py> IntoPyObject<'py> for Expression {
-    type Target = Expression;
-    type Output = Bound<'py, Expression>;
-    type Error = PyErr;
-
-    fn into_pyobject(self, py: Python<'py>) -> Result<Self::Output, Self::Error> {
-        self.into_bound(py)
-    }
 }
 
 impl Expression {
-    // --- Per-variant constructors ---------------------------------------
+    // --- Per-variant constructor factories ----------------------------
     //
-    // The ``#[new]`` of each per-variant class calls one of these; they
-    // hold the field defaults and derived values (depth, bits).
+    // The constructor of each per-variant class calls one of these.
 
-    pub(crate) fn _new_const(
-        idx: i64,
-        value: ConstValue,
-        bits: u32,
-        kwargs: Option<Tags>,
-    ) -> PyResult<Self> {
+    fn _new_const(idx: i64, value: ConstValue, bits: u32, kwargs: Option<Tags>) -> PyResult<Self> {
         let tags = kwargs.unwrap_or_default();
         Ok(Self::wrap(AilExpression::new(
             idx,
@@ -2213,12 +2179,7 @@ impl Expression {
         )))
     }
 
-    pub(crate) fn _new_tmp(
-        idx: i64,
-        tmp_idx: i64,
-        bits: u32,
-        kwargs: Option<Tags>,
-    ) -> PyResult<Self> {
+    fn _new_tmp(idx: i64, tmp_idx: i64, bits: u32, kwargs: Option<Tags>) -> PyResult<Self> {
         let tags = kwargs.unwrap_or_default();
         Ok(Self::wrap(AilExpression::new(
             idx,
@@ -2229,7 +2190,7 @@ impl Expression {
         )))
     }
 
-    pub(crate) fn _new_virtual_variable(
+    fn _new_virtual_variable(
         idx: i64,
         varid: i64,
         bits: u32,
@@ -2279,15 +2240,14 @@ impl Expression {
         )))
     }
 
-    pub(crate) fn _new_phi(
-        py: Python<'_>,
+    fn _new_phi(
         idx: i64,
         bits: u32,
         src_and_vvars: Bound<'_, PyAny>,
         kwargs: Option<Tags>,
     ) -> PyResult<Self> {
         let tags = kwargs.unwrap_or_default();
-        let entries = extract_phi_entries(py, &src_and_vvars)?;
+        let entries = extract_phi_entries(src_and_vvars.py(), &src_and_vvars)?;
         Ok(Self::wrap(AilExpression::new(
             idx,
             0,
@@ -2299,7 +2259,7 @@ impl Expression {
         )))
     }
 
-    pub(crate) fn _new_combo_register(
+    fn _new_combo_register(
         idx: i64,
         registers: Vec<AilExpression>,
         bits: Option<u32>,
@@ -2327,12 +2287,7 @@ impl Expression {
         )))
     }
 
-    pub(crate) fn _new_register(
-        idx: i64,
-        reg_offset: i64,
-        bits: u32,
-        kwargs: Option<Tags>,
-    ) -> PyResult<Self> {
+    fn _new_register(idx: i64, reg_offset: i64, bits: u32, kwargs: Option<Tags>) -> PyResult<Self> {
         let tags = kwargs.unwrap_or_default();
         Ok(Self::wrap(AilExpression::new(
             idx,
@@ -2344,7 +2299,7 @@ impl Expression {
     }
 
     #[expect(non_snake_case, clippy::too_many_arguments)]
-    pub(crate) fn _new_iregister(
+    fn _new_iregister(
         idx: i64,
         reg_offset: AilExpression,
         bits: u32,
@@ -2376,7 +2331,7 @@ impl Expression {
         )))
     }
 
-    pub(crate) fn _new_unary_op(
+    fn _new_unary_op(
         idx: i64,
         op: AilUnaryOp,
         operand: AilExpression,
@@ -2399,7 +2354,7 @@ impl Expression {
     }
 
     #[expect(clippy::too_many_arguments)]
-    pub(crate) fn _new_convert(
+    fn _new_convert(
         idx: i64,
         from_bits: u32,
         to_bits: u32,
@@ -2431,7 +2386,7 @@ impl Expression {
         )))
     }
 
-    pub(crate) fn _new_reinterpret(
+    fn _new_reinterpret(
         idx: i64,
         from_bits: u32,
         from_type: String,
@@ -2458,7 +2413,7 @@ impl Expression {
     }
 
     #[expect(clippy::too_many_arguments)]
-    pub(crate) fn _new_binary_op(
+    fn _new_binary_op(
         idx: i64,
         op: AilBinaryOp,
         operands: [AilExpression; 2],
@@ -2474,7 +2429,15 @@ impl Expression {
         let [lhs_ail, rhs_ail] = operands;
 
         let depth = lhs_ail.depth.max(rhs_ail.depth) + 1;
-        let final_bits = bits.unwrap_or(lhs_ail.bits);
+        let final_bits = bits.unwrap_or(match op {
+            AilBinaryOp::CmpF => 32,
+            AilBinaryOp::Carry | AilBinaryOp::SCarry | AilBinaryOp::SBorrow => 8,
+            AilBinaryOp::Concat => lhs_ail.bits + rhs_ail.bits,
+            AilBinaryOp::Mull => lhs_ail.bits * 2,
+            op if COMPARISON_NEGATION.iter().any(|&(a, b)| op == a || op == b) => 1,
+            AilBinaryOp::CmpUN | AilBinaryOp::ExpCmpNE => 1,
+            _ => lhs_ail.bits,
+        });
 
         Ok(Self::wrap(AilExpression::new(
             idx,
@@ -2492,7 +2455,7 @@ impl Expression {
         )))
     }
 
-    pub(crate) fn _new_ite(
+    fn _new_ite(
         idx: i64,
         cond: AilExpression,
         iftrue: AilExpression,
@@ -2515,7 +2478,7 @@ impl Expression {
         )))
     }
 
-    pub(crate) fn _new_extract(
+    fn _new_extract(
         idx: i64,
         bits: u32,
         base: AilExpression,
@@ -2538,7 +2501,7 @@ impl Expression {
         )))
     }
 
-    pub(crate) fn _new_insert(
+    fn _new_insert(
         idx: i64,
         base: AilExpression,
         offset: AilExpression,
@@ -2563,7 +2526,7 @@ impl Expression {
         )))
     }
 
-    pub(crate) fn _new_symbol(idx: i64, name: String, kwargs: Option<Tags>) -> PyResult<Self> {
+    fn _new_symbol(idx: i64, name: String, kwargs: Option<Tags>) -> PyResult<Self> {
         let tags = kwargs.unwrap_or_default();
         Ok(Self::wrap(AilExpression::new(
             idx,
@@ -2574,7 +2537,7 @@ impl Expression {
         )))
     }
 
-    pub(crate) fn _new_string_literal(
+    fn _new_string_literal(
         idx: i64,
         data: String,
         bits: u32,
@@ -2590,7 +2553,7 @@ impl Expression {
         )))
     }
 
-    pub(crate) fn _new_base_pointer_offset(
+    fn _new_base_pointer_offset(
         idx: i64,
         bits: u8,
         base: String,
@@ -2611,7 +2574,7 @@ impl Expression {
         )))
     }
 
-    pub(crate) fn _new_stack_base_offset(
+    fn _new_stack_base_offset(
         idx: i64,
         bits: u8,
         offset: i128,
@@ -2628,7 +2591,7 @@ impl Expression {
         )))
     }
 
-    pub(crate) fn _new_load(
+    fn _new_load(
         idx: i64,
         addr: AilExpression,
         size: i32,
@@ -2656,7 +2619,7 @@ impl Expression {
         )))
     }
 
-    pub(crate) fn _new_call(
+    fn _new_call(
         idx: i64,
         target: AilExpression,
         args: Option<Vec<AilExpression>>,
@@ -2684,7 +2647,7 @@ impl Expression {
     }
 
     #[expect(clippy::too_many_arguments)]
-    pub(crate) fn _new_dirty_expression(
+    fn _new_dirty_expression(
         idx: i64,
         callee: String,
         operands: Vec<AilExpression>,
@@ -2713,7 +2676,7 @@ impl Expression {
         )))
     }
 
-    pub(crate) fn _new_vex_ccall_expression(
+    fn _new_vex_ccall_expression(
         idx: i64,
         callee: String,
         operands: Vec<AilExpression>,
@@ -2735,7 +2698,7 @@ impl Expression {
         )))
     }
 
-    pub(crate) fn _new_multi_statement_expression(
+    fn _new_multi_statement_expression(
         idx: i64,
         stmts: Vec<AilStatement>,
         expr: AilExpression,
@@ -2757,7 +2720,7 @@ impl Expression {
         )))
     }
 
-    pub(crate) fn _new_struct(
+    fn _new_struct(
         idx: i64,
         name: String,
         fields: IndexMap<i64, AilExpression>,
@@ -2787,7 +2750,7 @@ impl Expression {
         )))
     }
 
-    pub(crate) fn _new_rust_enum(
+    fn _new_rust_enum(
         idx: i64,
         name: String,
         fields: Vec<AilExpression>,
@@ -2809,7 +2772,7 @@ impl Expression {
         )))
     }
 
-    pub(crate) fn _new_array(
+    fn _new_array(
         idx: i64,
         elements: Vec<AilExpression>,
         bits: u32,
@@ -2827,7 +2790,7 @@ impl Expression {
         )))
     }
 
-    pub(crate) fn _new_let(
+    fn _new_let(
         idx: i64,
         defs: Vec<AilStatement>,
         src: AilExpression,
@@ -2849,7 +2812,7 @@ impl Expression {
         )))
     }
 
-    pub(crate) fn _new_macro(
+    fn _new_macro(
         idx: i64,
         name: String,
         delimiter: String,
@@ -2865,7 +2828,7 @@ impl Expression {
         )))
     }
 
-    pub(crate) fn _new_function_like_macro(
+    fn _new_function_like_macro(
         idx: i64,
         name: String,
         args: Option<Vec<AilExpression>>,
@@ -2934,9 +2897,8 @@ impl Expression {
     // --- Per-variant accessors ----------------------------------------
     //
     // Each returns ``AttributeError`` when called on the wrong variant.
-    // The getters live on the base class, so every variant's Python
-    // class has all of them; a stray read on the wrong variant gets a
-    // clear error.
+    // Every class inherits all of these getters, so a stray read on the
+    // wrong variant gets a clear error.
 
     /// Const.value (literal) / Insert.value (Expression operand).
     #[getter]
@@ -3601,8 +3563,8 @@ impl Expression {
         }
     }
 
-    /// Call.target / Macro.target. ``Call`` is a base class of the
-    /// macro classes, whose target is a ``Symbol`` of the macro's name.
+    /// Call.target / Macro.target. The ``Call`` marker class also matches
+    /// macros, whose target is a ``Symbol`` of the macro's name.
     #[getter]
     fn target(&self) -> PyResult<AilExpression> {
         match &self.expr.inner {
@@ -4491,4 +4453,92 @@ impl<'py> IntoPyObject<'py> for &PhiEntry {
     fn into_pyobject(self, py: Python<'py>) -> Result<Self::Output, Self::Error> {
         (self.src, self.vvar.as_deref()).into_pyobject(py)
     }
+}
+
+/// Each comparison and its negation.
+const COMPARISON_NEGATION: [(AilBinaryOp, AilBinaryOp); 6] = [
+    (AilBinaryOp::CmpEQ, AilBinaryOp::CmpNE),
+    (AilBinaryOp::CmpLT, AilBinaryOp::CmpGE),
+    (AilBinaryOp::CmpLE, AilBinaryOp::CmpGT),
+    (AilBinaryOp::CmpEQF, AilBinaryOp::CmpNEF),
+    (AilBinaryOp::CmpLTF, AilBinaryOp::CmpGEF),
+    (AilBinaryOp::CmpLEF, AilBinaryOp::CmpGTF),
+];
+
+/// The per-variant classes. ``Atom`` and ``Op`` are abstract.
+#[rustfmt::skip]
+pub mod classes {
+    #![expect(non_snake_case, clippy::too_many_arguments)]
+    use super::*;
+    use crate::ailment::classes::{ail_class, ail_variants};
+
+    type E = AilExpression;
+    type Es = Vec<AilExpression>;
+
+    ail_class!(Atom: Expression, subclass);
+    ail_class!(Const: Atom => _new_const(value: ConstValue, bits: u32));
+    ail_class!(Tmp: Atom => _new_tmp(tmp_idx: i64, bits: u32));
+    ail_class!(Register: Atom => _new_register(reg_offset: i64, bits: u32));
+    ail_class!(ComboRegister: Atom => _new_combo_register(registers: Es; bits: Option<u32> = None));
+    ail_class!(IRegister: Atom => _new_iregister(reg_offset: E, bits: u32;
+        array_base: i64 = 0, array_bias: i64 = 0, array_nElems: i64 = 1, array_shift: u32 = 0));
+    ail_class!(Phi: Atom => _new_phi(bits: u32, src_and_vvars: Bound<'_, PyAny>));
+    ail_class!(VirtualVariable: Atom => _new_virtual_variable(varid: i64, bits: u32,
+        category: VirtualVariableCategory, oident: Option<Bound<'_, PyAny>> = None, reg_vvars: Option<Es> = None));
+
+    ail_class!(Op: Expression, subclass);
+    ail_class!(UnaryOp: Op => _new_unary_op(op: AilUnaryOp, operand: E, bits: Option<u32> = None));
+    ail_class!(BinaryOp: Op => _new_binary_op(op: AilBinaryOp, operands: [E; 2], signed: bool = false;
+        bits: Option<u32> = None, rounding_mode: Option<E> = None,
+        vector_count: Option<i64> = None, vector_size: Option<i64> = None) {
+        #[classattr]
+        fn COMPARISON_NEGATION(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
+            use pyo3::types::IntoPyDict;
+            COMPARISON_NEGATION.iter().flat_map(|&(a, b)| [(a, b), (b, a)]).into_py_dict(py)
+        }
+    });
+    ail_class!(Convert: Op => _new_convert(from_bits: u32, to_bits: u32, is_signed: bool, operand: E,
+        from_type: Option<ConvertType> = None, to_type: Option<ConvertType> = None,
+        rounding_mode: Option<E> = None, vector_count: Option<u32> = None) {
+        #[classattr]
+        const TYPE_INT: ConvertType = ConvertType::TypeInt;
+        #[classattr]
+        const TYPE_FP: ConvertType = ConvertType::TypeFp;
+    });
+    ail_class!(Reinterpret: Op => _new_reinterpret(
+        from_bits: u32, from_type: String, to_bits: u32, to_type: String, operand: E));
+    ail_class!(Let: Op => _new_let(defs: Vec<AilStatement>, src: E));
+
+    ail_class!(Load: Expression => _new_load(addr: E, size: i32, endness: String;
+        guard: Option<E> = None, alt: Option<E> = None));
+    ail_class!(ITE: Expression => _new_ite(cond: E, iftrue: E, iffalse: E));
+    ail_class!(Extract: Expression => _new_extract(bits: u32, base: E, offset: E, endness: String));
+    ail_class!(Insert: Expression => _new_insert(base: E, offset: E, value: E, endness: String));
+    ail_class!(StringLiteral: Expression => _new_string_literal(data: String, bits: u32));
+    ail_class!(Symbol: Expression => _new_symbol(name: String));
+    ail_class!(BasePointerOffset: Expression, subclass
+        => _new_base_pointer_offset(bits: u8, base: String, offset: i64));
+    ail_class!(StackBaseOffset: BasePointerOffset => _new_stack_base_offset(bits: u8, offset: i128));
+    ail_class!(Call: Expression, subclass => _new_call(target: E,
+        args: Option<Es> = None, bits: Option<u32> = None, arg_vvars: Option<Es> = None));
+    ail_class!(Macro: Call, subclass => _new_macro(name: String, delimiter: String = String::from("()")));
+    ail_class!(FunctionLikeMacro: Macro => _new_function_like_macro(name: String, args: Option<Es>,
+        bits: Option<u32> = None, delimiter: String = String::from("()")));
+    ail_class!(DirtyExpression: Expression => _new_dirty_expression(callee: String, operands: Es;
+        guard: Option<E> = None, mfx: Option<String> = None, maddr: Option<E> = None,
+        msize: Option<i64> = None, bits: u32));
+    ail_class!(VEXCCallExpression: Expression
+        => _new_vex_ccall_expression(callee: String, operands: Es, bits: u32));
+    ail_class!(MultiStatementExpression: Expression
+        => _new_multi_statement_expression(stmts: Vec<AilStatement>, expr: E));
+    ail_class!(Struct: Expression => _new_struct(name: String, fields: IndexMap<i64, E>,
+        field_offsets: IndexMap<String, i64>, bits: u32));
+    ail_class!(RustEnum: Expression => _new_rust_enum(name: String, fields: Es, bits: u32));
+    ail_class!(Array: Expression => _new_array(elements: Es, bits: u32));
+
+    ail_variants!(Expression.expr, ExpressionKind, [Atom, Op],
+        Const, Tmp, Register, ComboRegister, IRegister, Phi, VirtualVariable, UnaryOp, BinaryOp,
+        Convert, Reinterpret, Let, Load, ITE, Extract, Insert, StringLiteral, Symbol,
+        BasePointerOffset, StackBaseOffset, Call, Macro, FunctionLikeMacro, DirtyExpression,
+        VEXCCallExpression, MultiStatementExpression, Struct, RustEnum, Array);
 }

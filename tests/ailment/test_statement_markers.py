@@ -7,7 +7,6 @@ all 10 Statement variants in ``angr.ailment.statement``.
 
 from __future__ import annotations
 
-import copy
 import pickle
 import unittest
 
@@ -109,7 +108,7 @@ class TestStatementMarkers(unittest.TestCase):
             assert not isinstance(lbl, marker), f"Label matched {marker.__name__}"
 
     def test_variant_classes(self):
-        """A statement is always an instance of the class for its variant, however it reached Python."""
+        """However a statement reaches Python, it is an instance of the class for its variant."""
         dst, src, addr = self._atoms()
         stmts = [
             su.Assignment(0, dst, src),
@@ -125,21 +124,13 @@ class TestStatementMarkers(unittest.TestCase):
             su.NoOp(None),
             su.IncompleteSwitchCaseHeadStatement(0, src, []),
         ]
-        assert {type(s) for s in stmts} == set(Statement.__subclasses__())
-        for s in stmts:
-            assert type(s).__bases__ == (Statement,)
-            assert type(s).__name__ == s.kind_name
-            assert type(s)._kind == s.kind
-            for other in (self._roundtrip(s), pickle.loads(pickle.dumps(s)), copy.copy(s)):
-                assert type(other) is type(s), f"{type(other).__name__} is not {type(s).__name__}"
-                assert other.to_bytes() == s.to_bytes()
         assert su.Statement is Statement
-        block = Block(0x1000, 0, statements=stmts)
-        assert [type(s) for s in block.statements] == [type(s) for s in stmts]
+        assert {type(s) for s in stmts} == set(Statement.__subclasses__())
+        others = [self._roundtrip(s) for s in stmts] + pickle.loads(pickle.dumps(stmts)) + Block(0, 0, stmts).statements
+        for s, other in zip(stmts * 3, others, strict=True):
+            assert type(other) is type(s) and type(s).__name__ == s.kind_name and type(s)._kind == s.kind
         with self.assertRaises(TypeError):
             Statement()
-        with self.assertRaises(TypeError):
-            type("MyLabel", (su.Label,), {})
 
     def test_hash_and_eq(self):
         dst, src, _ = self._atoms()

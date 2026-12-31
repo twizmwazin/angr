@@ -1,7 +1,6 @@
 """AIL Statement classes.
 
-Mirror of ``angr.ailment.expression`` for the Statement side: every AIL statement is an instance of
-``angr.rustylib.ailment.Statement``, and the per-variant classes re-exported here are data-less Rust subclasses of it.
+Mirror of ``angr.ailment.expression``: the per-variant classes are Rust subclasses of ``rustylib.ailment.Statement``.
 """
 
 # pylint:disable=import-error,no-name-in-module

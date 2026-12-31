@@ -1,19 +1,16 @@
 """Type stubs for ``angr.rustylib.ailment`` -- the Rust port of the AIL
 data classes.
 
-All expression data lives in a single ``Expression`` pyclass (wrapping
-the inline ``AilExpression`` / ``ExprInner`` fat enum) and all statement
-data in a single ``Statement`` pyclass (wrapping ``AilStatement`` /
+The per-class hierarchy is collapsed into a single ``Expression``
+pyclass (wrapping the inline ``AilExpression`` / ``ExprInner`` fat
+enum) and a single ``Statement`` pyclass (wrapping ``AilStatement`` /
 ``StmtInner``). The per-variant classes (``Const``, ``BinaryOp``,
-``Assignment``, ...) are data-less subclasses of those two: they provide
-the constructor for their variant and make ``isinstance`` an ordinary
-type check. ``angr.ailment.expression`` and ``angr.ailment.statement``
-re-export them.
+``Assignment``, ...) are data-less subclasses of those two, re-exported by
+``angr.ailment.expression`` and ``angr.ailment.statement``.
 
-The rustlib surface:
+The rustlib surface is intentionally minimal:
 
 * ``Expression`` / ``Statement`` -- the universal pyclasses
-* ``Const``, ``BinaryOp``, ``Assignment``, ... -- the per-variant subclasses
 * ``Block`` -- the AIL Block container
 * ``Manager`` -- atom-index allocation + per-conversion scratch state
 * ``VEXIRSBConverter`` -- the VEX -> AIL converter
@@ -321,13 +318,12 @@ class Expression:
     """Universal AIL Expression pyclass.
 
     Base of every per-variant Expression class (Const, BinaryOp,
-    Load, ...); holds the inline ``ExprInner`` fat enum. The variant tag is
+    Load, ...) via the inline ``ExprInner`` fat enum. The variant tag is
     exposed as the ``kind`` property; per-variant accessors below raise
     ``AttributeError`` when called on the wrong variant.
     """
 
-    # Not constructible itself: instances are made through the per-variant
-    # subclasses (``Const`` etc.), which declare the real signatures.
+    # Not constructible itself; the per-variant subclasses declare the signatures.
     def __init__(self, *args: Any, **kwargs: Any) -> None: ...
 
     # --- Header accessors (common to every variant) --------------------
@@ -394,12 +390,11 @@ class Statement:
     """Universal AIL Statement pyclass.
 
     Base of every per-variant Statement class (Assignment, Store,
-    Jump, ...); holds the inline ``StmtInner`` fat enum. Per-variant
+    Jump, ...) via the inline ``StmtInner`` fat enum. Per-variant
     accessors raise ``AttributeError`` on the wrong variant.
     """
 
-    # Not constructible itself: instances are made through the per-variant
-    # subclasses (``Assignment`` etc.), which declare the real signatures.
+    # Not constructible itself; the per-variant subclasses declare the signatures.
     def __init__(self, *args: Any, **kwargs: Any) -> None: ...
 
     # --- Header accessors (common to every variant) -------------------
@@ -555,12 +550,9 @@ def _vexop_debug(op_int: int) -> dict[str, Any] | None:
 # Expression variant classes
 # ---------------------------------------------------------------------------
 #
-# Data-less subclasses of ``Expression``, one per variant: an expression is an
-# instance of the class for its variant, so ``isinstance`` is an ordinary type
-# check. ``Atom`` and ``Op`` are abstract bases grouping several variants. The
-# accessors are implemented on ``Expression`` itself (and raise
-# ``AttributeError`` on the wrong variant); each class here declares the ones
-# that apply to it, plus its constructor and class-level attributes.
+# Data-less subclasses of ``Expression``, one per variant, plus the abstract
+# ``Atom`` and ``Op``. The accessors are implemented on ``Expression`` and raise
+# ``AttributeError`` on the wrong variant; each class declares those that apply.
 
 class Atom(Expression):
     """Abstract base of the atom-shaped expressions."""
@@ -1102,8 +1094,7 @@ class VEXCCallExpression(Expression):
 # Statement variant classes
 # ---------------------------------------------------------------------------
 #
-# As with the expression variants above: data-less subclasses of ``Statement``,
-# one per variant.
+# As with the expression variants above: data-less subclasses of ``Statement``.
 
 class Assignment(Statement):
     """Assignment statement: expr_a = expr_b"""

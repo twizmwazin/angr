@@ -70,11 +70,16 @@ fn kind_bit(kind: ExpressionKind) -> u32 {
 
 fn kind_mask(module: &Bound<'_, PyAny>, name: &str) -> PyResult<u32> {
     let mut mask = 0;
-    for cls in module.getattr(name)?.try_iter()? {
-        // a class matches every kind in its `_match_kinds`
-        for kind in cls?.getattr("_match_kinds")?.try_iter()? {
-            mask |= kind_bit(kind?.extract::<ExpressionKind>()?);
+    let mut classes = module
+        .getattr(name)?
+        .try_iter()?
+        .collect::<PyResult<Vec<_>>>()?;
+    // a class matches its own variant, if it has one, and those of its subclasses
+    while let Some(cls) = classes.pop() {
+        if let Ok(kind) = cls.getattr("_kind") {
+            mask |= kind_bit(kind.extract::<ExpressionKind>()?);
         }
+        classes.extend(cls.call_method0("__subclasses__")?.try_iter()?.flatten());
     }
     Ok(mask)
 }

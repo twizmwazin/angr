@@ -1,15 +1,8 @@
 """AIL Expression classes.
 
-Every AIL expression is an instance of ``angr.rustylib.ailment.Expression``, a single Rust pyclass wrapping the
-``AilExpression`` enum, which holds all the data and implements all the accessors. The per-variant classes re-exported
-here (``Const``, ``BinaryOp``, ``Load``, ...) are data-less Rust subclasses of it:
-
-* ``Const(idx, value, bits, **tags)`` constructs an expression of that variant.
-
-* ``isinstance(x, Const)`` is an ordinary type check. ``Atom`` and ``Op`` are abstract bases grouping several variants;
-  ``BasePointerOffset`` is a base of ``StackBaseOffset``, and ``Call`` of ``Macro`` of ``FunctionLikeMacro``.
-
-* The per-variant classes cannot be subclassed in Python.
+Every AIL expression is an ``angr.rustylib.ailment.Expression``, a Rust class that holds the data of all variants. The
+per-variant classes re-exported here (``Const``, ``BinaryOp``, ``Load``, ...) are data-less Rust subclasses of it that
+construct their variant and make ``isinstance`` a plain type check. They cannot be subclassed in Python.
 """
 
 # pylint:disable=import-error,no-name-in-module
