@@ -121,18 +121,14 @@ fn const_int(e: &AilExpression) -> Option<&ConstValue> {
 }
 
 fn const_u64(e: &AilExpression) -> Option<u64> {
-    match const_int(e)? {
-        ConstValue::Int(i) => u64::try_from(*i).ok(),
-        ConstValue::BigInt(b) => b.to_u64(),
-        ConstValue::Float(_) => None,
-    }
+    const_int(e)?.to_u64()
 }
 
 fn const_is(e: &AilExpression, v: i128) -> bool {
     match &e.inner {
         ExprInner::Const {
-            value: ConstValue::Int(i),
-        } => *i == v,
+            value: value @ ConstValue::Int(_),
+        } => value.is_int_value(v),
         ExprInner::Const {
             value: ConstValue::Float(f),
         } => *f == v as f64,
@@ -142,9 +138,7 @@ fn const_is(e: &AilExpression, v: i128) -> bool {
 
 fn const_i128(e: &AilExpression) -> Option<i128> {
     match &e.inner {
-        ExprInner::Const {
-            value: ConstValue::Int(i),
-        } => Some(*i),
+        ExprInner::Const { value } => value.to_i128(),
         _ => None,
     }
 }
@@ -185,9 +179,8 @@ fn is_lsb_overwrite(e: &AilExpression) -> bool {
     let Some(o) = const_int(offset) else {
         return false;
     };
-    let o = match o {
-        ConstValue::Int(i) => *i,
-        _ => return false,
+    let Some(o) = o.to_i128() else {
+        return false;
     };
     if endness == "Iend_LE" {
         return o == 0;
@@ -499,9 +492,7 @@ impl<'py> Engine<'py> {
         target: &AilExpression,
     ) -> PyResult<CallInfo<'py>> {
         let target_value = match &target.inner {
-            ExprInner::Const {
-                value: ConstValue::Int(i),
-            } => Some(*i),
+            ExprInner::Const { value } => value.to_i128(),
             _ => None,
         };
         let info = self
@@ -529,11 +520,7 @@ impl<'py> Engine<'py> {
         let Some(addr) = const_int(arg_atom) else {
             return Ok(false);
         };
-        let Some(addr) = (match addr {
-            ConstValue::Int(i) => u64::try_from(*i).ok(),
-            ConstValue::BigInt(b) => b.to_u64(),
-            ConstValue::Float(_) => None,
-        }) else {
+        let Some(addr) = addr.to_u64() else {
             return Ok(false);
         };
         for variable in self.g_vars_at(addr)? {

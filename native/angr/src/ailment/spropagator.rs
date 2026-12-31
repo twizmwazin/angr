@@ -762,12 +762,12 @@ impl<'a, 'py> Run<'a, 'py> {
                 let ExprInner::Const { value } = &addr.inner else {
                     continue;
                 };
-                let ConstValue::Int(store_addr) = value else {
+                let Some(store_addr) = value.to_i128() else {
                     return Err(Stop::Unsupported("a store address is not a small integer"));
                 };
                 let store_size = *size as i128;
-                if (gv_addr <= *store_addr && *store_addr < gv_addr + gv_size)
-                    || (*store_addr <= gv_addr && gv_addr < *store_addr + store_size)
+                if (gv_addr <= store_addr && store_addr < gv_addr + gv_size)
+                    || (store_addr <= gv_addr && gv_addr < store_addr + store_size)
                 {
                     return Ok(true);
                 }
@@ -826,7 +826,7 @@ impl<'a, 'py> Run<'a, 'py> {
             return Ok(false);
         };
         let du = &self.blocks[b1 as usize].du;
-        let addr = ConstValue::Int(du.addr as i128);
+        let addr = ConstValue::int(du.addr);
         Ok((*t == addr && *true_target_idx == du.idx)
             || (*f == addr && *false_target_idx == du.idx))
     }
@@ -1321,12 +1321,11 @@ impl<'a, 'py> Run<'a, 'py> {
                 if let ExprInner::Load { addr, .. } = &inner.inner
                     && let ExprInner::Const { value } = &addr.inner
                 {
-                    let gv_addr = match value {
-                        ConstValue::Int(v) => *v,
-                        ConstValue::BigInt(_) => {
-                            return Err(Stop::Unsupported("a global address is a big integer"));
-                        }
-                        ConstValue::Float(_) => continue,
+                    if matches!(value, ConstValue::Float(_)) {
+                        continue;
+                    }
+                    let Some(gv_addr) = value.to_i128() else {
+                        return Err(Stop::Unsupported("a global address is a big integer"));
                     };
                     let gv_size = (inner.bits / 8) as i128;
                     let mut updated = false;
@@ -1926,7 +1925,7 @@ mod tests {
             32,
             0,
             ExprInner::Const {
-                value: ConstValue::Int(v),
+                value: ConstValue::int(v),
             },
         )
     }
