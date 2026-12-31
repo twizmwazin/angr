@@ -7,12 +7,12 @@ import logging
 import archinfo
 
 import angr
-from angr import claripy, unicornlib
+from angr import claripy
 from angr import sim_options as o
 from angr.errors import SimIRSBError, SimIRSBNoDecodeError, SimValueError
 from angr.misc.ux import once
 from angr.state_plugins.inspect import BP_AFTER, BP_BEFORE
-from angr.unicornlib import StopReason
+from angr.unicorn_native import StopReason, unicornlib
 from angr.utils.constants import DEFAULT_STATEMENT
 
 from .successors import SuccessorsEngine

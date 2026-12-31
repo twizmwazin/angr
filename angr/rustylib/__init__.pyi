@@ -9,6 +9,7 @@ from . import (
     fuzzer,
     graph_utils,
     icicle,
+    unicorn,
     vexlift,
     x87,
 )
@@ -209,6 +210,7 @@ __all__ = [
     "fuzzer",
     "graph_utils",
     "icicle",
+    "unicorn",
     "vexlift",
     "x87",
 ]

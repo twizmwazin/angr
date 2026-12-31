@@ -32,7 +32,7 @@ from angr.errors import (
 )
 from angr.procedures.definitions import SIM_LIBRARIES, load_win32api_definitions
 from angr.simos.windows import SecurityCookieInit
-from angr.unicornlib import StopReason as UnicornStopReason
+from angr.unicorn_native import StopReason as UnicornStopReason
 
 from .apis import (
     API_HANDLERS,

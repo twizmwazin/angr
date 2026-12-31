@@ -17,6 +17,7 @@ pub mod ordered_map;
 pub mod recovery_functions;
 pub mod segmentlist;
 pub mod shared_borrow;
+pub mod unicorn;
 pub mod variable_recovery_ssa;
 pub mod vexir;
 pub mod vexlift;
@@ -125,6 +126,7 @@ fn rustylib(m: &Bound<'_, PyModule>) -> PyResult<()> {
     import_submodule(m.py(), m, "angr.rustylib", "cfb", cfb_store::cfb)?;
     import_submodule(m.py(), m, "angr.rustylib", "cfg", cfg::import)?;
     import_submodule(m.py(), m, "angr.rustylib", "x87", x87::x87)?;
+    import_submodule(m.py(), m, "angr.rustylib", "unicorn", unicorn::unicorn)?;
 
     let py = m.py();
     let claripy_module = PyModule::new(py, "angr.rustylib.claripy")?;

@@ -28,7 +28,7 @@ angr_modules = [
 native_modules = {
     "angr": lambda: angr.unicornlib,  # pylint: disable=undefined-variable
     "pyvex": lambda: pyvex.pvc,  # pylint: disable=undefined-variable
-    "unicorn": lambda: "available" if angr.unicornlib.available else "not available",  # pylint: disable=undefined-variable
+    "unicorn": lambda: "available" if angr.unicorn_native.unicornlib.available else "not available",  # pylint: disable=undefined-variable
 }
 python_packages = {"z3": "z3-solver"}
 

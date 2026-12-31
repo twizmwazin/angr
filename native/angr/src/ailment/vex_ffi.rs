@@ -742,7 +742,7 @@ pub unsafe fn cstr(p: *const c_char) -> String {
 // (`LoadLibraryA`/`GetProcAddress`) loaders behind one interface.
 
 #[cfg(unix)]
-mod dl {
+pub(crate) mod dl {
     use std::ffi::{CStr, CString, c_char, c_int, c_void};
 
     unsafe extern "C" {
@@ -758,14 +758,24 @@ mod dl {
     const RTLD_NOW: c_int = 0x0002;
     const RTLD_GLOBAL: c_int = 0x0100;
 
-    pub(super) fn lib_open(path: &str) -> *mut c_void {
+    pub(crate) fn lib_open(path: &str) -> *mut c_void {
         let Ok(cpath) = CString::new(path) else {
             return std::ptr::null_mut();
         };
         unsafe { dlopen(cpath.as_ptr(), RTLD_NOW | RTLD_GLOBAL) }
     }
 
-    pub(super) fn lib_sym(handle: *mut c_void, name: &CStr) -> *mut c_void {
+    /// Like `lib_open`, but without adding the library's symbols to the global
+    /// namespace, where they could interpose on same-named symbols of
+    /// libraries that are loaded later.
+    pub(crate) fn lib_open_local(path: &str) -> *mut c_void {
+        let Ok(cpath) = CString::new(path) else {
+            return std::ptr::null_mut();
+        };
+        unsafe { dlopen(cpath.as_ptr(), RTLD_NOW) }
+    }
+
+    pub(crate) fn lib_sym(handle: *mut c_void, name: &CStr) -> *mut c_void {
         if handle.is_null() {
             return std::ptr::null_mut();
         }
@@ -774,7 +784,7 @@ mod dl {
 }
 
 #[cfg(windows)]
-mod dl {
+pub(crate) mod dl {
     use std::ffi::{CStr, c_char, c_void};
 
     // kernel32 is auto-linked by the Windows toolchains. `GetProcAddress` really
@@ -790,7 +800,7 @@ mod dl {
         fn GetProcAddress(h_module: *mut c_void, lp_proc_name: *const c_char) -> *mut c_void;
     }
 
-    pub(super) fn lib_open(path: &str) -> *mut c_void {
+    pub(crate) fn lib_open(path: &str) -> *mut c_void {
         // pyvex.dll is already loaded; LoadLibraryW by full path returns the
         // existing module handle (bumping its refcount). Encode to
         // NUL-terminated UTF-16.
@@ -798,7 +808,11 @@ mod dl {
         unsafe { LoadLibraryW(wide.as_ptr()) }
     }
 
-    pub(super) fn lib_sym(handle: *mut c_void, name: &CStr) -> *mut c_void {
+    pub(crate) fn lib_open_local(path: &str) -> *mut c_void {
+        lib_open(path)
+    }
+
+    pub(crate) fn lib_sym(handle: *mut c_void, name: &CStr) -> *mut c_void {
         if handle.is_null() {
             return std::ptr::null_mut();
         }
