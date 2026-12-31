@@ -728,7 +728,7 @@ class PCodeIRSBConverter(Converter):
         inp = BinaryOp(
             self._manager.next_atom(),
             BinaryOpKind.Round,
-            [Const(self._manager.next_atom(), int(mode), 32), self._get_value(self._current_op.inputs[0])],
+            [Const(self._manager.next_atom(), mode.value, mode.bits), self._get_value(self._current_op.inputs[0])],
             False,
             bits=out.size * 8,
             ins_addr=self._manager.ins_addr,
