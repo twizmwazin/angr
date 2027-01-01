@@ -762,7 +762,11 @@ impl<'a, 'py> Run<'a, 'py> {
                 let ExprInner::Const { value } = &addr.inner else {
                     continue;
                 };
-                let Some(store_addr) = value.to_i128() else {
+                let store_addr = match value {
+                    ConstValue::Int(v) => i128::try_from(v).ok(),
+                    ConstValue::Float(_) => None,
+                };
+                let Some(store_addr) = store_addr else {
                     return Err(Stop::Unsupported("a store address is not a small integer"));
                 };
                 let store_size = *size as i128;
@@ -826,7 +830,7 @@ impl<'a, 'py> Run<'a, 'py> {
             return Ok(false);
         };
         let du = &self.blocks[b1 as usize].du;
-        let addr = ConstValue::int(du.addr);
+        let addr = ConstValue::Int(du.addr.into());
         Ok((*t == addr && *true_target_idx == du.idx)
             || (*f == addr && *false_target_idx == du.idx))
     }
@@ -1321,10 +1325,10 @@ impl<'a, 'py> Run<'a, 'py> {
                 if let ExprInner::Load { addr, .. } = &inner.inner
                     && let ExprInner::Const { value } = &addr.inner
                 {
-                    if matches!(value, ConstValue::Float(_)) {
+                    let ConstValue::Int(gv_addr) = value else {
                         continue;
-                    }
-                    let Some(gv_addr) = value.to_i128() else {
+                    };
+                    let Ok(gv_addr) = i128::try_from(gv_addr) else {
                         return Err(Stop::Unsupported("a global address is a big integer"));
                     };
                     let gv_size = (inner.bits / 8) as i128;
@@ -1925,7 +1929,7 @@ mod tests {
             32,
             0,
             ExprInner::Const {
-                value: ConstValue::int(v),
+                value: ConstValue::Int(v.into()),
             },
         )
     }

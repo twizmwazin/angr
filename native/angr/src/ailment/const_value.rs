@@ -9,7 +9,6 @@
 use std::hash::{Hash, Hasher};
 
 use num_bigint::BigInt;
-use num_traits::ToPrimitive;
 use pyo3::Borrowed;
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::PyTypeError;
@@ -40,7 +39,7 @@ impl<'py> FromPyObject<'_, 'py> for ConstValue {
         // performs at the Python layer.
         if obj.is_instance_of::<pyo3::types::PyBool>() {
             let b: bool = obj.extract::<bool>()?;
-            return Ok(Self::int(b as u8));
+            return Ok(Self::Int(BigInt::from(b as u8)));
         }
         if let Ok(f) = obj.cast::<PyFloat>() {
             return Ok(Self::Float(f.value()));
@@ -87,34 +86,6 @@ impl From<BigInt> for ConstValue {
 }
 
 impl ConstValue {
-    /// An integer value.
-    pub fn int(v: impl Into<BigInt>) -> Self {
-        Self::Int(v.into())
-    }
-
-    /// The integer value, or `None` for a float.
-    pub fn as_int(&self) -> Option<&BigInt> {
-        match self {
-            Self::Int(v) => Some(v),
-            Self::Float(_) => None,
-        }
-    }
-
-    /// The integer value when it fits in `i128`; `None` otherwise and for floats.
-    pub fn to_i128(&self) -> Option<i128> {
-        self.as_int()?.to_i128()
-    }
-
-    /// The integer value when it fits in `u64`; `None` otherwise and for floats.
-    pub fn to_u64(&self) -> Option<u64> {
-        self.as_int()?.to_u64()
-    }
-
-    /// Whether this is the integer `v`.
-    pub fn is_int_value(&self, v: i128) -> bool {
-        self.to_i128() == Some(v)
-    }
-
     /// Mirror of pyvex V128/V256 `_from_c`: each set bit `i` in `mask` becomes a
     /// 0xFF byte at position `i`, read back as a little-endian unsigned int.
     pub fn from_vex_vector_mask(mask: u64, nbytes: usize) -> Self {
@@ -160,9 +131,9 @@ impl ConstValue {
             // Values in the `i128` range render as their 128-bit two's-complement
             // pattern; ``{:#x}`` on a wider BigInt is sign-magnitude
             // (``-0x..`` / ``0x..``).
-            Self::Int(v) => match v.to_i128() {
-                Some(v) => format!("{v:#x}"),
-                None => format!("{v:#x}"),
+            Self::Int(v) => match i128::try_from(v) {
+                Ok(v) => format!("{v:#x}"),
+                Err(_) => format!("{v:#x}"),
             },
             Self::Float(v) => format!("{}", v),
         }

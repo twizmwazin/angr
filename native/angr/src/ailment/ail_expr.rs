@@ -3141,9 +3141,11 @@ impl Expression {
                 array_shift,
             } => {
                 let ix = match &reg_offset.inner {
-                    ExprInner::Const { value } => match value.to_i128() {
-                        Some(v) => v as i64,
-                        None => return Ok(None),
+                    ExprInner::Const {
+                        value: ConstValue::Int(v),
+                    } => match i128::try_from(v) {
+                        Ok(v) => v as i64,
+                        Err(_) => return Ok(None),
                     },
                     _ => return Ok(None),
                 };

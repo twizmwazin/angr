@@ -23,6 +23,7 @@ use pyo3::types::{PyDict, PyList, PySet, PyTuple};
 use crate::ailment::ail_expr::{AilExpression, ExprInner, Expression, OIdent};
 use crate::ailment::ail_stmt::{AilStatement, Statement, StmtInner};
 use crate::ailment::block::Block;
+use crate::ailment::const_value::ConstValue;
 use crate::ailment::enums::VirtualVariableCategory;
 use crate::ailment::ops::{AilBinaryOp, AilUnaryOp};
 use crate::ailment::stmt_list::StatementList;
@@ -810,7 +811,7 @@ fn is_c2_bool(op: &AilBinaryOp, operands: &[Arc<AilExpression>; 2]) -> bool {
         AilBinaryOp::Shl => 10,
         _ => return false,
     };
-    matches!(&operands[1].inner, ExprInner::Const { value } if value.is_int_value(amount))
+    matches!(&operands[1].inner, ExprInner::Const { value: ConstValue::Int(v) } if *v == amount.into())
         && matches!(&operands[0].inner, ExprInner::Convert { from_bits: 1, .. })
 }
 
