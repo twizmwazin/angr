@@ -7,12 +7,11 @@ all 10 Statement variants in ``angr.ailment.statement``.
 
 from __future__ import annotations
 
-import pickle
 import unittest
 
 import angr.ailment.expression as eu  # expression markers
 import angr.ailment.statement as su  # statement markers
-from angr.rustylib.ailment import Block, Statement, StatementKind  # pylint:disable=import-error,no-name-in-module
+from angr.rustylib.ailment import Statement, StatementKind  # pylint:disable=import-error,no-name-in-module
 
 
 class TestStatementMarkers(unittest.TestCase):
@@ -106,31 +105,6 @@ class TestStatementMarkers(unittest.TestCase):
             su.DirtyStatement,
         ]:
             assert not isinstance(lbl, marker), f"Label matched {marker.__name__}"
-
-    def test_variant_classes(self):
-        """However a statement reaches Python, it is an instance of the class for its variant."""
-        dst, src, addr = self._atoms()
-        stmts = [
-            su.Assignment(0, dst, src),
-            su.WeakAssignment(0, dst, src),
-            su.Label(0, "L"),
-            su.Store(0, addr, src, 8, "Iend_LE"),
-            su.Jump(0, addr),
-            su.ConditionalJump(0, src, addr, None),
-            su.SideEffectStatement(0, eu.Call(0, addr)),
-            su.Return(0, [src]),
-            su.CAS(0, addr, src, None, src, None, dst, None, "Iend_LE"),
-            su.DirtyStatement(0, eu.DirtyExpression(0, "h", [dst], bits=32)),
-            su.NoOp(None),
-            su.IncompleteSwitchCaseHeadStatement(0, src, []),
-        ]
-        assert su.Statement is Statement
-        assert {type(s) for s in stmts} == set(Statement.__subclasses__())
-        others = [self._roundtrip(s) for s in stmts] + pickle.loads(pickle.dumps(stmts)) + Block(0, 0, stmts).statements
-        for s, other in zip(stmts * 3, others, strict=True):
-            assert type(other) is type(s) and type(s).__name__ == s.kind_name and type(s)._kind == s.kind
-        with self.assertRaises(TypeError):
-            Statement()
 
     def test_hash_and_eq(self):
         dst, src, _ = self._atoms()

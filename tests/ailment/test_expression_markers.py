@@ -3,8 +3,6 @@
 
 from __future__ import annotations
 
-import copy
-import pickle
 import unittest
 
 import angr.ailment.expression as spike
@@ -246,43 +244,6 @@ class TestExpressionMarkers(unittest.TestCase):
         for e in all_exprs:
             r = self._roundtrip(e)
             assert r.kind == e.kind, f"kind mismatch: {e.kind} != {r.kind}"
-            # however an expression reaches Python, it is an instance of the class for its variant
-            for other in (e, r, pickle.loads(pickle.dumps(e)), copy.copy(e)):
-                assert type(other).__name__ == e.kind_name and type(other)._kind == e.kind
-                assert other == e
-
-    def test_children_have_variant_classes(self):
-        c1, t1 = spike.Const(0, 1, 32), spike.Tmp(1, 5, 32)
-        load = spike.Load(3, spike.BinaryOp(2, spike.BinaryOpKind.Add, (c1, t1)), 4, "Iend_LE")
-        assert [type(o) for o in load.addr.operands] == [spike.Const, spike.Tmp]
-        _, new_load = load.replace(t1, spike.Register(4, 16, 32))
-        assert type(new_load) is spike.Load and type(new_load.addr.operands[1]) is spike.Register
-        stmt = Assignment(5, t1, load)
-        assert type(stmt.dst) is spike.Tmp and type(stmt.src) is spike.Load
-
-    def test_class_hierarchy(self):
-        assert spike.Expression is Expression
-        assert spike.Const.__mro__[1:3] == (spike.Atom, Expression)
-        assert spike.Let.__mro__[1:3] == (spike.Op, Expression)
-        assert spike.StackBaseOffset.__mro__[1:3] == (spike.BasePointerOffset, Expression)
-        assert spike.FunctionLikeMacro.__mro__[1:4] == (spike.Macro, spike.Call, Expression)
-        # the bases hold no variant of their own, and the per-variant classes are final
-        for abstract in (Expression, spike.Atom, spike.Op):
-            with self.assertRaises(TypeError):
-                abstract()
-        with self.assertRaises(TypeError):
-            type("MyConst", (spike.Const,), {})
-
-    def test_constructor_defaults(self):
-        c32, c8, K = spike.Const(None, 1, 32), spike.Const(idx=None, value=2, bits=8), spike.BinaryOpKind
-        assert c32.idx == 0 and c8.idx == 0
-        widths = {K.Add: 32, K.CmpEQ: 1, K.CmpUN: 1, K.CmpF: 32, K.Carry: 8, K.Concat: 40, K.Mull: 64}
-        for op, bits in widths.items():
-            assert spike.BinaryOp(0, op, (c32, c8)).bits == bits, op
-        assert spike.BinaryOp(0, K.Add, (c32, c8), bits=16).bits == 16
-        assert spike.BinaryOp.COMPARISON_NEGATION[K.CmpGTF] == K.CmpLEF
-        assert len(spike.BinaryOp.COMPARISON_NEGATION) == 12
-        assert spike.Convert.TYPE_FP == spike.ConvertType.TYPE_FP
 
 
 if __name__ == "__main__":

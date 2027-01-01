@@ -13,14 +13,13 @@
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, OnceLock};
 
-use pyo3::PyClassInitializer;
 use pyo3::exceptions::{PyAttributeError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
+use pyo3::{PyClass, PyClassInitializer};
 
 use crate::ailment::ail_expr::{AilExpression, Expression};
 use crate::ailment::block::Block;
-use crate::ailment::classes::{AilClass, ail_class, ail_variants};
 use crate::ailment::enums::StatementKind;
 use crate::ailment::tags::{Tags, TagsView};
 use crate::ailment::{CmpMode, hash_of};
@@ -826,84 +825,91 @@ impl Statement {
 
 // --- Per-variant constructor factories ----------------------------
 
-ail_class!(Assignment: Statement);
+#[pyclass(module = "angr.rustylib.ailment", extends = Statement, frozen)]
+pub struct Assignment;
 
 #[pymethods]
 impl Assignment {
     #[new]
     #[pyo3(signature = (idx, dst, src, **kwargs))]
     fn new(
+        py: Python<'_>,
         idx: Option<i64>,
         dst: AilExpression,
         src: AilExpression,
         kwargs: Option<Tags>,
-    ) -> PyResult<PyClassInitializer<Self>> {
+    ) -> PyResult<Py<Self>> {
         let idx = idx.unwrap_or(0);
         let tags = kwargs.unwrap_or_default();
-        Ok(Self::wrap(AilStatement::new(
+        Statement::wrap(AilStatement::new(
             idx,
             tags,
             StmtInner::Assignment {
                 dst: Arc::new(dst),
                 src: Arc::new(src),
             },
-        )))
+        ))
+        .into_class(py)
     }
 }
 
-ail_class!(WeakAssignment: Statement);
+#[pyclass(module = "angr.rustylib.ailment", extends = Statement, frozen)]
+pub struct WeakAssignment;
 
 #[pymethods]
 impl WeakAssignment {
     #[new]
     #[pyo3(signature = (idx, dst, src, **kwargs))]
     fn new(
+        py: Python<'_>,
         idx: Option<i64>,
         dst: AilExpression,
         src: AilExpression,
         kwargs: Option<Tags>,
-    ) -> PyResult<PyClassInitializer<Self>> {
+    ) -> PyResult<Py<Self>> {
         let idx = idx.unwrap_or(0);
         let tags = kwargs.unwrap_or_default();
-        Ok(Self::wrap(AilStatement::new(
+        Statement::wrap(AilStatement::new(
             idx,
             tags,
             StmtInner::WeakAssignment {
                 dst: Arc::new(dst),
                 src: Arc::new(src),
             },
-        )))
+        ))
+        .into_class(py)
     }
 }
 
-ail_class!(Label: Statement);
+#[pyclass(module = "angr.rustylib.ailment", extends = Statement, frozen)]
+pub struct Label;
 
 #[pymethods]
 impl Label {
     #[new]
     #[pyo3(signature = (idx, name, **kwargs))]
     fn new(
+        py: Python<'_>,
         idx: Option<i64>,
         name: String,
         kwargs: Option<Tags>,
-    ) -> PyResult<PyClassInitializer<Self>> {
+    ) -> PyResult<Py<Self>> {
         let idx = idx.unwrap_or(0);
         let tags = kwargs.unwrap_or_default();
-        Ok(Self::wrap(AilStatement::new(
-            idx,
-            tags,
-            StmtInner::Label { name },
-        )))
+        Statement::wrap(AilStatement::new(idx, tags, StmtInner::Label { name })).into_class(py)
     }
 }
 
-ail_class!(Store: Statement);
+#[pyclass(module = "angr.rustylib.ailment", extends = Statement, frozen)]
+pub struct Store;
 
 #[pymethods]
 impl Store {
     #[new]
     #[pyo3(signature = (idx, addr, data, size, endness, guard=None, **kwargs))]
+    #[expect(clippy::too_many_arguments)]
     fn new(
+        py: Python<'_>,
         idx: Option<i64>,
         addr: AilExpression,
         data: AilExpression,
@@ -911,10 +917,10 @@ impl Store {
         endness: String,
         guard: Option<AilExpression>,
         kwargs: Option<Tags>,
-    ) -> PyResult<PyClassInitializer<Self>> {
+    ) -> PyResult<Py<Self>> {
         let idx = idx.unwrap_or(0);
         let tags = kwargs.unwrap_or_default();
-        Ok(Self::wrap(AilStatement::new(
+        Statement::wrap(AilStatement::new(
             idx,
             tags,
             StmtInner::Store {
@@ -924,36 +930,41 @@ impl Store {
                 endness,
                 guard: guard.map(Arc::new),
             },
-        )))
+        ))
+        .into_class(py)
     }
 }
 
-ail_class!(Jump: Statement);
+#[pyclass(module = "angr.rustylib.ailment", extends = Statement, frozen)]
+pub struct Jump;
 
 #[pymethods]
 impl Jump {
     #[new]
     #[pyo3(signature = (idx, target, target_idx=0, **kwargs))]
     fn new(
+        py: Python<'_>,
         idx: Option<i64>,
         target: AilExpression,
         target_idx: i64,
         kwargs: Option<Tags>,
-    ) -> PyResult<PyClassInitializer<Self>> {
+    ) -> PyResult<Py<Self>> {
         let idx = idx.unwrap_or(0);
         let tags = kwargs.unwrap_or_default();
-        Ok(Self::wrap(AilStatement::new(
+        Statement::wrap(AilStatement::new(
             idx,
             tags,
             StmtInner::Jump {
                 target: Arc::new(target),
                 target_idx,
             },
-        )))
+        ))
+        .into_class(py)
     }
 }
 
-ail_class!(ConditionalJump: Statement);
+#[pyclass(module = "angr.rustylib.ailment", extends = Statement, frozen)]
+pub struct ConditionalJump;
 
 #[pymethods]
 impl ConditionalJump {
@@ -962,7 +973,9 @@ impl ConditionalJump {
         idx, condition, true_target, false_target, *,
         true_target_idx=0, false_target_idx=0, **kwargs
     ))]
+    #[expect(clippy::too_many_arguments)]
     fn new(
+        py: Python<'_>,
         idx: Option<i64>,
         condition: AilExpression,
         true_target: Option<AilExpression>,
@@ -970,10 +983,10 @@ impl ConditionalJump {
         true_target_idx: i64,
         false_target_idx: i64,
         kwargs: Option<Tags>,
-    ) -> PyResult<PyClassInitializer<Self>> {
+    ) -> PyResult<Py<Self>> {
         let idx = idx.unwrap_or(0);
         let tags = kwargs.unwrap_or_default();
-        Ok(Self::wrap(AilStatement::new(
+        Statement::wrap(AilStatement::new(
             idx,
             tags,
             StmtInner::ConditionalJump {
@@ -983,26 +996,29 @@ impl ConditionalJump {
                 true_target_idx,
                 false_target_idx,
             },
-        )))
+        ))
+        .into_class(py)
     }
 }
 
-ail_class!(SideEffectStatement: Statement);
+#[pyclass(module = "angr.rustylib.ailment", extends = Statement, frozen)]
+pub struct SideEffectStatement;
 
 #[pymethods]
 impl SideEffectStatement {
     #[new]
     #[pyo3(signature = (idx, expr, ret_expr=None, fp_ret_expr=None, **kwargs))]
     fn new(
+        py: Python<'_>,
         idx: Option<i64>,
         expr: AilExpression,
         ret_expr: Option<AilExpression>,
         fp_ret_expr: Option<AilExpression>,
         kwargs: Option<Tags>,
-    ) -> PyResult<PyClassInitializer<Self>> {
+    ) -> PyResult<Py<Self>> {
         let idx = idx.unwrap_or(0);
         let tags = kwargs.unwrap_or_default();
-        Ok(Self::wrap(AilStatement::new(
+        Statement::wrap(AilStatement::new(
             idx,
             tags,
             StmtInner::SideEffectStatement {
@@ -1010,24 +1026,27 @@ impl SideEffectStatement {
                 ret_expr: ret_expr.map(Arc::new),
                 fp_ret_expr: fp_ret_expr.map(Arc::new),
             },
-        )))
+        ))
+        .into_class(py)
     }
 }
 
-ail_class!(Return: Statement);
+#[pyclass(module = "angr.rustylib.ailment", extends = Statement, frozen)]
+pub struct Return;
 
 #[pymethods]
 impl Return {
     #[new]
     #[pyo3(signature = (idx, ret_exprs, **kwargs))]
     fn new(
+        py: Python<'_>,
         idx: Option<i64>,
         ret_exprs: Option<Vec<AilExpression>>,
         kwargs: Option<Tags>,
-    ) -> PyResult<PyClassInitializer<Self>> {
+    ) -> PyResult<Py<Self>> {
         let idx = idx.unwrap_or(0);
         let tags = kwargs.unwrap_or_default();
-        Ok(Self::wrap(AilStatement::new(
+        Statement::wrap(AilStatement::new(
             idx,
             tags,
             StmtInner::Return {
@@ -1037,11 +1056,13 @@ impl Return {
                     .map(Arc::new)
                     .collect(),
             },
-        )))
+        ))
+        .into_class(py)
     }
 }
 
-ail_class!(CAS: Statement);
+#[pyclass(module = "angr.rustylib.ailment", extends = Statement, frozen)]
+pub struct CAS;
 
 #[pymethods]
 impl CAS {
@@ -1051,6 +1072,7 @@ impl CAS {
     ))]
     #[expect(clippy::too_many_arguments)]
     fn new(
+        py: Python<'_>,
         idx: Option<i64>,
         addr: AilExpression,
         data_lo: AilExpression,
@@ -1061,10 +1083,10 @@ impl CAS {
         old_hi: Option<AilExpression>,
         endness: String,
         kwargs: Option<Tags>,
-    ) -> PyResult<PyClassInitializer<Self>> {
+    ) -> PyResult<Py<Self>> {
         let idx = idx.unwrap_or(0);
         let tags = kwargs.unwrap_or_default();
-        Ok(Self::wrap(AilStatement::new(
+        Statement::wrap(AilStatement::new(
             idx,
             tags,
             StmtInner::CAS {
@@ -1077,67 +1099,75 @@ impl CAS {
                 old_hi: old_hi.map(Arc::new),
                 endness,
             },
-        )))
+        ))
+        .into_class(py)
     }
 }
 
-ail_class!(DirtyStatement: Statement);
+#[pyclass(module = "angr.rustylib.ailment", extends = Statement, frozen)]
+pub struct DirtyStatement;
 
 #[pymethods]
 impl DirtyStatement {
     #[new]
     #[pyo3(signature = (idx, dirty, **kwargs))]
     fn new(
+        py: Python<'_>,
         idx: Option<i64>,
         dirty: AilExpression,
         kwargs: Option<Tags>,
-    ) -> PyResult<PyClassInitializer<Self>> {
+    ) -> PyResult<Py<Self>> {
         let idx = idx.unwrap_or(0);
         let tags = kwargs.unwrap_or_default();
-        Ok(Self::wrap(AilStatement::new(
+        Statement::wrap(AilStatement::new(
             idx,
             tags,
             StmtInner::DirtyStatement {
                 dirty: Arc::new(dirty),
             },
-        )))
+        ))
+        .into_class(py)
     }
 }
 
-ail_class!(NoOp: Statement);
+#[pyclass(module = "angr.rustylib.ailment", extends = Statement, frozen)]
+pub struct NoOp;
 
 #[pymethods]
 impl NoOp {
     #[new]
     #[pyo3(signature = (idx, **kwargs))]
-    fn new(idx: Option<i64>, kwargs: Option<Tags>) -> PyResult<PyClassInitializer<Self>> {
+    fn new(py: Python<'_>, idx: Option<i64>, kwargs: Option<Tags>) -> PyResult<Py<Self>> {
         let idx = idx.unwrap_or(0);
         let tags = kwargs.unwrap_or_default();
-        Ok(Self::wrap(AilStatement::new(idx, tags, StmtInner::NoOp)))
+        Statement::wrap(AilStatement::new(idx, tags, StmtInner::NoOp)).into_class(py)
     }
 }
 
-ail_class!(IncompleteSwitchCaseHeadStatement: Statement);
+#[pyclass(module = "angr.rustylib.ailment", extends = Statement, frozen)]
+pub struct IncompleteSwitchCaseHeadStatement;
 
 #[pymethods]
 impl IncompleteSwitchCaseHeadStatement {
     #[new]
     #[pyo3(signature = (idx, switch_variable, case_addrs, **kwargs))]
     fn new(
+        py: Python<'_>,
         idx: Option<i64>,
         switch_variable: AilExpression,
         case_addrs: Vec<SwitchCase>,
         kwargs: Option<Tags>,
-    ) -> PyResult<PyClassInitializer<Self>> {
+    ) -> PyResult<Py<Self>> {
         let idx = idx.unwrap_or(0);
-        Ok(Self::wrap(AilStatement::new(
+        Statement::wrap(AilStatement::new(
             idx,
             kwargs.unwrap_or_default(),
             StmtInner::IncompleteSwitchCaseHeadStatement {
                 switch_variable: Arc::new(switch_variable),
                 cases: case_addrs,
             },
-        )))
+        ))
+        .into_class(py)
     }
 }
 
@@ -1784,26 +1814,76 @@ impl<'py> IntoPyObject<'py> for &AilStatement {
     }
 }
 
-ail_variants!(
-    Statement.stmt,
-    StatementKind,
-    [],
-    Assignment,
-    WeakAssignment,
-    Label,
-    Store,
-    Jump,
-    ConditionalJump,
-    SideEffectStatement,
-    Return,
-    CAS,
-    DirtyStatement,
-    NoOp,
-    IncompleteSwitchCaseHeadStatement
-);
+impl Statement {
+    /// Hand to Python as an instance of the class for the variant. A node's
+    /// variant never changes, so the class stays right.
+    pub fn into_bound(self, py: Python<'_>) -> PyResult<Bound<'_, Self>> {
+        let kind = self.stmt.kind();
+        let init = PyClassInitializer::from(self);
+        let obj = match kind {
+            StatementKind::Assignment => Bound::new(py, init.add_subclass(Assignment))?.into_any(),
+            StatementKind::WeakAssignment => {
+                Bound::new(py, init.add_subclass(WeakAssignment))?.into_any()
+            }
+            StatementKind::Label => Bound::new(py, init.add_subclass(Label))?.into_any(),
+            StatementKind::Store => Bound::new(py, init.add_subclass(Store))?.into_any(),
+            StatementKind::Jump => Bound::new(py, init.add_subclass(Jump))?.into_any(),
+            StatementKind::ConditionalJump => {
+                Bound::new(py, init.add_subclass(ConditionalJump))?.into_any()
+            }
+            StatementKind::SideEffectStatement => {
+                Bound::new(py, init.add_subclass(SideEffectStatement))?.into_any()
+            }
+            StatementKind::Return => Bound::new(py, init.add_subclass(Return))?.into_any(),
+            StatementKind::CAS => Bound::new(py, init.add_subclass(CAS))?.into_any(),
+            StatementKind::DirtyStatement => {
+                Bound::new(py, init.add_subclass(DirtyStatement))?.into_any()
+            }
+            StatementKind::NoOp => Bound::new(py, init.add_subclass(NoOp))?.into_any(),
+            StatementKind::IncompleteSwitchCaseHeadStatement => {
+                Bound::new(py, init.add_subclass(IncompleteSwitchCaseHeadStatement))?.into_any()
+            }
+        };
+        // SAFETY: every arm makes an instance of a subclass of `Statement`.
+        Ok(unsafe { obj.cast_into_unchecked() })
+    }
 
-impl From<AilStatement> for Statement {
-    fn from(inner: AilStatement) -> Self {
-        Self::wrap(inner)
+    /// What the constructor of the per-variant class `C` returns.
+    fn into_class<C: PyClass>(self, py: Python<'_>) -> PyResult<Py<C>> {
+        let obj = self.into_bound(py)?.into_any();
+        // SAFETY: each constructor builds the variant that `into_bound` maps to its class.
+        Ok(unsafe { obj.cast_into_unchecked() }.unbind())
+    }
+
+    /// Add the class and its per-variant subclasses to the module.
+    pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+        m.add_class::<Statement>()?;
+        m.add_class::<Assignment>()?;
+        m.add_class::<WeakAssignment>()?;
+        m.add_class::<Label>()?;
+        m.add_class::<Store>()?;
+        m.add_class::<Jump>()?;
+        m.add_class::<ConditionalJump>()?;
+        m.add_class::<SideEffectStatement>()?;
+        m.add_class::<Return>()?;
+        m.add_class::<CAS>()?;
+        m.add_class::<DirtyStatement>()?;
+        m.add_class::<NoOp>()?;
+        m.add_class::<IncompleteSwitchCaseHeadStatement>()?;
+        // `_kind` on a variant's class is the variant
+        for kind in (0..).map_while(StatementKind::from_int) {
+            m.getattr(kind.as_str())?.setattr("_kind", kind)?;
+        }
+        Ok(())
+    }
+}
+
+impl<'py> IntoPyObject<'py> for Statement {
+    type Target = Self;
+    type Output = Bound<'py, Self>;
+    type Error = PyErr;
+
+    fn into_pyobject(self, py: Python<'py>) -> PyResult<Self::Output> {
+        self.into_bound(py)
     }
 }

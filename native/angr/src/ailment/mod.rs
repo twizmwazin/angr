@@ -6,12 +6,11 @@
 //! ``Expression`` and ``Statement``, each wrapping an inline fat-enum
 //! (``ExprInner`` / ``StmtInner``) carrying per-variant data. The
 //! per-variant classes (``Const``, ``BinaryOp``, ``Assignment``, ...) are
-//! data-less subclasses of the two; see [`classes`].
+//! data-less subclasses of the two.
 
 pub mod ail_expr;
 pub mod ail_stmt;
 pub mod block;
-pub mod classes;
 pub mod const_value;
 pub mod convert_vex;
 pub mod enums;
