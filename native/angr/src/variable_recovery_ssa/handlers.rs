@@ -113,17 +113,13 @@ fn is_fp_data_type(tags: &Tags) -> bool {
     )
 }
 
-fn const_int(e: &AilExpression) -> Option<&BigInt> {
+fn const_u64(e: &AilExpression) -> Option<u64> {
     match &e.inner {
         ExprInner::Const {
-            value: ConstValue::Int(v),
-        } => Some(v),
+            value: ConstValue::Int(i),
+        } => i.to_u64(),
         _ => None,
     }
-}
-
-fn const_u64(e: &AilExpression) -> Option<u64> {
-    const_int(e)?.to_u64()
 }
 
 fn const_is(e: &AilExpression, v: i128) -> bool {
@@ -139,7 +135,12 @@ fn const_is(e: &AilExpression, v: i128) -> bool {
 }
 
 fn const_i128(e: &AilExpression) -> Option<i128> {
-    const_int(e)?.to_i128()
+    match &e.inner {
+        ExprInner::Const {
+            value: ConstValue::Int(i),
+        } => i.to_i128(),
+        _ => None,
+    }
 }
 
 /// Whether an expression is an Extract that takes the least significant bits of its base.

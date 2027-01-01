@@ -13,7 +13,7 @@ use pyo3::Borrowed;
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
-use pyo3::types::{PyFloat, PyInt};
+use pyo3::types::PyFloat;
 use serde::{Deserialize, Serialize};
 
 /// Value of a `Const`. Python's `int` is unbounded, so integers are always
@@ -33,21 +33,13 @@ impl<'py> FromPyObject<'_, 'py> for ConstValue {
     type Error = PyErr;
 
     fn extract(obj: Borrowed<'_, 'py, PyAny>) -> Result<Self, Self::Error> {
-        // Accept Python booleans as int 0/1 -- callers (e.g.
-        // ``condition_processor`` building ``Const(idx, True, 1)``) rely
-        // on the implicit ``bool -> int`` coercion that Python itself
-        // performs at the Python layer.
-        if obj.is_instance_of::<pyo3::types::PyBool>() {
-            let b: bool = obj.extract::<bool>()?;
-            return Ok(Self::Int(BigInt::from(b as u8)));
-        }
         if let Ok(f) = obj.cast::<PyFloat>() {
             return Ok(Self::Float(f.value()));
         }
-        if obj.cast::<PyInt>().is_ok() {
-            // pyo3's ``num-bigint`` feature converts the unbounded Python
-            // ``int`` directly.
-            return Ok(Self::Int(obj.extract()?));
+        // Python booleans are ints and come out as 0/1 -- callers (e.g.
+        // ``condition_processor`` building ``Const(idx, True, 1)``) rely on it.
+        if let Ok(v) = obj.extract::<BigInt>() {
+            return Ok(Self::Int(v));
         }
         Err(PyTypeError::new_err(format!(
             "Const value must be int or float, got {}",

@@ -3143,11 +3143,11 @@ impl Expression {
                 let ix = match &reg_offset.inner {
                     ExprInner::Const {
                         value: ConstValue::Int(v),
-                    } => match i128::try_from(v) {
-                        Ok(v) => v as i64,
-                        Err(_) => return Ok(None),
-                    },
-                    _ => return Ok(None),
+                    } => i64::try_from(v).ok(),
+                    _ => None,
+                };
+                let Some(ix) = ix else {
+                    return Ok(None);
                 };
                 // indices wrap as signed 32-bit values (e.g. ftop = -1)
                 let ix = if ix >= 0x8000_0000 {
